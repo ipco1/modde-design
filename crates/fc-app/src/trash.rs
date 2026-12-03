@@ -19,6 +19,7 @@ use fc_core::trash::{
     TrashListArgs, TrashRestore, TrashRow,
 };
 use fc_core::{BoardId, Command};
+use crate::i18n::tr;
 
 /// Width of the modal's content and the height of its list (points).
 const CONTENT_WIDTH: f32 = 440.0;
@@ -160,7 +161,7 @@ fn retention_row(ui: &mut egui::Ui, project: BoardId, retention: u32, actions: &
         options.push(SelectOption { value: retention, label: &custom });
     }
     ui.horizontal(|ui| {
-        let label = RichText::new("Keep deleted things for").font(theme::regular(theme::UI_MD));
+        let label = RichText::new(tr("Keep deleted things for")).font(theme::regular(theme::UI_MD));
         ui.label(label.color(theme::text_primary()));
         let mut days = retention;
         if widgets::select(ui, "fc-trash-retention", &mut days, &options, RETENTION_WIDTH).changed() {

@@ -179,6 +179,8 @@ pub enum SlashAction {
     Date,
     /// Opens the list of video cards to show in the text (documents, DR5.3.3).
     Video,
+    /// Opens the list of picture cards (images and GIFs) to show in the text (documents, DR6.6).
+    Image,
 }
 
 /// One entry of the `/` menu (DR6.6).
@@ -210,9 +212,9 @@ const fn insert_at(text: &'static str, caret: usize) -> SlashAction {
     SlashAction::Insert { text, caret }
 }
 
-// ponytail: no "Image" entry yet: a note can't hold an image inline. Videos can, in documents (DR5.3.3).
+// A note can't hold a picture inline, so "Image" is offered in documents only, like "Video" (DR5.3.3).
 /// The `/` menu, in the order it shows.
-pub const SLASH_COMMANDS: [SlashCommand; 23] = [
+pub const SLASH_COMMANDS: [SlashCommand; 24] = [
     slash("Large heading", "h1 title", insert("# ")),
     slash("Heading", "h2 subtitle", insert("## ")),
     slash("Heading 3", "h3", insert("### ")),
@@ -230,6 +232,7 @@ pub const SLASH_COMMANDS: [SlashCommand; 23] = [
     slash("Divider", "rule line separator hr", insert("---\n")),
     document_slash("Toggle", "fold collapse details", insert_at(":::+ \n\n:::", 5)),
     document_slash("Table", "grid", insert_at("| | |\n| --- | --- |\n| | |", 2)),
+    document_slash("Image", "picture photo gif illustration", SlashAction::Image),
     document_slash("Video", "movie clip film embed", SlashAction::Video),
     slash("Emoji", "smiley", SlashAction::Emoji),
     slash("Mention a person", "@ people user", SlashAction::Mention),
@@ -248,6 +251,7 @@ impl SlashCommand {
             | SlashAction::LinkBoard
             | SlashAction::LinkItem
             | SlashAction::Date
+            | SlashAction::Image
             | SlashAction::Video => None,
         }
     }
@@ -400,7 +404,10 @@ mod tests {
         assert_eq!(slash_matches("table", true)[0].name, "Table");
         assert!(slash_matches("video", false).is_empty());
         assert_eq!(slash_matches("video", true)[0].name, "Video");
-        assert_eq!(slash_matches("", false).len(), SLASH_COMMANDS.len() - 3);
+        assert!(slash_matches("image", false).is_empty(), "a note can't hold a picture inline");
+        assert_eq!(slash_matches("image", true)[0].name, "Image");
+        assert_eq!(slash_matches("photo", true)[0].name, "Image", "keywords match too");
+        assert_eq!(slash_matches("", false).len(), SLASH_COMMANDS.len() - 4);
     }
 
     #[test]

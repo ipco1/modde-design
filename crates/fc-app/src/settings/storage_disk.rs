@@ -131,10 +131,8 @@ pub fn size_label(bytes: u64) -> String {
     for (unit, size) in UNITS {
         if bytes >= size {
             let value = bytes as f64 / size as f64;
-            if value < 10.0 {
-                return format!("{value:.1} {unit}");
-            }
-            return format!("{value:.0} {unit}");
+            let decimals = if value < 10.0 { 1 } else { 0 };
+            return format!("{} {unit}", crate::i18n::numbers::number_label(value, decimals));
         }
     }
     format!("{bytes} bytes")

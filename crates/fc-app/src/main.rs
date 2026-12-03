@@ -17,6 +17,7 @@ mod dashboard;
 mod demo;
 mod design;
 mod fresh_path;
+mod i18n;
 mod icons;
 mod image_viewer;
 mod import;

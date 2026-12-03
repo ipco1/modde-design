@@ -15,6 +15,7 @@ use fc_core::model::{Document, Id, ItemKind};
 use fc_core::tasks::{TaskAssignNew, TaskCommand, TaskLink, TaskRef, TaskUnlink, TaskUpdate, TicketAt, TodoTaskAt};
 use fc_core::workspace::{BoardId, Workspace};
 use fc_core::Command;
+use crate::i18n::tr;
 
 /// Width of the time field (`HH:MM`).
 const TIME_FIELD_WIDTH: f32 = 80.0;
@@ -143,7 +144,7 @@ impl<'a> Boards<'a> {
 /// The kanban section of a to-do task (DR8.6). A shared task picks its state among its kanban's columns or stops
 /// sharing; another task offers the kanbans on its board to share with.
 pub fn sharing_rows(ui: &mut egui::Ui, boards: Boards<'_>, at: TodoTaskAt, task: &Task) -> Option<Command> {
-    ui.label(RichText::new("Kanban").font(theme::semibold(theme::UI_SM)).color(theme::text_primary()));
+    ui.label(RichText::new(tr("Kanban")).font(theme::semibold(theme::UI_SM)).color(theme::text_primary()));
     let shared = task.ticket.and_then(|ticket| boards.shared_kanban(at, ticket).map(|kanban| (ticket, kanban)));
     let Some((ticket_at, kanban)) = shared else {
         return share_buttons(ui, boards, at);

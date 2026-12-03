@@ -18,6 +18,7 @@ use fc_core::board::BoardCommand;
 use fc_core::command::{self, ItemCreate};
 use fc_core::space_card::{self, BoardCardRemove, BoardCopyItems};
 use fc_core::{BoardId, BoardKind, Command, Id, ItemKind, V2};
+use crate::i18n::tr;
 
 /// A space's last card was deleted; the window asks what happens to the space.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,12 +75,12 @@ pub fn show_last_card_question(app: &mut FrankApp, ctx: &egui::Context) {
                 "If you keep it, it has no card until you link it again: the Design switcher lists it as ",
                 "\u{201c}No card\u{201d}, and a board's menu \u{201c}Link a design space\u{201d} puts a card back."
             );
-            ui.label(keeps);
+            ui.label(tr(keeps));
             ui.horizontal(|ui| {
-                if ui.button("Keep the space").clicked() {
+                if ui.button(tr("Keep the space")).clicked() {
                     answer = Some(false);
                 }
-                if ui.button("Trash the space too").clicked() {
+                if ui.button(tr("Trash the space too")).clicked() {
                     answer = Some(true);
                 }
             });

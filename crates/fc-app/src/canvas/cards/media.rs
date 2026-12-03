@@ -21,6 +21,7 @@ use fc_core::kinds::image::{CAPTION_HEIGHT, card_height, shown_aspect};
 use fc_core::kinds::{Crop, ImageEdits};
 use fc_core::{AssetId, BoardId, Command, Item, ItemKind, MediaKind, V2, command, v2};
 use std::borrow::Cow;
+use crate::i18n::tr;
 
 /// Context menu and toolbar More entry: the image bank window (DR15.4), adding at the clicked point.
 pub const ADD: &[super::AddEntry] =
@@ -125,7 +126,7 @@ impl Card for MediaCard {
             .align(egui::Align2::LEFT_CENTER)
             .font(egui::FontId::proportional(CAPTION_FONT * edit.scale))
             .text_color(theme::text_primary())
-            .hint_text("Add a caption")
+            .hint_text(tr("Add a caption"))
             .desired_width(row.width());
         let response = ui.put(row, text_edit);
         if response.changed() {

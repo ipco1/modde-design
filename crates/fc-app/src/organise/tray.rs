@@ -23,6 +23,7 @@ use fc_core::MediaKind;
 use fc_core::model::{Id, Item, ItemKind};
 use fc_core::tray::{TrayCommand, TrayDelete, TrayPlace, TraySend};
 use fc_core::workspace::BoardId;
+use crate::i18n::tr;
 
 /// Gap between the island and the canvas's left edge (screen points).
 const ISLAND_INSET: f32 = 12.0;
@@ -231,7 +232,8 @@ fn island_list(app: &mut FrankApp, ui: &mut egui::Ui) -> Option<EntryAction> {
         ui.set_height(theme::ICON_BUTTON_SIZE);
         let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(theme::ICON_SIZE), Sense::hover());
         icons::paint(ui.painter(), icon_rect, Icon::Tray, theme::icon_default());
-        let title = egui::RichText::new("Unsorted").font(theme::semibold(theme::UI_MD)).color(theme::text_primary());
+        let title =
+            egui::RichText::new(tr("Unsorted")).font(theme::semibold(theme::UI_MD)).color(theme::text_primary());
         ui.label(title);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             widgets::badge(ui, BadgeKind::Count, &count(app).to_string());
@@ -256,7 +258,7 @@ fn buttons(app: &mut FrankApp, ui: &mut egui::Ui) {
         let is_open = app.organise_ui.is_tray_open;
         let tooltip = if is_open { "Close the Unsorted tray" } else { "Unsorted tray" };
         let tray = widgets::icon_button(ui, Icon::Tray, IconButtonSize::Small, is_open, tooltip);
-        let label = egui::RichText::new("Unsorted").font(theme::regular(theme::UI_MD)).color(theme::text_primary());
+        let label = egui::RichText::new(tr("Unsorted")).font(theme::regular(theme::UI_MD)).color(theme::text_primary());
         let label_response = ui.add(egui::Label::new(label).sense(Sense::click()));
         let badge = widgets::badge(ui, BadgeKind::Count, &count.to_string()).interact(Sense::click());
         if tray.clicked() || label_response.clicked() || badge.clicked() {

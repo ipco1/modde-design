@@ -19,6 +19,7 @@ use fc_core::kinds::{KanbanColumn, KanbanCommand, Ticket};
 use fc_core::project_info::{Person, ProjectInfo};
 use fc_core::tasks::{TaskCommand, TaskRef, TaskUnlink, TaskUpdate, TicketAt};
 use fc_core::{BoardId, Command, Item, command};
+use crate::i18n::tr;
 
 /// Width of the panel's content (screen points).
 const PANEL_WIDTH: f32 = 320.0;
@@ -118,14 +119,14 @@ fn contents(
     let ticket = target.ticket;
     let mut is_closed = false;
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Ticket").color(theme::text_secondary()));
+        ui.label(RichText::new(tr("Ticket")).color(theme::text_secondary()));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            is_closed = ui.button("Close").clicked();
+            is_closed = ui.button(tr("Close")).clicked();
         });
     });
     let mut title = ticket.title.clone();
     let title_edit = egui::TextEdit::singleline(&mut title)
-        .hint_text("Ticket title")
+        .hint_text(tr("Ticket title"))
         .font(egui::FontId::proportional(TITLE_FONT))
         .desired_width(f32::INFINITY);
     if ui.add(title_edit).changed() {
@@ -144,7 +145,7 @@ fn contents(
     labels_row(ui, target, commands);
     color_row(ui, target, commands);
     ui.add_space(SECTION_GAP);
-    ui.label(RichText::new("Description").color(theme::text_secondary()));
+    ui.label(RichText::new(tr("Description")).color(theme::text_secondary()));
     let mut description = ticket.description.clone();
     let look = RichLook { font_size: DESCRIPTION_FONT, ..Default::default() };
     let params = LayoutParams { width: PANEL_WIDTH, scale: 1.0, look };
@@ -155,11 +156,11 @@ fn contents(
     }
     ui.add_space(SECTION_GAP);
     ui.horizontal(|ui| {
-        if !target.columns.is_empty() && ui.button("Move to the board").clicked() {
+        if !target.columns.is_empty() && ui.button(tr("Move to the board")).clicked() {
             commands.push(detach_beside(target.board, target.item, target.ticket_id));
             is_closed = true;
         }
-        if ui.button(RichText::new("Delete ticket").color(theme::danger())).clicked() {
+        if ui.button(RichText::new(tr("Delete ticket")).color(theme::danger())).clicked() {
             commands.push(delete(target));
             is_closed = true;
         }
@@ -256,7 +257,7 @@ fn sharing_row(ui: &mut egui::Ui, target: &DetailTarget<'_>, commands: &mut Vec<
         return;
     }
     row_label(ui, "Shared with a to-do task");
-    if ui.button("Stop sharing").tooltip("The to-do task stays in its list").clicked() {
+    if ui.button(tr("Stop sharing")).tooltip("The to-do task stays in its list").clicked() {
         commands.push(Command::Task(TaskCommand::Unlink(TaskUnlink { task: target.task() })));
     }
 }
@@ -286,7 +287,8 @@ fn labels_row(ui: &mut egui::Ui, target: &DetailTarget<'_>, commands: &mut Vec<C
     if labels.is_empty() {
         // Labels are made in the label manager (the tag button at the canvas's bottom-left) or with `label_create`.
         ui.label(
-            RichText::new("No labels yet: add them with the tag button, bottom-left").color(theme::text_secondary()),
+            RichText::new(tr("No labels yet: add them with the tag button, bottom-left"))
+                .color(theme::text_secondary()),
         );
         return;
     }
@@ -313,7 +315,7 @@ fn color_row(ui: &mut egui::Ui, target: &DetailTarget<'_>, commands: &mut Vec<Co
     if color_picker::pick(ui, &mut color, target.project) {
         picked = Some(Some(color));
     }
-    if target.ticket.color.is_some() && ui.button("No colour").clicked() {
+    if target.ticket.color.is_some() && ui.button(tr("No colour")).clicked() {
         picked = Some(None);
     }
     if let Some(color) = picked {

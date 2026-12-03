@@ -8,6 +8,7 @@ use crate::shortcuts::chord;
 use crate::theme;
 use crate::widgets::{self, ButtonKind, ButtonSize};
 use eframe::egui::{self, Align, Align2, Id, KeyboardShortcut, Layout, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use crate::i18n::tr;
 
 /// The row (pen `Main`): 36 tall, 8 px in from both sides, 12 px between its parts, radius 6 when filled.
 const ROW_HEIGHT: f32 = 36.0;
@@ -127,7 +128,7 @@ pub fn show(ui: &mut Ui, view: &RowView<'_>) -> Option<RowAction> {
     if let RowState::Conflict { chord, other_name, can_take } = view.state {
         let line = Rect::from_min_max(pos2(rect.left(), main.bottom()), rect.max);
         let message = conflict_message(&chord, other_name, can_take);
-        if let Some(answer) = conflict_line(ui, line, &message, view.entry.name, can_take) {
+        if let Some(answer) = conflict_line(ui, line, &message, tr(view.entry.name), can_take) {
             action = Some(answer);
         }
     }
@@ -166,7 +167,7 @@ fn reset_button(ui: &mut Ui, rect: Rect, id: &str) -> bool {
     let icon_rect = Rect::from_center_size(rect.center(), egui::Vec2::splat(theme::ICON_SIZE));
     icons::paint(painter, icon_rect, Icon::ArrowCounterClockwise, theme::icon_secondary());
     // ponytail: the pen's reset has no tooltip; an icon alone needs a name.
-    response.on_hover_text("Back to the default keys").clicked()
+    response.on_hover_text(tr("Back to the default keys")).clicked()
 }
 
 /// The action's name, 8 px in, clipped before the keys; grey while the shortcut is off.
@@ -176,7 +177,7 @@ fn paint_label(ui: &Ui, main: Rect, right: f32, view: &RowView<'_>) {
     let left = main.left() + ROW_PADDING_X;
     let clip = Rect::from_min_max(pos2(left, main.top()), pos2(right.max(left), main.bottom()));
     let position = pos2(left, main.center().y);
-    ui.painter().with_clip_rect(clip).text(position, Align2::LEFT_CENTER, view.entry.name, font, color);
+    ui.painter().with_clip_rect(clip).text(position, Align2::LEFT_CENTER, tr(view.entry.name), font, color);
 }
 
 /// Draws `chords` as key caps ending at `right`, centred on `center_y`; "No keys" when there are none. Returns the

@@ -3,6 +3,7 @@ use crate::{app::FrankApp, theme, widgets};
 use eframe::egui::{self, Key};
 use fc_core::design_tree::{DesignApply, DesignCommand, DesignOp, NodeRef, ReplaceTextOp, replaceable_text};
 use fc_core::{Command, Id};
+use crate::i18n::tr;
 
 #[derive(Default)]
 pub(super) struct State {
@@ -34,10 +35,10 @@ pub(super) fn controls(ui: &mut egui::Ui, find: &mut Find, is_closed: &mut bool)
         let can_replace = find.found_for.as_ref().is_some_and(|(query, _, _)| *query == find.query)
             && !find.matches().is_empty()
             && find.query != find.replace.replacement;
-        if ui.add_enabled(can_replace, egui::Button::new("Replace")).clicked() {
+        if ui.add_enabled(can_replace, egui::Button::new(tr("Replace"))).clicked() {
             action = Some(Action::Current);
         }
-        if ui.add_enabled(can_replace, egui::Button::new("Replace all")).clicked() {
+        if ui.add_enabled(can_replace, egui::Button::new(tr("Replace all"))).clicked() {
             action = Some(Action::All);
         }
     });

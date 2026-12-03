@@ -25,6 +25,7 @@ use fc_core::kinds::file::{FileType, FileUpdate};
 use fc_core::kinds::{AudioCommand, FileCommand};
 use fc_core::{AssetId, Command, Id, ItemKind, MediaKind};
 use std::ops::ControlFlow;
+use crate::i18n::tr;
 
 /// Space between the card's bottom edge and the bar (screen points).
 const BAR_GAP: f32 = 4.0;
@@ -73,7 +74,7 @@ pub fn menu_section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
     let Some(target) = target(app) else { return ControlFlow::Continue(()) };
     match target {
         Target::Video { item, asset } => {
-            if ui.button("Grab frame").clicked() {
+            if ui.button(tr("Grab frame")).clicked() {
                 ui.close();
                 grab_frame(app, item, &asset);
             }
@@ -94,11 +95,11 @@ pub fn menu_section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
                 ui.close();
                 cards::card_act(app, item);
             }
-            if ui.button("Choose sound…").clicked() {
+            if ui.button(tr("Choose sound…")).clicked() {
                 ui.close();
                 import::choose_file_for(app, item);
             }
-            if ui.button("Choose cover…").clicked() {
+            if ui.button(tr("Choose cover…")).clicked() {
                 ui.close();
                 import::choose_cover_for(app, item);
             }
@@ -112,7 +113,7 @@ pub fn menu_section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
                 import::choose_file_for(app, item);
             }
             if let Some(asset) = &asset
-                && ui.button("Open").clicked()
+                && ui.button(tr("Open")).clicked()
             {
                 ui.close();
                 import::open_in_system(app, asset);
@@ -208,7 +209,7 @@ fn audio_bar(app: &mut FrankApp, ui: &mut egui::Ui, item: Id) {
     let Some(ItemKind::Audio(audio)) = app.doc.item(item).map(|found| &found.kind) else { return };
     let region = audio.loop_region;
     let Some(source) = cards::audio_source(&app.media.assets_dir, audio) else {
-        if ui.button("Choose sound…").clicked() {
+        if ui.button(tr("Choose sound…")).clicked() {
             import::choose_file_for(app, item);
         }
         return;
@@ -246,7 +247,7 @@ fn audio_bar(app: &mut FrankApp, ui: &mut egui::Ui, item: Id) {
         set_loop(app, item, new_region, &source);
     }
     if let Some(current) = region
-        && ui.button("End loop here").tooltip("The loop ends at the playhead").clicked()
+        && ui.button(tr("End loop here")).tooltip("The loop ends at the playhead").clicked()
         && position_ms > current.start_ms
     {
         set_loop(app, item, Some(LoopRegion { start_ms: current.start_ms, end_ms: position_ms }), &source);
@@ -299,7 +300,7 @@ fn audio_asset(app: &FrankApp, item: Id) -> Option<AssetId> {
 
 fn file_bar(app: &mut FrankApp, ui: &mut egui::Ui, item: Id, asset: Option<&AssetId>, is_pdf: bool, page: u32) {
     let Some(asset) = asset else {
-        if ui.button("Choose file…").clicked() {
+        if ui.button(tr("Choose file…")).clicked() {
             import::choose_file_for(app, item);
         }
         return;
@@ -360,7 +361,7 @@ fn document_entries(app: &mut FrankApp, ui: &mut egui::Ui, item: Id) {
         ui.close();
         import::documents::import_text(app, item);
     }
-    if format == DocumentFormat::Pdf && ui.button("Add pages as images").clicked() {
+    if format == DocumentFormat::Pdf && ui.button(tr("Add pages as images")).clicked() {
         ui.close();
         import::documents::add_pdf_pages(app, item);
     }
@@ -371,7 +372,7 @@ fn document_entries(app: &mut FrankApp, ui: &mut egui::Ui, item: Id) {
 
 fn save_copy_entry(app: &mut FrankApp, ui: &mut egui::Ui, item: Id, asset: Option<&AssetId>) {
     let Some(asset) = asset else { return };
-    if ui.button("Save a copy…").clicked() {
+    if ui.button(tr("Save a copy…")).clicked() {
         ui.close();
         save_copy(app, item, asset);
     }

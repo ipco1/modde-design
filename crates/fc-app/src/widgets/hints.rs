@@ -4,6 +4,7 @@
 //! egui's own `on_hover_text` draws a light popup; [`TooltipExt::tooltip`] draws the kit's dark one. It shows for a
 //! disabled widget too, so a "Soon" control can say why it is off.
 
+use crate::i18n::tr;
 use crate::theme;
 use eframe::egui::{self, Align2, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
@@ -94,6 +95,7 @@ fn show_tooltip(response: &Response, text: &str, shortcut: &str, hint: &str) {
     if text.is_empty() {
         return;
     }
+    let (text, hint) = (tr(text), tr(hint));
     describe_for_accessibility(response, text);
     kit_tooltip(response).show(|ui| {
         let palette = theme::palette();

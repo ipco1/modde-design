@@ -12,6 +12,7 @@ use super::{collapsible_section, color_field, hex, hint, inset, organise, popove
 use crate::app::FrankApp;
 use crate::canvas::{self, cards, menu};
 use crate::clipboard;
+use crate::i18n::tr;
 use crate::icons::Icon;
 use crate::theme;
 use crate::widgets::{self, IconButtonSize, TooltipExt};
@@ -331,7 +332,7 @@ fn choice_rows(app: &FrankApp, ui: &mut egui::Ui, item: &Item, board: BoardId, c
     }
     for (link, mut label, target) in choices {
         ui.horizontal(|ui| {
-            let field = egui::TextEdit::singleline(&mut label).hint_text("Choice text");
+            let field = egui::TextEdit::singleline(&mut label).hint_text(tr("Choice text"));
             let field = field.desired_width(CHOICE_FIELD_WIDTH);
             if ui.add(field).changed() {
                 commands.push(Command::LinkUpdate(command::LinkUpdate { board, link, label }));
@@ -355,7 +356,7 @@ fn detail_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mut Ve
     });
     widgets::property_row(ui, "Caption", |ui| {
         let mut caption = item.caption.clone();
-        let field = egui::TextEdit::singleline(&mut caption).hint_text("Under the card");
+        let field = egui::TextEdit::singleline(&mut caption).hint_text(tr("Under the card"));
         if ui.add(field.desired_width(f32::INFINITY)).changed() {
             let update = command::ItemUpdate { caption: Some(caption), ..cards::update(board, item.id) };
             commands.push(Command::ItemUpdate(update));
@@ -366,7 +367,7 @@ fn detail_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mut Ve
     }
     ui.horizontal(|ui| {
         hint(ui, "Synced copy: edits show in every copy");
-        if ui.small_button("Break sync").clicked() {
+        if ui.small_button(tr("Break sync")).clicked() {
             let unsync = ItemsUnsync { board, items: vec![item.id] };
             commands.push(Command::Items(ItemsCommand::Unsync(unsync)));
         }

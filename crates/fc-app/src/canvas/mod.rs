@@ -74,7 +74,7 @@ pub use links::inspector as link_inspector;
 pub use pointer::pointer_world;
 pub use rich_card::{center_on_item, link_exists, start_typing_on_selection, strike_broken_links};
 pub use selection_keys::BINDINGS as SELECTION_BINDINGS;
-pub use view::apply_view_set;
+pub use view::{apply_view_set, set_minimap_shown};
 pub use paint::{cover_uv, overdue_fill, overdue_text};
 pub use editor::{ProjectChoices, stop_editing};
 pub use format_bar::{BAR_GAP as FORMAT_BAR_GAP, BarFrame, layer as format_bar_layer, show as show_format_bar};

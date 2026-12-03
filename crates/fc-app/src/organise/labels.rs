@@ -25,6 +25,7 @@ use fc_core::model::Id;
 use fc_core::project_info::Label;
 use fc_core::workspace::BoardId;
 use std::collections::{HashMap, HashSet};
+use crate::i18n::tr;
 
 /// Width of the label picker submenu (points).
 const PICKER_WIDTH: f32 = 220.0;
@@ -402,7 +403,7 @@ fn new_label_row(app: &mut FrankApp, ui: &mut egui::Ui, commands: &mut Vec<Comma
 
 fn packs_row(app: &FrankApp, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
     ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new("Add a pack:").font(theme::regular(theme::UI_SM)).color(theme::text_secondary()));
+        ui.label(RichText::new(tr("Add a pack:")).font(theme::regular(theme::UI_SM)).color(theme::text_secondary()));
         for pack in LabelPack::ALL {
             let names: Vec<&str> = pack.labels().iter().map(|(name, _)| *name).collect();
             let button = widgets::button(ui, ButtonKind::Secondary, ButtonSize::Small, None, pack.title());
@@ -421,7 +422,7 @@ fn hashtag_row(app: &FrankApp, ui: &mut egui::Ui, commands: &mut Vec<Command>) {
     }
     ui.add_space(SECTION_GAP);
     ui.horizontal_wrapped(|ui| {
-        let title = RichText::new("Tags without a label:").font(theme::regular(theme::UI_SM));
+        let title = RichText::new(tr("Tags without a label:")).font(theme::regular(theme::UI_SM));
         ui.label(title.color(theme::text_secondary()));
         for tag in tags {
             let button = widgets::button(ui, ButtonKind::Ghost, ButtonSize::Small, None, &format!("#{tag}"));
@@ -458,7 +459,7 @@ fn filter_list(app: &mut FrankApp, ui: &mut egui::Ui, go_to: &mut Option<(BoardI
     });
     let groups = &app.organise_ui.cache.groups;
     if groups.is_empty() {
-        let hint = RichText::new("No items have this label").font(theme::regular(theme::UI_SM));
+        let hint = RichText::new(tr("No items have this label")).font(theme::regular(theme::UI_SM));
         ui.label(hint.color(theme::text_secondary()));
     }
     for group in groups {

@@ -22,7 +22,8 @@
 use crate::theme::{self, ThemeMode};
 use eframe::egui;
 pub use fc_core::remote::{
-    DateFormat, KeyboardLayout, Language, ReduceMotion, ShortcutSet, SlideTransition, StartPlace, WeekStart,
+    DateFormat, KeyboardLayout, Language, NumberFormat, ReduceMotion, ShortcutSet, SlideTransition, StartPlace,
+    WeekStart,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -201,7 +202,7 @@ pub struct Prefs {
     /// Notices also go to the computer's notifications.
     #[serde(default = "is_on")]
     pub shows_desktop_notifications: bool,
-    /// The interface language (English only for now).
+    /// The interface language (`i18n`).
     #[serde(default)]
     pub language: Language,
     /// How dates read (`clock::date_label`).
@@ -210,6 +211,13 @@ pub struct Prefs {
     /// The first day of the calendar's weeks.
     #[serde(default)]
     pub week_start: WeekStart,
+    /// How numbers read in tables and counts (`i18n::numbers`).
+    #[serde(default)]
+    pub number_format: NumberFormat,
+    /// The currency of table columns that name none, as an ISO 4217 code (`EUR`). `None`: the one of the number
+    /// format's region.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub currency: Option<String>,
 
     // -- Draft: duplicating, drawing and presenting --
     /// Helpers: duplicating items offers to make them synced copies (DR4.6).
@@ -290,6 +298,8 @@ impl Default for Prefs {
             language: Language::default(),
             date_format: DateFormat::default(),
             week_start: WeekStart::default(),
+            number_format: NumberFormat::default(),
+            currency: None,
 
             // -- Draft: duplicating, drawing and presenting --
             offers_synced_copy_on_duplicate: true,
@@ -307,6 +317,13 @@ fn is_on() -> bool {
 fn default_interface_scale() -> f32 {
     1.0
 }
+
+/// Three capital ASCII letters: how ISO 4217 writes a currency (`EUR`, `COP`).
+pub(crate) fn is_currency_code(code: &str) -> bool {
+    code.len() == CURRENCY_CODE_LETTERS && code.bytes().all(|byte| byte.is_ascii_uppercase())
+}
+
+const CURRENCY_CODE_LETTERS: usize = 3;
 
 /// A projects folder Settings may switch to: an absolute path to a folder that exists.
 fn check_projects_folder(folder: &Path) -> Result<(), String> {
@@ -342,10 +359,19 @@ pub fn update(change: impl FnOnce(&mut Prefs)) {
         change(&mut prefs);
         prefs.theme = theme::mode();
         FOLLOWS_SYSTEM_THEME.store(prefs.theme_follows_system, Ordering::Relaxed);
+        mirror_region_preferences(&prefs);
         prefs.clone()
     };
     CONTEXT_IS_STALE.store(true, Ordering::Relaxed);
     save_in_background(saved);
+}
+
+/// Hands the interface language, the number format and the default currency to `i18n`, which reads them without
+/// taking the preferences' lock every frame.
+fn mirror_region_preferences(prefs: &Prefs) {
+    crate::i18n::set_saved_language(prefs.language);
+    crate::i18n::numbers::set_saved_format(prefs.number_format);
+    crate::i18n::numbers::set_saved_currency(prefs.currency.as_deref());
 }
 
 /// The helpers of Settings › Canvas › Helpers (DR18): small suggestions the board makes while you work. Cards read
@@ -487,9 +513,14 @@ pub(crate) fn check(set: &fc_core::remote::PrefsSet) -> Result<(), String> {
     }
 
     // -- Agent and MCP, Notifications, Language and region --
-    // Every field is a switch or a closed list (serde refuses unknown names), so nothing is out of range. Who may
-    // set the agent access fields is checked where agents' requests arrive (`remote.rs`), not here: the Settings
-    // rows set them through this same path.
+    // Nearly every field is a switch or a closed list (serde refuses unknown names), so nothing is out of range. Who
+    // may set the agent access fields is checked where agents' requests arrive (`remote.rs`), not here: the
+    // Settings rows set them through this same path.
+    if let Some(Some(code)) = &set.currency
+        && !is_currency_code(code)
+    {
+        return Err(format!("currency must be a three-letter ISO 4217 code such as EUR or COP, not {code:?}"));
+    }
 
     Ok(())
 }
@@ -554,6 +585,10 @@ pub(crate) fn patch(prefs: &mut Prefs, set: &fc_core::remote::PrefsSet) {
     fc_core::patch::set(&mut prefs.language, &set.language);
     fc_core::patch::set(&mut prefs.date_format, &set.date_format);
     fc_core::patch::set(&mut prefs.week_start, &set.week_start);
+    fc_core::patch::set(&mut prefs.number_format, &set.number_format);
+    if let Some(currency) = &set.currency {
+        prefs.currency = currency.clone();
+    }
 
     // -- Draft: duplicating, drawing and presenting --
     fc_core::patch::set(&mut prefs.offers_synced_copy_on_duplicate, &set.offers_synced_copy_on_duplicate);
@@ -594,6 +629,7 @@ pub fn apply_at_startup(ctx: &egui::Context) {
     let forced = std::env::var(THEME_ENV).ok();
     theme::set_mode(ctx, startup_theme(forced.as_deref(), &saved));
     FOLLOWS_SYSTEM_THEME.store(saved.theme_follows_system && forced.is_none(), Ordering::Relaxed);
+    mirror_region_preferences(&saved);
     if let Ok(mut prefs) = current().lock() {
         *prefs = saved;
     }
@@ -863,3 +899,7 @@ mod tests {
         theme::set_mode(&ctx, ThemeMode::Light);
     }
 }
+
+#[cfg(test)]
+#[path = "prefs_region_tests.rs"]
+mod region_tests;

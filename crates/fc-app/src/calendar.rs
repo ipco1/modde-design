@@ -13,6 +13,7 @@ use eframe::egui::{
     self, CornerRadius, CursorIcon, DragAndDrop, Id, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
 };
 use crate::clock::DateParts;
+use crate::i18n::names;
 use fc_core::kinds::todo::dates;
 use fc_core::remote::{DateFormat, WeekStart};
 use fc_core::tasks::{DateGroup, ListedTask, TaskList, TaskRef, TaskUpdate, weekday};
@@ -21,11 +22,6 @@ use std::collections::HashMap;
 /// A month grid always has six weeks, so its height doesn't jump between months.
 const WEEKS_SHOWN: i64 = 6;
 const DAYS_PER_WEEK: i64 = 7;
-const WEEKDAY_NAMES: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const MONTH_NAMES: [&str; 12] = [
-    "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November",
-    "December",
-];
 const HEADER_HEIGHT: f32 = 32.0;
 /// The month or week name in the header.
 const HEADER_TITLE_SIZE: f32 = theme::UI_LG;
@@ -159,14 +155,15 @@ fn header(ui: &mut Ui, title: &str, view: TasksView, day: &str, actions: &mut Ve
                 TasksView::Month => shift_month(day, if forward { 1 } else { -1 }),
                 TasksView::Week | TasksView::List => dates::add_days(day, if forward { 7 } else { -7 }),
             };
-            let unit = if view == TasksView::Month { "month" } else { "week" };
-            let next_tip = format!("Next {unit}");
-            let next = widgets::icon_button(ui, Icon::CaretRight, IconButtonSize::Small, false, &next_tip);
+            let (next_tip, previous_tip) = match view {
+                TasksView::Month => ("Next month", "Previous month"),
+                TasksView::Week | TasksView::List => ("Next week", "Previous week"),
+            };
+            let next = widgets::icon_button(ui, Icon::CaretRight, IconButtonSize::Small, false, next_tip);
             if next.clicked() {
                 actions.push(Action::ShowDay(step(true)));
             }
-            let previous_tip = format!("Previous {unit}");
-            let previous = widgets::icon_button(ui, Icon::CaretLeft, IconButtonSize::Small, false, &previous_tip);
+            let previous = widgets::icon_button(ui, Icon::CaretLeft, IconButtonSize::Small, false, previous_tip);
             if previous.clicked() {
                 actions.push(Action::ShowDay(step(false)));
             }
@@ -360,9 +357,8 @@ fn week_start_of(day: &str, week_start: WeekStart) -> Option<String> {
 
 /// The weekday names in the order of a week starting on `week_start`.
 fn weekday_names(week_start: WeekStart) -> [&'static str; 7] {
-    let mut names = WEEKDAY_NAMES;
-    names.rotate_left(usize::from(week_start.days_from_monday()));
-    names
+    let first = usize::from(week_start.days_from_monday());
+    std::array::from_fn(|index| names::weekday_short((first + index) % names::DAYS_PER_WEEK))
 }
 
 /// The first of the month `delta` months after the month of `day`.
@@ -377,9 +373,9 @@ fn shift_month(day: &str, delta: i64) -> Option<String> {
 
 /// "November 2026".
 fn month_title(first: &str) -> String {
-    let month: usize = first[5..7].parse().unwrap_or(1);
-    let name = MONTH_NAMES.get(month.saturating_sub(1)).copied().unwrap_or_default();
-    format!("{name} {}", &first[..4])
+    let month: u8 = first[5..7].parse().unwrap_or(1);
+    let year: i32 = first[..4].parse().unwrap_or_default();
+    names::month_and_year(month, year)
 }
 
 /// The week from `start` to `end` in `format`: "23 – 29 Nov 2026", "Nov 23 – 29, 2026" (across months "30 Nov –

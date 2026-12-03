@@ -30,6 +30,7 @@ use fc_core::video::{self, WebFrame};
 use fc_core::{BoardId, Id, Item, ItemKind, V2, place, project, v2};
 use std::collections::HashSet;
 use std::ops::ControlFlow;
+use crate::i18n::{tr, trf};
 
 /// Width of the "Add link" prompt's content (points).
 const PROMPT_WIDTH: f32 = 420.0;
@@ -136,7 +137,7 @@ pub fn add_url(app: &mut FrankApp, url: &str, at: V2) -> Option<Id> {
     if is_image_url(url) {
         let board = app.current;
         submit(app, Job::Media { board, url: url.to_owned(), at });
-        app.status = format!("Downloading {url}…");
+        app.status = trf("Downloading {}…", &[&url]);
         return None;
     }
     let item = create_card(app, app.current, url, at)?;
@@ -233,7 +234,7 @@ fn grab_frame_menu(app: &mut FrankApp, ui: &mut egui::Ui, item: Id, embed: &WebE
     ui.close();
     let board = app.current;
     submit(app, Job::WebFrame { board, item, embed: embed.clone(), still });
-    app.status = format!("Grabbing the {} of the video…", still.label().to_lowercase());
+    app.status = trf("Grabbing the {} of the video…", &[&tr(still.label()).to_lowercase()]);
 }
 
 /// Places a downloaded web video still next to its card, linked from it and credited to the video's page. Nothing
@@ -243,7 +244,7 @@ fn place_web_frame(app: &mut FrankApp, board: BoardId, video: Id, asset: Importe
     let create = match video::web_frame_create(doc, board, video, asset.id, asset.size, still) {
         Ok(create) => create,
         Err(error) => {
-            app.status = format!("Couldn't place the frame: {error}");
+            app.status = trf("Couldn't place the frame: {}", &[&error]);
             return;
         }
     };
@@ -255,7 +256,7 @@ fn place_web_frame(app: &mut FrankApp, board: BoardId, video: Id, asset: Importe
     if let Some(origin) = origin {
         let _ = app.dispatch(Command::ItemUpdate(origin));
     }
-    app.status = format!("Grabbed the {} of the video", still.label().to_lowercase());
+    app.status = trf("Grabbed the {} of the video", &[&tr(still.label()).to_lowercase()]);
     if board == app.current {
         app.sel.set(image);
     }
@@ -313,7 +314,7 @@ fn place_finished(app: &mut FrankApp, ctx: &egui::Context) {
             DoneResult::MediaFailed { board, at, url, reason } => {
                 // The download failed: keep the URL as a link card, like a page whose preview failed. The link card
                 // fetches its own preview, so the toast needs no Retry.
-                app.status = format!("Couldn't download {url}: {reason}");
+                app.status = trf("Couldn't download {}: {}", &[&url, &reason]);
                 toast::push(ctx, Toast::error("Couldn't download the image; added it as a link"));
                 if let Some(item) = create_card(app, board, &url, at)
                     && board == app.current

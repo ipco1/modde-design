@@ -3,6 +3,7 @@
 //! divider under it), `Settings/StatusPill` and `Settings/Confirm`. Every section builds its page from these, so
 //! equal rows look equal.
 
+use crate::i18n::tr;
 use crate::icons::{self, Icon};
 use crate::theme;
 use crate::widgets::{ButtonKind, ButtonSize};
@@ -35,6 +36,7 @@ const SWITCH_HEIGHT: f32 = 16.0;
 /// A group title in the list ("App", "Connections"): `Settings/SectionHeader/group`, 30 tall with 12 px above and
 /// 4 px below its 11 px label.
 pub fn group_header(ui: &mut Ui, title: &str) {
+    let title = tr(title);
     let (rect, _) = ui.allocate_exact_size(vec2(NAV_INSET + NAV_ITEM_WIDTH, GROUP_HEADER_HEIGHT), Sense::hover());
     let text_pos = egui::pos2(rect.left() + NAV_INSET + NAV_PADDING, rect.bottom() - GROUP_HEADER_PADDING_BOTTOM);
     let font = theme::medium(theme::UI_XS);
@@ -60,13 +62,14 @@ pub fn nav_item(ui: &mut Ui, icon: Icon, label: &str, is_selected: bool) -> Resp
         icons::paint(painter, icon_rect, icon, theme::palette().icon_default);
         let font = if is_selected { theme::semibold(theme::UI_SM) } else { theme::medium(theme::UI_SM) };
         let text_pos = egui::pos2(icon_rect.right() + 8.0, rect.center().y);
-        painter.text(text_pos, egui::Align2::LEFT_CENTER, label, font, theme::text_primary());
+        painter.text(text_pos, egui::Align2::LEFT_CENTER, tr(label), font, theme::text_primary());
     }
     response
 }
 
 /// `Settings/SectionHeader/title`: a block of rows inside a page ("Editing").
 pub fn section_title(ui: &mut Ui, title: &str) {
+    let title = tr(title);
     ui.add_space(20.0);
     ui.label(RichText::new(title).font(theme::semibold(13.0)).color(theme::text_primary()));
     ui.add_space(4.0);
@@ -78,6 +81,7 @@ pub fn section_title(ui: &mut Ui, title: &str) {
 /// The row is as tall as the taller of its text and its control. The control's height is only known once it is
 /// drawn, so the row keeps the last one it measured and asks egui to draw the frame again when it changes.
 pub fn row<R>(ui: &mut Ui, label: &str, description: &str, control: impl FnOnce(&mut Ui) -> R) -> R {
+    let (label, description) = (tr(label), tr(description));
     let width = ui.available_width();
     let text_width = (width - CONTROL_WIDTH - ROW_GAP).max(0.0);
     let title = ui.painter().layout(label.to_owned(), theme::medium(theme::UI_SM), theme::text_primary(), text_width);
@@ -150,7 +154,7 @@ pub fn status_pill(ui: &mut Ui, status: PillStatus, label: &str) -> Response {
     const PADDING_X: f32 = 8.0;
     const GAP: f32 = 6.0;
     let font = theme::medium(11.0);
-    let galley = ui.painter().layout_no_wrap(label.to_owned(), font, theme::text_primary());
+    let galley = ui.painter().layout_no_wrap(tr(label).to_owned(), font, theme::text_primary());
     let width = PADDING_X + DOT + GAP + galley.size().x + PADDING_X;
     let (rect, response) = ui.allocate_exact_size(vec2(width, HEIGHT), Sense::hover());
     if ui.is_rect_visible(rect) {
@@ -202,8 +206,10 @@ pub fn confirm(ctx: &egui::Context, id_salt: &str, question: &Confirm<'_>) -> Op
         .show(ctx, |ui| {
             ui.set_width(WIDTH - f32::from(PADDING.left) - f32::from(PADDING.right));
             ui.spacing_mut().item_spacing.y = GAP;
-            ui.label(RichText::new(question.title).font(theme::semibold(theme::UI_MD)).color(theme::text_primary()));
-            ui.label(RichText::new(question.body).font(theme::regular(theme::UI_SM)).color(theme::text_secondary()));
+            let title = RichText::new(tr(question.title)).font(theme::semibold(theme::UI_MD));
+            ui.label(title.color(theme::text_primary()));
+            let body = RichText::new(tr(question.body)).font(theme::regular(theme::UI_SM));
+            ui.label(body.color(theme::text_secondary()));
             ui.add_space(ACTIONS_PADDING_TOP);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let kind = if question.is_danger { ButtonKind::Danger } else { ButtonKind::Primary };

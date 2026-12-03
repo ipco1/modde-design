@@ -8,6 +8,7 @@ use fc_core::{BoardId, Document, Id, V2, assets, project};
 use fc_render::raster::projection::{Composited, MAX_CONTEXT_PIXELS, MAX_CONTEXTS, Scene};
 use std::collections::HashMap;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
+use crate::i18n::trf;
 
 #[derive(Clone, Copy, PartialEq)]
 struct DocumentKey {
@@ -164,7 +165,7 @@ pub(super) fn refresh(app: &mut FrankApp, ctx: &Context) {
         Ok(_) => preview.pending = Some(Pending { key, results }),
         Err(error) => {
             preview.rendered = Some(key);
-            app.status = format!("Could not start 3D preview: {error}");
+            app.status = trf("Could not start 3D preview: {}", &[&error]);
         }
     }
 }

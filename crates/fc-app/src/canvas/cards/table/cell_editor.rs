@@ -18,6 +18,7 @@ use fc_core::Command;
 use fc_core::kinds::table::cell::{self, TAG_SEPARATOR};
 use fc_core::kinds::table::{TableColumnUpdate, TableUpdate};
 use fc_core::kinds::{ColumnKind, TableCommand};
+use crate::i18n::tr;
 
 /// Outline of an open field (screen points).
 const FIELD_OUTLINE: f32 = 2.0;
@@ -266,7 +267,8 @@ pub fn choices(ctx: &egui::Context, frame: &Frame<'_>, state: &OpenState, comman
                 }
                 if choices.is_empty() {
                     ui.label(
-                        egui::RichText::new("No choices yet: add them in the inspector").color(theme::text_secondary()),
+                        egui::RichText::new(tr("No choices yet: add them in the inspector"))
+                            .color(theme::text_secondary()),
                     );
                 }
             });

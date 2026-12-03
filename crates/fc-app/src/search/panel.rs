@@ -18,6 +18,7 @@ use fc_core::search::link::from_link;
 use fc_core::search::{LastSeen, PersonFilter, SearchArgs, SearchResults, SearchSort};
 use fc_core::workspace::Workspace;
 use fc_core::BoardId;
+use crate::i18n::tr;
 
 /// Distance from the window's top on the board screen (pen D-12: 96 with the 44 px top bar above).
 const PANEL_TOP: f32 = 52.0;
@@ -353,7 +354,7 @@ fn field_row(ui: &mut egui::Ui, panel: &mut Panel) -> Option<Action> {
     icons::paint(ui.painter(), icon_rect, Icon::MagnifyingGlass, theme::icon_secondary());
     let field_left = icon_rect.right() + ROW_GAP;
     let field_rect = Rect::from_min_max(egui::pos2(field_left, row.top()), egui::pos2(field_right, row.bottom()));
-    let hint = RichText::new("Search every board, card and document, or paste a search link")
+    let hint = RichText::new(tr("Search every board, card and document, or paste a search link"))
         .color(theme::text_secondary());
     let field = egui::TextEdit::singleline(&mut panel.args.query)
         .hint_text(hint)

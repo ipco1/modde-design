@@ -368,7 +368,7 @@ impl Typesetter<'_> {
                 self.blocks(children, toggle_x + LIST_GUTTER);
             }
             BlockKind::Table(table) => self.table(table, x, width),
-            BlockKind::Video { caption, .. } => self.video(caption, x, width),
+            BlockKind::Video { caption, source } => self.video(caption, source.is_picture_file(), x, width),
         }
     }
 
@@ -610,28 +610,32 @@ impl Typesetter<'_> {
         self.page().ops.push_str(&ops);
     }
 
-    /// A video can't play on paper: a box with a play mark, and the caption under it.
-    fn video(&mut self, caption: &str, x: f32, width: f32) {
+    /// A video can't play on paper: a box with a play mark, and the caption under it. A picture block gets the box
+    /// without the mark (ponytail: the picture itself isn't embedded yet).
+    fn video(&mut self, caption: &str, is_picture: bool, x: f32, width: f32) {
         let box_height = (width * 9.0 / 16.0).min(VIDEO_MAX_HEIGHT);
         let caption_height = SMALL_SIZE * LINE_HEIGHT;
         self.ensure_room(box_height + caption_height + BOX_PADDING);
         self.y += BOX_PADDING * 0.5;
         self.fill_rect(x, self.y, width, box_height, BOX_FILL);
-        let center = (x + width * 0.5, Self::pdf_y(self.y + box_height * 0.5));
-        let half = box_height.min(width) * 0.12;
-        let triangle = format!(
-            "{}{:.2} {:.2} m {:.2} {:.2} l {:.2} {:.2} l f\n",
-            color_ops(MUTED_INK, "rg"),
-            center.0 - half * 0.6,
-            center.1 + half,
-            center.0 + half,
-            center.1,
-            center.0 - half * 0.6,
-            center.1 - half
-        );
-        self.page().ops.push_str(&triangle);
+        if !is_picture {
+            let center = (x + width * 0.5, Self::pdf_y(self.y + box_height * 0.5));
+            let half = box_height.min(width) * 0.12;
+            let triangle = format!(
+                "{}{:.2} {:.2} m {:.2} {:.2} l {:.2} {:.2} l f\n",
+                color_ops(MUTED_INK, "rg"),
+                center.0 - half * 0.6,
+                center.1 + half,
+                center.0 + half,
+                center.1,
+                center.0 - half * 0.6,
+                center.1 - half
+            );
+            self.page().ops.push_str(&triangle);
+        }
         self.y += box_height;
-        let label = if caption.trim().is_empty() { "Video".to_owned() } else { format!("Video · {}", caption.trim()) };
+        let name = if is_picture { "Image" } else { "Video" };
+        let label = if caption.trim().is_empty() { name.to_owned() } else { format!("{name} · {}", caption.trim()) };
         let fragments = vec![Fragment { text: label, style: Style::plain(Face::Regular, SMALL_SIZE, MUTED_INK) }];
         self.paragraph(&fragments, x, width, Align::Left, None);
         self.y += BOX_PADDING * 0.5;

@@ -23,6 +23,7 @@ use std::io::Read;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
+use crate::i18n::{tr, trf};
 
 /// Width of the name fields (screen points).
 const NAME_FIELD_WIDTH: f32 = 120.0;
@@ -36,7 +37,7 @@ pub fn show(ui: &mut egui::Ui, table: &Table, item: Id, board: BoardId, edits: &
     let project = ProjectInfo::default();
     let mut push = |cmd: TableCommand| edits.push(Command::Table(cmd));
     let mut title = table.title.clone();
-    let title_edit = egui::TextEdit::singleline(&mut title).hint_text("Table name").desired_width(f32::INFINITY);
+    let title_edit = egui::TextEdit::singleline(&mut title).hint_text(tr("Table name")).desired_width(f32::INFINITY);
     if ui.add(title_edit).changed() {
         push(TableCommand::Update(TableUpdate { board, item, title: Some(title), region: None }));
     }
@@ -44,27 +45,27 @@ pub fn show(ui: &mut egui::Ui, table: &Table, item: Id, board: BoardId, edits: &
         push(TableCommand::Update(TableUpdate { board, item, title: None, region: Some(region) }));
     });
     ui.label(egui::RichText::new(format!("{} rows", table.rows.len())).color(theme::text_secondary()));
-    if ui.button("Add row").clicked() {
+    if ui.button(tr("Add row")).clicked() {
         push(TableCommand::RowAdd(TableRowAdd { board, item, index: None, cells: Default::default() }));
     }
     ui.separator();
-    ui.label(egui::RichText::new("Columns").color(theme::text_secondary()));
+    ui.label(egui::RichText::new(tr("Columns")).color(theme::text_secondary()));
     for (index, column) in table.columns.iter().enumerate() {
         column_row(ui, index, column, &project, &mut |update| push(update_command(board, item, column, update)));
         let column_move = |to: usize| TableColumnMove { board, item, column: column.id, index: to };
         ui.horizontal(|ui| {
-            if index > 0 && ui.small_button("Left").clicked() {
+            if index > 0 && ui.small_button(tr("Left")).clicked() {
                 push(TableCommand::ColumnMove(column_move(index - 1)));
             }
-            if index + 1 < table.columns.len() && ui.small_button("Right").clicked() {
+            if index + 1 < table.columns.len() && ui.small_button(tr("Right")).clicked() {
                 push(TableCommand::ColumnMove(column_move(index + 1)));
             }
-            if ui.small_button(egui::RichText::new("Delete").color(theme::danger())).clicked() {
+            if ui.small_button(egui::RichText::new(tr("Delete")).color(theme::danger())).clicked() {
                 push(TableCommand::ColumnDelete(TableColumnDelete { board, item, column: column.id }));
             }
         });
     }
-    if ui.button("Add column").clicked() {
+    if ui.button(tr("Add column")).clicked() {
         let name = format!("Column {}", fc_core::formula::column_letters(table.columns.len()));
         push(TableCommand::ColumnAdd(TableColumnAdd { board, item, name, ..Default::default() }));
     }
@@ -148,7 +149,7 @@ fn column_row(
 /// The currency code; it is stored once it is three letters (or cleared to follow the region).
 fn currency_field(ui: &mut egui::Ui, column: &TableColumn, change: &mut dyn FnMut(ColumnChange)) {
     ui.horizontal(|ui| {
-        ui.label("Currency");
+        ui.label(tr("Currency"));
         let id = egui::Id::unique(("table_currency", column.id));
         let typed = ui.data(|data| data.get_temp::<String>(id));
         let mut code = typed.unwrap_or_else(|| column.currency.clone().unwrap_or_default());
@@ -196,13 +197,13 @@ fn options_editor(
                     option.color = Some(color);
                     is_changed = true;
                 }
-                if ui.button("No colour").clicked() {
+                if ui.button(tr("No colour")).clicked() {
                     option.color = None;
                     is_changed = true;
                     ui.close();
                 }
             });
-            if ui.small_button("Remove").clicked() {
+            if ui.small_button(tr("Remove")).clicked() {
                 removed = Some(index);
             }
         });
@@ -211,7 +212,7 @@ fn options_editor(
         options.remove(index);
         is_changed = true;
     }
-    if ui.small_button("Add choice").clicked() {
+    if ui.small_button(tr("Add choice")).clicked() {
         options.push(ChoiceOption::named(&new_choice_name(&options)));
         is_changed = true;
     }
@@ -233,12 +234,12 @@ fn filters_section(ui: &mut egui::Ui, table: &Table, clear: &mut dyn FnMut(fc_co
         return;
     }
     ui.separator();
-    ui.label(egui::RichText::new("Filters").color(theme::text_secondary()));
+    ui.label(egui::RichText::new(tr("Filters")).color(theme::text_secondary()));
     for filter in &table.filters {
         let name = table.columns.iter().find(|c| c.id == filter.column).map_or("Column", |c| c.name.as_str());
         ui.horizontal(|ui| {
             ui.label(format!("{name}: {}", describe(&filter.rule)));
-            if ui.small_button("Clear").clicked() {
+            if ui.small_button(tr("Clear")).clicked() {
                 clear(filter.column);
             }
         });
@@ -291,18 +292,18 @@ fn csv_section(ui: &mut egui::Ui, table: &Table, item: Id, board: BoardId, push:
     let job: CsvJob = ui.data_mut(|data| data.get_temp_mut_or_default::<CsvJob>(job_id).clone());
     let mut options: ImportOptions = ui.data(|data| data.get_temp(options_id)).unwrap_or_default();
     ui.label(egui::RichText::new("CSV").color(theme::text_secondary()));
-    ui.checkbox(&mut options.has_header, "First line names the columns");
+    ui.checkbox(&mut options.has_header, tr("First line names the columns"));
     ui.horizontal(|ui| {
-        ui.radio_value(&mut options.mode, CsvImportMode::Replace, "Replace the table");
-        ui.radio_value(&mut options.mode, CsvImportMode::Append, "Add rows");
+        ui.radio_value(&mut options.mode, CsvImportMode::Replace, tr("Replace the table"));
+        ui.radio_value(&mut options.mode, CsvImportMode::Append, tr("Add rows"));
     });
     ui.data_mut(|data| data.insert_temp(options_id, options));
     let is_running = *job.1.lock();
     ui.horizontal(|ui| {
-        if ui.add_enabled(!is_running, egui::Button::new("Import CSV…")).clicked() {
+        if ui.add_enabled(!is_running, egui::Button::new(tr("Import CSV…"))).clicked() {
             start_read(&job);
         }
-        if ui.add_enabled(!is_running, egui::Button::new("Export CSV…")).clicked() {
+        if ui.add_enabled(!is_running, egui::Button::new(tr("Export CSV…"))).clicked() {
             start_write(&job, &table.title, csv::export(table));
         }
     });
@@ -317,7 +318,7 @@ fn csv_section(ui: &mut egui::Ui, table: &Table, item: Id, board: BoardId, push:
             None
         }
         Some(CsvResult::Read(Err(error)) | CsvResult::Written(Err(error))) => Some(error),
-        Some(CsvResult::Written(Ok(path))) => Some(format!("Saved {}", path.display())),
+        Some(CsvResult::Written(Ok(path))) => Some(trf("Saved {}", &[&path.display()])),
         None => ui.data(|data| data.get_temp::<String>(message_id)),
     };
     if let Some(message) = message {

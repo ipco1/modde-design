@@ -18,6 +18,7 @@ use eframe::egui::text::{LayoutJob, TextWrapping};
 use fc_core::kinds::guide::{self, GuideCommand, GuideCreate, GuideFlipAll, GuideStepAdd, GuideStepUpdate, StepContent};
 use fc_core::kinds::{GuideStep, StepFront};
 use fc_core::{BoardId, Command, Id, Item, ItemKind, MediaKind, V2, v2};
+use crate::i18n::tr;
 
 pub const ADD: &[AddEntry] = &[AddEntry { label: "New guide", icon: Icon::ListChecks, add: add_guide }];
 
@@ -223,7 +224,7 @@ impl Card for GuideStepCard {
         let mut is_changed = false;
         ui.horizontal(|ui| {
             let mut is_done = step.is_done;
-            is_changed |= ui.checkbox(&mut is_done, "Done").changed();
+            is_changed |= ui.checkbox(&mut is_done, tr("Done")).changed();
             if is_done != step.is_done {
                 update.is_done = Some(is_done);
             }
@@ -252,16 +253,16 @@ impl Card for GuideStepCard {
         }
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
-            if ui.button("Add a step").clicked() {
+            if ui.button(tr("Add a step")).clicked() {
                 edits.push(Command::Guide(GuideCommand::StepAdd(GuideStepAdd { board, item: item.id })));
             }
-            if ui.button("Show every back").clicked() {
+            if ui.button(tr("Show every back")).clicked() {
                 edits.push(flip_all(board, step, true));
             }
-            if ui.button("Show every front").clicked() {
+            if ui.button(tr("Show every front")).clicked() {
                 edits.push(flip_all(board, step, false));
             }
-            if ui.button("Step view").clicked() {
+            if ui.button(tr("Step view")).clicked() {
                 crate::templates::open_step_view(app, item.id);
             }
         });
@@ -301,7 +302,7 @@ fn image_row(ui: &mut egui::Ui, app: &FrankApp, step: &GuideStep, update: &mut G
         .as_deref()
         .and_then(|asset| images.iter().find(|(known, _)| *known == asset).map(|(_, name)| *name))
         .unwrap_or(if chosen.is_some() { "Image" } else { "None" });
-    ui.label(egui::RichText::new("Image").color(theme::text_secondary()));
+    ui.label(egui::RichText::new(tr("Image")).color(theme::text_secondary()));
     egui::ComboBox::from_id_salt(("fc-guide-image", step.guide.0, step.number)).selected_text(shown).show_ui(ui, |ui| {
         ui.selectable_value(&mut chosen, None, "None");
         for (asset, name) in &images {

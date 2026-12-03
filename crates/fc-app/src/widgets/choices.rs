@@ -5,6 +5,7 @@
 //! Command when it edits the model.
 
 use super::{BadgeKind, TooltipExt, badge, focus_ring};
+use crate::i18n::tr;
 use crate::icons::{self, Icon};
 use crate::theme;
 use eframe::egui::{
@@ -63,6 +64,7 @@ pub fn checkbox(ui: &mut Ui, is_checked: &mut bool, label: &str) -> Response {
 /// Checkbox that shows `state` and only reports clicks: the caller decides what a click on `Mixed` does (usually
 /// "check all").
 pub fn checkbox_state(ui: &mut Ui, state: CheckState, label: &str) -> Response {
+    let label = tr(label);
     let (rect, response, box_rect) = allocate_choice(ui, label);
     let is_checked = state == CheckState::Checked;
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), is_checked, label));
@@ -109,6 +111,7 @@ pub const CHECKBOX_SIDE: f32 = CHOICE_SIDE;
 
 /// Radio button with a label (`Radio`). Returns the response; the caller selects on `clicked()`.
 pub fn radio(ui: &mut Ui, is_selected: bool, label: &str) -> Response {
+    let label = tr(label);
     let (rect, response, circle_rect) = allocate_choice(ui, label);
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, ui.is_enabled(), is_selected, label));
     if !ui.is_rect_visible(rect) {
@@ -287,6 +290,8 @@ pub fn segmented_as<T: PartialEq + Copy>(
     current: &mut T,
     segments: &[Segment<'_, T>],
 ) -> Response {
+    let translated = translated_segments(segments);
+    let segments = translated.as_slice();
     let widths: Vec<f32> = segments.iter().map(|segment| segment_width(ui, kind, segment)).collect();
     let gaps = kind.gap() * segments.len().saturating_sub(1) as f32;
     let width = widths.iter().sum::<f32>() + gaps + SEGMENT_INSET * 2.0;
@@ -311,6 +316,16 @@ pub fn segmented_as<T: PartialEq + Copy>(
     control
 }
 
+/// The segments with their words in the interface language. Their tooltips are translated where they show.
+fn translated_segments<'a, T: Copy>(segments: &[Segment<'a, T>]) -> Vec<Segment<'a, T>> {
+    let translate = |content: SegmentContent<'a>| match content {
+        SegmentContent::Text(text) => SegmentContent::Text(tr(text)),
+        SegmentContent::Icon(icon, name) => SegmentContent::Icon(icon, tr(name)),
+        SegmentContent::IconText(icon, text) => SegmentContent::IconText(icon, tr(text)),
+    };
+    segments.iter().map(|segment| Segment { content: translate(segment.content), ..*segment }).collect()
+}
+
 fn segment_width<T>(ui: &Ui, kind: SegmentedKind, segment: &Segment<'_, T>) -> f32 {
     let measure = |text: &str| ui.painter().layout_no_wrap(text.to_owned(), kind.font(), Color32::PLACEHOLDER).size().x;
     let content = match segment.content {
@@ -319,7 +334,7 @@ fn segment_width<T>(ui: &Ui, kind: SegmentedKind, segment: &Segment<'_, T>) -> f
         SegmentContent::IconText(_, text) => theme::ICON_SIZE + SEGMENT_ICON_GAP + measure(text),
     };
     let badge = match segment.unavailable {
-        Some(_) => SEGMENT_ICON_GAP + super::badge_width(ui.painter(), super::SOON),
+        Some(_) => SEGMENT_ICON_GAP + super::badge_width(ui.painter(), tr(super::SOON)),
         None => 0.0,
     };
     content + badge + kind.padding_x() * 2.0
@@ -377,7 +392,7 @@ fn paint_segment<T>(
         let label = painter.text(pos2(left, rect.center().y), Align2::LEFT_CENTER, text, kind.font(), color);
         if segment.unavailable.is_some() {
             let badge_left = pos2(label.right() + SEGMENT_ICON_GAP, rect.center().y);
-            super::paint_badge(painter, badge_left, BadgeKind::Soon, super::SOON);
+            super::paint_badge(painter, badge_left, BadgeKind::Soon, tr(super::SOON));
         }
     }
     let tooltip = match (segment.unavailable, segment.content) {
@@ -433,7 +448,8 @@ fn paint_tab<T>(ui: &mut Ui, tab: &Tab<'_, T>, is_active: bool) -> Response {
     let palette = theme::palette();
     let font = if is_active { theme::semibold(theme::UI_SM) } else { theme::regular(theme::UI_SM) };
     let color = if is_active { palette.text_primary } else { palette.text_secondary };
-    let galley = ui.painter().layout_no_wrap(tab.label.to_owned(), font, color);
+    let label = tr(tab.label);
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), font, color);
     let count_text = tab.count.map(|count| count.to_string());
     let count_width = match &count_text {
         Some(text) => {
@@ -444,7 +460,7 @@ fn paint_tab<T>(ui: &mut Ui, tab: &Tab<'_, T>, is_active: bool) -> Response {
     };
     let width = galley.size().x + count_width + SEGMENT_PADDING_X * 2.0;
     let (rect, response) = ui.allocate_exact_size(vec2(width, SEGMENT_HEIGHT), Sense::click());
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, ui.is_enabled(), is_active, tab.label));
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, ui.is_enabled(), is_active, label));
     let fill = if is_active || response.hovered() { palette.bg_hover } else { Color32::TRANSPARENT };
     let painter = ui.painter();
     painter.rect_filled(rect, theme::RADIUS_MD, fill);

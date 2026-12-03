@@ -33,6 +33,7 @@ use history::NavHistory;
 use std::collections::HashSet;
 use std::ops::ControlFlow;
 use std::sync::mpsc::Receiver;
+use crate::i18n::trf;
 
 /// Alt+← goes back, Alt+→ goes forward (DR2.3.3), like a browser.
 pub const BINDINGS: &[Binding] = &[
@@ -200,7 +201,7 @@ pub fn duplicate_board(app: &mut FrankApp, board: BoardId) {
         && let Some(copy) = outcome.boards.first()
     {
         let name = app.ws.board(*copy).map(|copy| copy.name.clone()).unwrap_or_default();
-        app.status = format!("Made {name}");
+        app.status = trf("Made {}", &[&name]);
     }
 }
 
@@ -209,7 +210,7 @@ pub fn copy_link(app: &mut FrankApp, ctx: &egui::Context, board: BoardId) {
     let Some(found) = app.ws.board(board) else { return };
     let link = board_link(board, &found.name);
     ctx.copy_text(link.clone());
-    app.status = format!("Copied {link}");
+    app.status = trf("Copied {}", &[&link]);
 }
 
 /// Adds a shortcut to `board` next to the card at `card_pos` on the open board, selected, so the user can move it
@@ -259,7 +260,7 @@ pub fn drop_on_board(app: &mut FrankApp, items: &[Id], board: BoardId) -> bool {
     }
     app.sel.clear();
     let name = app.ws.board(board).map(|found| found.name.clone()).unwrap_or_default();
-    app.status = format!("Moved to {name}'s Unsorted tray");
+    app.status = trf("Moved to {}'s Unsorted tray", &[&name]);
     true
 }
 
@@ -375,7 +376,7 @@ fn start_import(app: &mut FrankApp, board: BoardId, image_use: ImageUse) {
     });
     match spawned {
         Ok(_) => app.boards_ui.import = Some(PendingImport { board, image_use, done }),
-        Err(e) => app.status = format!("Could not copy the image: {e}"),
+        Err(e) => app.status = trf("Could not copy the image: {}", &[&e]),
     }
 }
 

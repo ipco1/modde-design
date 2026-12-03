@@ -22,6 +22,7 @@ use crate::toast::{self, Toast};
 use crate::widgets::{self, ButtonKind, ButtonSize};
 use eframe::egui::{self, Align, Align2, Layout, Rect, Sense, Ui, pos2, vec2};
 use fc_core::remote::PrefsSet;
+use crate::i18n::{tr, trf};
 
 /// `Settings/AgentClient`: 10 px above and below, a 32 px badge (radius 8, a 16 px icon), 12 px gaps.
 const CLIENT_PADDING_Y: f32 = 10.0;
@@ -180,7 +181,7 @@ fn connected_list(app: &mut FrankApp, ui: &mut Ui, prefs: &crate::prefs::Prefs) 
                 if let Some(server) = app.remote.as_ref() {
                     server.disconnect(&client.key);
                 }
-                toast::push(ui.ctx(), Toast::info(format!("Disconnected {}.", client.key.name)));
+                toast::push(ui.ctx(), Toast::info(trf("Disconnected {}.", &[&client.key.name])));
             }
             Some(ClientAction::Forget) => {
                 if let Some(server) = app.remote.as_ref() {
@@ -273,7 +274,7 @@ fn empty_block(ui: &mut Ui, text: &str) {
     icons::paint(painter, icon_rect, Icon::Robot, theme::icon_secondary());
     let title_y = icon_rect.bottom() + EMPTY_GAP + NAME_LINE_HEIGHT / 2.0;
     let title_pos = pos2(center_x, title_y);
-    painter.text(title_pos, Align2::CENTER_CENTER, "No agent connected", title_font, theme::text_primary());
+    painter.text(title_pos, Align2::CENTER_CENTER, tr("No agent connected"), title_font, theme::text_primary());
     let text_y = title_y + NAME_LINE_HEIGHT / 2.0 + EMPTY_GAP + NAME_LINE_HEIGHT / 2.0;
     painter.text(pos2(center_x, text_y), Align2::CENTER_CENTER, text, text_font, theme::text_secondary());
 }
@@ -288,7 +289,7 @@ fn config_block(app: &FrankApp, ui: &mut Ui) {
     let painter = ui.painter();
     let label_pos = pos2(head.left(), head.top() + NAME_LINE_HEIGHT / 2.0);
     let label_font = theme::medium(theme::UI_SM);
-    painter.text(label_pos, Align2::LEFT_CENTER, "Connect another agent", label_font, theme::text_primary());
+    painter.text(label_pos, Align2::LEFT_CENTER, tr("Connect another agent"), label_font, theme::text_primary());
     let detail_pos = pos2(head.left(), head.bottom() - DETAIL_LINE_HEIGHT / 2.0);
     let detail = "Paste this into the MCP settings of your agent or harness.";
     painter.text(detail_pos, Align2::LEFT_CENTER, detail, theme::regular(theme::UI_XS), theme::text_secondary());

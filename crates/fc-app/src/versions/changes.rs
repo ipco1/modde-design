@@ -5,6 +5,7 @@
 
 use super::{Action, CONTROL_GAP, ago, author_name, list_area, two_line_row};
 use crate::app::FrankApp;
+use crate::i18n::tr;
 use crate::icons::Icon;
 use crate::theme;
 use crate::widgets::{self, ButtonKind, ButtonSize, SelectOption};
@@ -184,7 +185,7 @@ fn row_ui(ui: &mut egui::Ui, row: &HistoryRow, ws: &Workspace, now_ms: u64, acti
     };
     let (_, mut buttons) = two_line_row(ui, &title, &commands_label(row), false, ROW_ACTIONS_WIDTH);
     if row.is_undone {
-        let tag = RichText::new("Undone").font(theme::regular(theme::UI_SM)).color(theme::text_secondary());
+        let tag = RichText::new(tr("Undone")).font(theme::regular(theme::UI_SM)).color(theme::text_secondary());
         buttons.label(tag);
     } else if row.is_undoable
         && widgets::button(&mut buttons, ButtonKind::Secondary, ButtonSize::Small, None, "Undo").clicked()

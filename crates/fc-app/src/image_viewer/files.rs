@@ -12,6 +12,7 @@ use fc_core::kinds::ImageCommand;
 use fc_core::{AssetId, Command, ItemKind, MediaKind, project};
 use std::path::PathBuf;
 use std::thread::JoinHandle;
+use crate::i18n::trf;
 
 /// Image types the Replace picker offers for an image or GIF card.
 const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp", "gif", "svg"];
@@ -140,13 +141,13 @@ pub fn copy_path(app: &mut FrankApp, ctx: &eframe::egui::Context, target: Target
     let Some((asset, _, _)) = asset_of(app, target) else { return };
     let path = assets::asset_path(&project::assets_dir(&app.root), &asset);
     ctx.copy_text(path.display().to_string());
-    app.status = format!("Copied {}", path.display());
+    app.status = trf("Copied {}", &[&path.display()]);
 }
 
 fn start(app: &mut FrankApp, spawned: std::io::Result<JoinHandle<Finished>>) {
     match spawned {
         Ok(handle) => app.image_viewer_ui.jobs.push(FileJob { handle }),
-        Err(e) => app.status = format!("Could not start the copy: {e}"),
+        Err(e) => app.status = trf("Could not start the copy: {}", &[&e]),
     }
 }
 
@@ -158,9 +159,9 @@ pub fn poll(app: &mut FrankApp) {
     for job in finished {
         match job.handle.join() {
             Ok(Finished::Replaced { target, imported: Ok(imported) }) => send_replace(app, target, imported),
-            Ok(Finished::Replaced { imported: Err(e), .. }) => app.status = format!("Could not replace: {e}"),
-            Ok(Finished::Saved(Ok(path))) => app.status = format!("Saved {}", path.display()),
-            Ok(Finished::Saved(Err(e))) => app.status = format!("Could not save: {e}"),
+            Ok(Finished::Replaced { imported: Err(e), .. }) => app.status = trf("Could not replace: {}", &[&e]),
+            Ok(Finished::Saved(Ok(path))) => app.status = trf("Saved {}", &[&path.display()]),
+            Ok(Finished::Saved(Err(e))) => app.status = trf("Could not save: {}", &[&e]),
             Err(_) => app.status = "The copy thread crashed".into(),
         }
     }

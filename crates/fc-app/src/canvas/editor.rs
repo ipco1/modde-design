@@ -17,6 +17,7 @@ use super::rich_card::RichContext;
 use super::{Field, Part, cards, emit};
 use crate::app::FrankApp;
 use crate::canvas::paint::Fonts;
+use crate::i18n::{tr, trf};
 use crate::richtext::editor::RichEditor;
 use crate::richtext::layout::LayoutParams;
 use crate::richtext::popup::{CompletionSource, LinkChoice};
@@ -238,7 +239,7 @@ impl CompletionSource for ProjectChoices<'_> {
             .values()
             .map(|board| LinkChoice {
                 label: board.name.clone(),
-                detail: if board.kind == BoardKind::Folder { "Folder".into() } else { "Board".into() },
+                detail: tr(if board.kind == BoardKind::Folder { "Folder" } else { "Board" }).to_owned(),
                 source: board_link_source(&board.name, board.id),
             })
             .collect()
@@ -254,7 +255,7 @@ impl CompletionSource for ProjectChoices<'_> {
                 LinkChoice {
                     source: item_link_source(&label, self.board, item.id),
                     label,
-                    detail: item.kind.label().to_owned(),
+                    detail: tr(item.kind.label()).to_owned(),
                 }
             })
             .collect()
@@ -262,6 +263,14 @@ impl CompletionSource for ProjectChoices<'_> {
 
     fn videos(&self) -> Vec<LinkChoice> {
         video_choices(self.doc, self.board)
+    }
+
+    fn images(&self) -> Vec<LinkChoice> {
+        image_choices(self.doc)
+    }
+
+    fn words<'a>(&self, text: &'a str) -> &'a str {
+        tr(text)
     }
 }
 
@@ -277,11 +286,36 @@ fn video_choices(doc: &Document, board: BoardId) -> Vec<LinkChoice> {
         .map(|item| {
             let caption = if item.caption.trim().is_empty() { item.name.trim() } else { item.caption.trim() };
             let source = fc_core::richtext::VideoSource::Item { board, item: item.id };
-            let label = if caption.is_empty() { format!("Video {}", item.id) } else { caption.to_owned() };
+            let label = if caption.is_empty() { trf("Video {}", &[&item.id]) } else { caption.to_owned() };
             LinkChoice {
                 source: fc_core::richtext::lines::video_markdown(caption, &source),
                 label,
-                detail: "Video".to_owned(),
+                detail: tr("Video").to_owned(),
+            }
+        })
+        .collect()
+}
+
+/// The picture cards (images and GIFs) of the page's board, for the `/Image` list (DR6.6). The block names the
+/// card's file, not the card, so it keeps showing if the card is deleted.
+// ponytail: only this board's pictures, like the video list; the project gallery (DR5.5) would list them all.
+fn image_choices(doc: &Document) -> Vec<LinkChoice> {
+    let pictures = doc.items.iter().filter_map(|item| match &item.kind {
+        ItemKind::Media { asset, media: fc_core::MediaKind::Image | fc_core::MediaKind::Gif } if !item.is_hidden => {
+            Some((item, asset))
+        }
+        _ => None,
+    });
+    pictures
+        .take(MAX_LINKABLE_ITEMS)
+        .map(|(item, asset)| {
+            let caption = if item.caption.trim().is_empty() { item.name.trim() } else { item.caption.trim() };
+            let source = fc_core::richtext::VideoSource::Asset { asset: asset.clone() };
+            let label = if caption.is_empty() { trf("Image {}", &[&item.id]) } else { caption.to_owned() };
+            LinkChoice {
+                source: fc_core::richtext::lines::video_markdown(caption, &source),
+                label,
+                detail: tr("Image").to_owned(),
             }
         })
         .collect()

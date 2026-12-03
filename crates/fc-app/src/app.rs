@@ -29,6 +29,7 @@ use fc_core::{
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::Instant;
+use crate::i18n::trf;
 
 /// Save, undo and redo. Redo is also Ctrl+Y.
 pub const BINDINGS: &[Binding] = &[
@@ -394,7 +395,7 @@ impl FrankApp {
         let snapshot = self.snapshot();
         self.dirty_since_save = false;
         match self.autosave.flush(snapshot) {
-            Ok(()) => self.status = format!("Saved to {}", self.root.display()),
+            Ok(()) => self.status = trf("Saved to {}", &[&self.root.display()]),
             Err(error) => self.report_save_failure(&error),
         }
     }
@@ -402,7 +403,7 @@ impl FrankApp {
     /// A save that failed: the changes stay unsaved (the next autosave retries) and an error toast says why.
     fn report_save_failure(&mut self, error: &dyn std::fmt::Display) {
         self.dirty_since_save = true;
-        self.status = format!("Save failed: {error}");
+        self.status = trf("Save failed: {}", &[&error]);
         self.is_status_an_error = true;
     }
 

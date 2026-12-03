@@ -22,6 +22,7 @@ use fc_core::labels::{self, LabelAssign, LabelCommand, LabelUnassign};
 use fc_core::project_info::Label;
 use fc_core::reactions;
 use fc_core::{BoardId, Item};
+use crate::i18n::{tr, trf};
 
 /// Height of a label pill or reaction chip (`Label`, `Reaction` in the kit), on the 4 px grid.
 const CHIP_HEIGHT: f32 = 20.0;
@@ -68,7 +69,7 @@ pub(super) fn labels_section(app: &mut FrankApp, ui: &mut egui::Ui, item: &Item)
 /// Find, tick and create labels for this item; "Manage labels…" opens the manager window.
 fn label_picker(app: &mut FrankApp, ui: &mut egui::Ui, item: &Item, project_labels: &[Label]) {
     let board = app.current;
-    let field = egui::TextEdit::singleline(&mut app.organise_ui.label_query).hint_text("Find or create a label");
+    let field = egui::TextEdit::singleline(&mut app.organise_ui.label_query).hint_text(tr("Find or create a label"));
     let field = ui.add(field.desired_width(f32::INFINITY));
     if !field.has_focus() && app.organise_ui.label_query.is_empty() {
         field.request_focus();
@@ -86,7 +87,7 @@ fn label_picker(app: &mut FrankApp, ui: &mut egui::Ui, item: &Item, project_labe
     }
     let is_new = !query.is_empty() && labels::find_by_name(project_labels, &query).is_none();
     let pressed_enter = field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
-    if is_new && (ui.button(format!("Create \"{query}\"")).clicked() || pressed_enter) {
+    if is_new && (ui.button(trf("Create \"{}\"", &[&query])).clicked() || pressed_enter) {
         create_and_assign(app, &query, &[item.id]);
         app.organise_ui.label_query.clear();
     }
@@ -173,7 +174,7 @@ fn reaction_picker(app: &mut FrankApp, ui: &mut egui::Ui, mine: Option<&str>) ->
             }
         }
     });
-    let search = egui::TextEdit::singleline(&mut app.organise_ui.emoji_query).hint_text("Search emoji");
+    let search = egui::TextEdit::singleline(&mut app.organise_ui.emoji_query).hint_text(tr("Search emoji"));
     ui.add(search.desired_width(f32::INFINITY));
     let query = app.organise_ui.emoji_query.clone();
     if let Some(emoji) = emoji::picker(ui, &mut app.organise_ui.emoji_picker, &query) {

@@ -65,7 +65,7 @@ pub fn show(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect) {
         let id = ui.make_persistent_id(("fc-comment-pin", board, item.id));
         let response = ui.interact(pin_hit_area(corner), id, Sense::click());
         paint_pin(painter, corner, count, response.hovered());
-        let tip = if count == 1 { "1 open comment".to_owned() } else { format!("{count} open comments") };
+        let tip = crate::i18n::tr_count(count, "{} open comment", "{} open comments");
         response.clone().on_hover_text(tip);
         if response.clicked() {
             opened = first_open_thread(&app.doc, item.id);

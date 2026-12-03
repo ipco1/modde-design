@@ -20,6 +20,7 @@ use fc_core::ids::TicketId;
 use fc_core::kinds::kanban::KanbanTicketUpdate;
 use fc_core::kinds::{KanbanCommand, Ticket};
 use fc_core::{BoardId, Command, Id, Item, ItemKind, V2, v2};
+use crate::i18n::tr;
 
 /// Inner padding of the card (world units).
 const PAD: f32 = 12.0;
@@ -97,7 +98,8 @@ impl Card for TicketCard {
     fn inspector(&self, ui: &mut egui::Ui, item: &Item, board: BoardId, edits: &mut Vec<Command>) {
         let ItemKind::Ticket(ticket) = &item.kind else { return };
         let mut title = ticket.title.clone();
-        let title_edit = egui::TextEdit::singleline(&mut title).hint_text("Ticket title").desired_width(f32::INFINITY);
+        let title_edit =
+            egui::TextEdit::singleline(&mut title).hint_text(tr("Ticket title")).desired_width(f32::INFINITY);
         if ui.add(title_edit).changed() {
             let update = KanbanTicketUpdate { board, item: item.id, title: Some(title), ..Default::default() };
             edits.push(Command::Kanban(KanbanCommand::TicketUpdate(update)));
@@ -194,8 +196,12 @@ mod tests {
     #[test]
     fn the_description_sits_under_the_title_row_and_stores_through_ticket_update() {
         let ticket = Ticket { description: "- [ ] fog".into(), ..Default::default() };
-        let context =
-            RichContext { project_colors: Default::default(), shows_hashtags: false, has_literal_colors: false };
+        let context = RichContext {
+            project_colors: Default::default(),
+            shows_hashtags: false,
+            tag_labels: Default::default(),
+            has_literal_colors: false,
+        };
         let text = description_text(&ticket, v2(240.0, 96.0), &context);
         assert_eq!(text.min, egui::Vec2::new(PAD, PAD + TITLE_HEIGHT + GAP));
         assert_eq!(text.width, 240.0 - PAD * 2.0);

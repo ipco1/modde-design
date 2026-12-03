@@ -6,6 +6,7 @@ use super::{Card, CardPaint, CardView, update};
 use crate::canvas::vector_paint;
 use eframe::egui;
 use fc_core::{BoardId, Command, Item, ItemKind, V2, command};
+use crate::i18n::tr;
 
 pub struct PathCard;
 
@@ -21,7 +22,7 @@ impl Card for PathCard {
         let ItemKind::Path { points, closed } = &item.kind else { return };
         ui.label(format!("{} points", points.len()));
         let mut closed = *closed;
-        if ui.checkbox(&mut closed, "Closed").changed() {
+        if ui.checkbox(&mut closed, tr("Closed")).changed() {
             edits.push(Command::ItemUpdate(command::ItemUpdate { closed: Some(closed), ..update(board, item.id) }));
         }
     }

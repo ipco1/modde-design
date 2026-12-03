@@ -14,6 +14,7 @@ use eframe::egui::{self, Align2, FontId, Painter, Stroke, StrokeKind, epaint};
 use fc_core::kinds::drawing::DrawingUpdate;
 use fc_core::kinds::{Drawing, DrawingCommand, StrokeTool};
 use fc_core::{BoardId, Command, Item, ItemKind, V2, command, v2};
+use crate::i18n::tr;
 
 /// Size of a new sketch (world units), a 4:3 card.
 const SKETCH_SIZE: V2 = v2(320.0, 240.0);
@@ -87,19 +88,19 @@ impl Card for DrawingCard {
         let update = DrawingUpdate { board, item: item.id, attached_to: None, is_hidden: None };
         if drawing.attached_to.is_some() {
             ui.label(
-                egui::RichText::new("Stuck to the card under it: it moves with that card.")
+                egui::RichText::new(tr("Stuck to the card under it: it moves with that card."))
                     .color(theme::text_secondary()),
             );
-            if ui.button("Unstick").clicked() {
+            if ui.button(tr("Unstick")).clicked() {
                 let unstick = DrawingUpdate { attached_to: Some(None), ..update.clone() };
                 edits.push(Command::Drawing(DrawingCommand::Update(unstick)));
             }
         }
-        if ui.button("Hide drawing").clicked() {
+        if ui.button(tr("Hide drawing")).clicked() {
             let hide = DrawingUpdate { is_hidden: Some(true), ..update };
             edits.push(Command::Drawing(DrawingCommand::Update(hide)));
         }
-        ui.label(egui::RichText::new("Double-click it to draw more.").color(theme::text_secondary()));
+        ui.label(egui::RichText::new(tr("Double-click it to draw more.")).color(theme::text_secondary()));
     }
 }
 
@@ -112,6 +113,6 @@ fn paint_frame(painter: &Painter, view: &CardView<'_>, is_empty: bool) {
     painter.add(frame.with_angle(geo.rotation));
     if is_empty && geo.shows_text(SKETCH_HINT_FONT) {
         let font = FontId::proportional(SKETCH_HINT_FONT * geo.scale);
-        painter.text(geo.center, Align2::CENTER_CENTER, "Double-click to draw", font, theme::text_secondary());
+        painter.text(geo.center, Align2::CENTER_CENTER, tr("Double-click to draw"), font, theme::text_secondary());
     }
 }

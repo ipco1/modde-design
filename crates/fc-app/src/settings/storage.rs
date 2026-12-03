@@ -23,6 +23,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+use crate::i18n::trf;
 
 #[path = "storage_disk.rs"]
 mod disk;
@@ -248,7 +249,7 @@ fn cache_row(
     let spawned = std::thread::Builder::new().name("fc-storage-clear".to_owned()).spawn(move || disk::clear(&cache));
     match spawned {
         Ok(worker) => state.clearing = Some(worker),
-        Err(error) => app.status = format!("Could not clear the cache: {error}"),
+        Err(error) => app.status = trf("Could not clear the cache: {}", &[&error]),
     }
 }
 

@@ -18,6 +18,7 @@ use fc_core::search::{LastSeen, SearchArgs, SearchSort};
 use fc_core::{BoardId, Id};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use crate::i18n::tr;
 
 mod replace;
 
@@ -118,7 +119,7 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
             ui.horizontal(|ui| {
                 ui.set_height(BAR_ROW_HEIGHT);
                 bar_contents(ui, &mut find, &mut step, &mut is_closed);
-                if is_design && ui.selectable_label(find.replace.is_open, "Replace…").clicked() {
+                if is_design && ui.selectable_label(find.replace.is_open, tr("Replace…")).clicked() {
                     find.replace.is_open = !find.replace.is_open;
                     find.found_for = None;
                 }

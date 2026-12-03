@@ -1,0 +1,919 @@
+# Spanish for the interface (Settings > Language and region). One `English<TAB>Español` pair per line.
+# The English side is the exact text the code passes to `i18n::tr`; a word with no line here shows in English.
+# `{}` marks where a value goes (`{0}`, `{1}` when the order changes). `\n` is a line break.
+# Product names (Modde, Draft, Design, Motion) and what people write are never translated.
+Redo	Rehacer
+Save	Guardar
+Undo	Deshacer
+Export board	Exportar tablero
+Export project…	Exportar proyecto…
+Export selection	Exportar selección
+Import project…	Importar proyecto…
+A card that opens this board; move it anywhere	Una tarjeta que abre este tablero; muévela donde quieras
+Back	Atrás
+Board settings…	Ajustes del tablero…
+Change icon…	Cambiar icono…
+Copy link	Copiar enlace
+Duplicate	Duplicar
+Forward	Adelante
+Open	Abrir
+Open in new tab	Abrir en una pestaña nueva
+This shortcut's board was deleted	El tablero de este acceso directo se eliminó
+Automatic	Automático
+Follows the board's name	Sigue el nombre del tablero
+Letters and numbers	Letras y números
+No icons match	Ningún icono coincide
+Results	Resultados
+Search icons	Buscar iconos
+Suggested	Sugeridos
+Upload image…	Subir imagen…
+Cell size	Tamaño de celda
+Change…	Cambiar…
+Choose file…	Elegir archivo…
+Close	Cerrar
+Copy	Copiar
+Default	Predeterminado
+Hold Ctrl while dragging to switch it	Mantén Ctrl mientras arrastras para cambiarlo
+Image	Imagen
+Images on this board show here	Las imágenes de este tablero aparecen aquí
+No icon matches the name	Ningún icono coincide con el nombre
+None	Ninguno
+Open at a fixed zoom	Abrir con un zoom fijo
+Otherwise it fits the board	Si no, se ajusta al tablero
+Pick an icon from the board's name	Elegir un icono según el nombre del tablero
+Reuse this board for new boards and projects	Reutilizar este tablero para tableros y proyectos nuevos
+Save as template…	Guardar como plantilla…
+Show grid	Mostrar cuadrícula
+Snap to grid	Ajustar a la cuadrícula
+Use as background	Usar como fondo
+Zoom	Zoom
+If you keep it, it has no card until you link it again: the Design switcher lists it as “No card”, and a board's menu “Link a design space” puts a card back.	Si lo conservas, se queda sin tarjeta hasta que lo enlaces de nuevo: el selector de Design lo lista como “No card”, y el menú de un tablero “Enlazar un espacio de diseño” devuelve una tarjeta.
+Keep the space	Conservar el espacio
+Link a design space	Enlazar un espacio de diseño
+Trash the space too	Enviar también el espacio a la papelera
+Close tab	Cerrar pestaña
+Open project…	Abrir proyecto…
+Opening project in a new window	Abriendo el proyecto en una ventana nueva
+Back (Alt+←)	Atrás (Alt+←)
+Forward (Alt+→)	Adelante (Alt+→)
+Open the parent board	Abrir el tablero superior
+Show the boards in between	Mostrar los tableros intermedios
+Up to the parent board (Alt+↑)	Subir al tablero superior (Alt+↑)
+Show this week	Mostrar esta semana
+Today	Hoy
+Align	Alinear
+Arrange	Organizar
+Avoid overlaps	Evitar solapamientos
+Columns for Grid and Masonry; 0 is Auto	Columnas para Cuadrícula y Mosaico; 0 es Automático
+Connect	Conectar
+Convert to	Convertir en
+Gap between the arranged items	Separación entre los elementos organizados
+Layout	Disposición
+Turn this long note into a page	Convertir esta nota larga en una página
+Wrap in wall	Envolver en un muro
+Add sound…	Añadir sonido…
+From	Desde
+Loop a region	Repetir una región
+Remove cover	Quitar portada
+Streaming link	Enlace de transmisión
+Title	Título
+Empty	Vacío
+New design space	Nuevo espacio de diseño
+Open in Design	Abrir en Diseño
+Restore	Restaurar
+Updating	Actualizando
+Add link…	Añadir enlace…
+Choose image…	Elegir imagen…
+Description	Descripción
+Link	Enlace
+Refresh preview	Actualizar vista previa
+Remove image	Quitar imagen
+Show image	Mostrar imagen
+Show text	Mostrar texto
+Colour	Color
+Comment	Comentario
+Delete	Eliminar
+Detach from item	Separar del elemento
+Double-click the card to reply.	Haz doble clic en la tarjeta para responder.
+New comment	Nuevo comentario
+Reply…	Responder…
+Double-click it to draw more.	Haz doble clic para dibujar más.
+Double-click to draw	Doble clic para dibujar
+Hide drawing	Ocultar dibujo
+New sketch	Nuevo boceto
+Stuck to the card under it: it moves with that card.	Pegado a la tarjeta de debajo: se mueve con ella.
+Unstick	Despegar
+Drop a file here	Suelta un archivo aquí
+Drop a file on the card, or double-click it to choose one.	Suelta un archivo en la tarjeta o haz doble clic para elegir uno.
+File name	Nombre del archivo
+Open viewer	Abrir visor
+Page shown	Página mostrada
+Upload…	Subir…
+Font card	Tarjeta de tipografía
+Looking for installed fonts…	Buscando tipografías instaladas…
+Search fonts	Buscar tipografías
+Upload a font file…	Subir un archivo de tipografía…
+Upload a font…	Subir una tipografía…
+Weights	Pesos
+A zone marks an area for presenting and exporting. It doesn't move what is inside it.	Una zona marca un área para presentar y exportar. No mueve lo que hay dentro.
+Collapsed to the title	Contraído al título
+Default colours	Colores predeterminados
+Free wall	Muro libre
+Group in a free wall	Agrupar en un muro libre
+Header	Encabezado
+Zone frame	Marco de zona
+Add a step	Añadir un paso
+Done	Hecho
+New guide	Nueva guía
+Show every back	Mostrar todos los reversos
+Show every front	Mostrar todos los frentes
+Step 1	Paso 1
+Step view	Vista de pasos
+Your work on this step…	Tu trabajo en este paso…
+Image from the project…	Imagen del proyecto…
+Open gallery	Abrir galería
+Split into separate image cards	Separar en tarjetas de imagen
+Unstack	Desapilar
+Add a description…	Añadir una descripción…
+Delete ticket	Eliminar ticket
+Move to the board	Mover al tablero
+No colour	Sin color
+No labels yet: add them with the tag button, bottom-left	Aún no hay etiquetas: añádelas con el botón de etiqueta, abajo a la izquierda
+Stop sharing	Dejar de compartir
+The to-do task stays in its list	La tarea sigue en su lista
+Ticket	Ticket
+Ticket title	Título del ticket
+Add column	Añadir columna
+Add ticket	Añadir ticket
+Delete column	Eliminar columna
+Move left	Mover a la izquierda
+Move right	Mover a la derecha
+Move to	Mover a
+Rename column	Cambiar nombre de la columna
+Rename kanban	Cambiar nombre del kanban
+Add map…	Añadir mapa…
+Address	Dirección
+Maps link	Enlace de mapas
+Name	Nombre
+Open in Maps	Abrir en Mapas
+Refresh map	Actualizar mapa
+Add a caption	Añadir un pie
+Image bank…	Banco de imágenes…
+Caption	Pie
+Reset adjustments	Restablecer ajustes
+Empty note	Nota vacía
+Start typing…	Empieza a escribir…
+Text size	Tamaño del texto
+The note's text as Markdown	El texto de la nota en Markdown
+Transparent	Transparente
+New page	Nueva página
+Open page	Abrir página
+Show the start of the text	Mostrar el comienzo del texto
+{} word	{} palabra
+{} words	{} palabras
+Closed	Cerrado
+{} points	{} puntos
+New scene	Nueva escena
+Ellipse	Elipse
+Card	Tarjeta
+Colour name	Nombre del color
+Missing colour	Color que falta
+Show in every colour picker	Mostrar en todos los selectores de color
+Shows	Muestra
+Swatch	Muestra de color
+This colour was deleted from the project.	Este color se eliminó del proyecto.
+Value	Valor
+No choices yet: add them in the inspector	Aún no hay opciones: añádelas en el inspector
+Add choice	Añadir opción
+Add row	Añadir fila
+Add rows	Añadir filas
+Clear	Borrar
+Columns	Columnas
+Currency	Moneda
+Export CSV…	Exportar CSV…
+Filters	Filtros
+First line names the columns	La primera línea nombra las columnas
+Import CSV…	Importar CSV…
+Left	Izquierda
+Remove	Quitar
+Replace the table	Reemplazar la tabla
+Right	Derecha
+Table name	Nombre de la tabla
+{} rows	{} filas
+Page	Página
+Untitled table	Tabla sin título
+Checked	Marcado
+Clear filter	Quitar filtro
+Column	Columna
+Contains	Contiene
+Create page	Crear página
+Detach page	Separar página
+Edit	Editar
+Filter	Filtrar
+Insert column left	Insertar columna a la izquierda
+Insert column right	Insertar columna a la derecha
+Insert row above	Insertar fila arriba
+Insert row below	Insertar fila abajo
+Is empty	Está vacío
+Is not empty	No está vacío
+Is {}	Es {}
+Merge cells	Combinar celdas
+Merge down	Combinar hacia abajo
+Merge right	Combinar hacia la derecha
+Move down	Mover abajo
+Move up	Mover arriba
+Not checked	No marcado
+Rename table	Cambiar nombre de la tabla
+Row	Fila
+Show all rows	Mostrar todas las filas
+Show between	Mostrar entre
+Show matching	Mostrar coincidencias
+Split cells	Dividir celdas
+To	Hasta
+Type	Tipo
+Heading	Encabezado
+The heading's text as Markdown	El texto del encabezado en Markdown
+Delete completed tasks	Eliminar las tareas completadas
+Assigned to	Asignada a
+Due date	Fecha límite
+Due date, reminder and assignees	Fecha límite, recordatorio y responsables
+No date	Sin fecha
+Reminder	Recordatorio
+Time	Hora
+Task	Tarea
+{} open comment	{} comentario abierto
+{} open comments	{} comentarios abiertos
+Select one item to add the next one beside it	Selecciona un elemento para añadir el siguiente a su lado
+Text	Texto
+Locked items and board cards aren't duplicated by Alt+drag	Alt+arrastrar no duplica elementos bloqueados ni tarjetas de tablero
+Locked items don't move; unlock them first	Los elementos bloqueados no se mueven; desbloquéalos primero
+Cuts the touched part out of a stroke.	Corta del trazo la parte que toca.
+Discard	Descartar
+Draw freehand; Shift draws a straight line.	Dibuja a mano alzada; Mayús dibuja una línea recta.
+Eraser: only what it touches	Borrador: solo lo que toca
+Eraser: whole strokes	Borrador: trazos completos
+Esc	Esc
+Highlighter	Resaltador
+Pencil	Lápiz
+See-through ink under the pencil's; Shift draws a straight line.	Tinta translúcida bajo la del lápiz; Mayús dibuja una línea recta.
+Select	Seleccionar
+Select and move drawings and cards without leaving draw mode.	Selecciona y mueve dibujos y tarjetas sin salir del modo dibujo.
+Takes every stroke it touches.	Se lleva cada trazo que toca.
+Board	Tablero
+Folder	Carpeta
+Video	Video
+Block style	Estilo de bloque
+Bold (Ctrl+B)	Negrita (Ctrl+B)
+Bulleted list	Lista con viñetas
+Centre (Ctrl+\)	Centrar (Ctrl+\)
+Checklist	Lista de verificación
+Comments on text are coming soon	Los comentarios sobre el texto llegarán pronto
+Convert to page	Convertir en página
+Emoji	Emoji
+Highlight	Resaltar
+Inline code	Código en línea
+Italic (Ctrl+I)	Cursiva (Ctrl+I)
+Link (Ctrl+K)	Enlace (Ctrl+K)
+Numbered list	Lista numerada
+Show #words as tags in this project	Mostrar las #palabras como etiquetas en este proyecto
+Strikethrough (Ctrl+Shift+X)	Tachado (Ctrl+Mayús+X)
+Text colour	Color del texto
+Underline (Ctrl+U)	Subrayado (Ctrl+U)
+Add caption	Añadir pie
+Copy file path	Copiar ruta del archivo
+Crop…	Recortar…
+Download original…	Descargar original…
+Replace…	Reemplazar…
+Stack images	Apilar imágenes
+View large	Ver en grande
+Default colour	Color predeterminado
+Delete line	Eliminar línea
+Label	Etiqueta
+Line	Línea
+Remove bends	Quitar curvas
+Add pages as images	Añadir páginas como imágenes
+Choose cover…	Elegir portada…
+Choose sound…	Elegir sonido…
+End loop here	Terminar el bucle aquí
+Grab frame	Capturar fotograma
+Next page	Página siguiente
+Open in the system's app	Abrir en la aplicación del sistema
+Previous page	Página anterior
+Save a copy…	Guardar una copia…
+Speed	Velocidad
+The loop ends at the playhead	El bucle termina en el cabezal
+Add	Añadir
+Add scene	Añadir escena
+Add text	Añadir texto
+Break sync	Romper la sincronización
+Cut	Cortar
+Move to board	Mover a un tablero
+New board	Nuevo tablero
+New folder	Nueva carpeta
+New note	Nueva nota
+New wall	Nuevo muro
+Paste	Pegar
+Paste special	Pegado especial
+Paste style	Pegar estilo
+Paste synced copy	Pegar copia sincronizada
+Synced copy	Copia sincronizada
+This board is open	Este tablero está abierto
+Upload placeholder	Marcador para subir un archivo
+This link points at a board or item that was deleted	Este enlace apunta a un tablero o elemento que se eliminó
+Add next	Añadir el siguiente
+Add next with arrow	Añadir el siguiente con flecha
+Cards in the wall	Tarjetas del muro
+Everything	Todo
+Invert selection	Invertir selección
+Same size	Mismo tamaño
+Board background	Fondo del tablero
+Present	Presentar
+Select all	Seleccionar todo
+Templates…	Plantillas…
+View	Ver
+A clipboard image is already rendering	Ya se está generando una imagen del portapapeles
+Clipboard changed while rendering; PNG was not copied	El portapapeles cambió durante la generación; no se copió el PNG
+Copied properties	Propiedades copiadas
+Copy as PNG	Copiar como PNG
+Copy as SVG	Copiar como SVG
+Copy design layers first	Copia primero capas de diseño
+Copy properties	Copiar propiedades
+Copy properties from a layer first	Copia primero las propiedades de una capa
+Copy/paste as	Copiar/pegar como
+Paste here	Pegar aquí
+Paste into selected frames	Pegar en los marcos seleccionados
+Paste over selection	Pegar sobre la selección
+Paste properties	Pegar propiedades
+Paste to replace	Pegar para reemplazar
+Pasted properties	Propiedades pegadas
+Rendering selection for the clipboard	Generando la selección para el portapapeles
+Select one layer to copy its properties	Selecciona una capa para copiar sus propiedades
+The clipboard image worker stopped unexpectedly	El proceso de la imagen del portapapeles se detuvo de forma inesperada
+Board cards can't be copied: drag them, or use Move to board	Las tarjetas de tablero no se pueden copiar: arrástralas o usa Mover a un tablero
+Bring forward	Traer adelante
+Copy an item first, then paste its style	Copia primero un elemento y luego pega su estilo
+Copy items first, then paste synced copies	Copia primero elementos y luego pega copias sincronizadas
+Could not read the pasted image	No se pudo leer la imagen pegada
+Lock or unlock	Bloquear o desbloquear
+Locked items can't be deleted: unlock them first (Ctrl+Shift+L)	Los elementos bloqueados no se pueden eliminar: desbloquéalos primero (Ctrl+Mayús+L)
+Not synced any more	Ya no está sincronizado
+Now synced: editing one changes the other	Ahora están sincronizados: editar uno cambia el otro
+Pasted	Pegado
+Pasted image	Imagen pegada
+Pasted the style	Estilo pegado
+Send backward	Enviar atrás
+The board changed: use Synced copy in the item menu	El tablero cambió: usa Copia sincronizada en el menú del elemento
+The clipboard is empty	El portapapeles está vacío
+Too late for that: use Synced copy in the item menu	Ya es tarde para eso: usa Copia sincronizada en el menú del elemento
+{} item	{} elemento
+{} items	{} elementos
+Back to the board (Esc)	Volver al tablero (Esc)
+Notifications are coming soon	Las notificaciones llegarán pronto
+Search (Ctrl+K)	Buscar (Ctrl+K)
+Search projects	Buscar proyectos
+Project menu	Menú del proyecto
+Starts empty	Empieza vacío
+A thumbnail of the root board	Una miniatura del tablero raíz
+Cancel	Cancelar
+Cover	Portada
+More options	Más opciones
+Move to trash	Mover a la papelera
+Project name	Nombre del proyecto
+Rename	Cambiar nombre
+Rename project	Cambiar nombre del proyecto
+Starting point	Punto de partida
+Status	Estado
+Untitled project	Proyecto sin título
+What this project is about	De qué trata este proyecto
+Grid	Cuadrícula
+Kanban by status	Kanban por estado
+List	Lista
+Change status	Cambiar estado
+Clear filters	Quitar filtros
+Design mode is coming soon	El modo Diseño llegará pronto
+Order	Orden
+Project details…	Detalles del proyecto…
+Share	Compartir
+Sharing with people is coming soon	Compartir con otras personas llegará pronto
+Soon	Pronto
+Show or hide Home	Mostrar u ocultar Inicio
+A list of every shortcut is coming soon	Una lista de todos los atajos llegará pronto
+Favourites	Favoritos
+Help and shortcuts	Ayuda y atajos
+Open the trash	Abrir la papelera
+Projects other people share with you need accounts, coming soon	Los proyectos que otras personas comparten contigo necesitan cuentas, pronto
+Settings are coming soon; the theme is the moon button in the top bar	Los ajustes llegarán pronto; el tema es el botón de la luna en la barra superior
+Shared with me	Compartidos conmigo
+Create your first project	Crea tu primer proyecto
+New project	Nuevo proyecto
+No matching projects	Ningún proyecto coincide
+See all templates	Ver todas las plantillas
+Start your idea	Empieza tu idea
+Created	Creado
+Last change	Último cambio
+Owner	Propietario
+Drop images, GIFs or videos anywhere on the board.	Suelta imágenes, GIF o videos en cualquier parte del tablero.
+Mood	Ambiente
+Take the image out of the stack to replace it	Saca la imagen de la pila para reemplazarla
+The board changed before the file was ready; open it and replace again	El tablero cambió antes de que el archivo estuviera listo; ábrelo y reemplaza de nuevo
+The copy thread crashed	El proceso de copia se detuvo
+No images in this project yet	Aún no hay imágenes en este proyecto
+Project images	Imágenes del proyecto
+All images	Todas las imágenes
+Apply	Aplicar
+Close (Esc)	Cerrar (Esc)
+Crop	Recortar
+Fit	Ajustar
+Free	Libre
+Original	Original
+Place this image beside the stack	Colocar esta imagen junto a la pila
+Put on top	Poner encima
+Reset	Restablecer
+Take out	Sacar
+The stack shows this image	La pila muestra esta imagen
+Zoom in (+)	Acercar (+)
+Zoom out (−)	Alejar (−)
+Show on card	Mostrar en la tarjeta
+The card shows this page	La tarjeta muestra esta página
+Zoom out (-)	Alejar (-)
+Could not grab the frame: the worker crashed	No se pudo capturar el fotograma: el proceso se detuvo
+Could not upload the files	No se pudieron subir los archivos
+Import failed: the copy thread crashed	Falló la importación: el proceso de copia se detuvo
+Background colour	Color de fondo
+Double-click adds a note	Doble clic añade una nota
+Lock editing	Bloquear la edición
+Minimap	Minimapa
+Size	Tamaño
+Use an image…	Usar una imagen…
+Use the default background	Usar el fondo predeterminado
+Bring forward (Ctrl+Shift+↑)	Traer adelante (Ctrl+Mayús+↑)
+Choice text	Texto de la opción
+Details	Detalles
+Duplicate (Ctrl+D)	Duplicar (Ctrl+D)
+Lock position	Bloquear posición
+Position and size	Posición y tamaño
+Remove this choice	Quitar esta opción
+Send backward (Ctrl+Shift+↓)	Enviar atrás (Ctrl+Mayús+↓)
+Stroke width	Grosor del trazo
+Style	Estilo
+Synced copy: edits show in every copy	Copia sincronizada: las ediciones se ven en todas las copias
+This kind of item can't have synced copies	Este tipo de elemento no puede tener copias sincronizadas
+Under the card	Bajo la tarjeta
+Use Connect (C) or the + handle to add choices.	Usa Conectar (C) o el control + para añadir opciones.
+Add or remove labels with +	Añade o quita etiquetas con +
+Find or create a label	Buscar o crear una etiqueta
+Manage labels…	Gestionar etiquetas…
+No labels yet	Aún no hay etiquetas
+No reactions yet	Aún no hay reacciones
+Search emoji	Buscar emoji
+Type a name to create the first label	Escribe un nombre para crear la primera etiqueta
+Disconnect	Desconectar
+Spacing	Espaciado
+Swap positions	Intercambiar posiciones
+Wrap in a wall	Envolver en un muro
+Assigned to me	Asignadas a mí
+By date	Por fecha
+By project	Por proyecto
+Everyone	Todos
+Month	Mes
+My tasks	Mis tareas
+No due date	Sin fecha límite
+No open tasks	No hay tareas abiertas
+Nothing assigned to you	No tienes nada asignado
+Open on its board	Abrir en su tablero
+Open on its board. Right-click for its due date.	Abrir en su tablero. Clic derecho para su fecha límite.
+Show done	Mostrar hechas
+Show everyone's tasks	Mostrar las tareas de todos
+Show or hide My tasks	Mostrar u ocultar Mis tareas
+Tasks and tickets assigned to you	Tareas y tickets asignados a ti
+Week	Semana
+React	Reaccionar
+Remove my reaction	Quitar mi reacción
+Add a pack:	Añadir un paquete:
+Change colour	Cambiar color
+Create this label	Crear esta etiqueta
+Delete label	Eliminar etiqueta
+Labels	Etiquetas
+New label	Nueva etiqueta
+No items have this label	Ningún elemento tiene esta etiqueta
+Open the board with these items selected	Abrir el tablero con estos elementos seleccionados
+Tags without a label:	Marcas sin etiqueta:
+Clear the label filter	Quitar el filtro de etiquetas
+Unsorted	Sin ordenar
+Add a note…	Añadir una nota…
+Add a video from a file…	Añadir un video desde un archivo…
+An export is still being written	Todavía se está escribiendo una exportación
+Analysis	Análisis
+Copy the page's link	Copiar el enlace de la página
+Cover from the board's images	Portada con las imágenes del tablero
+Export	Exportar
+Export pages	Exportar páginas
+Hard to read	Difícil de leer
+Headings (#, ##, ###) show here, to jump to each section.	Los encabezados (#, ##, ###) aparecen aquí para saltar a cada sección.
+No images on this board	No hay imágenes en este tablero
+No sentence is hard to read.	Ninguna oración es difícil de leer.
+Notes	Notas
+Notes for yourself. They aren't part of the page and stay out of exports.	Notas para ti. No forman parte de la página y no salen en las exportaciones.
+Outline	Esquema
+Page options	Opciones de la página
+Show the start of the text on the card	Mostrar el comienzo del texto en la tarjeta
+Start writing…	Empieza a escribir…
+Keyboard shortcuts	Atajos de teclado
+Redo (Ctrl+Shift+Z)	Rehacer (Ctrl+Mayús+Z)
+Undo (Ctrl+Z)	Deshacer (Ctrl+Z)
+Arrange slides...	Organizar diapositivas...
+Editing locked	Edición bloqueada
+Present board	Presentar el tablero
+Present selection	Presentar la selección
+Present wall step by step	Presentar el muro paso a paso
+Present zones as slides	Presentar las zonas como diapositivas
+Unlock	Desbloquear
+Unlock editing	Desbloquear la edición
+Slides	Diapositivas
+Boards	Tableros
+Hide the left panel	Ocultar el panel izquierdo
+No boards match	Ningún tablero coincide
+Projects	Proyectos
+What waits on this board without a place on its canvas	Lo que espera en este tablero sin un lugar en el lienzo
+Delete…	Eliminar…
+More	Más
+Move to top level	Mover al nivel superior
+New board inside	Nuevo tablero dentro
+New document	Nuevo documento
+New folder inside	Nueva carpeta dentro
+{} card	{} tarjeta
+{} cards	{} tarjetas
+Dismiss	Descartar
+Describe for search	Describir para la búsqueda
+Describe for search…	Describir para la búsqueda…
+Description saved; search finds this card by it	Descripción guardada; la búsqueda encuentra esta tarjeta con ella
+Search finds it by these words	La búsqueda lo encuentra con estas palabras
+Tags, separated by commas	Marcas, separadas por comas
+Find in this board	Buscar en este tablero
+Next match (Enter)	Siguiente coincidencia (Intro)
+Previous match (Shift+Enter)	Coincidencia anterior (Mayús+Intro)
+Replace	Reemplazar
+Replace all	Reemplazar todo
+Replace with	Reemplazar con
+Find in the board	Buscar en el tablero
+Search	Buscar
+All	Todo
+Colours	Colores
+Images	Imágenes
+Other projects	Otros proyectos
+Search every board, card and document, or paste a search link	Busca en todos los tableros, tarjetas y documentos, o pega un enlace de búsqueda
+Search link copied	Enlace de búsqueda copiado
+Tasks	Tareas
+Opens the crash log and a prefilled issue.	Abre el registro de fallos y un informe ya rellenado.
+Report a problem	Informar de un problema
+Report…	Informar…
+Updates	Actualizaciones
+Create an account	Crear una cuenta
+Sign in	Iniciar sesión
+You are not signed in	No has iniciado sesión
+Access	Acceso
+Ask before an agent deletes	Preguntar antes de que un agente elimine
+Connect another agent	Conectar otro agente
+Connected	Conectado
+Copied the MCP config	Configuración de MCP copiada
+Copy config	Copiar configuración
+Let agents edit	Dejar que los agentes editen
+MCP server	Servidor MCP
+No agent connected	Ningún agente conectado
+Off: agents can read and suggest, not change.	Desactivado: los agentes pueden leer y sugerir, no cambiar.
+Running	En marcha
+Server for agents	Servidor para agentes
+Show the agent's cursor	Mostrar el cursor del agente
+Start	Iniciar
+Stop	Detener
+Stopped	Detenido
+Unavailable	No disponible
+Follow the system	Seguir el sistema
+Interface	Interfaz
+Interface scale	Escala de la interfaz
+Off	Desactivado
+On	Activado
+Reduce motion	Reducir el movimiento
+Show undo and redo buttons	Mostrar los botones de deshacer y rehacer
+Theme	Tema
+Two buttons in the corner of the board.	Dos botones en la esquina del tablero.
+Bin for done tasks	Papelera para tareas hechas
+Design preferences	Preferencias de Diseño
+Drawing	Dibujo
+Drawing magnet	Imán de dibujo
+Editing	Edición
+Fade	Fundido
+Fit the content	Ajustar al contenido
+Glide	Deslizar
+Helpers	Ayudas
+Ink effect	Efecto de tinta
+Keep the tool after use	Mantener la herramienta tras usarla
+New boards	Tableros nuevos
+Nudge	Desplazamiento
+Nudge amount	Cantidad de desplazamiento
+Offer a synced copy when you duplicate	Ofrecer una copia sincronizada al duplicar
+Presenting	Presentación
+Show the dot grid	Mostrar la cuadrícula de puntos
+Show the minimap	Mostrar el minimapa
+Slide transition	Transición de diapositivas
+Snap to other items	Ajustar a otros elementos
+Start zoom	Zoom inicial
+Suggest a page for long notes	Sugerir una página para notas largas
+Suggest templates	Sugerir plantillas
+Suggest to-do list titles	Sugerir títulos para listas de tareas
+A new board	Un tablero nuevo
+Autosave	Guardado automático
+Check for updates automatically	Buscar actualizaciones automáticamente
+Check now	Comprobar ahora
+Download	Descargar
+Each board opens where you left it.	Cada tablero se abre donde lo dejaste.
+Every change is saved as you work.	Cada cambio se guarda mientras trabajas.
+Home	Inicio
+Open on start	Abrir al iniciar
+Projects folder	Carpeta de proyectos
+Restore zoom and position	Restaurar zoom y posición
+Show in folder	Mostrar en la carpeta
+Startup	Inicio de la aplicación
+The last board	El último tablero
+What you see when the app opens.	Lo que ves al abrir la aplicación.
+Open Modde links	Abrir enlaces de Modde
+After Effects (default)	After Effects (predeterminado)
+Applies to app shortcuts, not text entry.	Se aplica a los atajos de la aplicación, no al escribir texto.
+Custom	Personalizado
+Keyboard layout	Distribución del teclado
+Restore defaults	Restaurar valores predeterminados
+Restore every shortcut?	¿Restaurar todos los atajos?
+Search shortcuts	Buscar atajos
+System layout	Distribución del sistema
+US key positions	Posiciones de teclas de EE. UU.
+Back to the default keys	Volver a las teclas predeterminadas
+Always	Siempre
+Always muted	Siempre en silencio
+Checking…	Comprobando…
+Found	Encontrado
+How to install	Cómo instalar
+Images on import	Imágenes al importar
+Import	Importar
+Keep the original	Conservar el original
+Locate…	Localizar…
+Muted until clicked	En silencio hasta hacer clic
+Never	Nunca
+Not found	No encontrado
+On hover	Al pasar el cursor
+Play GIFs	Reproducir GIF
+Playback	Reproducción
+Shrink large images	Reducir las imágenes grandes
+Tools on this computer	Herramientas de este equipo
+Video sound	Sonido de video
+Videos playing at once	Videos reproduciéndose a la vez
+Videos start muted; click one to hear it.	Los videos empiezan en silencio; haz clic en uno para oírlo.
+Agent finished	El agente terminó
+Comments and mentions	Comentarios y menciones
+Daily summary	Resumen diario
+Desktop notifications	Notificaciones de escritorio
+Email	Correo
+Email me about mentions	Enviarme un correo sobre menciones
+In the app	En la aplicación
+On this computer	En este equipo
+Play a sound	Reproducir un sonido
+Send a test	Enviar una prueba
+Sign in to get email.	Inicia sesión para recibir correos.
+Task reminders	Recordatorios de tareas
+When a task you own is due.	Cuando vence una tarea tuya.
+12 hour	12 horas
+24 hour	24 horas
+Date format	Formato de fecha
+Dates and time	Fechas y hora
+Default currency	Moneda predeterminada
+First day of the week	Primer día de la semana
+Follows this computer.	Sigue a este equipo.
+Interface language	Idioma de la interfaz
+Language	Idioma
+Monday	Lunes
+More languages later.	Más idiomas más adelante.
+Number format	Formato de números
+Numbers and currency	Números y moneda
+Same as the number format	Igual que el formato de números
+Same as this computer	Igual que este equipo
+Saturday	Sábado
+Sunday	Domingo
+Time format	Formato de hora
+Time zone	Zona horaria
+Used by the clock, reminders and the calendar.	Lo usan el reloj, los recordatorios y el calendario.
+Used by tables and counts. Tables can set their own.	Lo usan las tablas y los recuentos. Las tablas pueden fijar el suyo.
+For money columns in tables that don't name one.	Para las columnas de dinero de las tablas que no indican una.
+Cache and thumbnails	Caché y miniaturas
+Clear cache	Vaciar la caché
+Empty the trash after	Vaciar la papelera tras
+Empty the trash?	¿Vaciar la papelera?
+Empty trash	Vaciar la papelera
+Fonts	Tipografías
+Media	Medios
+Open folder	Abrir carpeta
+Other	Otros
+Project folder	Carpeta del proyecto
+This project	Este proyecto
+Trash	Papelera
+Extract palette	Extraer paleta
+Extracting the palette…	Extrayendo la paleta…
+Still extracting palettes; try again in a moment	Aún se extraen paletas; inténtalo de nuevo en un momento
+The image has no opaque pixels	La imagen no tiene píxeles opacos
+Adding the font…	Añadiendo la tipografía…
+The font was added while another board was open; upload it again here	La tipografía se añadió con otro tablero abierto; súbela de nuevo aquí
+Adds a ticket that follows this task	Añade un ticket que sigue a esta tarea
+Assign someone new…	Asignar a alguien nuevo…
+Kanban	Kanban
+The ticket stays in the kanban	El ticket se queda en el kanban
+Choose a template to see it here.	Elige una plantilla para verla aquí.
+Keep sample content	Conservar el contenido de ejemplo
+No template matches	Ninguna plantilla coincide
+No templates of yours yet	Aún no tienes plantillas propias
+Off: only the structure and the help texts	Desactivado: solo la estructura y los textos de ayuda
+Save name	Guardar nombre
+Search templates	Buscar plantillas
+Templates	Plantillas
+Try another word.	Prueba con otra palabra.
+Use template	Usar plantilla
+Category	Categoría
+Include the boards inside it	Incluir los tableros que contiene
+Mark the cards as sample content	Marcar las tarjetas como contenido de ejemplo
+Save as template	Guardar como plantilla
+Save template	Guardar plantilla
+Saved as a template. Find it in Templates, under My templates.	Guardado como plantilla. Búscala en Plantillas, en Mis plantillas.
+Template name	Nombre de la plantilla
+What it is for	Para qué sirve
+Whoever uses the template can leave them out and keep walls, headings and board cards	Quien use la plantilla puede omitirlas y conservar muros, encabezados y tarjetas de tablero
+My work	Mi trabajo
+Next	Siguiente
+Previous	Anterior
+Show on the board	Mostrar en el tablero
+Subtitle	Subtítulo
+Untitled step	Paso sin título
+Don't suggest	No sugerir
+More templates…	Más plantillas…
+Not for this board	No para este tablero
+Start from a template	Empezar desde una plantilla
+Arrow	Flecha
+Click for corners, drag for curves.	Haz clic para esquinas, arrastra para curvas.
+Click to add a board inside this one, or press B at the pointer.	Haz clic para añadir un tablero dentro de este, o pulsa B en el puntero.
+Click to add a heading, or press T at the pointer.	Haz clic para añadir un encabezado, o pulsa T en el puntero.
+Click to add a story scene, or press S at the pointer.	Haz clic para añadir una escena de historia, o pulsa S en el puntero.
+Click to add a wall, or press W at the pointer. Drop cards on it to stack them.	Haz clic para añadir un muro, o pulsa W en el puntero. Suelta tarjetas sobre él para apilarlas.
+Click to drop a note. Or press N where the pointer is, or drag this button onto the board.	Haz clic para soltar una nota. O pulsa N donde esté el puntero, o arrastra este botón al tablero.
+Click to select, Shift or Ctrl adds. Drag to move, Alt+drag duplicates. Alt on empty space lassos.	Haz clic para seleccionar; Mayús o Ctrl añaden. Arrastra para mover; Alt+arrastrar duplica. Alt en un espacio vacío hace un lazo.
+Drag a corner to scale uniformly, or enter a factor and choose an anchor.	Arrastra una esquina para escalar de forma uniforme, o introduce un factor y elige un ancla.
+Drag a section around layers to organize them without clipping.	Arrastra una sección alrededor de capas para organizarlas sin recortarlas.
+Drag an export area. Select it to export the artwork inside as SVG.	Arrastra un área de exportación. Selecciónala para exportar como SVG el arte que contiene.
+Drag from one card to another to connect them.	Arrastra de una tarjeta a otra para conectarlas.
+Drag from the arrow's tail to its tip. Shift keeps it to 45° steps.	Arrastra desde la cola de la flecha hasta su punta. Mayús la limita a pasos de 45°.
+Drag to draw a frame, or pick a size (Desktop, Tablet, Phone) in the properties panel.	Arrastra para dibujar un marco, o elige un tamaño (Escritorio, Tableta, Teléfono) en el panel de propiedades.
+Drag to draw a polygon. Change its corners in the properties panel.	Arrastra para dibujar un polígono. Cambia sus esquinas en el panel de propiedades.
+Drag to draw a rectangle.	Arrastra para dibujar un rectángulo.
+Drag to draw a star. Change its points and ratio in the properties panel.	Arrastra para dibujar una estrella. Cambia sus puntas y su proporción en el panel de propiedades.
+Drag to draw a straight line. Shift keeps it to 45° steps.	Arrastra para dibujar una línea recta. Mayús la limita a pasos de 45°.
+Drag to draw an ellipse.	Arrastra para dibujar una elipse.
+Drag to pan. Scroll pans, Ctrl+scroll zooms.	Arrastra para desplazar la vista. El desplazamiento la mueve; Ctrl+desplazamiento hace zoom.
+Draw	Dibujar
+Draw freehand; Shift draws a straight line. Save or Esc keeps the drawing, Discard drops it.	Dibuja a mano alzada; Mayús dibuja una línea recta. Guardar o Esc conserva el dibujo; Descartar lo elimina.
+Frame	Marco
+Hand	Mano
+Note	Nota
+Pen	Pluma
+Polygon	Polígono
+Rectangle	Rectángulo
+Scale	Escala
+Scene	Escena
+Section	Sección
+Slice	Segmento
+Star	Estrella
+Wall	Muro
+Add images, GIFs, videos, sounds or any file from your computer.	Añade imágenes, GIF, videos, sonidos o cualquier archivo de tu equipo.
+Icon	Icono
+Image or video	Imagen o video
+Search the Phosphor icons and put one in the frame.	Busca en los iconos de Phosphor y pon uno en el marco.
+Upload	Subir
+Zoom in	Acercar
+Zoom out	Alejar
+Zoom to 100%	Zoom al 100 %
+More items	Más elementos
+More tools	Más herramientas
+Shapes, the pen, and every other card.	Formas, la pluma y todas las demás tarjetas.
+Back to Draft	Volver a Draft
+Hide the interface	Ocultar la interfaz
+Help	Ayuda
+Menu	Menú
+New	Nuevo
+Notifications	Notificaciones
+Open recent	Abrir recientes
+Open the board this design space lives on	Abrir el tablero donde vive este espacio de diseño
+Preferences	Preferencias
+Present: coming soon	Presentar: pronto
+Quit	Salir
+Show minimap	Mostrar minimapa
+Agents over MCP	Agentes por MCP
+Can edit	Puede editar
+Connect an agent	Conectar un agente
+Email address	Correo electrónico
+Embed code	Código para insertar
+Embedding needs hosting: coming soon	Insertar necesita alojamiento: pronto
+Invite	Invitar
+Link to this board	Enlace a este tablero
+Public links need hosting: coming soon	Los enlaces públicos necesitan alojamiento: pronto
+Public read-only link	Enlace público de solo lectura
+Show this board on a web page.	Muestra este tablero en una página web.
+Delete for good	Eliminar definitivamente
+Delete forever	Eliminar para siempre
+Deleted by me	Eliminado por mí
+Deleted by others	Eliminado por otros
+Every project	Todos los proyectos
+Keep deleted things for	Conservar lo eliminado durante
+The trash is empty	La papelera está vacía
+Agents	Agentes
+All time	Todo el tiempo
+Any change	Cualquier cambio
+Anyone	Cualquiera
+Last 24 hours	Últimas 24 horas
+Last 7 days	Últimos 7 días
+Last hour	Última hora
+Undone	Deshecho
+You	Tú
+Changes	Cambios
+Editing is locked for a board this action changes	La edición está bloqueada en un tablero que esta acción cambia
+History	Historial
+No agent turn to undo	No hay turno de agente que deshacer
+Undo the agent's last turn	Deshacer el último turno del agente
+Versions	Versiones
+No versions yet	Aún no hay versiones
+Project	Proyecto
+Reading the version…	Leyendo la versión…
+Save version	Guardar versión
+This board	Este tablero
+Version name	Nombre de la versión
+Couldn't download the image; added it as a link	No se pudo descargar la imagen; se añadió como enlace
+Play in mini player	Reproducir en el minirreproductor
+Any shape	Cualquier forma
+Commercial use	Uso comercial
+Image bank	Banco de imágenes
+Landscape	Horizontal
+Portrait	Vertical
+Search free images	Buscar imágenes gratuitas
+Square	Cuadrada
+Settings	Ajustes
+Saved to {}	Guardado en {}
+Save failed: {}	No se pudo guardar: {}
+Imported {}	Se importó {}
+Made {}	Se creó {}
+Copied {}	Copiado: {}
+Moved to {}'s Unsorted tray	Movido a la bandeja Sin ordenar de {}
+Could not copy the image: {}	No se pudo copiar la imagen: {}
+Icon for {}	Icono de {}
+{} images	{} imágenes
+Name it “{}”	Llamarla «{}»
+Saved {}	Guardado: {}
+{} wide	{} de ancho
+Video {}	Video {}
+Image {}	Imagen {}
+Could not start 3D preview: {}	No se pudo iniciar la vista previa 3D: {}
+Links like {} don't open from a card	Los enlaces como {} no se abren desde una tarjeta
+Every {}	Todo: {}
+Label: {}	Etiqueta: {}
+Could not start copying as PNG: {}	No se pudo empezar a copiar como PNG: {}
+Could not copy as PNG: {}	No se pudo copiar como PNG: {}
+Pasted {}	Pegado: {}
+Duplicated as "{}"	Duplicado como «{}»
+Could not start the copy: {}	No se pudo iniciar la copia: {}
+Could not replace: {}	No se pudo reemplazar: {}
+Could not save: {}	No se pudo guardar: {}
+Could not start the import: {}	No se pudo iniciar la importación: {}
+Grabbing the frame at {}…	Capturando el fotograma en {}…
+Could not grab the frame: {}	No se pudo capturar el fotograma: {}
+Could not place the frame: {}	No se pudo colocar el fotograma: {}
+Grabbed the frame at {}	Fotograma capturado en {}
+Grabbed the frame, but not where it came from: {}	Fotograma capturado, pero sin saber de dónde venía: {}
+Could not open the file: {}	No se pudo abrir el archivo: {}
+Could not save the copy: {}	No se pudo guardar la copia: {}
+Could not import {}	No se pudo importar {}
+Could not import {}: the worker crashed	No se pudo importar {}: el proceso se detuvo
+Added the first {} pages of {}	Se añadieron las primeras {} páginas de {}
+Could not split the page: {}	No se pudo dividir la página: {}
+Split into {} cards	Dividido en {} tarjetas
+Create "{}"	Crear «{}»
+Disconnected {}.	Se desconectó {}.
+Could not clear the cache: {}	No se pudo vaciar la caché: {}
+Could not add the font: {}	No se pudo añadir la tipografía: {}
+Added the font {}	Se añadió la tipografía {}
+Added {} swatches	Se añadieron {} muestras
+Downloading {}…	Descargando {}…
+Couldn't download {}: {}	No se pudo descargar {}: {}
+Couldn't place the frame: {}	No se pudo colocar el fotograma: {}
+Grabbing the {} of the video…	Capturando el fotograma «{}» del video…
+Grabbed the {} of the video	Fotograma «{}» del video capturado
+Adding {} from the image bank…	Añadiendo {} desde el banco de imágenes…
+Adding {}…	Añadiendo {}…
+Near the start	Cerca del inicio
+Middle	Mitad
+Near the end	Cerca del final
+Recent	Recientes
+All projects	Todos los proyectos
+Drafts	Borradores
+Star a project to keep it here.	Marca un proyecto con una estrella para tenerlo aquí.
