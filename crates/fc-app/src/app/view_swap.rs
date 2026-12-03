@@ -35,6 +35,8 @@ pub struct WindowView {
     pub page_editor: PageEditorState,
     /// The `model_revision` the window last drew at. `u64::MAX` before its first frame.
     seen_model_revision: u64,
+    /// The `history_epoch` the window last drew at.
+    seen_history_epoch: u64,
 }
 
 impl WindowView {
@@ -50,6 +52,7 @@ impl WindowView {
             masks: MaskCache::default(),
             page_editor: PageEditorState::default(),
             seen_model_revision: u64::MAX,
+            seen_history_epoch: 0,
         }
     }
 }
@@ -60,7 +63,12 @@ impl FrankApp {
     /// for its nearest surviving ancestor, as it does after any command.
     pub(crate) fn draw_in_window<T>(&mut self, view: &mut WindowView, draw: impl FnOnce(&mut FrankApp) -> T) -> T {
         let main_path = self.ws.path(self.current);
+        let epoch_at_start = self.history_epoch;
         self.swap_view(view);
+        if view.seen_history_epoch != self.history_epoch {
+            // An undo ran while this window wasn't drawing: its edit buffer holds text the undo took away.
+            crate::canvas::stop_editing(self);
+        }
         if view.seen_model_revision != self.model_revision {
             self.doc_revision = self.doc_revision.wrapping_add(1);
             self.prune_selection();
@@ -68,7 +76,12 @@ impl FrankApp {
         let model_at_start = self.model_revision;
         let result = draw(self);
         view.seen_model_revision = self.model_revision;
+        view.seen_history_epoch = self.history_epoch;
         self.swap_view(view);
+        if self.history_epoch != epoch_at_start {
+            // The draw undid something: the main window's own edit ends too.
+            crate::canvas::stop_editing(self);
+        }
         if self.ws.board(self.current).is_none() {
             self.after_ws_change(&main_path);
         } else if self.model_revision != model_at_start {
@@ -206,6 +219,37 @@ mod tests {
         });
         assert_eq!(app.current, project, "the main window falls back to the cellar's parent");
         assert!(app.ws.board(cellar).is_none());
+    }
+
+    #[test]
+    fn an_undo_ends_text_editing_in_every_window_so_a_stale_edit_never_writes_the_undone_text_back() {
+        let mut app = app("undo-editing");
+        let cellar = child(&mut app, "Cellar");
+        let mut view = WindowView::new(cellar);
+        let ghost = app.draw_in_window(&mut view, |app| {
+            let ghost = note(app, "boo");
+            app.canvas.start_editing(ghost, crate::canvas::Field::Main);
+            ghost
+        });
+        app.canvas.start_editing(ghost, crate::canvas::Field::Main);
+        app.commit_history();
+        app.undo();
+        assert!(app.canvas.editing.is_none(), "the window that undid stops editing now");
+        assert!(view.canvas.editing.is_some(), "the other window is not drawing");
+        app.draw_in_window(&mut view, |_| {});
+        assert!(view.canvas.editing.is_none(), "the other window stops when it next draws");
+    }
+
+    #[test]
+    fn a_window_that_undoes_ends_the_main_windows_editing_too() {
+        let mut app = app("undo-from-window");
+        let cellar = child(&mut app, "Cellar");
+        let ghost = note(&mut app, "boo");
+        app.commit_history();
+        app.canvas.start_editing(ghost, crate::canvas::Field::Main);
+        let mut view = WindowView::new(cellar);
+        app.draw_in_window(&mut view, |app| app.undo());
+        assert!(app.canvas.editing.is_none(), "the main window's edit buffer is stale after the undo");
     }
 
     #[test]

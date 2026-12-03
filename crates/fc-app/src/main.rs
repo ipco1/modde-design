@@ -60,8 +60,10 @@ fn main() -> eframe::Result {
     // Optional arguments: project folder (default: $FRANKENCANVAS_HOME or ~/Documents/Frankencanvas), and a board
     // link (`fc://board/<id>/<slug>` or `--board <id>`) to open.
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let link = fc_core::deep_link::from_args(&args);
-    let from_args = fc_core::deep_link::without_link(&args).into_iter().next().map(std::path::PathBuf::from);
+    let launch = fc_core::deep_link::read_args(&args);
+    let link_error = launch.link_error;
+    let link = launch.link;
+    let from_args = launch.folder.map(std::path::PathBuf::from);
     // A folder on the command line wins over the one picked in Settings › General.
     let path = from_args.or_else(prefs::saved_projects_folder);
     let root = crash::project_root(path.as_ref());
@@ -71,6 +73,10 @@ fn main() -> eframe::Result {
     let guard = match boards::instance::start(&root, link.as_ref()) {
         boards::instance::Launch::First(guard) => guard,
         boards::instance::Launch::HandedOver => return Ok(()),
+        boards::instance::Launch::NotResponding => {
+            report_unresponsive_app(&root);
+            return Ok(());
+        }
     };
     let holds_lock = guard.holds_lock();
     let options = eframe::NativeOptions {
@@ -97,6 +103,9 @@ fn main() -> eframe::Result {
             {
                 boards::set_inbox(&mut app, inbox);
             }
+            if let Some(reason) = link_error {
+                app.status = reason;
+            }
             if let Some(link) = link
                 && let Err(reason) = boards::deep_link::open(&mut app, &link)
             {
@@ -105,6 +114,19 @@ fn main() -> eframe::Result {
             Ok(Box::new(app))
         }),
     )
+}
+
+/// Another app holds the project folder but didn't answer a second launch. The line on stderr is for a terminal; the
+/// dialog is for someone who clicked a link (a release build on Windows has no console).
+fn report_unresponsive_app(root: &std::path::Path) {
+    let message = format!("Modde is open on this folder but not responding: {}", root.display());
+    eprintln!("{message}");
+    rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Warning)
+        .set_title("Modde")
+        .set_description(format!("{message}\n\nClose it from the task manager and try again."))
+        .set_buttons(rfd::MessageButtons::Ok)
+        .show();
 }
 
 /// winit 0.30 has no OS file drag & drop on Wayland, so prefer X11 (XWayland) when it is available.

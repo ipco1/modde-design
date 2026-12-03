@@ -716,6 +716,7 @@ impl Command {
 /// On error nothing is changed.
 pub fn apply(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<Outcome, CommandError> {
     check_references(ws, cmd)?;
+    crate::project_pages::check_documents_board(ws, cmd)?;
     items::check_unlocked(ws, cmd)?;
     let outcome = apply_unstamped(ws, cmd, stamp)?;
     kinds::free_wall::after_apply(ws, cmd, &outcome);

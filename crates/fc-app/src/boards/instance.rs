@@ -3,7 +3,9 @@
 //! Two processes on one project would overwrite each other's saves, and the operating system starts a new process
 //! for every `fc://` link the user clicks. So the first app holds an exclusive lock on `<project>/.frankencanvas.lock`
 //! for as long as it runs. A launch that can't take the lock is a second one: it drops its link in the first app's
-//! inbox and exits, and the first app opens it, in its own window.
+//! inbox and exits, and the first app opens it, in its own window. If the first app doesn't take the file within
+//! [`HANDOVER_WAIT`] (it hangs, or it is stopped in a debugger), the launch takes its file back and says so instead
+//! of exiting as if the link had arrived.
 //!
 //! The inbox is the folder `<project>/.frankencanvas.links/`. A launch writes one file there (`<id>.link`, written
 //! under another name first and renamed, so a half-written file is never read); a thread of the running app looks
@@ -33,6 +35,11 @@ const FOCUS_REQUEST: &str = "focus";
 const POLL_INTERVAL: Duration = Duration::from_millis(400);
 /// Files read per look; a flood of launches can't keep the thread busy.
 const MAX_PER_POLL: usize = 16;
+/// How long a second launch waits for the first app to take its file. The app looks every [`POLL_INTERVAL`], so a
+/// healthy one answers in under half a second; 3 s leaves room for a busy frame.
+const HANDOVER_WAIT: Duration = Duration::from_secs(3);
+/// How often the second launch looks whether its file was taken.
+const WAIT_STEP: Duration = Duration::from_millis(50);
 /// A link file is a link and a newline; anything longer is not one.
 const MAX_FILE_BYTES: u64 = MAX_LINK_BYTES as u64 + 16;
 
@@ -42,6 +49,8 @@ pub enum Launch {
     First(Guard),
     /// Another app has the folder open and has been told. Exit.
     HandedOver,
+    /// Another app holds the folder but did not read the message in time. Tell the user, then exit.
+    NotResponding,
 }
 
 /// The lock on the project folder, released when the process ends.
@@ -61,6 +70,11 @@ pub enum Handoff {
 /// Takes the folder's lock, or hands `link` to the app that has it. A folder that can't hold a lock (read-only, a
 /// network share without locking) gives a guard without one: the app starts as it always did.
 pub fn start(root: &Path, link: Option<&DeepLink>) -> Launch {
+    start_waiting(root, link, HANDOVER_WAIT)
+}
+
+/// [`start`] with the time it waits for the first app to take the message.
+fn start_waiting(root: &Path, link: Option<&DeepLink>, wait: Duration) -> Launch {
     if fs::create_dir_all(root).is_err() {
         return Launch::First(Guard { _lock: None });
     }
@@ -73,7 +87,7 @@ pub fn start(root: &Path, link: Option<&DeepLink>) -> Launch {
             Launch::First(Guard { _lock: Some(file) })
         }
         Err(TryLockError::WouldBlock) => match hand_over(root, link) {
-            Ok(()) => Launch::HandedOver,
+            Ok(message) => wait_until_taken(&message, wait),
             // The folder can't take a file, so the running app can't be told: start normally rather than do nothing.
             Err(_) => Launch::First(Guard { _lock: None }),
         },
@@ -99,15 +113,33 @@ pub fn watch_inbox(root: &Path, ctx: &egui::Context) -> Option<Receiver<Handoff>
     spawned.ok().map(|_| receiver)
 }
 
-/// Writes the launch's link (or a focus request) into the running app's inbox.
-fn hand_over(root: &Path, link: Option<&DeepLink>) -> std::io::Result<()> {
+/// Waits until the running app has read and deleted `message`. If it is still there after `wait`, the message is
+/// taken back so a hung app doesn't open an old link whenever it wakes up.
+fn wait_until_taken(message: &Path, wait: Duration) -> Launch {
+    let mut waited = Duration::ZERO;
+    while message.exists() {
+        if waited >= wait {
+            // If the file can't be removed the app reads it late; the user is told either way.
+            let _ = fs::remove_file(message);
+            return Launch::NotResponding;
+        }
+        std::thread::sleep(WAIT_STEP);
+        waited += WAIT_STEP;
+    }
+    Launch::HandedOver
+}
+
+/// Writes the launch's link (or a focus request) into the running app's inbox and returns the file's path.
+fn hand_over(root: &Path, link: Option<&DeepLink>) -> std::io::Result<PathBuf> {
     let dir = inbox_dir(root);
     fs::create_dir_all(&dir)?;
     let text = link.map_or_else(|| FOCUS_REQUEST.to_owned(), DeepLink::to_link);
     let name = format!("{}-{}", std::process::id(), nanos_since_epoch());
     let temporary = dir.join(format!("{name}.tmp"));
     fs::write(&temporary, format!("{text}\n"))?;
-    fs::rename(&temporary, dir.join(format!("{name}.{LINK_EXTENSION}")))
+    let message = dir.join(format!("{name}.{LINK_EXTENSION}"));
+    fs::rename(&temporary, &message)?;
+    Ok(message)
 }
 
 fn inbox_dir(root: &Path) -> PathBuf {
@@ -190,14 +222,29 @@ mod tests {
         dir
     }
 
+    /// Stands in for the running app: reads the inbox the way its thread does, until something arrives.
+    fn answer_like_the_app(dir: &Path) -> std::thread::JoinHandle<Vec<Handoff>> {
+        let inbox = inbox_dir(dir);
+        std::thread::spawn(move || {
+            for _ in 0..200 {
+                let received = take_inbox(&inbox);
+                if !received.is_empty() {
+                    return received;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Vec::new()
+        })
+    }
+
     #[test]
     fn the_second_launch_hands_its_link_to_the_first_and_the_first_reads_it_once() {
         let dir = folder("handoff");
         let Launch::First(first) = start(&dir, None) else { panic!("the first launch holds the folder") };
         let link = DeepLink::Page { board: Some(4), item: 9 };
+        let app = answer_like_the_app(&dir);
         assert!(matches!(start(&dir, Some(&link)), Launch::HandedOver));
-        let received = take_inbox(&inbox_dir(&dir));
-        assert_eq!(received, vec![Handoff::Link(link)]);
+        assert_eq!(app.join().unwrap(), vec![Handoff::Link(link)]);
         assert!(take_inbox(&inbox_dir(&dir)).is_empty(), "the file was deleted when it was read");
         drop(first);
         assert!(matches!(start(&dir, None), Launch::First(_)), "closing the app frees the folder");
@@ -207,8 +254,19 @@ mod tests {
     fn a_launch_without_a_link_asks_the_first_app_to_come_to_the_front() {
         let dir = folder("focus");
         let Launch::First(_first) = start(&dir, None) else { panic!("the first launch holds the folder") };
+        let app = answer_like_the_app(&dir);
         assert!(matches!(start(&dir, None), Launch::HandedOver));
-        assert_eq!(take_inbox(&inbox_dir(&dir)), vec![Handoff::Focus]);
+        assert_eq!(app.join().unwrap(), vec![Handoff::Focus]);
+    }
+
+    #[test]
+    fn a_first_app_that_never_reads_its_inbox_is_reported_and_the_message_is_taken_back() {
+        let dir = folder("hung");
+        let Launch::First(_first) = start(&dir, None) else { panic!("the first launch holds the folder") };
+        let link = DeepLink::Board { board: 3 };
+        let launch = start_waiting(&dir, Some(&link), Duration::from_millis(200));
+        assert!(matches!(launch, Launch::NotResponding));
+        assert!(take_inbox(&inbox_dir(&dir)).is_empty(), "a hung app must not open the link when it wakes up");
     }
 
     #[test]

@@ -249,3 +249,26 @@ fn a_result_opened_without_a_query_marks_no_words() {
     harness.frame(vec![]);
     assert!(words_in(&harness.ctx, note).is_none());
 }
+#[test]
+fn a_document_result_opens_the_page_editor_and_the_documents_board_is_not_a_result() {
+    let mut harness = Harness::new("document");
+    let project = harness.app.current;
+    let create = fc_core::project_pages::ProjectPageCreate {
+        project,
+        title: Some("Foggy plot".into()),
+        content: None,
+    };
+    let created = fc_core::project_info::ProjectCommand::PageCreate(create);
+    let outcome = harness.app.dispatch(Command::Project(created)).unwrap();
+    let (pages, page) = (outcome.boards[0], outcome.items[0]);
+    harness.frame(vec![]);
+    let by_board_name = answer(&mut harness.app, &SearchArgs::words("documents"));
+    assert!(by_board_name.hits.iter().all(|hit| hit.board != pages), "the hidden board has no canvas to open");
+    let hit = answer(&mut harness.app, &SearchArgs::words("foggy")).hits.remove(0);
+    assert_eq!((hit.board, hit.item), (pages, Some(page)));
+    open_result(&mut harness.app, hit.board, hit.item, false, vec!["foggy".to_owned()]);
+    harness.frame(vec![]);
+    assert!(crate::page_editor::is_open(&harness.app));
+    assert_eq!(harness.app.current, project, "the documents board is never opened as a canvas");
+    assert!(harness.app.sel.items.is_empty(), "no card of the project's canvas gets selected");
+}

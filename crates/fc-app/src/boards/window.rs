@@ -134,22 +134,43 @@ fn show_window(app: &mut FrankApp, ctx: &egui::Context, window: &mut BoardWindow
     ctx.show_viewport_immediate(window.id, builder, |ui, _class| {
         if ui.input(|input| input.viewport().close_requested()) {
             keeps_open = false;
+            // A rename still being typed is committed before the window's view goes.
+            app.draw_in_window(&mut window.view, crate::canvas::finish_editing);
             return;
         }
         let content = window.content;
         let needs_page_open = !window.has_opened_page;
         window.has_opened_page = true;
+        let board_before = window.view.board;
         let drawn = app.draw_in_window(&mut window.view, |app| match content {
             Content::Board => draw_board(app, ui, window.id),
             Content::Page { item } => draw_page(app, ui, item, needs_page_open),
         });
         keeps_open = drawn.keeps_open;
         show_in_main = drawn.show_in_main;
+        if let Some(space) = leave_design_space(app, &mut window.view, board_before) {
+            // The reset view has no page editor, so a document window opens its page again.
+            window.has_opened_page = false;
+            show_in_main = Some(space);
+        }
     });
     if let Some(board) = show_in_main {
         app.open_board(board);
     }
     keeps_open
+}
+
+/// A design space needs panels only the main window has. If the window went into one (a double-click on a space's
+/// card, a link), the window goes back to `board_before` with a fresh view, and the space to open in the main window
+/// is returned.
+fn leave_design_space(app: &FrankApp, view: &mut WindowView, board_before: BoardId) -> Option<BoardId> {
+    let space = view.board;
+    let is_design_space = app.ws.board(space).is_some_and(|found| found.kind == BoardKind::Design);
+    if !is_design_space {
+        return None;
+    }
+    *view = WindowView::new(board_before);
+    Some(space)
 }
 
 /// What a window's frame asks for after it drew.
@@ -342,6 +363,21 @@ mod tests {
         app.dispatch(Command::BoardDelete(fc_core::command::BoardDelete { board: cellar })).unwrap();
         // The viewport callback needs a renderer; the check that closes the window doesn't.
         assert!(!is_still_showable(&app, &app.boards_ui.windows.windows[0]));
+    }
+
+    #[test]
+    fn a_window_that_goes_into_a_design_space_goes_back_and_the_space_opens_in_the_main_window() {
+        let mut app = app("design-space");
+        let main_board = app.current;
+        let cellar = child(&mut app, "Cellar", BoardKind::Board);
+        let space = child(&mut app, "Space", BoardKind::Design);
+        let mut view = WindowView::new(cellar);
+        app.draw_in_window(&mut view, |app| app.open_board(space));
+        assert_eq!(view.board, space, "the window followed the card into the space");
+        assert_eq!(leave_design_space(&app, &mut view, cellar), Some(space));
+        assert_eq!(view.board, cellar, "the window is back on its board");
+        assert_eq!(app.current, main_board, "the main window did not move yet");
+        assert_eq!(leave_design_space(&app, &mut view, cellar), None, "a Draft board stays in its window");
     }
 
     #[test]

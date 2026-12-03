@@ -109,3 +109,31 @@ fn a_link_that_is_not_a_link_of_the_app_is_a_tool_error_not_a_crash() {
     let error = session.fail("link_open", json!({}));
     assert!(error.contains("invalid arguments"), "{error}");
 }
+
+#[test]
+fn the_documents_board_cannot_be_moved_copied_renamed_deleted_or_given_other_things() {
+    let mut session = Session::new();
+    let project = session.project();
+    let cellar = session.ok("board_create", json!({ "parent": project, "name": "Cellar" }))["boards"][0].as_u64().unwrap();
+    let made = session.ok("project_page_create", json!({ "project": project, "title": "Plot" }));
+    let (pages, item) = (made["boards"][0].as_u64().unwrap(), made["items"][0].as_u64().unwrap());
+
+    let refusals = [
+        session.fail("board_move", json!({ "board": pages, "parent": cellar })),
+        session.fail("board_move", json!({ "board": cellar, "parent": pages })),
+        session.fail("board_duplicate", json!({ "board": pages })),
+        session.fail("board_rename", json!({ "board": pages, "name": "Mine" })),
+        session.fail("board_delete", json!({ "board": pages })),
+        session.fail("board_create", json!({ "parent": pages, "name": "Inside" })),
+        session.fail("item_create", json!({ "board": pages, "kind": { "Note": { "text": "stray" } } })),
+    ];
+    for refusal in &refusals {
+        assert!(refusal.contains("holds the project's documents"), "{refusal}");
+    }
+
+    let documents = project_node(&tree(&mut session), project)["documents"].clone();
+    assert_eq!(documents.as_array().unwrap().len(), 1, "the document is still listed");
+    let again = session.ok("project_page_create", json!({ "project": project, "title": "Cast" }));
+    assert_eq!(again["boards"][0], pages, "the next document reuses the same board");
+    assert!(matches!(session.item(pages, item).kind, ItemKind::Page(_)), "no stray card landed on the board");
+}

@@ -68,7 +68,7 @@ pub use rich_card::{center_on_item, link_exists, start_typing_on_selection, stri
 pub use selection_keys::BINDINGS as SELECTION_BINDINGS;
 pub use view::apply_view_set;
 pub use paint::{cover_uv, overdue_fill, overdue_text};
-pub use editor::ProjectChoices;
+pub use editor::{ProjectChoices, finish_editing, stop_editing};
 pub use format_bar::{BAR_GAP as FORMAT_BAR_GAP, BarFrame, layer as format_bar_layer, show as show_format_bar};
 
 use crate::app::FrankApp;

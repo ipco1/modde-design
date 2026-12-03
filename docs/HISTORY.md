@@ -2,6 +2,54 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-02 · Review fixes, Draft track I
+Fixes for the read-only review of deep links, the instance lock, the second window and documents outside boards.
+Worked on top of `draft/partials` (cc690d8), not on `main`: `main` has moved on with its own link handler and tab
+code (`startup_link`, `--activate-link`, `WriterLease`, `boards/tabs.rs`) that conflicts with track I in 8 files, so
+the two implementations still have to be reconciled by the lead.
+- **Command line (blocking).** `fc_core::deep_link::read_args` replaces `from_args`/`without_link`: a link argument
+  never becomes the project folder. `--link <value>` (what the registry now stores: `"exe" --link "%1"`) uses that
+  one value and ignores every other argument; otherwise the first argument that starts with `fc:` (any case) is the
+  link and the rest are dropped; a link that doesn't parse opens the app normally with "`..` is not a Modde link" in
+  the status line. Tested with `fc://bad`, `FC://board/1`, `fc://x`, an unquoted `fc://x" "C:\y` and the flag.
+  Old registrations (`"exe" "%1"`) keep working through the second rule; "Register" rewrites them.
+- **Registry.** `windows_state` compares the whole `(Default)` value with the command we write, so a handler that only
+  contains our path (`...\modde.exe.bak`, or another program that takes our exe as an argument) is not ours, and
+  Remove no longer deletes another program's key.
+- **Search.** A result inside a project's documents opens the page editor and nothing else (`search/mod.rs`); the
+  documents board is not a board result any more (`BoardEntry::is_documents`).
+- **Windows.** A board window that follows a card into a Design space goes back to its board and the space opens in
+  the main window (`boards/window.rs`, `leave_design_space`). Closing a window commits a board name still being typed
+  (`canvas::finish_editing`).
+- **Documents board.** `project_pages::check_documents_board` refuses, for every command from the app or an agent:
+  move (also into it), rename (also through its card), duplicate, delete, boards inside it and anything but pages on it
+  (`item_create`). Delete is refused outright (not only when non-empty): a document is deleted with `items_delete`
+  and the board goes with its project, so the board never disappears from the tree and a second one is never made.
+  Other ways to put items on it (paste, import) are not checked.
+- **Hung app.** A second launch waits up to 3 s for its inbox file to be taken; if it is still there it takes the
+  file back, writes a line on stderr and shows "Modde is open on this folder but not responding" (`main.rs`,
+  `Launch::NotResponding`).
+- **Undo with two windows.** `with_history` ends text editing in the window that undid and bumps
+  `FrankApp::history_epoch`; every other window ends its editing when it next draws. Undo and redo are still global,
+  one journal for all windows: whether each window gets its own is the owner's call.
+- **Home.** A link that opens something closes Home (`boards/deep_link.rs`); a refused link leaves it open.
+- **Nits.** `fc://page/<item>` is marked best effort (item ids repeat across boards; the app only writes the
+  two-id form). The desktop entry writes a literal backslash as four, and refuses a path with a control character.
+  The correction to the track I entry: the lock stops two **apps** from running on one folder; `fc-mcp` offline
+  still writes without it. `.frankencanvas.lock` and `.frankencanvas.links/` need no exclusion: the project archive
+  writes only `workspace.json` and the assets the boards name, and nothing else copies the folder.
+- **Known limitation.** A link names boards and items by number, not by project folder: a link made in one project
+  opens whatever has that number in the folder the receiving app has open (or says it doesn't exist).
+- Verified: `clippy --workspace --all-targets` 0 warnings; `test --workspace --no-fail-fast` 0 failed (fc-app 886
+  passed, fc-core 1056, fc-mcp `navigation_tools` 8; one earlier run of the known flaky
+  `an_agents_deletion_waits_for_the_user_and_happens_only_when_allowed` failed and passed on the rerun). (`x86_64-pc-windows-gnu`). Run on Windows with the built
+  exe against a temporary folder and config: a launch against a project whose lock another process held waited
+  about 3 s, wrote the stderr line, showed the dialog and left no file in the inbox; `fc://bad`, `FC://board/1`,
+  `fc://x"` plus a second folder, and `--link` plus a folder all opened the app on the configured project, and
+  nothing was created in the extra folder or the working directory. `reg query` on a throwaway key gave the exact
+  `(Default)    REG_SZ    <data>` line the parser reads. Not run: the registry register/remove calls and the lock
+  tests as test binaries on Windows (the remote builder downloads only the app and fc-mcp), the Linux desktop entry.
+
 ## 2026-12-02 · Draft, track C: pages, document export, text engine
 Rows of `docs/function-recount.md` (Draft). Worked on top of the unfinished, never-built branch
 `t3/draft-page-export-richtext`: kept its video block in the rich text dialect, its `PageVideoInsert` command and its
@@ -109,7 +157,7 @@ tool and an MCP test; the app emits the commands through `app.dispatch`. Windows
 Windows machine, the rest on the Linux build machine.
 - **Deep links (DR5.3.3, DR12.1.5).** `fc_core::deep_link::DeepLink` parses `fc://board/..`, `fc://item/<board>/<item>`,
   `fc://page/<board>/<item>`, `fc://page/<item>` (a document outside any board) and `fc://search?q=..` into a typed
-  value (4 KB cap, ids are plain digits); `from_args`/`without_link` replace `boards::board_from_args`. The app opens
+  value (4 KB cap, ids are plain digits); `read_args` (first `from_args`/`without_link`) replaces `boards::board_from_args`. The app opens
   them in `boards/deep_link.rs` through `open_board`, `page_editor::open` and `search::open_with`; `main.rs` opens
   the one on the command line. Agents: `link_open` (live, `ViewCommand::LinkOpen`).
 - **Second launch → running app.** `boards/instance.rs`: the first app holds an exclusive lock on
@@ -118,7 +166,7 @@ Windows machine, the rest on the Linux build machine.
   folder every 400 ms (16 files at most per look, 4 KB each), deletes what it reads and wakes the UI. A launch without
   a link only raises the window. Run for real on Windows: the second launch exited in about 1 s with code 0, the
   first app opened and consumed the file and stayed alive, and after it closed a new launch became the first again.
-  This also stops two processes from saving into one project. The old live socket stays Unix-only.
+  This also stops two apps from running on one folder (`fc-mcp` offline still writes without the lock). The old live socket stays Unix-only.
 - **DR2.3.5 OS registration.** `boards/scheme.rs`, Settings › General › Links (one row in `settings/general.rs`).
   Windows writes `HKCU\Software\Classes\fc` with `reg.exe` (no admin rights), Linux writes
   `~/.local/share/applications/modde-design.desktop` and runs `xdg-mime default`, macOS says the `Info.plist`

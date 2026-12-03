@@ -6,7 +6,7 @@
 //! UI uses (`open_board`, `page_editor::open`, `search::open_with`), and says in plain words when it can't.
 
 use crate::app::FrankApp;
-use fc_core::deep_link::DeepLink;
+use fc_core::deep_link::{DeepLink, shortened};
 use fc_core::project_pages::find_document;
 use fc_core::{BoardId, BoardKind, Document, Id, ItemKind};
 
@@ -16,8 +16,17 @@ pub fn open_text(app: &mut FrankApp, text: &str) -> Result<(), String> {
     open(app, &link)
 }
 
-/// Opens what `link` points at in the main window.
+/// Opens what `link` points at in the main window. Home is closed when the link opens something, so a link that
+/// arrives while Home is up is seen (as for a search result).
 pub fn open(app: &mut FrankApp, link: &DeepLink) -> Result<(), String> {
+    let opened = open_target(app, link);
+    if opened.is_ok() {
+        app.dashboard_ui.is_open = false;
+    }
+    opened
+}
+
+fn open_target(app: &mut FrankApp, link: &DeepLink) -> Result<(), String> {
     match link {
         DeepLink::Board { board } => open_board(app, *board),
         DeepLink::Item { board, item } => open_item(app, *board, *item),
@@ -83,13 +92,6 @@ fn item_in(app: &FrankApp, board: BoardId, item: Id) -> Option<&ItemKind> {
     doc.and_then(|doc| doc.item(item)).map(|found| &found.kind)
 }
 
-/// The start of `text`, cut on a character boundary, for an error message.
-fn shortened(text: &str) -> String {
-    const MAX_CHARS: usize = 60;
-    let shown: String = text.chars().take(MAX_CHARS).collect();
-    if shown.len() < text.len() { format!("{shown}\u{2026}") } else { shown }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -146,6 +148,18 @@ mod tests {
         let error = open_text(&mut app, "fc://board/987654").unwrap_err();
         assert!(error.contains("does not exist"), "{error}");
         assert_eq!(app.current, cellar, "a refused link changes nothing");
+    }
+
+    #[test]
+    fn a_link_that_arrives_while_home_is_open_closes_home_and_a_refused_one_leaves_it() {
+        let mut app = app("home");
+        let cellar = child(&mut app, "Cellar");
+        app.dashboard_ui.is_open = true;
+        open_text(&mut app, "fc://board/987654").unwrap_err();
+        assert!(app.dashboard_ui.is_open, "a refused link shows its reason over Home");
+        open_text(&mut app, &format!("fc://board/{cellar}")).unwrap();
+        assert!(!app.dashboard_ui.is_open);
+        assert_eq!(app.current, cellar);
     }
 
     #[test]

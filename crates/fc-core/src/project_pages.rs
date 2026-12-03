@@ -9,6 +9,7 @@
 //! the board out and lists its pages as [`DocumentNode`]s instead.
 
 use crate::author::Stamp;
+use crate::board::BoardCommand;
 use crate::command::{Command, CommandError, Outcome, apply_unstamped, free_spot};
 use crate::kinds::page::Page;
 use crate::math::V2;
@@ -58,6 +59,50 @@ pub fn pages_board(ws: &Workspace, project: BoardId) -> Option<BoardId> {
     ws.boards.values().find(is_documents_of_project).map(|board| board.id)
 }
 
+/// Whether `board` is a project's hidden documents board.
+pub fn is_documents_board(ws: &Workspace, board: BoardId) -> bool {
+    ws.board(board).is_some_and(|found| found.kind == BoardKind::Pages)
+}
+
+/// Refuses the commands that would break a project's hidden documents board. The board is made and kept by
+/// `project_page_create`: moving it out of its project, copying it, renaming it, putting boards or anything but
+/// pages on it, or deleting it whole would lose the documents from the project tree, or make a second documents
+/// board the next time a document is created. A document is deleted on its own (`items_delete`); the board goes
+/// with its project. Checked before every command, whoever sends it (the app or an agent).
+pub(crate) fn check_documents_board(ws: &Workspace, cmd: &Command) -> Result<(), CommandError> {
+    match cmd {
+        Command::BoardRename(rename) => refuse_on(ws, rename.board, "renamed"),
+        Command::BoardDelete(delete) => refuse_on(ws, delete.board, "deleted whole"),
+        Command::BoardMove(move_board) => {
+            refuse_on(ws, move_board.board, "moved")?;
+            move_board.parent.map_or(Ok(()), |parent| refuse_on(ws, parent, "given other boards"))
+        }
+        Command::BoardCreate(create) => refuse_on(ws, create.parent, "given other boards"),
+        Command::Board(BoardCommand::Duplicate(duplicate)) => refuse_on(ws, duplicate.board, "duplicated"),
+        Command::ItemCreate(create) if !matches!(create.kind, ItemKind::Page(_)) => {
+            refuse_on(ws, create.board, "given anything but pages")
+        }
+        // A board card's name is the board's name, so renaming the card renames the board.
+        Command::ItemUpdate(update) if update.name.is_some() => {
+            let card = ws.board(update.board).and_then(|found| found.doc.item(update.item));
+            match card.map(|card| &card.kind) {
+                Some(ItemKind::BoardRef { board }) => refuse_on(ws, *board, "renamed"),
+                _ => Ok(()),
+            }
+        }
+        _ => Ok(()),
+    }
+}
+
+fn refuse_on(ws: &Workspace, board: BoardId, action: &str) -> Result<(), CommandError> {
+    if !is_documents_board(ws, board) {
+        return Ok(());
+    }
+    Err(CommandError(format!(
+        "board {board} holds the project's documents and can't be {action}; delete a document with items_delete"
+    )))
+}
+
 /// The documents of `project`, in the order they were made.
 pub fn documents(ws: &Workspace, project: BoardId) -> Vec<DocumentNode> {
     let Some(board) = pages_board(ws, project) else { return Vec::new() };
@@ -80,7 +125,9 @@ fn document_node(board: BoardId, item: Id, page: &Page) -> DocumentNode {
 }
 
 /// The board and item a `fc://page/<item>` link without a board points at: the document with that item id in the
-/// documents of `near` (a project, or a board inside it) first, then in the other projects in sidebar order.
+/// documents of `near` (a project, or a board inside it) first, then in the other projects in sidebar order. Best
+/// effort: item ids repeat from one board to the next, so two projects can each have a document with this id and the
+/// first one found wins. The app writes `fc://page/<board>/<item>` instead.
 pub fn find_document(ws: &Workspace, near: Option<BoardId>, item: Id) -> Option<(BoardId, Id)> {
     let near_project = near.filter(|board| ws.board(*board).is_some()).map(|board| ws.project_of(board));
     let projects = near_project.into_iter().chain(ws.projects.iter().copied());
@@ -228,6 +275,39 @@ mod tests {
         let cellar = ws.add_child(project, "Cellar", BoardKind::Board, crate::math::V2::ZERO).unwrap();
         assert!(create_document(&mut ws, cellar, "Plot").is_err());
         assert!(create_document(&mut ws, 999, "Plot").is_err());
+    }
+
+    #[test]
+    fn the_documents_board_refuses_the_commands_that_would_lose_or_double_it_and_changes_nothing() {
+        use crate::command::{BoardDelete, BoardMove, BoardRename, ItemCreate};
+        let mut ws = Workspace::default();
+        let project = ws.add_project("Manor");
+        let cellar = ws.add_child(project, "Cellar", BoardKind::Board, crate::math::V2::ZERO).unwrap();
+        let pages = create_document(&mut ws, project, "Plot").unwrap().boards[0];
+        let before = ws.clone();
+        let note = ItemCreate {
+            board: pages,
+            kind: ItemKind::Note { text: "stray".into() },
+            pos: None,
+            size: None,
+            name: None,
+            wall: None,
+            index: None,
+        };
+        let duplicate = crate::board::BoardDuplicate { board: pages, at: None };
+        let commands = [
+            Command::BoardMove(BoardMove { board: pages, parent: Some(cellar), at: None }),
+            Command::BoardMove(BoardMove { board: pages, parent: None, at: None }),
+            Command::BoardRename(BoardRename { board: pages, name: "Mine".into() }),
+            Command::BoardDelete(BoardDelete { board: pages }),
+            Command::ItemCreate(note),
+            Command::Board(BoardCommand::Duplicate(duplicate)),
+        ];
+        for command in &commands {
+            let refusal = apply(&mut ws, command, &stamp()).unwrap_err();
+            assert!(refusal.0.contains("holds the project's documents"), "{command:?}: {refusal}");
+        }
+        assert_eq!(ws, before);
     }
 
     #[test]
