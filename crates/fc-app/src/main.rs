@@ -83,6 +83,12 @@ fn main() -> eframe::Result {
             return startup_error(error);
         }
     };
+    #[cfg(unix)]
+    if let Some(link) = &activation
+        && let Some(done) = hand_link_to_open_window(&root, link)
+    {
+        return done;
+    }
     crash::install(&root);
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -123,6 +129,19 @@ fn main() -> eframe::Result {
             Ok(Box::new(app))
         }),
     )
+}
+
+/// A second launch with a link (`xdg-open fc://board/3`) while a window has the project open: that window opens the
+/// link and this process ends without a window of its own. `None` means no window answers, so this one starts.
+#[cfg(unix)]
+fn hand_link_to_open_window(root: &std::path::Path, link: &fc_core::board_info::LinkOpen) -> Option<eframe::Result> {
+    use fc_net::link_socket::{Handover, send};
+    match send(root, link) {
+        Ok(Handover::Delivered) => Some(Ok(())),
+        Ok(Handover::Refused(reason)) => Some(startup_error(reason)),
+        Ok(Handover::NoWindow) => None,
+        Err(error) => Some(startup_error(format!("Could not deliver the link to the open workspace: {error}"))),
+    }
 }
 
 fn startup_error(error: String) -> eframe::Result {

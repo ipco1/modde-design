@@ -106,6 +106,11 @@ pub fn open_panel(app: &mut FrankApp) {
     }
 }
 
+/// Closes the search box, so a link that opened a board or a page is not left under it.
+pub fn close_panel(app: &mut FrankApp) {
+    app.search_ui.panel = None;
+}
+
 /// Opens the search box with `args` (a search link, MCP `search_open`).
 pub fn open_with(app: &mut FrankApp, args: SearchArgs) {
     app.search_ui.panel = Some(panel::Panel::new(args));

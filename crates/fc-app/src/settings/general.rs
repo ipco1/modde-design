@@ -14,6 +14,8 @@ use fc_core::remote::PrefsSet;
 
 #[cfg(windows)]
 mod link_handler;
+#[cfg(target_os = "linux")]
+mod link_handler_linux;
 
 /// Width of the Open on start select (pen: 176 px).
 const SELECT_WIDTH: f32 = 176.0;
@@ -52,6 +54,8 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     });
     #[cfg(windows)]
     link_handler::show(app, ui);
+    #[cfg(target_os = "linux")]
+    link_handler_linux::show(app, ui);
 
     rows::section_title(ui, "Updates");
     let mut checks_for_updates = prefs.checks_for_updates;

@@ -123,6 +123,15 @@ pub fn read_args(args: &[String]) -> Result<LaunchArgs, String> {
 
 const ONE_LINK: &str = "Expected exactly one Modde link";
 
+/// Reads the one line a second launch hands to the running app (`frankencanvas fc://board/3` while another window
+/// has the project open). The line is the link and a line end, nothing else: the same strict grammar as the
+/// command line, so a local program that writes to the socket can't make the app open anything a click couldn't.
+pub fn read_handover(line: &str) -> Result<LinkOpen, String> {
+    let text = line.strip_suffix('\n').unwrap_or(line);
+    let text = text.strip_suffix('\r').unwrap_or(text);
+    only_link(text)?.link.ok_or_else(|| ONE_LINK.to_owned())
+}
+
 /// Whether `arg` is written as a Modde link, even one that doesn't parse (`FC://board/1`, `fc://x`).
 fn looks_like_link(arg: &str) -> bool {
     arg.trim_start().get(..3).is_some_and(|scheme| scheme.eq_ignore_ascii_case("fc:"))
@@ -265,5 +274,36 @@ mod tests {
         }
         assert!(read_args(&args(&["--activate-link"])).is_err(), "a flag without a value is an error too");
         assert!(read_args(&args(&["--activate-link", r"C:\y"])).is_err(), "a path after the flag is not a folder");
+    }
+
+    #[test]
+    fn a_handed_over_line_is_one_link_and_a_line_end() {
+        let link = read_handover("fc://search?q=fog\n").unwrap();
+        assert_eq!(link.url, "fc://search?q=fog");
+        assert_eq!(read_handover("fc://page/4/9\r\n").unwrap().url, "fc://page/4/9");
+        assert_eq!(read_handover("fc://board/3").unwrap().url, "fc://board/3", "the line end is optional");
+    }
+
+    #[test]
+    fn a_handed_over_line_with_anything_else_is_refused() {
+        let long = format!("fc://search?q={}", "a".repeat(MAX_LINK_BYTES));
+        let refused = [
+            "",
+            "\n",
+            "/tmp/fc-project\n",
+            "fc://x\n",
+            " fc://board/3\n",
+            "fc://board/3 \n",
+            "fc://board/3\nfc://board/4\n",
+            "fc://board/3\n\n",
+            "fc://board/3\0",
+            "fc://board/3\r\r\n",
+            "--activate-link fc://board/3",
+            "fc://board/\u{e9}\n",
+            &long,
+        ];
+        for line in refused {
+            assert!(read_handover(line).is_err(), "{line:?}");
+        }
     }
 }

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The bundle's Info.plist (DR2.3.5). On macOS the scheme belongs to the app bundle, so there is no Settings button:
+     the system registers `fc://` for whichever Modde.app it has seen. See README.md in this folder. -->
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>Modde</string>
+    <key>CFBundleDisplayName</key>
+    <string>Modde Design</string>
+    <!-- ponytail: invented identifier, replace with the company's reverse-domain name when the bundle is signed. -->
+    <key>CFBundleIdentifier</key>
+    <string>design.modde.app</string>
+    <key>CFBundleExecutable</key>
+    <string>frankencanvas</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>Modde link</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>fc</string>
+            </array>
+        </dict>
+    </array>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+</dict>
+</plist>
