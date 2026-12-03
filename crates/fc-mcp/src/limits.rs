@@ -64,11 +64,11 @@ const MAX_KEY_CHARS: usize = 128;
 /// The name of the argument that carries the idempotency key. The server takes it out before the tool sees it.
 pub const KEY_ARGUMENT: &str = "idempotency_key";
 
-/// What `tools/list` says the idempotency key is, in every tool's input schema.
-pub const KEY_DESCRIPTION: &str = "Optional. Any text of up to 128 characters. A repeat of a call that changed \
-something, with the same key and the same arguments, returns its first result (marked `idempotent_replay`) and \
-applies nothing, for 10 minutes. Use it when a call may have timed out and you retry. The same key with other \
-arguments is refused. Ids in a replayed result may no longer exist if `history_undo` ran in between.";
+/// What `tools/list` says the idempotency key is, in every tool's input schema. Short on purpose: it is repeated in
+/// every tool, so each extra sentence costs the whole list (the server instructions and `draft_guide` carry the rest:
+/// the ten minutes, the refusal of the same key with other arguments, ids a replay may no longer have).
+pub const KEY_DESCRIPTION: &str = "Optional text of up to 128 characters. Retrying a call that changed something with \
+the same key and arguments returns its first result (`idempotent_replay`) and applies nothing twice.";
 
 /// The per-minute limits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
