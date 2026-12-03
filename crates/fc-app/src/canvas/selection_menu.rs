@@ -6,6 +6,7 @@ use super::menu::{divider, entry, submenu};
 use super::select;
 use crate::app::FrankApp;
 use eframe::egui;
+use fc_core::arrange::selection::SelectionRule;
 use fc_core::ids::LabelId;
 use fc_core::place::{Dimension, PlaceCommand, PlaceMatchSize, SizeSource};
 use fc_core::select::find_items;
@@ -40,6 +41,13 @@ pub fn select(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
     let wall_cards = select::selected_wall_cards(app);
     let picked = submenu(ui, "Select", true, |ui| {
         let mut picked: Option<Vec<Id>> = None;
+        if crate::design::is_design_board(app) && let Some(rule) = design_rule(app, ui) {
+            ui.close();
+            if let Err(error) = crate::design::pick::select_by(app, rule) {
+                app.status = error.0;
+            }
+            return None;
+        }
         if !wall_cards.is_empty() && entry(ui, "Cards in the wall", "Ctrl+A") {
             picked = Some(wall_cards.clone());
         }
@@ -65,6 +73,23 @@ pub fn select(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
         app.sel.link = None;
     }
     ControlFlow::Continue(())
+}
+
+/// Short Design menu: property matches only apply when there is one reference layer.
+fn design_rule(app: &FrankApp, ui: &mut egui::Ui) -> Option<SelectionRule> {
+    // ponytail: Property matches stay in the selected layer's sibling context; visual matches can cross variants.
+    if !app.sel.items.is_empty() && entry(ui, "Invert selection", "") {
+        return Some(SelectionRule::Invert);
+    }
+    let item = app.sel.single().and_then(|id| app.doc.item(id))?;
+    [
+        ("Same fill", SelectionRule::SameFill),
+        ("Same stroke", SelectionRule::SameStroke),
+        ("Same font", SelectionRule::SameFont),
+        ("Matching objects", SelectionRule::MatchingObjects),
+    ]
+    .into_iter()
+    .find_map(|(label, rule)| (rule.applies_to(item) && entry(ui, label, "")).then_some(rule))
 }
 
 /// The kind names of the selected items (as `items_find` takes them), each once, in selection order.

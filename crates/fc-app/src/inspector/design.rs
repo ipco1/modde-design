@@ -12,9 +12,11 @@
 //! the paint and the font family and weight, `frame_update` for clipping, `arrange_align` to align a selection.
 
 mod bindings;
+mod bulk;
 mod component;
 mod grid;
 mod layout;
+mod smart;
 mod text;
 mod tokens;
 
@@ -104,6 +106,8 @@ fn selection_panel(app: &mut FrankApp, ui: &mut egui::Ui) {
             }
         });
     });
+    bulk::sections(app, ui);
+    smart::section_for(app, ui);
     super::design_paint::selection_sections(app, ui);
     export_section(app, ui);
     if let Some(edge) = aligned {

@@ -35,6 +35,9 @@ const ALL_TOOLS: &[&str] = &[
     "board_duplicate", "board_info", "board_icon_suggest", "board_icon_upload",
     // Arranging: distribute, layouts, swap, make room, wrap, bulk connect, convert.
     "arrange_distribute", "arrange_layout", "arrange_swap", "arrange_make_room", "arrange_wrap", "arrange_connect",
+    "design_selection_find",
+    "arrange_tidy",
+    "arrange_smart_read",
     "arrange_disconnect", "arrange_convert",
     // Item kinds.
     "page_update", "bookmark_update", "map_update", "file_update", "image_stack_create", "image_stack_split",

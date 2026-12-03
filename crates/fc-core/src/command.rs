@@ -851,6 +851,9 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
 /// How a board command's new and moved items find their frame: by where they land (gestures and the older tools),
 /// or only as the command says (explicit Design edits). See `kinds/frame.rs`.
 fn frame_adoption(cmd: &Command) -> kinds::frame::Adoption {
+    if matches!(cmd, Command::Arrange(ArrangeCommand::Tidy(_))) {
+        return kinds::frame::Adoption::Explicit;
+    }
     if matches!(cmd, Command::Design(_) | Command::Motion(_)) {
         return kinds::frame::Adoption::Explicit;
     }
