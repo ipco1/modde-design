@@ -93,6 +93,8 @@ const ALL_TOOLS: &[&str] = &[
     "free_wall_create", "free_wall_collapse", "free_wall_update", "free_wall_theme", "zone_move",
     "present", "board_export", "project_export", "project_import", "board_card_remove", "board_copy_items",
     "prefs_set",
+    "playhead_set",
+    "shortcut_preset_save",
     // Draft partials, track E: a design space's preview, an image with its drawings baked in.
     "space_preview_read", "image_export",
     // Draft, track C: pages as documents, a video in a page.

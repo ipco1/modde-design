@@ -1,22 +1,45 @@
-//! The user's shortcut set (MO27.1, Settings › Keyboard shortcuts): which set is in use, the keys the user gave
-//! shortcuts and the shortcuts turned off. It lives in the preferences (`prefs.rs`: `shortcut_set`,
-//! `custom_shortcuts`, `shortcuts_off`), so it follows the user into every project, and `prefs_set` changes it the
-//! way the Settings rows do: both go through [`check`] and [`patch`].
+//! The user's shortcut sets (MO27.1, Settings › Keyboard shortcuts): which set is in use, the keys the user gave
+//! shortcuts and the shortcuts turned off. They live in the preferences (`prefs.rs`: `shortcut_set`,
+//! `custom_shortcuts`, `shortcuts_off`, `shortcut_set_name`, `saved_shortcut_sets`), so they follow the user into
+//! every project, and `prefs_set` changes them the way the Settings rows do: both go through [`check`] and
+//! [`patch`].
 //!
 //! The default set ("After Effects") can't be edited: while it is in use every shortcut is on with its default
-//! keys. A change switches to the custom set, which keeps the user's changes on top of the defaults, also while
-//! the default set is picked again.
+//! keys. A change makes a named copy of it, the custom set, which keeps the user's changes on top of the defaults,
+//! also while the default set is picked again. Save as keeps the set in use under its name and starts a copy;
+//! switching to a saved set swaps it with the custom one, so the custom fields always hold the set last used.
 
 use super::catalog::{self, Entry, EntryKind};
 use super::chord;
 use crate::prefs::Prefs;
 use eframe::egui::KeyboardShortcut;
 use fc_core::remote::{PrefsSet, ShortcutSet};
-use serde::Serialize;
-use std::collections::{HashMap, HashSet};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// Key combinations one shortcut may have (After Effects gives some two; four leaves room).
 pub const MAX_CHORDS_PER_SHORTCUT: usize = 4;
+/// The default set's name, as `prefs_set` writes it. The select in Settings says [`DEFAULT_SET_LABEL`].
+pub const DEFAULT_SET_NAME: &str = "After Effects";
+/// What the set select shows for the default set.
+pub const DEFAULT_SET_LABEL: &str = "After Effects (default)";
+/// The custom set's name until the user renames it.
+pub const DEFAULT_CUSTOM_SET_NAME: &str = "Custom";
+/// Longest set name, in characters.
+pub const MAX_SET_NAME_CHARS: usize = 40;
+/// Saved sets besides the default and the custom one: a bound on what one preferences file grows to.
+pub const MAX_SAVED_SETS: usize = 32;
+
+/// A saved shortcut set: the changes it makes to the defaults.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedShortcutSet {
+    /// The keys of the shortcuts it changes, by shortcut id.
+    #[serde(default)]
+    pub custom_shortcuts: BTreeMap<String, Vec<String>>,
+    /// The shortcuts it turns off, by id.
+    #[serde(default)]
+    pub shortcuts_off: BTreeSet<String>,
+}
 
 /// The keys each shortcut has now. Built from the preferences once per frame in which a key went down, and by the
 /// Settings page once per frame while it shows.
@@ -53,6 +76,29 @@ impl UserKeys {
         keys
     }
 
+    /// The keys the shortcut `id` has in the set in use, without building the whole set: for the code that asks about
+    /// one shortcut every frame (a held key, a menu's label). Empty for an unknown id and for a shortcut turned off.
+    pub fn chords_in_use(prefs: &Prefs, id: &str) -> Vec<KeyboardShortcut> {
+        let Some(entry) = catalog::entry(id) else { return Vec::new() };
+        if prefs.shortcut_set == ShortcutSet::AfterEffects {
+            return entry.defaults.clone();
+        }
+        if prefs.shortcuts_off.contains(id) {
+            return Vec::new();
+        }
+        match prefs.custom_shortcuts.get(id) {
+            Some(texts) => {
+                texts.iter().filter_map(|text| chord::parse(text).ok()).map(chord::normalized_chord).collect()
+            }
+            None => entry.defaults.clone(),
+        }
+    }
+
+    /// Whether the shortcut `id` has its default keys in the set in use.
+    pub fn has_default_keys(prefs: &Prefs, id: &str) -> bool {
+        prefs.shortcut_set == ShortcutSet::AfterEffects || !prefs.custom_shortcuts.contains_key(id)
+    }
+
     pub fn is_on(&self, id: &str) -> bool {
         !self.off.contains(id)
     }
@@ -67,13 +113,24 @@ impl UserKeys {
         self.custom(entry.id).unwrap_or(&entry.defaults)
     }
 
-    /// The other shortcut that is on and already answers `chord` in a map `entry` shares, if any.
+    /// The other shortcut that is on and already answers `chord` where `entry` works, if any (MO27.1.4): one in the
+    /// same map whose level doesn't keep it apart (two panels' shortcuts only conflict in a panel they share).
     pub fn taken_by(&self, entry: &Entry, chord: KeyboardShortcut) -> Option<&'static Entry> {
         let chord = chord::normalized_chord(chord);
         catalog::entries().iter().find(|other| {
-            other.id != entry.id
-                && other.maps.overlap(entry.maps)
+            catalog::conflicts(entry, other)
                 && !self.shares_default_redo_alias(entry, other, chord)
+                && self.is_on(other.id)
+                && self.keys_of(other).iter().any(|keys| chord::normalized_chord(*keys) == chord)
+        })
+    }
+
+    /// The app or mode shortcut that is on and answers `chord` where `entry`, a panel's shortcut, takes it over
+    /// while its panel has the focus: a warning, not a conflict (MO27.1.4).
+    pub fn shadowed_by(&self, entry: &Entry, chord: KeyboardShortcut) -> Option<&'static Entry> {
+        let chord = chord::normalized_chord(chord);
+        catalog::entries().iter().find(|other| {
+            catalog::shadows(entry, other)
                 && self.is_on(other.id)
                 && self.keys_of(other).iter().any(|keys| chord::normalized_chord(*keys) == chord)
         })
@@ -100,6 +157,10 @@ pub struct ShortcutListing {
     pub has_default_keys: bool,
     /// Copy, Cut and Paste can't be changed.
     pub can_change: bool,
+    /// `app` (everywhere), `mode` (in one mode's map) or `panel` (only while a Motion panel has the focus).
+    pub scope: &'static str,
+    /// The Motion panels a `panel` shortcut works in.
+    pub panels: Vec<&'static str>,
 }
 
 /// Every shortcut with the keys in use.
@@ -115,8 +176,60 @@ pub fn listing(prefs: &Prefs) -> Vec<ShortcutListing> {
             is_on: keys.is_on(entry.id),
             has_default_keys: keys.custom(entry.id).is_none(),
             can_change: entry.can_change(),
+            scope: entry.level.name(),
+            panels: entry.level.panels().iter().map(|panel| panel.label()).collect(),
         })
         .collect()
+}
+
+/// The names of every set, the default one first, then the custom one, then the saved ones by name.
+pub fn set_names(prefs: &Prefs) -> Vec<String> {
+    let mut names = vec![DEFAULT_SET_NAME.to_owned(), prefs.shortcut_set_name.clone()];
+    names.extend(prefs.saved_shortcut_sets.keys().cloned());
+    names
+}
+
+/// The name of the set in use.
+pub fn active_set_name(prefs: &Prefs) -> &str {
+    match prefs.shortcut_set {
+        ShortcutSet::AfterEffects => DEFAULT_SET_NAME,
+        ShortcutSet::Custom => &prefs.shortcut_set_name,
+    }
+}
+
+/// What the set select shows for `name`.
+pub fn set_label(name: &str) -> &str {
+    if name == DEFAULT_SET_NAME { DEFAULT_SET_LABEL } else { name }
+}
+
+/// Every shortcut of the custom set whose keys cover another one's in a panel, as sentences for `prefs_set`'s answer
+/// (a warning: the keys still work, the panel's wins while it has the focus).
+pub fn warnings(prefs: &Prefs) -> Vec<String> {
+    let keys = UserKeys::in_use(prefs);
+    let mut warnings = Vec::new();
+    for entry in catalog::entries() {
+        if keys.custom(entry.id).is_none() || !keys.is_on(entry.id) {
+            continue;
+        }
+        for chord in keys.keys_of(entry) {
+            if let Some(other) = keys.shadowed_by(entry, *chord) {
+                warnings.push(shadow_message(entry, other, chord));
+            }
+        }
+    }
+    warnings
+}
+
+/// "Ctrl+D also is Duplicate; while the Timeline has the focus, Ctrl+D runs Delete keys."
+pub fn shadow_message(entry: &Entry, other: &Entry, chord: &KeyboardShortcut) -> String {
+    let panels: Vec<&str> = entry.level.panels().iter().map(|panel| panel.label()).collect();
+    format!(
+        "{keys} is also {other} (it works everywhere); while the {panels} has the focus it runs {this} instead",
+        keys = chord::label(chord),
+        other = other.name,
+        panels = panels.join(" or the "),
+        this = entry.name,
+    )
 }
 
 /// How many shortcuts the custom set changes (other keys, or turned off): what Restore defaults undoes.
@@ -132,10 +245,14 @@ fn touches_shortcuts(set: &PrefsSet) -> bool {
         || set.custom_shortcuts.is_some()
         || set.shortcuts_on.is_some()
         || set.restores_default_shortcuts.is_some()
+        || set.active_shortcut_set.is_some()
+        || set.saves_shortcut_set_as.is_some()
+        || set.renames_shortcut_set.is_some()
+        || set.deletes_shortcut_set.is_some()
 }
 
-/// Refuses an unknown id, a chord that doesn't read, a shortcut that can't change, and keys another shortcut
-/// that is on already uses (unless the same call frees them).
+/// Refuses an unknown id, a chord that doesn't read, a shortcut that can't change, keys the system keeps, a set
+/// name that is bad or taken, and keys another shortcut that is on already uses (unless the same call frees them).
 pub fn check(prefs: &Prefs, set: &PrefsSet) -> Result<(), String> {
     if !touches_shortcuts(set) {
         return Ok(());
@@ -155,14 +272,12 @@ pub fn check(prefs: &Prefs, set: &PrefsSet) -> Result<(), String> {
             return Err(format!("a shortcut has at most {MAX_CHORDS_PER_SHORTCUT} key combinations"));
         }
         for text in chords {
-            let chord = chord::parse(text)?;
-            if chord.logical_key == eframe::egui::Key::Escape {
-                return Err("Esc is kept for cancelling and can't be a shortcut's key".to_owned());
-            }
+            check_chord(&chord::parse(text)?)?;
         }
     }
     let mut changed = prefs.clone();
-    patch(&mut changed, set);
+    run_set_operations(&mut changed, set)?;
+    patch_keys(&mut changed, set);
     if changed.shortcut_set == ShortcutSet::AfterEffects {
         return Ok(());
     }
@@ -187,14 +302,52 @@ pub fn check(prefs: &Prefs, set: &PrefsSet) -> Result<(), String> {
     Ok(())
 }
 
-/// Writes `set`'s shortcut fields into `prefs`: Restore defaults first, then the keys and the switches, then the
-/// set. A change of keys or of a switch picks the custom set, unless `shortcut_set` says otherwise.
+/// Refuses Esc (it cancels) and the keys the operating system keeps (MO27.1.7), with the reason.
+pub fn check_chord(chord: &KeyboardShortcut) -> Result<(), String> {
+    if chord.logical_key == eframe::egui::Key::Escape {
+        return Err("Esc is kept for cancelling and can't be a shortcut's key".to_owned());
+    }
+    match chord::reserved_reason(chord) {
+        Some(reason) => Err(format!("{} is kept by the operating system, which {reason}", chord::label(chord))),
+        None => Ok(()),
+    }
+}
+
+/// Writes `set`'s shortcut fields into `prefs`: Restore defaults first, then the set operations (switch, save as,
+/// rename, delete), then the keys and the switches, then the set. A change of keys or of a switch picks the custom
+/// set, unless `shortcut_set` says otherwise.
 pub fn patch(prefs: &mut Prefs, set: &PrefsSet) {
+    // `check` refused what can't be done before anything was written, so an error here means a caller that skipped it.
+    if run_set_operations(prefs, set).is_err() {
+        return;
+    }
+    patch_keys(prefs, set);
+}
+
+/// Restore defaults, then the set operations of one call, in the order a person would do them: switch to a set, save
+/// a copy, rename, delete.
+fn run_set_operations(prefs: &mut Prefs, set: &PrefsSet) -> Result<(), String> {
     if set.restores_default_shortcuts == Some(true) {
         prefs.custom_shortcuts.clear();
         prefs.shortcuts_off.clear();
         prefs.shortcut_set = ShortcutSet::AfterEffects;
     }
+    if let Some(name) = &set.active_shortcut_set {
+        switch_to(prefs, name)?;
+    }
+    if let Some(name) = &set.saves_shortcut_set_as {
+        save_as(prefs, name)?;
+    }
+    if let Some(name) = &set.renames_shortcut_set {
+        rename(prefs, name)?;
+    }
+    if let Some(name) = &set.deletes_shortcut_set {
+        delete(prefs, name)?;
+    }
+    Ok(())
+}
+
+fn patch_keys(prefs: &mut Prefs, set: &PrefsSet) {
     let mut is_changed = false;
     for (id, chords) in set.custom_shortcuts.iter().flatten() {
         let Some(entry) = catalog::entry(id) else { continue };
@@ -226,6 +379,138 @@ pub fn patch(prefs: &mut Prefs, set: &PrefsSet) {
     }
     if let Some(shortcut_set) = set.shortcut_set {
         prefs.shortcut_set = shortcut_set;
+    }
+}
+
+/// Whether two set names are the same one: sets are told apart without regard to case, so "mine" and "Mine" can't
+/// both exist.
+fn is_same_name(first: &str, second: &str) -> bool {
+    first.trim().to_lowercase() == second.trim().to_lowercase()
+}
+
+fn is_default_name(name: &str) -> bool {
+    is_same_name(name, DEFAULT_SET_NAME) || is_same_name(name, DEFAULT_SET_LABEL)
+}
+
+/// The set's data as the custom fields hold it.
+fn working_set(prefs: &Prefs) -> SavedShortcutSet {
+    SavedShortcutSet { custom_shortcuts: prefs.custom_shortcuts.clone(), shortcuts_off: prefs.shortcuts_off.clone() }
+}
+
+/// Whether the set has no changes to the defaults.
+fn is_empty(set: &SavedShortcutSet) -> bool {
+    set.custom_shortcuts.is_empty() && set.shortcuts_off.is_empty()
+}
+
+/// The saved set called `name`, as it is stored.
+fn saved_key(prefs: &Prefs, name: &str) -> Option<String> {
+    prefs.saved_shortcut_sets.keys().find(|saved| is_same_name(saved, name)).cloned()
+}
+
+/// Makes `name` the set in use: the default one, the custom one, or a saved one (it swaps places with the custom
+/// one, which keeps its changes under its name).
+fn switch_to(prefs: &mut Prefs, name: &str) -> Result<(), String> {
+    if is_default_name(name) {
+        prefs.shortcut_set = ShortcutSet::AfterEffects;
+        return Ok(());
+    }
+    if is_same_name(name, &prefs.shortcut_set_name) {
+        prefs.shortcut_set = ShortcutSet::Custom;
+        return Ok(());
+    }
+    let Some(key) = saved_key(prefs, name) else {
+        let names = set_names(prefs).join(", ");
+        return Err(format!("no shortcut set is called \"{}\"; the sets are {names}", name.trim()));
+    };
+    let Some(saved) = prefs.saved_shortcut_sets.remove(&key) else { return Ok(()) };
+    let kept = working_set(prefs);
+    if !is_empty(&kept) {
+        prefs.saved_shortcut_sets.insert(prefs.shortcut_set_name.clone(), kept);
+    }
+    prefs.custom_shortcuts = saved.custom_shortcuts;
+    prefs.shortcuts_off = saved.shortcuts_off;
+    prefs.shortcut_set_name = key;
+    prefs.shortcut_set = ShortcutSet::Custom;
+    Ok(())
+}
+
+/// A name a set may take: not empty, not too long, not a control character, not the default's, and not another
+/// set's (`own` is the one being renamed, which may keep its own name in another case).
+fn check_set_name(prefs: &Prefs, name: &str, own: Option<&str>) -> Result<String, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("a shortcut set needs a name".to_owned());
+    }
+    if name.chars().count() > MAX_SET_NAME_CHARS {
+        return Err(format!("a shortcut set's name is at most {MAX_SET_NAME_CHARS} characters"));
+    }
+    if name.chars().any(char::is_control) {
+        return Err("a shortcut set's name can't hold control characters".to_owned());
+    }
+    if is_default_name(name) {
+        return Err(format!("\"{DEFAULT_SET_NAME}\" is the default set's name"));
+    }
+    let is_taken = |other: &str| is_same_name(other, name) && own.is_none_or(|own| !is_same_name(own, other));
+    let is_name_used =
+        is_taken(&prefs.shortcut_set_name) || prefs.saved_shortcut_sets.keys().any(|saved| is_taken(saved));
+    if is_name_used {
+        return Err(format!("a shortcut set is already called \"{name}\""));
+    }
+    Ok(name.to_owned())
+}
+
+/// Save as: the set in use stays under its name and a copy of it, called `name`, becomes the set in use.
+fn save_as(prefs: &mut Prefs, name: &str) -> Result<(), String> {
+    let name = check_set_name(prefs, name, None)?;
+    if prefs.saved_shortcut_sets.len() >= MAX_SAVED_SETS {
+        return Err(format!("at most {MAX_SAVED_SETS} shortcut sets are kept; delete one first"));
+    }
+    let kept = working_set(prefs);
+    if !is_empty(&kept) {
+        prefs.saved_shortcut_sets.insert(prefs.shortcut_set_name.clone(), kept);
+    }
+    // A copy of the default set is empty: it changes nothing yet.
+    if prefs.shortcut_set == ShortcutSet::AfterEffects {
+        prefs.custom_shortcuts.clear();
+        prefs.shortcuts_off.clear();
+    }
+    prefs.shortcut_set_name = name;
+    prefs.shortcut_set = ShortcutSet::Custom;
+    Ok(())
+}
+
+/// Gives the set in use another name. The default set can't be renamed.
+fn rename(prefs: &mut Prefs, name: &str) -> Result<(), String> {
+    if prefs.shortcut_set == ShortcutSet::AfterEffects {
+        return Err("the default set can't be renamed; pick a set of your own first, or use Save as".to_owned());
+    }
+    let own = prefs.shortcut_set_name.clone();
+    prefs.shortcut_set_name = check_set_name(prefs, name, Some(&own))?;
+    Ok(())
+}
+
+/// Deletes the set called `name`. Deleting the set in use goes back to the default set. The default set stays.
+fn delete(prefs: &mut Prefs, name: &str) -> Result<(), String> {
+    if is_default_name(name) {
+        return Err("the default set can't be deleted".to_owned());
+    }
+    if is_same_name(name, &prefs.shortcut_set_name) {
+        prefs.custom_shortcuts.clear();
+        prefs.shortcuts_off.clear();
+        prefs.shortcut_set = ShortcutSet::AfterEffects;
+        // The empty custom set that is left goes by "Custom", or by the first "Custom 2", "Custom 3"… no saved set has.
+        let numbered = (2..).map(|number| format!("{DEFAULT_CUSTOM_SET_NAME} {number}"));
+        let candidates = std::iter::once(DEFAULT_CUSTOM_SET_NAME.to_owned()).chain(numbered);
+        let free = candidates.into_iter().find(|candidate| saved_key(prefs, candidate).is_none());
+        prefs.shortcut_set_name = free.unwrap_or_else(|| DEFAULT_CUSTOM_SET_NAME.to_owned());
+        return Ok(());
+    }
+    match saved_key(prefs, name) {
+        Some(key) => {
+            prefs.saved_shortcut_sets.remove(&key);
+            Ok(())
+        }
+        None => Err(format!("no shortcut set is called \"{}\"", name.trim())),
     }
 }
 

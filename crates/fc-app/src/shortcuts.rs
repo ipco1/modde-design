@@ -23,6 +23,7 @@ pub mod chord;
 pub mod user_set;
 
 use crate::app::FrankApp;
+use crate::motion::focus::MotionPanel;
 use crate::tool::{TOOLS, ToolInfo};
 use crate::{app, boards, breadcrumb, canvas, clipboard, dashboard};
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
@@ -47,6 +48,13 @@ pub enum Keys {
     /// Any of these combinations, with exactly these modifiers. Not consumed, so a text field that has the keyboard
     /// still gets them (arrows, Ctrl+A, Shift+Enter); pair it with `Scope::Canvas`.
     Exact(&'static [KeyboardShortcut]),
+    /// A character typed rather than a key pressed: `*` from the numeric keypad has no key of its own, so it only
+    /// arrives as text. Not consumed. The chord is what Settings lists and what the user's own keys replace
+    /// (a typed character can't be recorded as a chord).
+    Typed(&'static str, KeyboardShortcut),
+    /// Keys that count while they are held down (the Hand's Space): never fired as a press. The code that asks reads
+    /// them with [`is_held`]; Settings lists and rebinds them like any shortcut.
+    Held(&'static [KeyboardShortcut]),
 }
 
 impl Keys {
@@ -99,6 +107,7 @@ pub enum Group {
     MotionTimeline,
     MotionProperties,
     MotionKeyframes,
+    MotionAnimation,
     MotionLayers,
     MotionCompositions,
 }
@@ -120,6 +129,7 @@ impl Group {
             Group::MotionTimeline => "Motion · Timeline",
             Group::MotionProperties => "Motion · Properties",
             Group::MotionKeyframes => "Motion · Keyframes",
+            Group::MotionAnimation => "Motion · Animation",
             Group::MotionLayers => "Motion · Layers",
             Group::MotionCompositions => "Motion · Compositions",
         }
@@ -135,6 +145,8 @@ struct Keyboard {
     is_typing: bool,
     /// A window over the canvas has it (page editor, dashboard, image viewer, URL prompt, eyedropper).
     is_canvas_covered: bool,
+    /// The Motion panel with the keyboard focus; `None` outside Motion and before a click (MO27.1.3).
+    focus: Option<MotionPanel>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -202,19 +214,25 @@ pub fn handle(app: &mut FrankApp, ctx: &egui::Context) {
         return;
     }
     // Typing a letter on a selected note starts editing it (DR5.1.1) instead of picking a tool.
-    let is_typing = ctx.egui_wants_keyboard_input()
-        || (!is_canvas_covered && canvas::start_typing_on_selection(app, ctx));
+    let is_typing =
+        ctx.egui_wants_keyboard_input() || (!is_canvas_covered && canvas::start_typing_on_selection(app, ctx));
+    let is_motion = crate::motion::is_active(app);
+    if is_motion {
+        crate::motion::focus::follow_clicks(&mut app.motion_ui, ctx);
+    }
     // Nothing can fire in a frame where no key went down, so idle frames read no preferences and build no lists.
-    if !has_key_press(ctx) {
+    if !has_key_or_text_press(ctx) {
         return;
     }
     let prefs = crate::prefs::get();
     let user = UserKeys::in_use(&prefs);
     let layout = prefs.keyboard_layout;
-    let keyboard = Keyboard { is_typing, is_canvas_covered, is_design: crate::design::is_design_board(app), layout };
+    let is_design = crate::design::is_design_board(app);
+    let keyboard = Keyboard { is_typing, is_canvas_covered, is_design, layout, focus: None };
     // Motion has its own map (After Effects' keys); only save, undo, redo and the top bar's stay.
-    if crate::motion::is_active(app) {
-        let keyboard = Keyboard { is_typing: ctx.egui_wants_keyboard_input(), layout, ..Default::default() };
+    if is_motion {
+        let focus = app.motion_ui.focus.focused();
+        let keyboard = Keyboard { is_typing: ctx.egui_wants_keyboard_input(), layout, focus, ..Default::default() };
         let motion: Vec<Binding> = MOTION_AREAS.iter().flat_map(|area| area.iter().copied()).collect();
         for binding in fired_bindings(ctx, &motion, keyboard, &user) {
             (binding.run)(app);
@@ -233,9 +251,52 @@ pub fn handle(app: &mut FrankApp, ctx: &egui::Context) {
     }
 }
 
-/// Whether a key went down this frame.
-fn has_key_press(ctx: &egui::Context) -> bool {
-    ctx.input(|input| input.events.iter().any(|event| matches!(event, egui::Event::Key { pressed: true, .. })))
+/// Whether a key went down or a character was typed this frame (`*` on the numeric keypad is only a character).
+fn has_key_or_text_press(ctx: &egui::Context) -> bool {
+    let is_press = |event: &egui::Event| matches!(event, egui::Event::Key { pressed: true, .. } | egui::Event::Text(_));
+    ctx.input(|input| input.events.iter().any(is_press))
+}
+
+/// Whether the keys of the held shortcut `id` (the Hand's Space) are down now: any of the user's keys for it, each
+/// with the modifiers it names held (more may be held too, as Space+Shift still pans).
+pub fn is_held(input: &egui::InputState, id: &str) -> bool {
+    let chords = crate::prefs::with(|prefs| UserKeys::chords_in_use(prefs, id));
+    is_any_held(input, &chords)
+}
+
+/// Whether any of `chords` is down: its key, and each modifier it names.
+fn is_any_held(input: &egui::InputState, chords: &[KeyboardShortcut]) -> bool {
+    let held = chord::normalized(input.modifiers);
+    chords.iter().any(|chord| {
+        let needs = chord.modifiers;
+        let has_modifiers =
+            (!needs.command || held.command) && (!needs.alt || held.alt) && (!needs.shift || held.shift);
+        has_modifiers && input.key_down(chord.logical_key)
+    })
+}
+
+/// The keys of the shortcut `id` in the set in use, as a menu or tooltip shows them ("Ctrl+Shift+C"; the first
+/// combination when it has several). Empty when it has none or is off (MO27.1.9).
+pub fn hint(id: &str) -> String {
+    crate::prefs::with(|prefs| hint_in(prefs, id))
+}
+
+/// [`hint`] for the set in `prefs`.
+fn hint_in(prefs: &crate::prefs::Prefs, id: &str) -> String {
+    let chords = UserKeys::chords_in_use(prefs, id);
+    // A typed character reads as itself while it has its default keys (`*`, not Shift+8).
+    let has_default_keys = UserKeys::has_default_keys(prefs, id);
+    let typed = catalog::entry(id).and_then(|entry| entry.typed).filter(|_| has_default_keys && !chords.is_empty());
+    match typed {
+        Some(text) => text.to_owned(),
+        None => chords.first().map(chord::label).unwrap_or_default(),
+    }
+}
+
+/// `name` with its keys in brackets, `Text (Ctrl+T)`; just `name` when the shortcut has none.
+pub fn with_hint(name: &str, id: &str) -> String {
+    let keys = hint(id);
+    if keys.is_empty() { name.to_owned() } else { format!("{name} ({keys})") }
 }
 
 /// Whether the keys that pick `info`'s tool were pressed: its own key with no modifier, or the user's keys for it.
@@ -263,11 +324,13 @@ pub(crate) fn shortcut_key(key: Key, physical_key: Option<Key>, layout: Keyboard
 }
 
 fn key_pressed(input: &egui::InputState, wanted: Key, layout: KeyboardLayout) -> bool {
-    input.events.iter().any(|event| matches!(
-        event,
-        egui::Event::Key { key, physical_key, pressed: true, .. }
-            if shortcut_key(*key, *physical_key, layout) == wanted
-    ))
+    input.events.iter().any(|event| {
+        matches!(
+            event,
+            egui::Event::Key { key, physical_key, pressed: true, .. }
+                if shortcut_key(*key, *physical_key, layout) == wanted
+        )
+    })
 }
 
 /// Whether a window over the canvas, or a card open for editing (a table, a kanban, a to-do list), owns the keys
@@ -296,7 +359,9 @@ pub fn bindings() -> Vec<Binding> {
 /// first, so a consumed combination (Ctrl+S) can't also fire a plain key (S) further down the list. A binding that
 /// may not run, or that the user turned off, leaves its keys in the input for the widget that has the keyboard.
 fn fired_bindings(ctx: &egui::Context, bindings: &[Binding], keyboard: Keyboard, user: &UserKeys) -> Vec<Binding> {
-    let may_run = |binding: &Binding| binding.scope.may_fire(keyboard) && user.is_on(binding.id);
+    let may_run = |binding: &Binding| {
+        binding.scope.may_fire(keyboard) && user.is_on(binding.id) && is_in_focused_panel(binding.id, keyboard.focus)
+    };
     let layout = keyboard.layout;
     let mut has_fired = vec![false; bindings.len()];
     ctx.input_mut(|input| {
@@ -326,10 +391,24 @@ fn fired_bindings(ctx: &egui::Context, bindings: &[Binding], keyboard: Keyboard,
                 Keys::Shift(keys) => input.modifiers.shift && keys.iter().any(|key| key_pressed(input, *key, layout)),
                 Keys::Plain(key) => input.modifiers.is_none() && key_pressed(input, key, layout),
                 Keys::Exact(shortcuts) => shortcuts.iter().any(|shortcut| is_exact_press(input, shortcut, layout)),
+                Keys::Typed(text, _) => {
+                    input.events.iter().any(|event| matches!(event, egui::Event::Text(typed) if typed == text))
+                }
+                Keys::Held(_) => false,
             };
         }
     });
     bindings.iter().zip(has_fired).filter(|(_, fired)| *fired).map(|(binding, _)| *binding).collect()
+}
+
+/// Whether the panel with the focus may run the shortcut `id`: a shortcut of the app or of the mode always may; one
+/// of a panel only when that panel has the focus, or none has it yet (MO27.1.3).
+fn is_in_focused_panel(id: &str, focus: Option<MotionPanel>) -> bool {
+    let Some(focus) = focus else { return true };
+    match catalog::entry(id).map(|entry| entry.level) {
+        Some(catalog::Level::Panel(panels)) => crate::motion::focus::allows(Some(focus), panels),
+        Some(catalog::Level::App | catalog::Level::Mode) | None => true,
+    }
 }
 
 /// Consumes the presses of `shortcut` whose modifiers match it exactly. egui's `consume_shortcut` ignores extra
@@ -449,7 +528,9 @@ mod tests {
             let keyboard = Keyboard { is_design, ..Default::default() };
             let mut output = ctx.run_ui(key_press(key, modifiers), |ui| {
                 ids = fired_bindings(ui.ctx(), &bindings(), keyboard, &UserKeys::default())
-                    .into_iter().map(|binding| binding.id).collect();
+                    .into_iter()
+                    .map(|binding| binding.id)
+                    .collect();
             });
             output.textures_delta.clear();
             ids
@@ -473,7 +554,9 @@ mod tests {
             let keyboard = Keyboard { layout, ..Default::default() };
             let mut output = ctx.run_ui(input, |ui| {
                 fired = fired_bindings(ui.ctx(), &bindings(), keyboard, &UserKeys::default())
-                    .into_iter().map(|binding| binding.id).collect();
+                    .into_iter()
+                    .map(|binding| binding.id)
+                    .collect();
             });
             output.textures_delta.clear();
             fired
@@ -533,5 +616,162 @@ mod tests {
         });
         output.textures_delta.clear();
         assert!(fired.is_empty(), "plain Enter (end the pen path) is not Shift+Enter");
+    }
+
+    /// The ids of the Motion bindings that fire for `events` with the user's keys `user` and `focus` on a panel.
+    fn motion_fired(events: Vec<egui::Event>, focus: Option<MotionPanel>, user: &UserKeys) -> Vec<&'static str> {
+        let ctx = egui::Context::default();
+        let motion: Vec<Binding> = MOTION_AREAS.iter().flat_map(|area| area.iter().copied()).collect();
+        let keyboard = Keyboard { focus, ..Default::default() };
+        let mut ids = Vec::new();
+        let mut output = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| {
+            ids = fired_bindings(ui.ctx(), &motion, keyboard, user).into_iter().map(|binding| binding.id).collect();
+        });
+        output.textures_delta.clear();
+        ids
+    }
+
+    fn key_events(key: Key, modifiers: Modifiers) -> Vec<egui::Event> {
+        key_press(key, modifiers).events
+    }
+
+    fn user_keys(json: &str) -> UserKeys {
+        let mut prefs: crate::prefs::Prefs = serde_json::from_str(json).expect("prefs json");
+        prefs.shortcut_set = fc_core::remote::ShortcutSet::Custom;
+        UserKeys::in_use(&prefs)
+    }
+
+    #[test]
+    fn a_typed_star_adds_a_marker_and_a_rebound_marker_answers_only_its_own_keys() {
+        let typed = vec![egui::Event::Text("*".to_owned())];
+        assert_eq!(motion_fired(typed.clone(), None, &UserKeys::default()), ["motion.add_marker"]);
+        let other_text = vec![egui::Event::Text("8".to_owned())];
+        assert!(motion_fired(other_text, None, &UserKeys::default()).is_empty());
+
+        let rebound = user_keys(r#"{"custom_shortcuts": {"motion.add_marker": ["Ctrl+Alt+M"]}}"#);
+        assert!(motion_fired(typed, None, &rebound).is_empty(), "the typed star is the default keys only");
+        let keys = key_events(Key::M, Modifiers::COMMAND | Modifiers::ALT);
+        assert_eq!(motion_fired(keys, None, &rebound), ["motion.add_marker"]);
+    }
+
+    #[test]
+    fn a_marker_turned_off_ignores_the_typed_star() {
+        let off = user_keys(r#"{"shortcuts_off": ["motion.add_marker"]}"#);
+        assert!(motion_fired(vec![egui::Event::Text("*".to_owned())], None, &off).is_empty());
+    }
+
+    #[test]
+    fn a_panel_shortcut_fires_only_while_its_panel_has_the_focus() {
+        let none = UserKeys::default();
+        // `=` zooms the timeline's time: a Timeline shortcut.
+        let zoom = || key_events(Key::Equals, Modifiers::NONE);
+        assert_eq!(motion_fired(zoom(), None, &none), ["motion.time_zoom_in"], "nothing focused yet: it fires");
+        assert_eq!(motion_fired(zoom(), Some(MotionPanel::Timeline), &none), ["motion.time_zoom_in"]);
+        assert!(motion_fired(zoom(), Some(MotionPanel::Viewer), &none).is_empty());
+        assert!(motion_fired(zoom(), Some(MotionPanel::Browser), &none).is_empty());
+        // `.` zooms the viewer: a Viewer shortcut.
+        let viewer_zoom = || key_events(Key::Period, Modifiers::NONE);
+        assert_eq!(motion_fired(viewer_zoom(), Some(MotionPanel::Viewer), &none), ["motion.viewer_zoom_in"]);
+        assert!(motion_fired(viewer_zoom(), Some(MotionPanel::Timeline), &none).is_empty());
+    }
+
+    #[test]
+    fn layer_and_property_keys_work_from_the_viewer_and_the_timeline() {
+        let none = UserKeys::default();
+        let position = || key_events(Key::P, Modifiers::NONE);
+        for panel in [MotionPanel::Viewer, MotionPanel::Timeline] {
+            assert_eq!(motion_fired(position(), Some(panel), &none), ["motion.reveal_position"]);
+        }
+        assert!(motion_fired(position(), Some(MotionPanel::Browser), &none).is_empty());
+    }
+
+    #[test]
+    fn a_mode_or_app_shortcut_fires_whatever_panel_has_the_focus() {
+        let none = UserKeys::default();
+        for panel in [MotionPanel::Viewer, MotionPanel::Timeline, MotionPanel::Browser, MotionPanel::Queue] {
+            let play = motion_fired(key_events(Key::Space, Modifiers::NONE), Some(panel), &none);
+            assert_eq!(play, ["motion.play_pause"], "{panel:?}");
+            let undo = motion_fired(key_events(Key::Z, Modifiers::COMMAND), Some(panel), &none);
+            assert_eq!(undo, ["edit.undo"], "{panel:?}");
+        }
+    }
+
+    #[test]
+    fn the_backslash_is_a_motion_shortcut_and_the_shortcut_editor_is_an_app_one() {
+        let none = UserKeys::default();
+        let backslash = motion_fired(key_events(Key::Backslash, Modifiers::NONE), None, &none);
+        assert_eq!(backslash, ["motion.focus_other_panel"]);
+        let editor = motion_fired(key_events(Key::Quote, Modifiers::COMMAND | Modifiers::ALT), None, &none);
+        assert_eq!(editor, ["app.shortcut_editor"]);
+    }
+
+    #[test]
+    fn a_command_without_a_default_key_fires_once_the_user_gives_it_one() {
+        let none = UserKeys::default();
+        assert!(
+            motion_fired(key_events(Key::K, Modifiers::COMMAND | Modifiers::ALT | Modifiers::SHIFT), None, &none)
+                .is_empty()
+        );
+        let assigned = user_keys(r#"{"custom_shortcuts": {"motion.auto_key": ["Ctrl+Alt+Shift+K"]}}"#);
+        let keys = key_events(Key::K, Modifiers::COMMAND | Modifiers::ALT | Modifiers::SHIFT);
+        assert_eq!(motion_fired(keys, None, &assigned), ["motion.auto_key"]);
+    }
+
+    #[test]
+    fn a_text_event_counts_as_something_that_can_fire() {
+        let ctx = egui::Context::default();
+        let mut has_text = false;
+        let input = egui::RawInput { events: vec![egui::Event::Text("*".to_owned())], ..Default::default() };
+        let mut output = ctx.run_ui(input, |ui| has_text = has_key_or_text_press(ui.ctx()));
+        output.textures_delta.clear();
+        assert!(has_text);
+        let mut has_idle = true;
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| has_idle = has_key_or_text_press(ui.ctx()));
+        output.textures_delta.clear();
+        assert!(!has_idle);
+    }
+
+    /// Whether `chords` are held down in a frame where `keys` are down with `modifiers`.
+    fn held_with(chords: &[KeyboardShortcut], keys: &[Key], modifiers: Modifiers) -> bool {
+        let ctx = egui::Context::default();
+        let mut events = vec![egui::Event::ModifiersChanged(modifiers)];
+        for key in keys {
+            events.push(egui::Event::Key { key: *key, physical_key: None, pressed: true, repeat: false, modifiers });
+        }
+        let mut is_held = false;
+        let mut output = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| {
+            is_held = ui.input(|input| is_any_held(input, chords));
+        });
+        output.textures_delta.clear();
+        is_held
+    }
+
+    #[test]
+    fn a_held_shortcut_is_down_with_its_key_and_the_modifiers_it_names() {
+        let space = [KeyboardShortcut::new(Modifiers::NONE, Key::Space)];
+        assert!(held_with(&space, &[Key::Space], Modifiers::NONE));
+        assert!(held_with(&space, &[Key::Space], Modifiers::SHIFT), "more modifiers than it names still hold it");
+        assert!(!held_with(&space, &[Key::H], Modifiers::NONE));
+        let ctrl_space = [command(Key::Space)];
+        assert!(held_with(&ctrl_space, &[Key::Space], Modifiers::COMMAND));
+        assert!(!held_with(&ctrl_space, &[Key::Space], Modifiers::NONE));
+        assert!(!held_with(&[], &[Key::Space], Modifiers::NONE), "a hold with no keys never holds");
+    }
+
+    #[test]
+    fn menus_read_the_keys_of_the_set_in_use() {
+        let defaults = crate::prefs::Prefs::default();
+        assert_eq!(hint_in(&defaults, "motion.add_to_render_queue"), "Ctrl+M");
+        assert_eq!(hint_in(&defaults, "motion.add_marker"), "*", "a typed character reads as itself");
+        assert_eq!(hint_in(&defaults, "motion.auto_key"), "", "no default key, nothing to show");
+        let json = r#"{"shortcut_set": "custom", "custom_shortcuts": {"motion.add_to_render_queue": ["Ctrl+Alt+Q"],
+            "motion.add_marker": ["Ctrl+Alt+M"], "motion.auto_key": ["F7"]}, "shortcuts_off": ["motion.go_to_end"]}"#;
+        let custom: crate::prefs::Prefs = serde_json::from_str(json).unwrap();
+        assert_eq!(hint_in(&custom, "motion.add_to_render_queue"), "Ctrl+Alt+Q");
+        assert_eq!(hint_in(&custom, "motion.add_marker"), "Ctrl+Alt+M");
+        assert_eq!(hint_in(&custom, "motion.auto_key"), "F7");
+        assert_eq!(hint_in(&custom, "motion.go_to_end"), "", "a shortcut turned off shows no keys");
+        assert_eq!(hint_in(&custom, "motion.go_to_start"), "Home");
+        assert_eq!(hint_in(&custom, "no.such_id"), "");
     }
 }

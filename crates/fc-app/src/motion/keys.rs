@@ -9,6 +9,7 @@ use super::edit::markers::AreaEnd;
 use super::edit::layers::Stack;
 use super::edit::{self, EasingChoice, KeyRef, LayerEnd};
 use super::viewer::CreateTool;
+use super::bars::QuickAnimation;
 use super::{MotionTool, bars, composition, layer_columns, timeline};
 use crate::app::FrankApp;
 use crate::shortcuts::{Binding, Group, Keys, Scope};
@@ -34,6 +35,14 @@ const VIEWER_ZOOM_STEP: f32 = 1.25;
 
 const fn key(modifiers: Modifiers, key: Key) -> KeyboardShortcut {
     KeyboardShortcut::new(modifiers, key)
+}
+
+/// A Motion command with no default key (After Effects has none for it): listed in Settings so the user can give it
+/// one (MO27.1.2).
+macro_rules! bind_free {
+    ($group:ident, $id:literal, $name:literal, $run:expr) => {
+        Binding { id: $id, name: $name, group: Group::$group, keys: Keys::Consume(&[]), scope: Scope::App, run: $run }
+    };
 }
 
 /// One Motion binding: its group (a `Group` variant), stable id, name in Settings, what it runs and its keys.
@@ -73,8 +82,18 @@ pub const BINDINGS: &[Binding] = &[
         |app| go_to_layer_end(app, LayerEnd::In), key(NONE, Key::I)),
     bind!(MotionPlayback, "motion.go_to_layer_out", "Go to the layer's out point",
         |app| go_to_layer_end(app, LayerEnd::Out), key(NONE, Key::O)),
-    // Work area and markers (MO13): B and N at the playhead, Shift+Home and Shift+End go to its ends; `*` is read
-    // as typed text in `timeline::markers::handle_star_key`.
+    // Work area and markers (MO13): B and N at the playhead, Shift+Home and Shift+End go to its ends. `*` is the
+    // character typed (the numeric keypad's, Shift+8 on a US keyboard), which is no key, so it is `Keys::Typed`; the
+    // user can give the marker any key combination instead.
+    Binding {
+        id: "motion.add_marker",
+        name: "Add a marker at the playhead",
+        group: Group::MotionPlayback,
+        keys: Keys::Typed("*", key(SHIFT, Key::Num8)),
+        scope: Scope::App,
+        run: add_marker,
+    },
+    bind!(MotionPlayback, "motion.go_to_time", "Go to a time…", bars::open_time_entry, key(ALT_SHIFT, Key::J)),
     bind!(MotionPlayback, "motion.work_area_start_here", "Start the work area here",
         |app| edit::markers::work_area_at_playhead(app, AreaEnd::Start), key(NONE, Key::B)),
     bind!(MotionPlayback, "motion.work_area_end_here", "End the work area here",
@@ -83,7 +102,16 @@ pub const BINDINGS: &[Binding] = &[
         |app| go_to_work_area(app, AreaEnd::Start), key(SHIFT, Key::Home)),
     bind!(MotionPlayback, "motion.go_to_work_area_end", "Go to the work area's end",
         |app| go_to_work_area(app, AreaEnd::End), key(SHIFT, Key::End)),
-    // Tools (Viewer).
+    // Tools (Viewer). Holding Space is the temporary hand: `viewer.rs` reads it with `shortcuts::is_held`, so the
+    // binding has nothing to run.
+    Binding {
+        id: "motion.hand_hold",
+        name: "Hand while held",
+        group: Group::MotionTools,
+        keys: Keys::Held(&[key(NONE, Key::Space)]),
+        scope: Scope::App,
+        run: |_| {},
+    },
     bind!(MotionTools, "motion.tool_select", "Selection",
         |app| bars::set_tool(app, MotionTool::Select), key(NONE, Key::V)),
     bind!(MotionTools, "motion.tool_hand", "Hand", |app| bars::set_tool(app, MotionTool::Hand), key(NONE, Key::H)),
@@ -189,7 +217,9 @@ pub const BINDINGS: &[Binding] = &[
         |app| nudge_keys(app, -BIG_STEP), key(ALT_SHIFT, Key::ArrowLeft)),
     bind!(MotionKeyframes, "motion.copy_keys", "Copy keys", edit::copy_keys, key(COMMAND, Key::C)),
     bind!(MotionKeyframes, "motion.paste_keys", "Paste keys", edit::paste_keys, key(COMMAND, Key::V)),
-    bind!(MotionKeyframes, "motion.delete_keys", "Delete keys",
+    // Delete takes the selected keys, else the marker, else the layers, so it works from the viewer too: it is in the
+    // layers' group, whose panels are the timeline and the viewer.
+    bind!(MotionLayers, "motion.delete_keys", "Delete the selected keys, marker or layers",
         delete_selected_keys, key(NONE, Key::Delete), key(NONE, Key::Backspace)),
     bind!(MotionKeyframes, "motion.select_all_keys", "Select all visible keys",
         select_all_keys, key(COMMAND_ALT, Key::A)),
@@ -257,7 +287,38 @@ pub const BINDINGS: &[Binding] = &[
     bind!(MotionCompositions, "motion.close_tab", "Close the tab", close_active_tab, key(COMMAND, Key::W)),
     bind!(MotionCompositions, "motion.previous_tab", "Previous tab", |app| cycle_tab(app, -1), key(SHIFT, Key::Comma)),
     bind!(MotionCompositions, "motion.next_tab", "Next tab", |app| cycle_tab(app, 1), key(SHIFT, Key::Period)),
+    bind!(MotionCompositions, "motion.focus_other_panel", "Switch focus between the viewer and the timeline",
+        |app| app.motion_ui.focus.toggle_viewer_timeline(), key(NONE, Key::Backslash)),
+    // Commands After Effects gives no key (spec Appendix A): listed so the user can assign one.
+    bind_free!(MotionAnimation, "motion.auto_key", "Auto-keyframe on or off",
+        |app| app.motion_ui.is_recording = !app.motion_ui.is_recording),
+    bind_free!(MotionAnimation, "motion.add_keys", "Add keys to the selected layers", bars::add_transform_keys),
+    bind_free!(MotionAnimation, "motion.style_fade_in", "Quick animation: fade in",
+        |app| bars::quick_animation(app, QuickAnimation::FadeIn)),
+    bind_free!(MotionAnimation, "motion.style_slide_in_below", "Quick animation: slide in from below",
+        |app| bars::quick_animation(app, QuickAnimation::SlideInBelow)),
+    bind_free!(MotionAnimation, "motion.style_slide_in_left", "Quick animation: slide in from the left",
+        |app| bars::quick_animation(app, QuickAnimation::SlideInLeft)),
+    bind_free!(MotionAnimation, "motion.style_scale_in", "Quick animation: scale in",
+        |app| bars::quick_animation(app, QuickAnimation::ScaleIn)),
+    bind_free!(MotionAnimation, "motion.style_fade_out", "Quick animation: fade out",
+        |app| bars::quick_animation(app, QuickAnimation::FadeOut)),
+    bind_free!(MotionAnimation, "motion.style_slide_out_down", "Quick animation: slide out down",
+        |app| bars::quick_animation(app, QuickAnimation::SlideOutDown)),
+    bind_free!(MotionAnimation, "motion.stagger", "Stagger the selected layers",
+        |app| {
+            edit::styles::stagger_with(app, &edit::styles::StaggerDraft::default());
+        }),
+    bind_free!(MotionPlayback, "motion.repeat_mode", "Change the repeat mode", bars::cycle_repeat),
+    bind_free!(MotionCompositions, "motion.export_now", "Export now", super::render::export_now),
+    bind_free!(MotionCompositions, "motion.render_queue_start", "Render the queue", super::render::render_all),
 ];
+
+/// `*`: a marker at the playhead, on the selected layer's bar or else on the ruler (MO13.1.3). Works while playing.
+fn add_marker(app: &mut FrankApp) {
+    let layer = edit::selected_nodes(app).into_iter().next();
+    edit::markers::add_at_playhead(app, layer);
+}
 
 fn go_to_end(app: &mut FrankApp) {
     let end = composition(app).map_or(0.0, |composition| composition.duration_ms);

@@ -7,17 +7,28 @@ use crate::icons::Icon;
 use crate::shortcuts::{Binding, Group, Keys, Scope};
 use crate::theme;
 use crate::widgets::{self, IconButtonSize};
-use eframe::egui::{self, Key};
+use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
 
-/// `?` opens Settings › Keyboard shortcuts.
-pub const BINDINGS: &[Binding] = &[Binding {
-    id: "app.keyboard_shortcuts",
-    name: "Keyboard shortcuts",
-    group: Group::App,
-    keys: Keys::Pressed(&[Key::Questionmark]),
-    scope: Scope::Canvas,
-    run: open_shortcuts,
-}];
+/// `?` and Ctrl+Alt+' open Settings › Keyboard shortcuts.
+pub const BINDINGS: &[Binding] = &[
+    Binding {
+        id: "app.keyboard_shortcuts",
+        name: "Keyboard shortcuts",
+        group: Group::App,
+        keys: Keys::Pressed(&[Key::Questionmark]),
+        scope: Scope::Canvas,
+        run: open_shortcuts,
+    },
+    // After Effects' own key for its shortcut editor (MO27.1.2). It works in every mode.
+    Binding {
+        id: "app.shortcut_editor",
+        name: "Shortcut editor",
+        group: Group::App,
+        keys: Keys::Consume(&[KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::ALT), Key::Quote)]),
+        scope: Scope::App,
+        run: open_shortcuts,
+    },
+];
 
 /// Gap between the undo and redo buttons and the canvas corner (screen points).
 const UNDO_PILL_MARGIN: f32 = 12.0;

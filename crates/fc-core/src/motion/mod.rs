@@ -27,6 +27,7 @@ pub mod snap;
 pub mod spatial;
 pub mod styles;
 pub mod target;
+pub mod time_entry;
 pub mod timing;
 pub mod variables;
 #[cfg(test)]

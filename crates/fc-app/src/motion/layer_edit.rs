@@ -84,23 +84,25 @@ fn all_keys(app: &FrankApp, node: Id, property: Property) -> Vec<super::edit::Ke
 // Effects' Layer menu and the kit's menu rows. Design them in the pen when the owner reviews.
 /// The layer menu's rows added to a row's context menu.
 pub fn menu_rows(ui: &mut Ui, node: Id, is_locked: bool, actions: &mut Vec<RowAction>) {
+    // The keys come from the set in use (`shortcut` is the id of the shortcut that does the same).
     let mut row = |ui: &mut Ui, kind: MenuRowKind, label: &str, shortcut: &str, action: RowAction| {
-        if widgets::menu_row(ui, kind, None, label, shortcut).clicked() {
+        let keys = crate::shortcuts::hint(shortcut);
+        if widgets::menu_row(ui, kind, None, label, &keys).clicked() {
             actions.push(action);
             ui.close();
         }
     };
-    row(ui, MenuRowKind::Default, "Rename", "Enter", RowAction::BeginRename(node));
-    row(ui, MenuRowKind::Default, "Duplicate", "Ctrl+D", RowAction::Duplicate(node));
+    row(ui, MenuRowKind::Default, "Rename", "motion.rename_layer", RowAction::BeginRename(node));
+    row(ui, MenuRowKind::Default, "Duplicate", "motion.duplicate_layers", RowAction::Duplicate(node));
     let lock_label = if is_locked { "Unlock" } else { "Lock" };
-    row(ui, MenuRowKind::Default, lock_label, "Ctrl+L", RowAction::ToggleLock(node));
+    row(ui, MenuRowKind::Default, lock_label, "motion.lock_layers", RowAction::ToggleLock(node));
     widgets::menu_separator(ui);
-    row(ui, MenuRowKind::Default, "Bring to front", "Ctrl+Alt+Shift+Up", RowAction::Stack(node, Stack::Front));
-    row(ui, MenuRowKind::Default, "Bring forward", "Ctrl+Alt+Up", RowAction::Stack(node, Stack::Forward));
-    row(ui, MenuRowKind::Default, "Send backward", "Ctrl+Alt+Down", RowAction::Stack(node, Stack::Backward));
-    row(ui, MenuRowKind::Default, "Send to back", "Ctrl+Alt+Shift+Down", RowAction::Stack(node, Stack::Back));
+    row(ui, MenuRowKind::Default, "Bring to front", "motion.layers_to_front", RowAction::Stack(node, Stack::Front));
+    row(ui, MenuRowKind::Default, "Bring forward", "motion.layers_forward", RowAction::Stack(node, Stack::Forward));
+    row(ui, MenuRowKind::Default, "Send backward", "motion.layers_backward", RowAction::Stack(node, Stack::Backward));
+    row(ui, MenuRowKind::Default, "Send to back", "motion.layers_to_back", RowAction::Stack(node, Stack::Back));
     widgets::menu_separator(ui);
-    row(ui, MenuRowKind::Danger, "Delete layer", "Delete", RowAction::Delete(node));
+    row(ui, MenuRowKind::Danger, "Delete layer", "motion.delete_keys", RowAction::Delete(node));
 }
 
 /// The menu of a property row: remove its animation, reverse its keys.

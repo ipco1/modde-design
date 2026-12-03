@@ -178,7 +178,7 @@ pub fn menu(ui: &mut Ui, columns: &mut Columns) {
         }
     }
     widgets::menu_separator(ui);
-    if widgets::menu_row(ui, MenuRowKind::Default, None, "Switches and modes", "F4").clicked() {
+    if widgets::menu_row(ui, MenuRowKind::Default, None, "Switches and modes", &crate::shortcuts::hint("motion.switches_and_modes")).clicked() {
         columns.cycle_view();
     }
 }

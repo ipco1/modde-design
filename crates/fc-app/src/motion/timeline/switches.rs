@@ -185,7 +185,12 @@ pub fn mode_cell(app: &FrankApp, ui: &mut Ui, node: Id, left: f32, center_y: f32
     let menu_id = ui.make_persistent_id(("mode-menu", node));
     let is_open = egui::Popup::is_id_open(ui.ctx(), menu_id);
     paint_dropdown(ui, dropdown, &response, &label, !is_enabled || current.is_normal(), is_open);
-    let response = response.on_hover_text("Mode: how the layer mixes with what is under it (Shift+= next, Shift+- previous)");
+    let mode_tooltip = format!(
+        "Mode: how the layer mixes with what is under it ({} next, {} previous)",
+        crate::shortcuts::hint("motion.next_blend_mode"),
+        crate::shortcuts::hint("motion.previous_blend_mode")
+    );
+    let response = response.on_hover_text(mode_tooltip);
     let mut picked = None;
     if is_enabled {
         popup(&response, menu_id, |ui| {

@@ -28,6 +28,7 @@ pub mod curve_editor;
 pub mod edit;
 pub mod handles;
 pub mod held_tool;
+pub mod focus;
 pub mod keys;
 pub mod layer_columns;
 pub mod layer_edit;
@@ -35,7 +36,9 @@ pub mod layer_section;
 pub mod lightbox;
 pub mod matte_preview;
 pub mod output_ui;
+pub mod new_composition;
 pub mod path;
+pub mod playhead;
 pub mod precompose;
 pub mod properties;
 pub mod render;
@@ -45,6 +48,7 @@ pub mod timeline;
 pub mod timing;
 pub mod transition;
 pub mod viewer;
+pub mod view_set;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -69,7 +73,12 @@ mod transition_tests;
 mod timing_tests;
 #[cfg(test)]
 mod timeline_tests;
+#[cfg(test)]
 mod keys_layers_tests;
+#[cfg(test)]
+mod keys_tests;
+#[cfg(test)]
+mod browser_tests;
 
 use crate::app::FrankApp;
 use crate::{theme, topbar, widgets};
@@ -177,6 +186,12 @@ pub struct MotionState {
     pub blur_preview: blur_preview::BlurPreview,
     /// The open composition's blurred layers, for the board revision and frame they were read at.
     pub blurred: Option<(u64, Id, blur_preview::Blurred)>,
+    /// The panel that has the keyboard, and where the panels are (MO27.1.3).
+    pub focus: focus::PanelFocus,
+    /// The time code's typed-time field (MO5.3).
+    pub time_entry: bars::TimeEntry,
+    /// The browser's frames view, sort and page counts (MO3.1, MO3.2).
+    pub browser: browser::BrowserState,
 }
 
 /// Whether Motion is on: the open board is the design space Motion was opened on.
@@ -394,7 +409,7 @@ pub fn shell(app: &mut FrankApp, ui: &mut egui::Ui) -> egui::Rect {
         .resizable(false)
         .frame(widgets::docked_frame())
         .show(ui, |ui| topbar::show(app, ui));
-    if app.motion_ui.timeline.is_maximized {
+    let bottom_panel = if app.motion_ui.timeline.is_maximized {
         // The panel takes all but a strip of viewer (MO7.6). A panel id of its own keeps the height the user
         // dragged the normal one to.
         let height = (ui.available_height() - MAXIMIZED_VIEWER_HEIGHT).max(TIMELINE_MIN_HEIGHT);
@@ -402,20 +417,22 @@ pub fn shell(app: &mut FrankApp, ui: &mut egui::Ui) -> egui::Rect {
             .exact_size(height)
             .resizable(false)
             .frame(widgets::docked_frame())
-            .show(ui, |ui| timeline::show(app, ui));
+            .show(ui, |ui| timeline::show(app, ui))
     } else {
         egui::Panel::bottom("motion-timeline")
             .default_size(TIMELINE_HEIGHT)
             .min_size(TIMELINE_MIN_HEIGHT)
             .resizable(true)
             .frame(widgets::docked_frame())
-            .show(ui, |ui| timeline::show(app, ui));
-    }
-    egui::Panel::left("motion-browser")
+            .show(ui, |ui| timeline::show(app, ui))
+    };
+    app.motion_ui.focus.note_rect(focus::MotionPanel::Timeline, bottom_panel.response.rect);
+    let left = egui::Panel::left("motion-browser")
         .exact_size(BROWSER_WIDTH)
         .resizable(false)
         .frame(widgets::docked_frame())
         .show(ui, |ui| browser::show(app, ui));
+    app.motion_ui.focus.note_rect(focus::MotionPanel::Browser, left.response.rect);
     egui::Panel::right("motion-properties")
         .exact_size(PROPERTIES_WIDTH)
         .resizable(false)
@@ -425,6 +442,9 @@ pub fn shell(app: &mut FrankApp, ui: &mut egui::Ui) -> egui::Rect {
     egui::CentralPanel::no_frame().show(ui, |ui| {
         viewer_rect = viewer::show(app, ui);
     });
+    // The viewer panel is the viewer and the transport strip under it.
+    let viewer_panel = egui::Rect::from_min_max(viewer_rect.min, viewer_rect.max + egui::vec2(0.0, viewer::TRANSPORT_HEIGHT));
+    app.motion_ui.focus.note_rect(focus::MotionPanel::Viewer, viewer_panel);
     edit::show_custom_easing(app, &ctx);
     precompose::show(app, &ctx);
     style_menu::show(app, &ctx);

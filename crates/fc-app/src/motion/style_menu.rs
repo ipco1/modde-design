@@ -56,16 +56,21 @@ pub fn rows(app: &mut FrankApp, ui: &mut Ui) {
         if kind == StyleKind::Slide {
             for side in Side::ALL {
                 let label = format!("Slide from {}", side.label());
-                if widgets::menu_row(ui, MenuRowKind::Default, None, &label, "").clicked() {
-                    picked = Some(QuickStyle { kind, side, ..quick });
+                let style = QuickStyle { kind, side, ..quick };
+                if widgets::menu_row(ui, MenuRowKind::Default, None, &label, &style_keys(&style)).clicked() {
+                    picked = Some(style);
                 }
             }
-        } else if widgets::menu_row(ui, MenuRowKind::Default, None, kind.label(), "").clicked() {
-            picked = Some(QuickStyle { kind, ..quick });
+        } else {
+            let style = QuickStyle { kind, ..quick };
+            if widgets::menu_row(ui, MenuRowKind::Default, None, kind.label(), &style_keys(&style)).clicked() {
+                picked = Some(style);
+            }
         }
     }
     widgets::menu_separator(ui);
-    if widgets::menu_row(ui, MenuRowKind::Default, None, "Stagger selected layers…", "").clicked() {
+    let stagger_keys = crate::shortcuts::hint("motion.stagger");
+    if widgets::menu_row(ui, MenuRowKind::Default, None, "Stagger selected layers…", &stagger_keys).clicked() {
         open_stagger(app);
         ui.close();
     }
@@ -77,6 +82,12 @@ pub fn rows(app: &mut FrankApp, ui: &mut Ui) {
         styles::apply(app, &style);
         ui.close();
     }
+}
+
+/// The keys of the shortcut that runs `style` as the menu applies it (a style with a shortcut of its own), in the
+/// set in use; empty for the rest.
+fn style_keys(style: &QuickStyle) -> String {
+    super::bars::QuickAnimation::of(style).map(|animation| crate::shortcuts::hint(animation.shortcut_id())).unwrap_or_default()
 }
 
 /// Opens the stagger dialog (the menu, a layer's menu).

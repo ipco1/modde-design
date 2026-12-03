@@ -450,7 +450,10 @@ pub fn queue_tab(app: &mut FrankApp, ui: &mut Ui) {
     });
     let summary = match rendering {
         Some(index) => format!("Rendering {} of {count}", index + 1),
-        None if count == 0 => "The queue is empty: Add to queue (Ctrl+M) in the Output section, or drag compositions here".to_owned(),
+        None if count == 0 => {
+            let keys = crate::shortcuts::hint("motion.add_to_render_queue");
+            format!("The queue is empty: Add to queue ({keys}) in the Output section, or drag compositions here")
+        }
         None => format!("{count} in the queue, {checked} checked"),
     };
     ui.painter().text(pos2(header.left() + 16.0, header.center().y), Align2::LEFT_CENTER, summary, theme::regular(theme::UI_SM), theme::text_primary());

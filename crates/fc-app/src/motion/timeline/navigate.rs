@@ -62,9 +62,10 @@ pub fn handle(app: &mut FrankApp, ui: &Ui, area: Rect, duration_ms: f32) {
     }
 }
 
-/// With Space held, a drag over the rows pans the time (MO7.4). Drawn after the rows so it takes the drag.
+/// With the Hand's key held (Space by default, `motion.hand_hold`: the user's keys when rebound), a drag over the
+/// rows pans the time (MO7.4). Drawn after the rows so it takes the drag.
 pub fn space_pan(app: &mut FrankApp, ui: &mut Ui, rows: Rect, duration_ms: f32) {
-    if !ui.input(|input| input.key_down(egui::Key::Space)) {
+    if !ui.input(|input| crate::shortcuts::is_held(input, "motion.hand_hold")) {
         return;
     }
     let response = ui.interact(rows, ui.scope_id().with("motion-space-pan"), Sense::drag());
