@@ -12,10 +12,12 @@
 //! stay transparent; MP4 and GIF show white there. Each written file carries the compatibility notes of its format
 //! (`fc_core::motion::output::compatibility`, MO22.4.1).
 
+mod plan;
+
 use crate::raster;
 use fc_core::motion::composition::{Composition, Repeat};
 use fc_core::motion::markers::{self, TimeSpan};
-use fc_core::motion::output::{self, CompatibilityNote, ExportFormat};
+use fc_core::motion::output::{self, CompatibilityNote, ExportFormat, FixedSize, Overwrite, Quality, RenderItem};
 use fc_core::motion::pose_cache::PosedBoard;
 use fc_core::{Document, Id, Rgba};
 use resvg::tiny_skia;
@@ -53,6 +55,60 @@ pub struct Job {
     pub assets: PathBuf,
     /// The stretch to render (a queue item's or an export's range, MO23.2); `None`: the whole composition.
     pub span: Option<TimeSpan>,
+    /// How the files are encoded, sized and named (MO22.3, MO23.2, MO23.3).
+    pub options: Options,
+}
+
+/// What a queue item changes about its files. `Default` is what a render always did: best quality, the frame
+/// times its scale, named after the composition, replacing a file that exists.
+#[derive(Clone, Debug)]
+pub struct Options {
+    pub quality: Quality,
+    /// An exact size that fits or crops the frame, instead of `Job::scale`.
+    pub fixed_size: Option<FixedSize>,
+    /// The file name template (`fc_core::motion::output::expand_template`); `None`: the composition's name.
+    pub name: Option<String>,
+    /// What to do when a file exists.
+    pub overwrite: Overwrite,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options { quality: Quality::Best, fixed_size: None, name: None, overwrite: Overwrite::Replace }
+    }
+}
+
+impl Job {
+    /// The render a queue item asks for on `doc` (a copy of the board): its modules, range, frame rate, size,
+    /// quality, folder (inside `project_root`), name and overwrite rule. Fails when its composition is gone or its
+    /// range doesn't resolve (a deleted marker, no work area).
+    pub fn for_item(mut doc: Document, item: &RenderItem, project_root: &Path, assets: PathBuf) -> Result<Job, String> {
+        let composition = doc.timeline.composition_by_id(item.composition).ok_or("the composition is missing")?;
+        let span = item.range.span(composition)?;
+        if let Some(fps) = item.fps {
+            let compositions = &mut doc.timeline.compositions;
+            let found = compositions.iter().position(|each| each.id == Some(item.composition));
+            let index = found.or_else(|| compositions.iter().position(|each| each.frame == item.composition));
+            if let Some(index) = index {
+                compositions[index].fps = output::check_fps(fps)?;
+            }
+        }
+        Ok(Job {
+            doc,
+            composition: item.composition,
+            formats: item.formats(),
+            scale: item.scale,
+            folder: project_root.join(item.folder_or_default()),
+            assets,
+            span: Some(span),
+            options: Options {
+                quality: item.quality,
+                fixed_size: item.fixed_size,
+                name: item.name.clone(),
+                overwrite: item.overwrite,
+            },
+        })
+    }
 }
 
 /// A file a render wrote.
@@ -66,6 +122,8 @@ pub struct Written {
     pub height: u32,
     /// What the format couldn't carry (MO22.4.1).
     pub notes: Vec<CompatibilityNote>,
+    /// The file existed and the overwrite rule said to keep it: nothing was written (`frames` is 0).
+    pub is_skipped: bool,
 }
 
 /// Whether the render goes on after a frame (`on_frame` decides).
@@ -84,7 +142,7 @@ pub fn frame_times(composition: &Composition, fps: f32) -> Vec<f32> {
 pub fn render(job: &Job, mut on_frame: impl FnMut(u32, u32) -> Flow) -> Result<Vec<Written>, String> {
     let composition = job.doc.timeline.composition_by_id(job.composition).ok_or("the composition is missing")?.clone();
     let frame = job.doc.item(composition.frame).ok_or("the composition's frame is gone")?;
-    let scale = output::check_scale(job.scale)?;
+    output::check_scale(job.scale)?;
     if job.formats.is_empty() {
         return Err("pick at least one format".into());
     }
@@ -97,23 +155,32 @@ pub fn render(job: &Job, mut on_frame: impl FnMut(u32, u32) -> Flow) -> Result<V
     std::fs::create_dir_all(&job.folder).map_err(|error| format!("can't create {}: {error}", job.folder.display()))?;
     let area = frame.transform.aabb();
     let size = area.max - area.min;
-    let wants_lottie = job.formats.contains(&ExportFormat::Lottie);
-    let lottie = if wants_lottie { Some(write_lottie(job, &composition, size)?) } else { None };
-    let drawn_formats: Vec<ExportFormat> =
-        job.formats.iter().copied().filter(|format| *format != ExportFormat::Lottie).collect();
-    if drawn_formats.is_empty() {
-        on_frame(1, 1);
-        return Ok(lottie.into_iter().collect());
+    let modules = planned_modules(job, &composition, size)?;
+    // A file the rule keeps is reported, not drawn.
+    let mut written: Vec<Written> = modules.iter().filter(|module| module.is_skipped).map(skipped).collect();
+    let mut lottie = None;
+    if let Some(module) = modules.iter().find(|module| !module.is_skipped && module.format == ExportFormat::Lottie) {
+        lottie = Some(write_lottie(job, &composition, size, module)?);
     }
     let mut outputs = Vec::new();
-    for format in &drawn_formats {
-        match Output::start(*format, &composition, size, scale, &job.folder) {
+    let drawn = modules.iter().filter(|module| !module.is_skipped && module.format != ExportFormat::Lottie);
+    for module in drawn {
+        match Output::start(module, &composition, job.options.quality) {
             Ok(started) => outputs.push(started),
             Err(error) => {
                 outputs.into_iter().for_each(Output::discard);
+                if let Some(lottie) = &lottie {
+                    let _ = std::fs::remove_file(&lottie.path);
+                }
                 return Err(error);
             }
         }
+    }
+    if outputs.is_empty() {
+        on_frame(1, 1);
+        written.extend(lottie);
+        written.sort_by_key(|file| job.formats.iter().position(|format| *format == file.format));
+        return Ok(written);
     }
     let result = draw_frames(job, &composition, &times, &mut outputs, &mut on_frame);
     let finished: Result<Vec<Written>, String> = match result {
@@ -127,8 +194,8 @@ pub fn render(job: &Job, mut on_frame: impl FnMut(u32, u32) -> Flow) -> Result<V
             Err(error)
         }
     };
-    let mut written = match finished {
-        Ok(written) => written,
+    let drawn_files = match finished {
+        Ok(files) => files,
         Err(error) => {
             if let Some(lottie) = &lottie {
                 // A file this render wrote; a failed render leaves nothing behind.
@@ -137,7 +204,8 @@ pub fn render(job: &Job, mut on_frame: impl FnMut(u32, u32) -> Flow) -> Result<V
             return Err(error);
         }
     };
-    for file in &mut written {
+    written.extend(drawn_files);
+    for file in written.iter_mut().filter(|file| !file.is_skipped && file.format != ExportFormat::Lottie) {
         file.notes = output::compatibility(&job.doc, &composition, file.format);
     }
     // In the order the formats were asked for.
@@ -146,9 +214,45 @@ pub fn render(job: &Job, mut on_frame: impl FnMut(u32, u32) -> Flow) -> Result<V
     Ok(written)
 }
 
+/// The modules `job` writes, named and with the overwrite rule applied (`Ask` refuses when a file exists).
+fn planned_modules(job: &Job, composition: &Composition, size: fc_core::V2) -> Result<Vec<plan::Planned>, String> {
+    let planned = plan::plan(job, composition, size, &today());
+    plan::resolve(planned, job.options.overwrite)
+}
+
+/// The files `job` would write that already exist: what the queue asks about before a render whose rule is `Ask`.
+pub fn existing_files(job: &Job) -> Result<Vec<PathBuf>, String> {
+    let composition = job.doc.timeline.composition_by_id(job.composition).ok_or("the composition is missing")?;
+    let frame = job.doc.item(composition.frame).ok_or("the composition's frame is gone")?;
+    let area = frame.transform.aabb();
+    Ok(plan::existing(&plan::plan(job, composition, area.max - area.min, &today())))
+}
+
+/// What a module the rule kept reports.
+fn skipped(module: &plan::Planned) -> Written {
+    Written {
+        format: module.format,
+        path: module.path.clone(),
+        frames: 0,
+        width: module.width,
+        height: module.height,
+        notes: Vec::new(),
+        is_skipped: true,
+    }
+}
+
+/// Today's date (UTC) for the `{date}` in name templates.
+fn today() -> String {
+    let seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs())
+        .unwrap_or_default();
+    output::civil_date(seconds)
+}
+
 /// Writes the Lottie file of `job` (its pictures are drawn here, before any frame).
-fn write_lottie(job: &Job, composition: &Composition, size: fc_core::V2) -> Result<Written, String> {
-    let path = job.folder.join(output::file_name(composition, ExportFormat::Lottie));
+fn write_lottie(job: &Job, composition: &Composition, size: fc_core::V2, module: &plan::Planned) -> Result<Written, String> {
+    let path = module.path.clone();
     let export = crate::lottie::write_range(&job.doc, job.composition, job.span, job.scale, &job.assets, &path)?;
     let (width, height) = output::pixel_size(size.x, size.y, job.scale, ExportFormat::Lottie);
     let mut notes = output::compatibility(&job.doc, composition, ExportFormat::Lottie);
@@ -158,7 +262,7 @@ fn write_lottie(job: &Job, composition: &Composition, size: fc_core::V2) -> Resu
             notes.push(note);
         }
     }
-    Ok(Written { format: ExportFormat::Lottie, path, frames: export.frame_count, width, height, notes })
+    Ok(Written { format: ExportFormat::Lottie, path, frames: export.frame_count, width, height, notes, is_skipped: false })
 }
 
 fn draw_frames(
@@ -188,9 +292,22 @@ fn draw_frames(
         posed.pose_at(&job.doc, 0, composition, time_ms);
         let export = fc_core::export::svg::export_framed(&posed.doc, &[composition.frame], &read_asset, framing.clone())
             .map_err(|error| error.to_string())?;
+        // Modules of the same size share one picture of the frame.
+        let mut drawn: Vec<((u32, u32), tiny_skia::Pixmap)> = Vec::new();
         for output in outputs.iter_mut() {
-            let pixmap = raster::pixels(&export.svg, export.size, output.written.width, output.written.height)?;
-            output.write(&pixmap, index)?;
+            let pixels = (output.written.width, output.written.height);
+            let at = match drawn.iter().position(|(size, _)| *size == pixels) {
+                Some(at) => at,
+                None => {
+                    let pixmap = match job.options.fixed_size {
+                        Some(fixed) => raster::pixels_fixed(&export.svg, export.size, pixels, fixed.mode)?,
+                        None => raster::pixels(&export.svg, export.size, pixels.0, pixels.1)?,
+                    };
+                    drawn.push((pixels, pixmap));
+                    drawn.len() - 1
+                }
+            };
+            output.write(&drawn[at].1, index)?;
         }
         let done = u32::try_from(index + 1).unwrap_or(u32::MAX);
         if on_frame(done, total) == Flow::Stop {
@@ -215,18 +332,18 @@ enum Sink {
 }
 
 impl Output {
-    fn start(
-        format: ExportFormat,
-        composition: &Composition,
-        size: fc_core::V2,
-        scale: f32,
-        folder: &Path,
-    ) -> Result<Output, String> {
-        let (width, height) = output::pixel_size(size.x, size.y, scale, format);
-        let path = folder.join(output::file_name(composition, format));
-        let written = Written { format, path, frames: 0, width, height, notes: Vec::new() };
+    fn start(module: &plan::Planned, composition: &Composition, quality: Quality) -> Result<Output, String> {
+        let written = Written {
+            format: module.format,
+            path: module.path.clone(),
+            frames: 0,
+            width: module.width,
+            height: module.height,
+            notes: Vec::new(),
+            is_skipped: false,
+        };
         let backdrop = composition.background.unwrap_or(VIDEO_BACKDROP);
-        let sink = match format {
+        let sink = match module.format {
             ExportFormat::PngSequence => {
                 if written.path.exists() {
                     std::fs::remove_dir_all(&written.path)
@@ -236,7 +353,9 @@ impl Output {
                     .map_err(|error| format!("can't create {}: {error}", written.path.display()))?;
                 Sink::Pngs
             }
-            ExportFormat::Mp4 | ExportFormat::Gif | ExportFormat::WebM => start_ffmpeg(format, composition, &written)?,
+            ExportFormat::Mp4 | ExportFormat::Gif | ExportFormat::WebM => {
+                start_ffmpeg(module.format, composition, &written, quality)?
+            }
             ExportFormat::Lottie => {
                 return Err("a Lottie file is written by fc_render::lottie, not frame by frame".into());
             }
@@ -294,7 +413,12 @@ impl Output {
 }
 
 /// Starts `ffmpeg` writing `written.path` from raw RGBA frames of `written`'s size at the composition's fps.
-fn start_ffmpeg(format: ExportFormat, composition: &Composition, written: &Written) -> Result<Sink, String> {
+fn start_ffmpeg(
+    format: ExportFormat,
+    composition: &Composition,
+    written: &Written,
+    quality: Quality,
+) -> Result<Sink, String> {
     let size = format!("{}x{}", written.width, written.height);
     let fps = format!("{}", composition.fps);
     let mut command = Command::new(fc_core::bundled::program("ffmpeg"));
@@ -302,14 +426,24 @@ fn start_ffmpeg(format: ExportFormat, composition: &Composition, written: &Writt
     command.args(["-i", "-"]);
     match format {
         ExportFormat::Mp4 => {
-            command.args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-preset", "medium"]);
+            let (crf, preset) = match quality {
+                Quality::Best => ("18", "medium"),
+                Quality::Good => ("23", "medium"),
+                Quality::Draft => ("30", "veryfast"),
+            };
+            command.args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", crf, "-preset", preset]);
             command.args(["-movflags", "+faststart"]);
         }
         ExportFormat::Gif => {
             let gif_fps = composition.fps.min(GIF_MAX_FPS);
+            let (palette, dither) = match quality {
+                Quality::Best => ("stats_mode=diff", "dither=bayer:bayer_scale=4"),
+                Quality::Good => ("stats_mode=diff:max_colors=192", "dither=bayer:bayer_scale=5"),
+                Quality::Draft => ("stats_mode=single:max_colors=64", "dither=none"),
+            };
             let filter = format!(
-                "fps={gif_fps},split[frames][again];[again]palettegen=stats_mode=diff[palette];\
-                 [frames][palette]paletteuse=dither=bayer:bayer_scale=4"
+                "fps={gif_fps},split[frames][again];[again]palettegen={palette}[palette];\
+                 [frames][palette]paletteuse={dither}"
             );
             let repeat = if composition.repeat == Repeat::Once { "-1" } else { "0" };
             command.args(["-vf", &filter, "-loop", repeat]);
@@ -317,8 +451,13 @@ fn start_ffmpeg(format: ExportFormat, composition: &Composition, written: &Writt
         ExportFormat::WebM => {
             // yuva420p keeps the alpha channel (the WebM's `alpha_mode` tag); row-mt and cpu-used 4 keep a dev
             // build's render near the MP4's time.
-            command.args(["-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-b:v", "0", "-crf", WEBM_QUALITY]);
-            command.args(["-deadline", "good", "-cpu-used", "4", "-row-mt", "1"]);
+            let (crf, speed) = match quality {
+                Quality::Best => (WEBM_QUALITY, "4"),
+                Quality::Good => ("36", "4"),
+                Quality::Draft => ("45", "8"),
+            };
+            command.args(["-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-b:v", "0", "-crf", crf]);
+            command.args(["-deadline", "good", "-cpu-used", speed, "-row-mt", "1"]);
         }
         ExportFormat::PngSequence | ExportFormat::Lottie => return Err(format!("{} needs no ffmpeg", format.label())),
     }

@@ -118,9 +118,13 @@ fn tabs(app: &mut FrankApp, ui: &mut Ui) {
         }
     }
     let is_queue = app.motion_ui.bottom_tab == BottomTab::RenderQueue;
+    let queue_left = x;
     if tab_button(ui, &mut x, rect, Icon::ListBullets, "Render queue", is_queue, false).clicked {
         app.motion_ui.bottom_tab = BottomTab::RenderQueue;
     }
+    // A composition dragged from the browser onto the tab is queued (MO23.1).
+    let queue_tab = Rect::from_min_max(pos2(queue_left, rect.top()), pos2(x, rect.bottom()));
+    super::render::accept_drop(app, ui, queue_tab);
     if let Some(frame) = open {
         app.motion_ui.bottom_tab = BottomTab::Timeline;
         super::open_tab(app, frame);

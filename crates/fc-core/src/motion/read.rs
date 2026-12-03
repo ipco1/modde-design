@@ -82,6 +82,24 @@ pub struct QueueItemView {
     pub format: super::output::ExportFormat,
     pub scale: f32,
     pub range: RenderRange,
+    /// The render checkbox (MO23.4.1).
+    pub enabled: bool,
+    /// The frame rate it renders at: its own (`fps_is_own`) or the composition's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fps: Option<f32>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fps_is_own: bool,
+    pub quality: super::output::Quality,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixed_size: Option<super::output::FixedSize>,
+    /// Every output module's format, the first one `format` (MO23.3).
+    pub formats: Vec<super::output::ExportFormat>,
+    /// The folder inside the project it writes to.
+    pub folder: String,
+    /// The file name template; none: the composition's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub overwrite: super::output::Overwrite,
     /// What the range means now ("Between markers Intro end → Loop end").
     pub range_label: String,
     /// The stretch it renders and its frame count, when it can render.
@@ -173,6 +191,11 @@ pub struct OutputView {
     pub scale: f32,
     /// Whether that format keeps transparency.
     pub has_alpha: bool,
+    /// An exact size instead of `scale` (MO22.3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixed_size: Option<super::output::FixedSize>,
+    /// What a render draws by default (MO22.1).
+    pub range: RenderRange,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<super::output::CompatibilityNote>,
 }
@@ -328,6 +351,15 @@ pub fn queue_views(doc: &Document) -> Vec<QueueItemView> {
                 format: item.format,
                 scale: item.scale,
                 range: item.range,
+                enabled: item.enabled,
+                fps: item.fps.or(composition.map(|composition| composition.fps)),
+                fps_is_own: item.fps.is_some(),
+                quality: item.quality,
+                fixed_size: item.fixed_size,
+                formats: item.formats(),
+                folder: item.folder_or_default().to_owned(),
+                name: item.name.clone(),
+                overwrite: item.overwrite,
                 range_label: item.range.label(composition),
                 start_ms,
                 end_ms,
@@ -351,6 +383,8 @@ pub fn list(doc: &Document) -> TimelineView {
                     format,
                     scale: composition.output.scale,
                     has_alpha: format.has_alpha(),
+                    fixed_size: composition.output.fixed_size,
+                    range: composition.output.range,
                     notes: super::output::compatibility(doc, composition, format),
                 };
                 CompositionView { output: Some(output), ..summary(doc, composition) }

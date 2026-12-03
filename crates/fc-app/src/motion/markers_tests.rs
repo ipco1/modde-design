@@ -148,6 +148,7 @@ fn a_queue_item_renders_only_its_range() {
         range: Some(edit::markers::between(1, 2)),
         format: Some(ExportFormat::PngSequence),
         scale: Some(0.25),
+        ..Default::default()
     };
     edit::run(&mut harness.app, vec![MotionOp::RenderQueueUpdate(update)]);
     super::render::render_all(&mut harness.app);

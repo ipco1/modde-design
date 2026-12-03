@@ -14,7 +14,8 @@ use fc_core::motion::apply::{
     AnimationStyleApply, CompositionCreate, CompositionDelete, CompositionDuplicate, CompositionNest,
     CompositionUpdate, KeysInterpolationSet, KeysLengthSet, KeysMove, KeysPaste, KeysQuantize, KeysRemove, KeysScale,
     KeysSet, LayerTimingUpdate, LayerUpdate, LayersPrecompose, LayersSequence, LayersStagger, MarkerAdd,
-    MarkerDelete, MarkerUpdate, MotionPathSet, RenderQueueAdd, RenderQueueRemove, RenderQueueUpdate,
+    MarkerDelete, MarkerUpdate, MotionPathSet, RenderQueueAdd, RenderQueueDuplicate, RenderQueueMove, RenderQueueRemove,
+    RenderQueueUpdate,
     VariantTransition, WorkAreaSet,
 };
 use fc_core::motion::read::{self, CompositionList, KeysCopy, TimelineRead, TimelineView};
@@ -77,6 +78,8 @@ pub(super) fn tools() -> Vec<Tool> {
         op_tool!("render_queue_add", RenderQueueAdd),
         op_tool!("render_queue_remove", RenderQueueRemove),
         op_tool!("render_queue_update", RenderQueueUpdate),
+        op_tool!("render_queue_move", RenderQueueMove),
+        op_tool!("render_queue_duplicate", RenderQueueDuplicate),
         op_tool!("marker_add", MarkerAdd),
         op_tool!("marker_update", MarkerUpdate),
         op_tool!("marker_delete", MarkerDelete),
@@ -656,6 +659,20 @@ starts at its start and carries the markers inside it (lottie-web plays a marker
  {"op": "render_queue_add", "format": "gif", "range": {"from_marker": "Intro end", "to_marker": "Loop end"}}]}
 ```
 then `render_queue_render`.
+
+## The render queue
+Each item starts from its composition's output (`composition_update` `format`, `scale`, `fixed_size`, `range`) and
+may change them: `render_queue_update` takes `enabled` (the checkbox: `render_queue_render` skips unchecked items),
+`fps` (1–240, `null` = the composition's), `quality` (`best`, `good`, `draft`), `fixed_size`
+(`{"width": 1080, "height": 1080, "mode": "fit" | "crop"}` instead of `scale`, up to 4× with `scale: 4`),
+`extra_formats` (more output modules, drawn once with the first: `["gif"]`), `folder` (inside the project, such as
+`renders/ads`), `name` (a template: `{composition}-{size}`, also `{format}`, `{width}`, `{height}`, `{fps}`,
+`{scale}`, `{date}`) and `overwrite` (`ask` default, `replace`, `rename` keeps both, `skip`). `render_queue_move`
+(`id`, `before`) reorders; `render_queue_duplicate` copies items with their settings (how a done item renders again).
+`render_queue_render` works on its own thread and answers with each item's state, frames, elapsed and estimated time
+and files: for a long render call it with `wait_seconds: 0` and follow with `render_queue_status`;
+`render_queue_pause` and `render_queue_stop` steer it. An `ask` item whose file exists says `needs_decision`: give
+`on_exists` or set its `overwrite`.
 
 Call `history_checkpoint` when the request is done: everything since the last one undoes as one step.
 "##;

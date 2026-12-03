@@ -123,6 +123,12 @@ impl Run<'_> {
         if let Some(scale) = update.scale {
             composition.output.scale = crate::motion::output::check_scale(scale)?;
         }
+        if let Some(fixed_size) = update.fixed_size {
+            composition.output.fixed_size = fixed_size.map(crate::motion::output::FixedSize::checked).transpose()?;
+        }
+        if let Some(range) = &update.range {
+            composition.output.range = range.resolve(composition)?;
+        }
         if update.is_default {
             self.make_default(index)?;
         }
