@@ -118,6 +118,8 @@ pub struct Node {
     #[serde(default, skip_serializing_if = "is_false")]
     pub hidden: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projection: Option<crate::projection::Projection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style: Option<NodeStyle>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layout: Option<NodeLayout>,
@@ -356,6 +358,7 @@ fn node_of(doc: &Document, item: &Item, children: Vec<Id>) -> Node {
         sizing: sizing_of(doc, item),
         children,
         hidden: item.is_hidden,
+        projection: item.projection,
         style: None,
         layout: None,
         cell: None,

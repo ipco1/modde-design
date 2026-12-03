@@ -10,6 +10,8 @@
 use resvg::{tiny_skia, usvg};
 use std::sync::{Arc, OnceLock, RwLock};
 
+pub mod projection;
+
 /// Most pixels one render has (4096 × 4096); a bigger request is scaled down to fit.
 pub const MAX_PIXELS: f32 = 16_777_216.0;
 /// Scales a render accepts.

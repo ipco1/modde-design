@@ -39,6 +39,7 @@ mod minimap;
 mod overlays;
 pub(crate) mod paint;
 mod pointer;
+pub(crate) mod projection;
 #[cfg(test)]
 mod rich_bench;
 mod rich_card;
@@ -198,6 +199,7 @@ pub struct CanvasState {
     pub(crate) sized: HashSet<(BoardId, Id)>,
     /// The board index, view preferences and view keys (DR3).
     pub view: view::ViewState,
+    projection: projection::Preview,
     /// Draw mode: pens, the open session, the stroke in progress (DR5.17).
     pub draw: draw_mode::DrawState,
     /// The line being drawn from a card's side handle or edited by its handles (DR5.16).
@@ -226,6 +228,7 @@ impl Default for CanvasState {
             menu_world: V2::ZERO,
             sized: HashSet::new(),
             view: view::ViewState::default(),
+            projection: projection::Preview::default(),
             draw: draw_mode::DrawState::default(),
             connector: connectors::ConnectorState::default(),
             is_press_elsewhere: false,
@@ -292,6 +295,7 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     grid::paint(app, &painter, rect);
 
     camera::navigate(app, ui, &response, rect);
+    projection::refresh(app, ui.ctx());
     // Space+drag pans instead of using the tool (`camera::navigate`). A board locked for editing only pans (DR13.4).
     let is_locked = crate::present::is_locked(app);
     if is_press_elsewhere {
@@ -306,6 +310,7 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     menu::show(app, &response);
     view::refresh_index(app);
     crate::design::begin_frame(app);
+    projection::refresh(app, ui.ctx());
 
     let hovered = response
         .hover_pos()
@@ -342,6 +347,7 @@ pub fn show_presentation(app: &mut FrankApp, ui: &mut egui::Ui) -> egui::Respons
     camera::navigate(app, ui, &response, rect);
     view::refresh_index(app);
     links::draw(app, &painter, rect);
+    projection::refresh(app, ui.ctx());
     items::draw(app, ui, &painter, rect, None);
     response
 }

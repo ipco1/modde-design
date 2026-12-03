@@ -244,6 +244,9 @@ pub struct NodeProps {
     /// 0..1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opacity: Option<f32>,
+    /// Replace the layer's 3D settings; `null` removes them. Omit to keep the current settings.
+    #[serde(default, deserialize_with = "crate::patch::clearable", skip_serializing_if = "Option::is_none")]
+    pub projection: Option<Option<crate::projection::Projection>>,
     /// `true`, `false`, or a boolean variable `"$show-icon"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visible: Option<BoolValue>,

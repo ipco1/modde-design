@@ -831,6 +831,9 @@ impl Run<'_> {
         let origin = self.origin(holder);
         let palette = self.palette;
         let item = self.doc.item_mut(id).expect("resolved");
+        if let Some(projection) = props.projection {
+            crate::projection::set(item, projection).map_err(|error| error.0)?;
+        }
         set_content(item, props, palette)?;
         set_typography(item, props, palette)?;
         set_style(item, props, palette)?;

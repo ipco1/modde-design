@@ -59,6 +59,12 @@ pub struct SvgExport {
     pub skipped: Vec<SkippedItem>,
 }
 
+/// A precomposited 3D context at its position in the ordinary 2D draw tree.
+pub struct ProjectionPicture {
+    pub bounds: Aabb,
+    pub png: Vec<u8>,
+}
+
 /// An item the export left out, and why.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct SkippedItem {
@@ -96,6 +102,29 @@ pub fn export_framed(
     read_asset: &dyn Fn(&str) -> Option<Vec<u8>>,
     framing: Framing,
 ) -> Result<SvgExport, CommandError> {
+    if !crate::projection::Scopes::new(doc).selected_roots(doc, items).is_empty() {
+        return Err(CommandError("SVG cannot represent Design 3D projection; export a PNG instead".into()));
+    }
+    export_inner(doc, items, read_asset, framing, &HashMap::new())
+}
+
+/// Wrap projected pictures and unaffected 2D layers in the same draw tree, for rasterization only.
+pub fn export_raster(
+    doc: &Document,
+    items: &[Id],
+    read_asset: &dyn Fn(&str) -> Option<Vec<u8>>,
+    pictures: &HashMap<Id, ProjectionPicture>,
+) -> Result<SvgExport, CommandError> {
+    export_inner(doc, items, read_asset, Framing::default(), pictures)
+}
+
+fn export_inner(
+    doc: &Document,
+    items: &[Id],
+    read_asset: &dyn Fn(&str) -> Option<Vec<u8>>,
+    framing: Framing,
+    pictures: &HashMap<Id, ProjectionPicture>,
+) -> Result<SvgExport, CommandError> {
     if items.is_empty() {
         return Err(CommandError("pick at least one item to export".into()));
     }
@@ -114,6 +143,13 @@ pub fn export_framed(
     let mut shapes: Vec<Shape<'_>> = Vec::new();
     for item in doc.items.iter().filter(|item| chosen.contains(&item.id)) {
         if is_hidden(doc, &parents, item) {
+            continue;
+        }
+        if let Some(picture) = pictures.get(&item.id) {
+            shapes.push(Shape { item, body: Body::Rect { radius: 0.0 }, painted: None, projection: Some(picture) });
+            continue;
+        }
+        if !pictures.is_empty() && ancestor_has_picture(&parents, pictures, item.id) {
             continue;
         }
         match Shape::of(item, read_asset) {
@@ -162,6 +198,12 @@ pub fn export_framed(
         return Err(CommandError(format!("the SVG would be over {} MB", MAX_SVG_BYTES / (1024 * 1024))));
     }
     Ok(SvgExport { svg, size, skipped })
+}
+
+fn ancestor_has_picture(parents: &HashMap<Id, Id>, pictures: &HashMap<Id, ProjectionPicture>, id: Id) -> bool {
+    std::iter::successors(parents.get(&id).copied(), |id| parents.get(id).copied())
+        .take(parents.len())
+        .any(|id| pictures.contains_key(&id))
 }
 
 /// The frame or group each item is drawn inside, as the export nests them (Lottie's export follows the same tree).
@@ -311,6 +353,7 @@ struct Shape<'a> {
     body: Body,
     /// The element drawn with the item's design paint (`svg/paint.rs`), when it has some.
     painted: Option<String>,
+    projection: Option<&'a ProjectionPicture>,
 }
 
 enum Body {
@@ -359,7 +402,7 @@ impl<'a> Shape<'a> {
             ItemKind::Media { media: MediaKind::Video, .. } => return Err("SVG has no video".into()),
             other => return Err(format!("a {} card has no SVG form", other.label().to_lowercase())),
         };
-        let mut shape = Shape { item, body, painted: None };
+        let mut shape = Shape { item, body, painted: None, projection: None };
         if let (Some(design_paint), Some(geometry)) = (&item.paint, shape.geometry()) {
             let mut painted = String::new();
             paint::write_painted(&mut painted, item, design_paint, &geometry, shape.is_closed(), read_asset);
@@ -402,6 +445,9 @@ impl<'a> Shape<'a> {
 
     /// World bounds, with half the stroke outside the box.
     fn bounds(&self) -> Aabb {
+        if let Some(picture) = self.projection {
+            return picture.bounds;
+        }
         let bounds = self.item.transform.aabb();
         let stroke = if has_stroke(self.item) { self.item.style.stroke_width * 0.5 } else { 0.0 };
         Aabb { min: bounds.min - v2(stroke, stroke), max: bounds.max + v2(stroke, stroke) }
@@ -670,6 +716,19 @@ impl<'s, 'a> Tree<'s, 'a> {
 
     fn write_item(&self, out: &mut String, id: Id) {
         let Some(shape) = self.shapes.get(&id) else { return };
+        if let Some(picture) = shape.projection {
+            let size = picture.bounds.max - picture.bounds.min;
+            let _ = write!(
+                out,
+                r#"<image x="{}" y="{}" width="{}" height="{}" preserveAspectRatio="none" href="data:image/png;base64,{}"/>"#,
+                num(picture.bounds.min.x),
+                num(picture.bounds.min.y),
+                num(size.x),
+                num(size.y),
+                base64(&picture.png),
+            );
+            return;
+        }
         let transform = transform_attribute(&shape.item.transform);
         let opacity = opacity_attribute(shape.item.transform.opacity);
         let children = self.children.get(&id);
