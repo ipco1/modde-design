@@ -174,6 +174,10 @@ pub struct NodeStyle {
     /// An image node's asset id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asset: Option<String>,
+    /// Its design paint when it has any: extra `fills` (gradients, images), `stroke` style, `effects` and `blend`,
+    /// in the form `paint_update` and `design_apply` take.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paint: Option<crate::paint::Paint>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -444,6 +448,7 @@ fn style_of(item: &Item) -> NodeStyle {
             ItemKind::Media { asset, .. } => Some(asset.clone()),
             _ => None,
         },
+        paint: item.paint.clone(),
     }
 }
 

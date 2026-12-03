@@ -42,6 +42,10 @@ pub mod vector_edit;
 #[cfg(test)]
 mod canvas_tests;
 #[cfg(test)]
+mod glass_bench;
+#[cfg(test)]
+mod paint_panel_tests;
+#[cfg(test)]
 mod ux_tests;
 #[cfg(test)]
 mod enter_tests;

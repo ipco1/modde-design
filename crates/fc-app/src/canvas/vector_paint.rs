@@ -3,18 +3,25 @@
 //! paths and stars fill right, then the item's design paint (`fc_core::paint`) is drawn as egui can:
 //!
 //! - fills: the base colour, then each extra fill; gradients as a mesh with a colour per vertex, cut finer as the
-//!   shape gets bigger on screen; image fills as textured meshes (fill, fit, crop, tile);
+//!   shape gets bigger on screen; angular gradients as flat wedges (`angular.rs`); image fills as textured meshes
+//!   (fill, fit, crop, tile);
 //! - stroke: inside, centre or outside the outline, dashes, round and square caps, round joins;
 //! - drop and inner shadows as a few layers of the outline grown or shrunk across the blur;
 //! - layer blur as copies of the fills spread around a circle.
 //!
-//! ponytail: egui has no render-to-texture here, so background blur and blend modes are not drawn on the canvas
-//! (the properties panel says "Soon"; SVG export writes blend modes). Bevel joins draw as miters. Inner shadows are
-//! clipped to the shape's box on screen, not to its outline.
+//! - background blur: a picture of what is behind the shape, blurred and cut to its outline, under its fills
+//!   (`media/glass.rs` makes it on a worker thread, the way the SVG export does).
+//!
+//! ponytail: egui has no render-to-texture here, so blend modes are not drawn on the canvas (the properties panel
+//! says "Soon"; SVG export writes them). Bevel joins draw as miters. Inner shadows are clipped to the shape's box on
+//! screen, not to its outline.
 //!
 //! Only items that need it come here: a rectangle or ellipse without design paint keeps its one-shape fast path.
 
+mod angular;
+
 use super::cards::{CardPaint, CardView};
+use crate::media::glass::{GlassFrame, GlassRequest};
 use crate::theme::color;
 use eframe::egui::{Color32, Mesh, Pos2, Rect, Shape, Stroke, TextureId, epaint, pos2, vec2};
 use fc_core::paint::{
@@ -58,6 +65,9 @@ pub fn paint_shape(paint: &mut CardPaint<'_>, view: &CardView<'_>, local: &[V2],
         }
     }
     if is_closed {
+        if effects.iter().any(|effect| matches!(effect, EffectKind::BackgroundBlur { .. })) {
+            shape.glass(paint, view);
+        }
         let blur = effects.iter().find_map(|effect| match effect {
             EffectKind::LayerBlur { radius } => Some(radius * zoom),
             _ => None,
@@ -105,6 +115,17 @@ impl ScreenShape {
         mesh
     }
 
+    /// The blurred picture of what is behind the shape (background blur), under its fills. Nothing while it is made.
+    fn glass(&self, paint: &mut CardPaint<'_>, view: &CardView<'_>) {
+        let ctx = paint.painter.ctx().clone();
+        let display_px = self.screen_bounds().size().max_elem() * ctx.pixels_per_point();
+        let request = GlassRequest { board: paint.board, doc: paint.doc, item: view.item, display_px };
+        let GlassFrame::Ready { texture, bounds } = paint.media.glasses.frame(&ctx, &request) else { return };
+        let corners = [bounds.min, bounds.max].map(|world| paint.cam.to_screen(paint.rect, world));
+        let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        paint.painter.image(texture, Rect::from_min_max(corners[0], corners[1]), uv, Color32::WHITE);
+    }
+
     fn drop_shadow(&self, paint: &CardPaint<'_>, view: &CardView<'_>, shadow: &Shadow, zoom: f32) {
         let offset = vec2(shadow.offset.x, shadow.offset.y) * zoom;
         let moved: Vec<Pos2> = self.screen.iter().map(|point| *point + offset).collect();
@@ -149,6 +170,9 @@ impl ScreenShape {
                 FillKind::Solid { color: solid } => vec![self.solid_mesh(&self.screen, color(*solid, opacity))],
                 FillKind::Linear { stops, .. } | FillKind::Radial { stops } => {
                     vec![self.gradient_mesh(paint, fill, stops, opacity)]
+                }
+                FillKind::Angular { angle_degrees, stops } => {
+                    vec![self.angular_mesh(paint, *angle_degrees, stops, opacity)]
                 }
                 FillKind::Image { asset, fit, scale } => self.image_meshes(paint, asset, *fit, *scale, opacity),
             };
@@ -215,6 +239,31 @@ impl ScreenShape {
         let mut mesh = Mesh::default();
         for [a, b, c] in &self.triangles {
             subdivide(&mut mesh, [self.local[*a], self.local[*b], self.local[*c]], level, &shade, &to_screen);
+        }
+        mesh
+    }
+
+    /// An angular gradient fill: the triangles cut into flat-coloured wedges (`angular.rs`).
+    fn angular_mesh(
+        &self,
+        paint: &CardPaint<'_>,
+        start_degrees: f32,
+        stops: &[fc_core::paint::GradientStop],
+        opacity: f32,
+    ) -> Mesh {
+        let triangles: Vec<[V2; 3]> =
+            self.triangles.iter().map(|[a, b, c]| [self.local[*a], self.local[*b], self.local[*c]]).collect();
+        let to_screen = |local: V2| paint.cam.to_screen(paint.rect, self.transform.local_to_world(local));
+        let mut mesh = Mesh::default();
+        for piece in angular::pieces(&triangles, start_degrees, stops) {
+            let first = mesh.vertices.len() as u32;
+            let shade = color(piece.color, opacity);
+            for point in &piece.points {
+                mesh.colored_vertex(to_screen(*point), shade);
+            }
+            for corner in 1..piece.points.len() as u32 - 1 {
+                mesh.add_triangle(first, first + corner, first + corner + 1);
+            }
         }
         mesh
     }

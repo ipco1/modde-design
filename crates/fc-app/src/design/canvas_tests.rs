@@ -258,8 +258,8 @@ fn shapes_with_every_kind_of_paint_draw_and_a_group_member_click_picks_the_group
     let mut harness = Harness::new("paint");
     let star = harness.create(ItemKind::Polygon(Polygon::star()), v2(-200.0, 0.0), v2(150.0, 150.0));
     let stops = vec![
-        GradientStop { at: 0.0, color: Rgba::rgb(255, 0, 0) },
-        GradientStop { at: 1.0, color: Rgba::rgb(0, 0, 255) },
+        GradientStop::new(0.0, Rgba::rgb(255, 0, 0)),
+        GradientStop::new(1.0, Rgba::rgb(0, 0, 255)),
     ];
     let paint = Paint {
         fills: vec![
@@ -268,7 +268,8 @@ fn shapes_with_every_kind_of_paint_draw_and_a_group_member_click_picks_the_group
                 opacity: 1.0,
                 is_visible: true,
             },
-            Fill { kind: FillKind::Radial { stops }, opacity: 0.5, is_visible: true },
+            Fill { kind: FillKind::Radial { stops: stops.clone() }, opacity: 0.5, is_visible: true },
+            Fill { kind: FillKind::Angular { angle_degrees: -90.0, stops }, opacity: 0.8, is_visible: true },
         ],
         stroke: StrokeStyle {
             align: Some(StrokeAlign::Outside),

@@ -15,6 +15,7 @@
 pub mod audio;
 pub mod board_thumbnail;
 pub mod frame_preview;
+pub mod glass;
 pub mod pdf;
 pub mod space_preview;
 pub mod still;
@@ -94,6 +95,8 @@ pub struct MediaCache {
     pub pdf: pdf::PdfPreviews,
     /// Design frames sent to Draft, still or playing (MO28).
     pub frame_previews: frame_preview::FramePreviews,
+    /// What frosted shapes show under themselves: their background blur (D7.5).
+    pub glasses: glass::Glasses,
     /// Design space cards' pictures (DR5.21.4).
     pub space_previews: space_preview::SpacePreviews,
     /// Cached layouts of board thumbnails, shared by board cards and Home's project cards.
@@ -374,6 +377,7 @@ impl MediaCache {
             audio: audio::AudioPlayer::default(),
             pdf: pdf::PdfPreviews::default(),
             frame_previews: frame_preview::FramePreviews::new(assets_dir.clone()),
+            glasses: glass::Glasses::new(assets_dir.clone()),
             space_previews: space_preview::SpacePreviews::new(assets_dir.clone()),
             board_thumbnails: board_thumbnail::BoardThumbnails::default(),
             tools: tools::ToolsCheck::default(),

@@ -2,14 +2,14 @@
 //!
 //! - one item: Polygon (corners, star, ratio), Group (ungroup), Effects (drop and inner shadows, layer and
 //!   background blur) and Vector (edit points, flatten, outline stroke); plus pieces `inspector/design.rs` puts in
-//!   its own sections: the extra fills (solid, gradients, images) under Fill, the stroke style under Stroke, the
-//!   blend mode under Appearance;
+//!   its own sections: the extra fills (`fills.rs`: solid, gradients with their bar, images) under Fill, the stroke
+//!   style under Stroke, the blend mode under Appearance;
 //! - several items: Group, Use as mask, the booleans, flatten.
 //!
 //! Widgets edit copies and push one command per change: `paint_update` (each list replaced whole),
 //! `polygon_update`, `group_create` / `group_ungroup`, `vector_*`.
-//! ponytail: the canvas doesn't draw background blur or blend modes yet (egui has no render-to-texture here); their
-//! rows say so. SVG export writes blend modes.
+//! ponytail: the canvas doesn't draw blend modes yet (egui has no render-to-texture here); their row says so. SVG
+//! export writes them.
 
 use super::{hint, menu_popup, section, section_with_action, wide_button};
 use crate::app::FrankApp;
@@ -23,21 +23,22 @@ use fc_core::kinds::group::GroupUngroup;
 use fc_core::kinds::polygon::{MAX_CORNERS, MAX_STAR_RATIO, MIN_CORNERS, MIN_STAR_RATIO, PolygonUpdate};
 use fc_core::kinds::{GroupCommand, PolygonCommand};
 use fc_core::paint::{
-    BlendMode, Effect, EffectKind, Fill, FillKind, GradientStop, ImageFit, Paint, PaintCommand, PaintUpdate, Shadow,
-    StrokeAlign, StrokeCap, StrokeJoin, StrokeStyle, takes_effects, takes_fills,
+    BlendMode, Effect, EffectKind, Paint, PaintCommand, PaintUpdate, Shadow, StrokeAlign, StrokeCap, StrokeJoin,
+    StrokeStyle, takes_effects, takes_fills,
 };
 use fc_core::vector::{BooleanOp, VectorCommand, VectorFlatten, VectorOutline};
-use fc_core::{BoardId, Command, Item, ItemKind, MediaKind, Rgba};
+use fc_core::{BoardId, Command, Item, ItemKind};
 
+mod fills;
+mod gradient_bar;
 mod projection;
+mod variable_color;
+
+pub(super) use fills::extra_fills;
+use variable_color::{PaintVariables, color_or_variable_row};
 
 /// Width of a number field in a row of several (screen points).
 const FIELD_WIDTH: f32 = 48.0;
-/// The new gradient's colours: the item's fill to white (a neutral start the user recolours).
-// ponytail: no kit default for a new gradient; the item's fill fading to white is my choice.
-const GRADIENT_END: Rgba = Rgba::rgb(255, 255, 255);
-/// The new solid fill: black at 20 % (Figma adds its fills at the last colour; we have none to repeat).
-const NEW_SOLID: Rgba = Rgba([0, 0, 0, 51]);
 /// The new layer blur's and background blur's radius (world units), Figma's 4.
 const NEW_BLUR: f32 = 4.0;
 /// The largest blur, offset and spread the fields offer (world units), as `paint_update` accepts.
@@ -65,7 +66,9 @@ pub(super) fn item_sections(app: &mut FrankApp, ui: &mut egui::Ui, item: &Item) 
     let paint = item.paint.clone().unwrap_or_default();
     if takes_effects(&item.kind) || fc_core::projection::supports(item) {
         let owns_depth = canvas::projection::scope_root(app, item.id).is_none_or(|root| root == item.id);
-        effects_section(ui, item, board, &paint, owns_depth, &mut commands);
+        let palette = design::variables::palette(app);
+        let context = PaintVariables { palette: &palette, mode: design::variables::mode_of(app, item.id) };
+        effects_section(ui, item, board, &paint, (owns_depth, &context), &mut commands);
     }
     if item.projection.is_some() {
         projection::sections(ui, item, board, &mut commands);
@@ -191,180 +194,6 @@ fn polygon_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mut V
     }
 }
 
-/// The extra fills, top of the list first as in Figma, each with its kind, eye and remove button.
-pub(super) fn extra_fills(
-    app: &FrankApp,
-    ui: &mut egui::Ui,
-    item: &Item,
-    add: &egui::Response,
-    commands: &mut Vec<Command>,
-) {
-    let paint = item.paint.clone().unwrap_or_default();
-    let paint = &paint;
-    let board = app.current;
-    let images: Vec<(String, String)> = app
-        .doc
-        .items
-        .iter()
-        .filter_map(|found| match &found.kind {
-            ItemKind::Media { asset, media: MediaKind::Image } => Some((asset.clone(), found.name.clone())),
-            _ => None,
-        })
-        .collect();
-    {
-        let mut fills = paint.fills.clone();
-        let mut is_changed = false;
-        menu_popup(add, |ui| {
-            let base = item.style.fill;
-            let stops =
-                vec![GradientStop { at: 0.0, color: opaque(base) }, GradientStop { at: 1.0, color: GRADIENT_END }];
-            if ui.button("Solid").clicked() {
-                fills.push(Fill::solid(NEW_SOLID));
-                is_changed = true;
-            }
-            if ui.button("Linear gradient").clicked() {
-                let kind = FillKind::Linear { angle_degrees: 90.0, stops: stops.clone() };
-                fills.push(Fill { kind, opacity: 1.0, is_visible: true });
-                is_changed = true;
-            }
-            if ui.button("Radial gradient").clicked() {
-                fills.push(Fill { kind: FillKind::Radial { stops }, opacity: 1.0, is_visible: true });
-                is_changed = true;
-            }
-            for (asset, name) in &images {
-                if ui.button(format!("Image: {name}")).clicked() {
-                    let kind = FillKind::Image { asset: asset.clone(), fit: ImageFit::Fill, scale: 1.0 };
-                    fills.push(Fill { kind, opacity: 1.0, is_visible: true });
-                    is_changed = true;
-                }
-            }
-            if images.is_empty() {
-                hint(ui, "Image fills use an image on this board: drop one in first.");
-            }
-        });
-        let mut removed = None;
-        for index in (0..fills.len()).rev() {
-            ui.push_id(("fc-design-fill", index), |ui| {
-                is_changed |= fill_rows(ui, &mut fills[index], &mut removed, index);
-            });
-        }
-        if let Some(index) = removed {
-            fills.remove(index);
-            is_changed = true;
-        }
-        if is_changed {
-            let update = PaintUpdate { fills: Some(fills), ..paint_update(board, item) };
-            commands.push(Command::Paint(PaintCommand::Update(update)));
-        }
-    }
-}
-
-fn opaque(color: Rgba) -> Rgba {
-    let [red, green, blue, _] = color.0;
-    Rgba::rgb(red, green, blue)
-}
-
-/// One fill's rows. Returns whether it changed; sets `removed` when its remove button is clicked.
-fn fill_rows(ui: &mut egui::Ui, fill: &mut Fill, removed: &mut Option<usize>, index: usize) -> bool {
-    let mut is_changed = false;
-    ui.horizontal(|ui| {
-        let title = match &fill.kind {
-            FillKind::Solid { .. } => "Solid",
-            FillKind::Linear { .. } => "Linear",
-            FillKind::Radial { .. } => "Radial",
-            FillKind::Image { .. } => "Image",
-        };
-        ui.label(egui::RichText::new(title).font(theme::regular(theme::UI_SM)));
-        let mut percent = fill.opacity * 100.0;
-        let field = egui::DragValue::new(&mut percent).speed(1.0).range(0.0..=100.0).suffix("%").fixed_decimals(0);
-        if widgets::drag_value(ui, field, FIELD_WIDTH).changed() {
-            fill.opacity = percent / 100.0;
-            is_changed = true;
-        }
-        let eye = if fill.is_visible { Icon::Eye } else { Icon::EyeSlash };
-        if widgets::icon_button(ui, eye, IconButtonSize::Small, false, "Show or hide").clicked() {
-            fill.is_visible = !fill.is_visible;
-            is_changed = true;
-        }
-        if widgets::icon_button(ui, Icon::X, IconButtonSize::Small, false, "Remove").clicked() {
-            *removed = Some(index);
-        }
-    });
-    match &mut fill.kind {
-        FillKind::Solid { color } => {
-            if let Some(picked) = super::item::color_row(ui, "Colour", *color) {
-                *color = picked;
-                is_changed = true;
-            }
-        }
-        FillKind::Linear { angle_degrees, stops } => {
-            widgets::property_row(ui, "Angle", |ui| {
-                let field = egui::DragValue::new(angle_degrees).speed(1.0).suffix("°").fixed_decimals(0);
-                is_changed |= widgets::drag_value(ui, field, FIELD_WIDTH).changed();
-            });
-            is_changed |= stop_rows(ui, stops);
-        }
-        FillKind::Radial { stops } => is_changed |= stop_rows(ui, stops),
-        FillKind::Image { fit, scale, .. } => {
-            widgets::property_row(ui, "Fit", |ui| {
-                let names = [
-                    (ImageFit::Fill, "Fill"),
-                    (ImageFit::Fit, "Fit"),
-                    (ImageFit::Crop, "Crop"),
-                    (ImageFit::Tile, "Tile"),
-                ];
-                let current = names.iter().find(|(value, _)| value == fit).map_or("Fill", |(_, name)| name);
-                egui::ComboBox::from_id_salt("fc-design-image-fit").selected_text(current).show_ui(ui, |ui| {
-                    for (value, name) in names {
-                        if ui.selectable_label(*fit == value, name).clicked() && *fit != value {
-                            *fit = value;
-                            is_changed = true;
-                        }
-                    }
-                });
-            });
-            if matches!(fit, ImageFit::Crop | ImageFit::Tile) {
-                let mut percent = *scale * 100.0;
-                widgets::property_row(ui, "Scale", |ui| {
-                    let field = egui::DragValue::new(&mut percent)
-                        .speed(1.0)
-                        .range(1.0..=10_000.0)
-                        .suffix("%")
-                        .fixed_decimals(0);
-                    if widgets::drag_value(ui, field, FIELD_WIDTH).changed() {
-                        *scale = percent / 100.0;
-                        is_changed = true;
-                    }
-                });
-            }
-        }
-    }
-    is_changed
-}
-
-/// A colour row per gradient stop, with its place along the gradient.
-fn stop_rows(ui: &mut egui::Ui, stops: &mut [GradientStop]) -> bool {
-    let mut is_changed = false;
-    for (index, stop) in stops.iter_mut().enumerate() {
-        ui.push_id(("fc-design-stop", index), |ui| {
-            if let Some(picked) = super::item::color_row(ui, &format!("Stop {}", index + 1), stop.color) {
-                stop.color = picked;
-                is_changed = true;
-            }
-            let mut percent = stop.at * 100.0;
-            widgets::property_row(ui, "At", |ui| {
-                let field =
-                    egui::DragValue::new(&mut percent).speed(1.0).range(0.0..=100.0).suffix("%").fixed_decimals(0);
-                if widgets::drag_value(ui, field, FIELD_WIDTH).changed() {
-                    stop.at = percent / 100.0;
-                    is_changed = true;
-                }
-            });
-        });
-    }
-    is_changed
-}
-
 /// Position, dashes, caps and joins of the item's stroke (its colour and width are the Stroke section's).
 /// Position, dashes, caps and joins of a shape that has a stroke, under the Stroke section's colour and width.
 pub(super) fn stroke_style(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mut Vec<Command>) {
@@ -448,7 +277,12 @@ fn choice_row<T: Copy + PartialEq>(
 }
 
 fn effects_section(
-    ui: &mut egui::Ui, item: &Item, board: BoardId, paint: &Paint, owns_depth: bool, commands: &mut Vec<Command>,
+    ui: &mut egui::Ui,
+    item: &Item,
+    board: BoardId,
+    paint: &Paint,
+    (owns_depth, context): (bool, &PaintVariables<'_>),
+    commands: &mut Vec<Command>,
 ) {
     section_with_action(ui, "Effects", (Icon::Plus, "Add an effect"), |ui, add| {
         let mut effects = paint.effects.clone();
@@ -474,7 +308,7 @@ fn effects_section(
         let mut removed = None;
         for (index, effect) in effects.iter_mut().enumerate() {
             ui.push_id(("fc-design-effect", index), |ui| {
-                is_changed |= effect_rows(ui, effect, &mut removed, index);
+                is_changed |= effect_rows(ui, effect, &mut removed, index, context);
             });
         }
         if let Some(index) = removed {
@@ -488,7 +322,13 @@ fn effects_section(
     });
 }
 
-fn effect_rows(ui: &mut egui::Ui, effect: &mut Effect, removed: &mut Option<usize>, index: usize) -> bool {
+fn effect_rows(
+    ui: &mut egui::Ui,
+    effect: &mut Effect,
+    removed: &mut Option<usize>,
+    index: usize,
+    context: &PaintVariables<'_>,
+) -> bool {
     let mut is_changed = false;
     ui.horizontal(|ui| {
         let title = match effect.kind {
@@ -517,17 +357,13 @@ fn effect_rows(ui: &mut egui::Ui, effect: &mut Effect, removed: &mut Option<usiz
                 is_changed |= small_number(ui, "Blur", &mut shadow.blur, 0.0..=MAX_BLUR);
                 is_changed |= small_number(ui, "Spread", &mut shadow.spread, -MAX_OFFSET..=MAX_OFFSET);
             });
-            if let Some(picked) = super::item::color_row(ui, "Colour", shadow.color) {
-                shadow.color = picked;
-                is_changed = true;
-            }
+            is_changed |= color_or_variable_row(ui, "Colour", &mut shadow.color, &mut shadow.variable, context);
         }
         EffectKind::LayerBlur { radius } => {
             ui.horizontal(|ui| is_changed |= small_number(ui, "Blur", radius, 0.0..=MAX_BLUR));
         }
         EffectKind::BackgroundBlur { radius } => {
             ui.horizontal(|ui| is_changed |= small_number(ui, "Blur", radius, 0.0..=MAX_BLUR));
-            hint(ui, "Soon on the canvas. Kept in the file.");
         }
     }
     is_changed

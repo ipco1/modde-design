@@ -1222,6 +1222,12 @@ fn set_style(item: &mut Item, props: &NodeProps, palette: &Palette) -> Result<()
             item.style.stroke_width = 1.0;
         }
     }
+    if let Some(fills) = &props.fills {
+        crate::paint::set_fills(item, fills).map_err(|error| error.0)?;
+    }
+    if let Some(effects) = &props.effects {
+        crate::paint::set_effects(item, effects).map_err(|error| error.0)?;
+    }
     if let Some(width) = &props.stroke_width {
         let (width, variable) = number(width, palette, "stroke_width")?;
         item.style.stroke_width = width.max(0.0);

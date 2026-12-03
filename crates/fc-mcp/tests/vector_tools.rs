@@ -115,3 +115,68 @@ fn vector_tools_edit_flatten_combine_and_outline() {
     assert_eq!(session.item(board, union).style.stroke_width, 0.0);
     session.fail("vector_boolean", json!({ "board": board, "items": [union], "op": "union" }));
 }
+
+#[test]
+fn an_angular_gradient_with_variable_stops_reorders_reads_back_and_follows_a_mode_switch() {
+    let mut session = Session::new();
+    let board = design_space(&mut session);
+    let shape = rect(&mut session, board, 0.0, [100.0, 40.0]);
+    let brand = json!({ "name": "brand", "values": { "light": "#FF0000", "dark": "#0000FF" } });
+    session.ok("variables_set", json!({ "board": board, "variables": [brand] }));
+    let angular = json!({ "kind": { "type": "angular", "angle_degrees": -90.0, "stops": [
+        { "at": 0.0, "color": [0, 0, 0, 255], "variable": "$brand" },
+        { "at": 1.0, "color": [255, 255, 255, 255] }
+    ] } });
+    let solid = json!({ "kind": { "type": "solid", "color": [9, 9, 9, 255] } });
+    session.ok("paint_update", json!({ "board": board, "item": shape, "fills": [angular, solid] }));
+    let paint = session.item(board, shape).paint.unwrap();
+    let fc_core::paint::FillKind::Angular { stops, .. } = &paint.fills[0].kind else { panic!("an angular fill") };
+    assert_eq!(stops[0].variable.as_deref(), Some("brand"), "the `$` is dropped");
+    assert_eq!(stops[0].color, fc_core::Rgba::rgb(255, 0, 0), "the stop took the variable's value");
+    // Reordering the fills is the same call with the list swapped.
+    let swapped = json!([solid, angular]);
+    session.ok("paint_update", json!({ "board": board, "item": shape, "fills": swapped }));
+    let reordered = session.item(board, shape).paint.unwrap();
+    assert!(matches!(reordered.fills[1].kind, fc_core::paint::FillKind::Angular { .. }));
+    let tree = session.ok("design_read", json!({ "board": board, "ids": [shape], "fields": ["style"] }));
+    let read = &tree["nodes"][0]["style"]["paint"]["fills"][1]["kind"];
+    assert_eq!((read["type"].as_str(), read["stops"][0]["variable"].as_str()), (Some("angular"), Some("brand")));
+    let frame = session.ok("design_apply", json!({ "board": board, "ops": [{ "op": "insert", "node": {
+        "type": "frame", "key": "page", "mode": "dark", "children": [{ "type": "rect", "key": "card",
+        "fills": [angular] }] } }] }));
+    let card = frame["names"]["card"].as_u64().unwrap();
+    let dark = session.item(board, card).paint.unwrap();
+    let fc_core::paint::FillKind::Angular { stops, .. } = &dark.fills[0].kind else { panic!("an angular fill") };
+    assert_eq!(stops[0].color, fc_core::Rgba::rgb(0, 0, 255), "inside a dark frame the stop is the dark value");
+    let svg = session.ok("export_svg", json!({ "board": board, "items": [shape] }));
+    assert_eq!(svg["svg"].as_str().unwrap().matches("<path d=\"M0 0L").count(), fc_core::paint::ANGULAR_WEDGES);
+    session.fail("paint_update", json!({ "board": board, "item": shape, "fills": [
+        { "kind": { "type": "angular", "stops": [{ "at": 0.0, "color": [0, 0, 0, 255] }] } }] }));
+}
+
+#[test]
+fn a_gradient_headline_and_a_frosted_panel_export_and_a_text_takes_no_stroke_style() {
+    let mut session = Session::new();
+    let board = design_space(&mut session);
+    let ops = json!([{ "op": "insert", "node": { "type": "frame", "key": "page", "width": 300, "height": 200,
+        "fill": "#FFFFFF", "children": [
+        { "type": "rect", "x": 0, "y": 0, "width": 300, "height": 200, "fill": "#FF0000" },
+        { "type": "rect", "key": "glass", "x": 50, "y": 50, "width": 120, "height": 60, "radius": 8,
+          "fill": [255, 255, 255, 40], "effects": [{ "kind": { "type": "background_blur", "radius": 12.0 } }] },
+        { "type": "text", "key": "title", "text": "Hello", "x": 60, "y": 130, "font_size": 32 }] } }]);
+    let built = session.ok("design_apply", json!({ "board": board, "ops": ops }));
+    let page = built["names"]["page"].as_u64().unwrap();
+    let title = built["names"]["title"].as_u64().unwrap();
+    let headline = json!([{ "kind": { "type": "linear", "angle_degrees": 0.0, "stops": [
+        { "at": 0.0, "color": [255, 0, 0, 255] }, { "at": 1.0, "color": [0, 0, 255, 255] }] } }]);
+    session.ok("paint_update", json!({ "board": board, "item": title, "fills": headline }));
+    session.fail("paint_update", json!({ "board": board, "item": title, "stroke": { "dashes": [4.0, 2.0] } }));
+    let svg = session.ok("export_svg", json!({ "board": board, "items": [page] }));
+    let text = svg["svg"].as_str().unwrap();
+    assert!(text.contains(&format!("fc-fill-{title}-0")), "the gradient headline: {text}");
+    assert!(text.contains("fc-glass-clip-") && text.contains(r#"<feGaussianBlur stdDeviation="6"/>"#), "{text}");
+    let glass_item = built["names"]["glass"].as_u64().unwrap();
+    let read = session.ok("design_read", json!({ "board": board, "ids": [glass_item], "fields": ["style"] }));
+    let effect = &read["nodes"][0]["style"]["paint"]["effects"][0]["kind"];
+    assert_eq!((effect["type"].as_str(), effect["radius"].as_f64()), (Some("background_blur"), Some(12.0)));
+}
