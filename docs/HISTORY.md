@@ -2,6 +2,44 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-03 · Draft local merged with Motion tracks 1-6 (origin/main `82cb769`)
+
+`draft/local` (Draft tracks A-L, see the entry below) took `git merge --no-ff origin/main`, which brought thirteen
+Motion commits cut from the same base `889d398`: track 1 (anchor point, axis scale, size rows, viewer handles, held
+tool keys, polygon, star, line and pen, composition size), track 2 (motion blur on layers, compositions, render items and
+the viewer preview, layer list columns), track 3 (timeline snapping and time grid, marquee and range selection, bar
+stretch, row reorder, property groups, pan and maximize), track 4 (render queue and output: checkbox, fps, quality,
+fixed size, modules, overwrite, pause and stop, reorder, duplicate, range), track 5 (shortcut sets, scopes and focus,
+held and typed shortcuts, reserved keys, time units and typed time, `playhead_set`, Motion `view_set` fields, browser
+list view), track 6 (graph editor drags, curve editor, `keys_reverse`, `layers_duplicate`, more styles, stagger
+options, layer rename, lock and order, time layers in the trash) and the last commit (snap markers, work area, poster
+frame and nested start to the time grid, the `snaps_in_time` preference). Origin's commits touch no docs, so this entry
+is the only HISTORY change of the merge.
+
+Conflicts (five files; every other file merged without one, `mcp-parity` rows included):
+
+- `prefs.rs`: both sets of helper functions stay (`is_currency_code` from I, the shortcut set and composition defaults
+  from Motion).
+- `settings/keyboard_row.rs`: Motion's row buttons (reset, add another combination, remove) and reserved-keys state,
+  with I's `tr` on the shortcut names and L's kit tooltip on the buttons (the tooltip translates by itself).
+- `shortcuts.rs`: Motion's focus-scoped keyboard map, using L's cached `motion_bindings()` instead of building the list
+  every key press.
+- `fc-core/src/remote.rs`: the `large_enum_variant` allowance stays on `Request` as it was on this branch; Motion's
+  `expect` on `ViewCommand` came through unchanged and both lints are quiet.
+- `fc-render/src/lib.rs`: `blur` (Motion) next to `cutout` (J) and `poster`.
+
+Fixes after the merge: E's test built a `RenderItem` field by field and Motion added nine fields, so it uses
+`RenderItem::new`. Motion's tools took `tools/list` to 860 KB, over E's 800 KB budget test. The budget stays: every
+tool repeated a 420-byte `idempotency_key` description (332 tools, about 140 KB), so the description is now one short
+sentence that keeps `idempotent_replay` and `history_undo`, and the ten minutes, the refusal of the same key with other
+arguments and the replayed-ids caveat moved to the server instructions (sent once, and already in `draft_guide` and
+the README). Spanish lines for Settings › Motion and the shortcut row buttons were added to `es.tsv` (my wording,
+owner to review); Motion's other screens are not wrapped in `tr`, as before.
+
+Verified: `clippy --workspace --all-targets` reported 0 warnings, and `test --workspace --no-fail-fast` passed 3291
+tests (0 failed, 21 ignored) across 74 suites. Not verified: the app was not run and no person used the merged build
+(Motion's shortcuts and Draft's new screens together), and the scenario scripts were not run against it.
+
 ## 2026-12-03 · Draft local: tracks A-L integrated (branch draft/local)
 
 Branch `draft/local`, cut from `main` `889d398`, holds twelve finished Draft branches merged with `git merge --no-ff`.
