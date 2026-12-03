@@ -86,6 +86,44 @@ pub fn caps(chord: &KeyboardShortcut) -> Vec<&'static str> {
     caps
 }
 
+/// Why the operating system keeps `chord` for itself, if it does (MO27.1.7). Such keys never reach the app on every
+/// system, so they can't be given to a shortcut; Esc is refused apart, by every caller, because it cancels.
+// ponytail: the list is the Windows and Linux desktop's; macOS' own keys (Cmd+Q, Cmd+H, Cmd+Tab) join it when the Mac
+// set exists (MO27.1.11). The Windows key is a modifier egui doesn't report, so it can't be recorded anyway.
+pub fn reserved_reason(chord: &KeyboardShortcut) -> Option<&'static str> {
+    let chord = normalized_chord(*chord);
+    let modifiers = chord.modifiers;
+    let (is_ctrl, is_alt, is_shift) = (modifiers.command, modifiers.alt, modifiers.shift);
+    match chord.logical_key {
+        Key::F4 if is_alt && !is_ctrl && !is_shift => Some("closes the window"),
+        Key::Tab if is_alt && !is_ctrl => Some("switches between windows"),
+        Key::Delete if is_ctrl && is_alt && !is_shift => Some("opens the system's security screen"),
+        Key::Space if is_alt && !is_ctrl && !is_shift => Some("opens the window's system menu"),
+        Key::Escape if is_ctrl => Some("opens the system's start menu or task manager"),
+        key if is_ctrl && is_alt && !is_shift && is_function_key(key) => Some("switches to another console"),
+        _ => None,
+    }
+}
+
+/// F1 to F12, the keys Ctrl+Alt turns into console switches on Linux.
+fn is_function_key(key: Key) -> bool {
+    matches!(
+        key,
+        Key::F1
+            | Key::F2
+            | Key::F3
+            | Key::F4
+            | Key::F5
+            | Key::F6
+            | Key::F7
+            | Key::F8
+            | Key::F9
+            | Key::F10
+            | Key::F11
+            | Key::F12
+    )
+}
+
 /// Whether `key` only modifies other keys (a press of Shift alone is not a shortcut).
 pub fn is_modifier_key(key: Key) -> bool {
     matches!(
@@ -135,7 +173,8 @@ mod tests {
 
     #[test]
     fn a_chord_reads_back_as_it_is_written() {
-        let texts = ["Ctrl+Shift+D", "Alt+Up", "F9", "Shift+/", "Ctrl++", "Ctrl+-", "Ctrl+Alt+Shift+PageDown", "?", "+"];
+        let texts =
+            ["Ctrl+Shift+D", "Alt+Up", "F9", "Shift+/", "Ctrl++", "Ctrl+-", "Ctrl+Alt+Shift+PageDown", "?", "+"];
         for text in texts {
             assert_eq!(label(&parse(text).unwrap()), text);
         }
@@ -157,9 +196,20 @@ mod tests {
     #[test]
     fn bad_chords_are_refused_with_a_reason_and_never_panic() {
         let long = "Ctrl+".repeat(20);
-        let texts = ["", "Ctrl+Shift+", "Ctrl+", "Hyper+D", "Ctrl+Nope", "Shift+ShiftLeft", "é", "Ctrl+é", long.as_str()];
+        let texts =
+            ["", "Ctrl+Shift+", "Ctrl+", "Hyper+D", "Ctrl+Nope", "Shift+ShiftLeft", "é", "Ctrl+é", long.as_str()];
         for text in texts {
             assert!(parse(text).is_err(), "{text:?} was accepted");
+        }
+    }
+
+    #[test]
+    fn the_keys_the_system_keeps_are_reserved_with_a_reason() {
+        for text in ["Alt+F4", "Alt+Tab", "Ctrl+Alt+Delete", "Alt+Space", "Ctrl+Alt+F2", "Ctrl+Shift+Esc"] {
+            assert!(reserved_reason(&parse(text).unwrap()).is_some(), "{text} is free");
+        }
+        for text in ["F4", "Ctrl+F4", "Alt+Shift+F4", "Ctrl+Alt+Shift+F2", "Alt+D", "Ctrl+Alt+'", "Shift+Tab"] {
+            assert_eq!(reserved_reason(&parse(text).unwrap()), None, "{text} is reserved");
         }
     }
 

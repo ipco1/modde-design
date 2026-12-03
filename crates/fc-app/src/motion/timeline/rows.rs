@@ -188,7 +188,7 @@ pub fn animated_properties(layer: Option<&TimeLayer>) -> Vec<Property> {
 /// The header: the time code over the list's column names, and the ruler over the time area.
 pub fn header(app: &mut FrankApp, ui: &mut Ui, rect: Rect, composition: &Composition) {
     let painter = ui.painter();
-    let code = super::super::bars::timecode(app.motion_ui.playhead_ms, composition.fps);
+    let code = super::super::bars::time_label(app.motion_ui.playhead_ms, composition.fps);
     painter.text(pos2(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, code, theme::mono(theme::UI_MD), theme::accent_text());
     let names = [(NAME_X, "Source name"), (MODE_X, "Mode"), (MATTE_X, "Matte"), (PARENT_X, "Parent & Link")];
     for (x, name) in names {
@@ -444,11 +444,13 @@ fn layer_list(app: &FrankApp, ui: &mut Ui, list: Rect, node: Id, depth: usize, n
             events.push(RowEvent::OpenComposition(main));
             ui.close();
         }
-        if crate::widgets::menu_row(ui, crate::widgets::MenuRowKind::Default, None, "Precompose…", "Ctrl+Shift+C").clicked() {
+        let precompose_keys = crate::shortcuts::hint("motion.precompose");
+        if crate::widgets::menu_row(ui, crate::widgets::MenuRowKind::Default, None, "Precompose…", &precompose_keys).clicked() {
             events.push(RowEvent::Precompose(node));
             ui.close();
         }
-        if crate::widgets::menu_row(ui, crate::widgets::MenuRowKind::Default, None, "Add layer marker", "*").clicked() {
+        let marker_keys = crate::shortcuts::hint("motion.add_marker");
+        if crate::widgets::menu_row(ui, crate::widgets::MenuRowKind::Default, None, "Add layer marker", &marker_keys).clicked() {
             events.push(RowEvent::Marker(super::markers::MarkerEvent::AddOnLayer(node)));
             ui.close();
         }

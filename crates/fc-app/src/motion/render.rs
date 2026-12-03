@@ -256,7 +256,10 @@ pub fn queue_tab(app: &mut FrankApp, ui: &mut Ui) {
     let rendering = queue.iter().position(|item| matches!(app.motion_ui.queue.statuses.get(&item.id), Some(ItemStatus::Rendering { .. })));
     let summary = match rendering {
         Some(index) => format!("Rendering {} of {}", index + 1, queue.len()),
-        None if queue.is_empty() => "The queue is empty: Add to queue (Ctrl+M) in the Output section".to_owned(),
+        None if queue.is_empty() => {
+            let keys = crate::shortcuts::hint("motion.add_to_render_queue");
+            format!("The queue is empty: Add to queue ({keys}) in the Output section")
+        }
         None => format!("{} in the queue", queue.len()),
     };
     ui.painter().text(pos2(header.left() + 16.0, header.center().y), Align2::LEFT_CENTER, summary, theme::regular(theme::UI_SM), theme::text_primary());

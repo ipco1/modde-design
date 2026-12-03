@@ -86,7 +86,6 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     let mut tabs_ui = ui.new_child(egui::UiBuilder::new().max_rect(tabs_rect));
     tabs(app, &mut tabs_ui);
     ui.painter().hline(rect.x_range(), tabs_rect.bottom(), egui::Stroke::new(1.0, theme::border()));
-    markers::handle_star_key(app, ui.ctx());
     markers::popover(app, ui.ctx());
     let body = Rect::from_min_max(pos2(rect.left(), tabs_rect.bottom()), rect.max);
     let mut body_ui = ui.new_child(egui::UiBuilder::new().max_rect(body));
@@ -178,7 +177,7 @@ fn tab_button(ui: &mut Ui, x: &mut f32, row: Rect, icon: Icon, label: &str, is_a
         let close = ui.interact(close_rect, ui.scope_id().with(("motion-tab-close", label)), Sense::click());
         let close_color = if close.hovered() { theme::icon_default() } else { theme::icon_secondary() };
         icons::paint(ui.painter(), close_rect.shrink(2.0), Icon::X, close_color);
-        closed = close.on_hover_text("Close the tab (Ctrl+W)").clicked();
+        closed = close.on_hover_text(crate::shortcuts::with_hint("Close the tab", "motion.close_tab")).clicked();
     }
     TabClick { clicked: response.clicked() && !closed, closed }
 }

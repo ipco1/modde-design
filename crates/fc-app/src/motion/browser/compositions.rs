@@ -7,6 +7,7 @@
 use super::FrameAction;
 use crate::app::FrankApp;
 use crate::icons::{self, Icon};
+use crate::shortcuts::{hint, with_hint};
 use crate::theme;
 use crate::widgets::{self, IconButtonSize, MenuRowKind};
 use eframe::egui::{self, Align2, Rect, Sense, Ui, Vec2, pos2, vec2};
@@ -70,7 +71,7 @@ pub(super) fn rows(app: &mut FrankApp, ui: &mut Ui, frame: Id) -> Option<FrameAc
     let label_pos = pos2(icon.right() + ICON_GAP, rect.center().y);
     let font = theme::regular(theme::UI_SM);
     ui.painter().text(label_pos, Align2::LEFT_CENTER, "New composition", font, theme::text_secondary());
-    if response.on_hover_text("Another named animation of this frame (Ctrl+N)").clicked() {
+    if response.on_hover_text(with_hint("Another named animation of this frame", "motion.new_composition")).clicked() {
         action = Some(FrameAction::AddComposition(frame));
     }
     action
@@ -147,7 +148,8 @@ fn menu(ui: &mut Ui, view: &RowView) -> Option<FrameAction> {
         action = Some(FrameAction::MakeDefault(view.id));
     }
     widgets::menu_separator(ui);
-    if widgets::menu_row(ui, MenuRowKind::Default, None, "Add to render queue", "Ctrl+M").clicked() {
+    let queue_keys = hint("motion.add_to_render_queue");
+    if widgets::menu_row(ui, MenuRowKind::Default, None, "Add to render queue", &queue_keys).clicked() {
         action = Some(FrameAction::QueueComposition(view.id));
     }
     widgets::menu_separator(ui);
@@ -175,7 +177,10 @@ fn rename_row(app: &mut FrankApp, ui: &mut Ui) -> Option<FrameAction> {
     ui.painter().rect_filled(rect, theme::RADIUS_MD, theme::accent_subtle());
     let icon = Rect::from_center_size(pos2(rect.left() + INDENT + 2.0, rect.center().y), Vec2::splat(theme::ICON_SIZE));
     icons::paint(ui.painter(), icon, Icon::FilmSlate, theme::accent());
-    let field_rect = Rect::from_min_max(pos2(icon.right() + ICON_GAP, rect.top() + 6.0), pos2(rect.right() - 4.0, rect.bottom() - 6.0));
+    let field_rect = Rect::from_min_max(
+        pos2(icon.right() + ICON_GAP, rect.top() + 6.0),
+        pos2(rect.right() - 4.0, rect.bottom() - 6.0),
+    );
     let mut field_ui = ui.new_child(egui::UiBuilder::new().max_rect(field_rect));
     let field = field_ui.add(egui::TextEdit::singleline(&mut renaming.name).desired_width(field_rect.width()));
     if !field.has_focus() && !field.lost_focus() {

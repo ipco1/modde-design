@@ -71,7 +71,7 @@ fn output(app: &mut FrankApp, ui: &mut Ui, composition: &Composition) {
     widgets::section_header(ui, "Output", None);
     ui.horizontal(|ui| {
         let queue = widgets::button(ui, ButtonKind::Primary, ButtonSize::Medium, Some(Icon::ListPlus), "Add to queue")
-            .on_hover_text("Add to the render queue (Ctrl+M)");
+            .on_hover_text(crate::shortcuts::with_hint("Add to the render queue", "motion.add_to_render_queue"));
         if queue.clicked() {
             super::render::add_to_queue(app);
         }

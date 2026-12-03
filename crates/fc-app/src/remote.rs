@@ -341,6 +341,7 @@ fn changes_the_project(req: &Request) -> bool {
             | ViewCommand::PageOpen(_)
             | ViewCommand::SearchOpen(_)
             | ViewCommand::Present(_)
+            | ViewCommand::PlayheadSet(_)
             | ViewCommand::BoardExport(_) => false,
         },
         Request::Checkpoint
@@ -547,6 +548,10 @@ fn handle(app: &mut FrankApp, ctx: &egui::Context, req: Request, from: Option<&C
                 Ok(removed) => Response::ok(removed),
                 Err(message) => Response::err(message),
             },
+            ViewCommand::PlayheadSet(request) => match crate::motion::playhead::apply(app, &request) {
+                Ok(state) => Response::ok(state),
+                Err(message) => Response::err(message),
+            },
             ViewCommand::PrefsSet(set) => match crate::prefs::apply_set(&set) {
                 Ok(prefs) => Response::ok(prefs),
                 Err(message) => Response::err(message),
@@ -647,6 +652,9 @@ fn view_set(app: &mut FrankApp, ctx: &egui::Context, v: ViewSet) -> Result<(), S
         crate::present::set_locked(app, is_locked);
     }
     crate::canvas::apply_view_set(app, &v);
+    if crate::motion::view_set::is_motion_view(&v) {
+        crate::motion::view_set::apply(app, &v)?;
+    }
     Ok(())
 }
 

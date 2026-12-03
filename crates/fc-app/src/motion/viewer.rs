@@ -171,7 +171,7 @@ fn navigate(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect: 
             viewer.cam.offset += scroll;
         }
     }
-    viewer.is_space_panning = ui.input(|input| input.key_down(egui::Key::Space)) && response.hovered();
+    viewer.is_space_panning = response.hovered() && ui.input(|input| crate::shortcuts::is_held(input, "motion.hand_hold"));
     let pans = response.dragged_by(egui::PointerButton::Middle)
         || (response.dragged_by(egui::PointerButton::Primary)
             && (app.motion_ui.tool == MotionTool::Hand || viewer.is_space_panning));

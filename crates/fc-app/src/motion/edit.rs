@@ -15,7 +15,7 @@ use fc_core::command::{Command, ItemPos, ItemTransform, ItemsMove};
 use fc_core::design_tree::NodeRef;
 use fc_core::design_tree::spec::ColorValue;
 use fc_core::motion::apply::{
-    AnimationStyleApply, CompositionCreate, CompositionDelete, CompositionDuplicate, CompositionNest,
+    AnimationStyleApply, CompositionDelete, CompositionDuplicate, CompositionNest,
     CompositionUpdate, KeyInput, KeyPick, KeysInterpolationSet, KeysMove, KeysPaste, KeysRemove, KeysScale, KeysSet,
     LayerTimingUpdate, LayersStagger, MAX_SCALE_FACTOR, MotionPathSet, PathPointInput, RenderQueueAdd, ScaleAnchor,
     StyleList, ValueInput,
@@ -91,15 +91,7 @@ pub(super) fn active(app: &FrankApp) -> Option<NodeRef> {
 
 /// `composition_create` on `frame` ("Animate", the mode switcher, Ctrl+N).
 pub fn create_composition(app: &mut FrankApp, frame: Id) -> bool {
-    let create = CompositionCreate {
-        frame: node(frame),
-        name: None,
-        id: None,
-        duration_ms: None,
-        fps: None,
-        background: None,
-        repeat: None,
-    };
+    let create = super::new_composition::create_op(frame, None, crate::prefs::new_composition_defaults());
     run(app, vec![MotionOp::CompositionCreate(create)])
 }
 
@@ -682,15 +674,8 @@ pub fn add_composition(app: &mut FrankApp, frame: Id) -> Option<Id> {
     let frame_name = app.doc.item(frame)?.name.clone();
     let taken: Vec<&str> = app.doc.timeline.compositions_of(frame).map(|composition| composition.name.as_str()).collect();
     let name = (2..).map(|number| format!("{frame_name} {number}")).find(|name| !taken.contains(&name.as_str()))?;
-    let create = CompositionCreate {
-        frame: node(frame),
-        name: Some(name.clone()),
-        id: None,
-        duration_ms: None,
-        fps: None,
-        background: None,
-        repeat: None,
-    };
+    let create =
+        super::new_composition::create_op(frame, Some(name.clone()), crate::prefs::new_composition_defaults());
     if !run(app, vec![MotionOp::CompositionCreate(create)]) {
         return None;
     }
