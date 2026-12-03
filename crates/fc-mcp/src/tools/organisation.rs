@@ -9,7 +9,7 @@ use fc_core::labels::{LabelAssign, LabelCommand, LabelCreate, LabelDelete, Label
 use fc_core::organisation::{self, FavouriteListArgs, LabelItemsArgs, LabelUsageArgs, OrganisationRead, TrayReadArgs};
 use fc_core::reactions::{ReactionCommand, ReactionSet};
 use fc_core::remote::Request;
-use fc_core::tray::{TrayCommand, TrayPlace, TraySend};
+use fc_core::tray::{TrayAdd, TrayCommand, TrayPlace, TraySend};
 use serde_json::Value;
 
 pub(super) fn tools() -> Vec<Tool> {
@@ -22,6 +22,7 @@ pub(super) fn tools() -> Vec<Tool> {
         kind_tool!("label_pack_add", Label, LabelCommand::PackAdd, LabelPackAdd),
         kind_tool!("tray_send", Tray, TrayCommand::Send, TraySend),
         kind_tool!("tray_place", Tray, TrayCommand::Place, TrayPlace),
+        kind_tool!("tray_add", Tray, TrayCommand::Add, TrayAdd),
         kind_tool!("reaction_set", Reaction, ReactionCommand::Set, ReactionSet),
         kind_tool!("favourite_add", Favourite, FavouriteCommand::Add, FavouriteAdd),
         kind_tool!("favourite_remove", Favourite, FavouriteCommand::Remove, FavouriteRemove),
@@ -69,6 +70,7 @@ pub(super) fn tray_tool_name(cmd: &TrayCommand) -> &'static str {
     match cmd {
         TrayCommand::Send(_) => "tray_send",
         TrayCommand::Place(_) => "tray_place",
+        TrayCommand::Add(_) => "tray_add",
     }
 }
 

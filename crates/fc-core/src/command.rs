@@ -769,7 +769,7 @@ pub(crate) fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) 
         C::SwatchCreate(create) => kinds::swatch::create(ws, create),
         C::People(people) => crate::people::apply(ws, people),
         C::Label(label) => crate::labels::apply(ws, label),
-        C::Tray(tray) => crate::tray::apply(ws, tray),
+        C::Tray(tray) => crate::tray::apply(ws, tray, stamp),
         C::Reaction(reaction) => crate::reactions::apply(ws, reaction),
         C::Favourite(favourite) => crate::favourites::apply(ws, favourite),
         C::Trash(trash) => crate::trash::apply(ws, trash, stamp),

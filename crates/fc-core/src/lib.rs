@@ -13,6 +13,7 @@ pub mod board_icon;
 pub mod board_info;
 pub mod board_settings;
 pub mod color;
+pub mod cutout;
 pub mod deep_link;
 pub mod favourites;
 pub mod formula;

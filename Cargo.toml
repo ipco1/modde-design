@@ -28,6 +28,12 @@ roxmltree = "0.21"
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
 tempfile = "3"
 
+# winit 0.30.13 plus one fix: a link or an image dragged in from a browser lands on the board (X11 `text/uri-list`
+# and `text/x-moz-url`, Windows `CF_UNICODETEXT`). winit 0.31 reads the same formats; eframe 0.37 still needs 0.30.
+# Remove this patch once eframe moves to winit 0.31.
+[patch.crates-io]
+winit = { git = "https://github.com/ipco1/winit", rev = "a1c2dceefed9f07548bee3eb2db7afdb83271305" }
+
 # Line tables only: backtraces still name file and line, and the debug app binary is ~790 MB instead of ~1 GB.
 # Kept here (not in a local .cargo/config.toml) so every checkout and worktree builds the same profile into the
 # shared target/ and none of them invalidates the others' cache.

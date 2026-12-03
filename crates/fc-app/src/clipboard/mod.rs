@@ -247,13 +247,11 @@ pub fn paste_at(app: &mut FrankApp, at: V2) {
             Some(paths) => crate::import::import_paths(app, &paths, at),
             None => paste_text(app, &text, at),
         },
-        os::Content::Image(image) => match os::png_bytes(&image) {
-            Some(bytes) => {
-                let source = crate::import::Source::Bytes { bytes, ext: "png".into(), name: "Pasted image".into() };
-                crate::import::import_sources(app, vec![source], at, 0);
-            }
-            None => app.status = "Could not read the pasted image".to_owned(),
-        },
+        // The copy worker encodes the PNG; a screenshot takes too long for the frame loop.
+        os::Content::Image(image) => {
+            let source = crate::import::Source::Picture { image: image.into(), name: "Pasted image".into() };
+            crate::import::import_sources(app, vec![source], at, 0);
+        }
     }
 }
 

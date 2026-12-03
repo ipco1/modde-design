@@ -21,10 +21,20 @@
 //!
 //! A dropped Word or Markdown file becomes a formatted page instead of a file card, read on the same worker, and a
 //! document card offers its text as a page or a PDF's pages as images ([`documents`], MCP `document_import`).
+//!
+//! A link or an image dragged in from a browser arrives as a web address, not a file ([`web_drops`]; MCP `url_add`
+//! and `media_import` `url`). A pasted picture is encoded as a PNG on the copy worker, and the clipboard itself is
+//! read on a worker too, so a paste never waits on the frame loop. While files copy, the board shows a skeleton card
+//! for each at the drop point ([`paint_placeholders`]). The image menu's "Remove background" cuts a picture's plain
+//! background on a worker ([`cutout`], MCP `image_remove_background`).
 
+pub mod cutout;
 pub mod documents;
+pub mod web_drops;
 
 use crate::app::FrankApp;
+use crate::canvas::camera::Camera;
+use crate::canvas::paint as canvas_paint;
 use crate::icons::{self, Icon};
 use crate::theme;
 use crate::toast::{self, Toast};
@@ -56,6 +66,20 @@ const PILL_HEIGHT: f32 = 40.0;
 /// Inset of the dashed drop outline from the canvas edge, and its corner radius.
 const DROP_OUTLINE_INSET: f32 = 12.0;
 const DROP_OUTLINE_RADIUS: f32 = 12.0;
+/// Most skeleton cards one import draws at its drop point. A bigger import draws these and counts the rest.
+const MAX_PLACEHOLDERS: usize = 24;
+/// A skeleton card is [`CARD_W`] wide and this share of it tall: the shape an image card takes before its size is
+/// known.
+const PLACEHOLDER_ASPECT: f32 = 0.75;
+/// The check mark on a skeleton card whose file is copied (world units), and the narrowest card (screen points) that
+/// has room for it.
+const PLACEHOLDER_CHECK_SIZE: f32 = 20.0;
+const PLACEHOLDER_MIN_CHECK_WIDTH: f32 = 40.0;
+/// Gap between the last row of skeleton cards and the "+ N more" label under it (screen points).
+const PLACEHOLDER_LABEL_GAP: f32 = 8.0;
+/// Clipboard reads running at once. A paste starts one and it ends in a moment, so this only bounds a clipboard
+/// owner that never answers; past it, a text paste goes in without looking for a picture.
+const MAX_PASTE_READS: usize = 4;
 
 /// Longest side a photo keeps under "Shrink large images" (pixels).
 // ponytail: 4096 px is my call: sharp on a 4K screen, a fraction of a 50 MP photo's memory.
@@ -74,10 +98,16 @@ const IMAGE_EXTS: [&str; 5] = ["png", "jpg", "jpeg", "webp", "gif"];
 
 #[derive(Default)]
 pub struct ImportState {
-    /// Files currently hovering over the window (for the drop overlay).
+    /// Files and web addresses currently hovering over the window (for the drop overlay).
     pub hovering: usize,
+    /// How many of those are web addresses (a link or an image dragged from a browser), and how many of the
+    /// addresses end in an image extension.
+    pub hovering_links: usize,
+    pub hovering_images: usize,
     /// Imports whose files are still copying, oldest first.
     pending: Vec<PendingImport>,
+    /// Text pastes waiting to hear whether the clipboard holds a picture too.
+    pending_pastes: Vec<PendingPaste>,
     /// Video frames ffmpeg is still grabbing.
     pending_frames: Vec<PendingFrame>,
     /// "Save a copy" copies still writing.
@@ -86,12 +116,23 @@ pub struct ImportState {
     retry: Option<RetryImport>,
     /// Documents read into pages or page images, and the "Split into cards" offer.
     documents: documents::DocumentsState,
+    /// Pictures whose plain background is being cut out (the image menu's "Remove background").
+    cutouts: cutout::CutoutState,
 }
 
 /// Files to copy again, and where their cards go.
 struct RetryImport {
     target: Target,
     sources: Vec<Source>,
+}
+
+/// A pasted text whose clipboard is being read for a picture on a worker (browsers put both on the clipboard, and
+/// the picture is what a mood board wants). The worker answers with the picture as PNG bytes, or `None`.
+struct PendingPaste {
+    board: BoardId,
+    at: V2,
+    text: String,
+    worker: JoinHandle<Option<Vec<u8>>>,
 }
 
 /// A frame of `video` being grabbed on a worker (ffmpeg, then the copy into `assets/`).
@@ -149,52 +190,71 @@ struct FailedCopy {
     reason: String,
 }
 
-/// One thing to import: a file on disk or in-memory bytes (clipboard, drops without a path).
+/// One thing to import: a file on disk, in-memory bytes (drops without a path) or a pasted picture's pixels.
 pub enum Source {
     Path(PathBuf),
     Bytes { bytes: Vec<u8>, ext: String, name: String },
+    /// A picture pasted from the clipboard. The copy worker encodes its PNG, because a screenshot takes a few hundred
+    /// milliseconds to encode and the frame loop must not wait for that.
+    Picture { image: std::sync::Arc<egui::ColorImage>, name: String },
 }
 
 /// Imports files dropped on the window this frame and places them where they were dropped
-/// (into a wall if dropped on one). Also handles Ctrl/Cmd+V of images and of copied files.
-// ponytail: links and images dragged from a browser (DR15.2) never reach egui. winit 0.30 on X11 (the app runs on
-// XWayland) asks a drop only for `text/uri-list` and refuses every URI that isn't `file://`
-// (`platform_impl/linux/x11/dnd.rs`, `parse_data`), and a browser offers an image or a link as its `https://`
-// address, so winit drops the event before `dropped_files` or `hovered_files` see it. Native Wayland has no drops
-// at all in winit. On Windows winit 0.30's `IDropTarget` (`platform_impl/windows/drop_handler.rs`) reads only
-// `CF_HDROP`, so a browser's link (`CF_UNICODETEXT`, `UniformResourceLocatorW`) or image (a virtual file) is
-// refused at DragEnter. winit master has a data transfer API that reads text, URI lists and PNG on Windows
-// (`winit-win32/src/data_transfer.rs`), but it isn't in a release eframe uses (eframe 0.37 is on winit 0.30.13;
-// winit 0.31 is in beta). Our own Windows drop target would mean turning winit's off in `main.rs` and a hand-made
-// COM `IDropTarget` (unsafe, ~300 lines) that redoes file drops too. The way in for web content is the
-// clipboard: Ctrl+V of a copied link makes its card (`web::add_url`) and of a copied image an image card
-// (`handle_paste`). Revisit when eframe moves to a winit with the data transfer API.
+/// (into a wall if dropped on one). Also handles Ctrl/Cmd+V of images and of copied files. A link or an image dragged
+/// in from a browser comes as a web address and goes to [`web_drops::drop_addresses`].
+// ponytail: a browser's drag reaches egui only through the patched winit (`ipco1/winit`, see the root Cargo.toml; X11, XWayland and
+// Windows): winit 0.30 refuses every drag that isn't a file. On macOS, and on native Wayland (opt-in with
+// FRANKENCANVAS_WAYLAND=1, where winit has no drops at all), the way in is the clipboard: Ctrl+V of a copied link
+// makes its card (`web::add_url`) and of a copied image an image card ([`handle_paste`]). Drop the patch when eframe
+// moves to a winit with a data transfer API.
 pub fn handle_os_drops(app: &mut FrankApp, ctx: &egui::Context) {
-    let (hovering, dropped, pointer) =
-        ctx.input(|i| (i.raw.hovered_files.len(), i.raw.dropped_files.clone(), i.pointer.latest_pos()));
+    let (hovering, hovering_links, hovering_images, dropped, pointer) = ctx.input(|i| {
+        let addresses = || {
+            i.raw.hovered_files.iter().filter_map(|file| web_drops::web_address_text(file.path.as_deref()?))
+        };
+        let images = addresses().filter(|address| fc_core::kinds::bookmark::is_image_url(address)).count();
+        (i.raw.hovered_files.len(), addresses().count(), images, i.raw.dropped_files.clone(), i.pointer.latest_pos())
+    });
     app.import_ui.hovering = hovering;
+    app.import_ui.hovering_links = hovering_links;
+    app.import_ui.hovering_images = hovering_images;
 
     if !dropped.is_empty() {
-        let sources: Vec<Source> = dropped
-            .iter()
-            .filter_map(|f| {
-                let path = f.path();
-                if path.is_file() {
-                    return Some(Source::Path(path.to_path_buf()));
-                }
-                // No usable path (sandboxed drop, web): read the bytes through the integration.
-                let bytes = f.bytes().ok()?;
-                let name = path.file_name().map_or_else(|| "Dropped file".to_owned(), |n| n.to_string_lossy().into_owned());
-                let ext = path.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
-                Some(Source::Bytes { bytes, ext, name })
-            })
-            .collect();
-        let skipped = dropped.len() - sources.len();
         let at = drop_point(app, pointer);
-        import_sources(app, sources, at, skipped);
+        let mut sources = Vec::new();
+        let mut addresses = Vec::new();
+        let mut skipped = 0;
+        for file in &dropped {
+            if let Some(address) = web_drops::web_address(file.path()) {
+                addresses.push(address.to_owned());
+            } else if let Some(source) = dropped_source(file) {
+                sources.push(source);
+            } else {
+                skipped += 1;
+            }
+        }
+        if !addresses.is_empty() {
+            web_drops::drop_addresses(app, &addresses, at);
+        }
+        if !sources.is_empty() || skipped > 0 {
+            import_sources(app, sources, at, skipped);
+        }
     }
 
     handle_paste(app, ctx, pointer);
+}
+
+/// What to copy for a dropped file: its path, or its bytes when the drop has no usable path (a sandboxed drop, the
+/// web). `None` for a folder or a file that can't be read.
+fn dropped_source(file: &egui::DroppedFileHandle) -> Option<Source> {
+    let path = file.path();
+    if path.is_file() {
+        return Some(Source::Path(path.to_path_buf()));
+    }
+    let bytes = file.bytes().ok()?;
+    let name = path.file_name().map_or_else(|| "Dropped file".to_owned(), |n| n.to_string_lossy().into_owned());
+    let ext = path.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
+    Some(Source::Bytes { bytes, ext, name })
 }
 
 /// The one upload picker (toolbar Upload, the canvas menu's "Upload…"): any files, multi-select, imported at
@@ -330,6 +390,8 @@ fn retry_failed(app: &mut FrankApp) {
 pub fn poll(app: &mut FrankApp, ctx: &egui::Context) {
     poll_frames(app, ctx);
     poll_exports(app, ctx);
+    poll_pastes(app, ctx);
+    cutout::poll(app, ctx);
     documents::poll(app, ctx);
     if toast::take_clicked(ctx, RETRY_KEY) {
         retry_failed(app);
@@ -377,6 +439,14 @@ fn copy_into_project(
 ) -> CopyResult {
     let mut result = CopyResult::default();
     for source in sources {
+        let source = match encode_pasted_picture(source) {
+            Ok(source) => source,
+            Err(failed) => {
+                result.failed.push(failed);
+                copied.fetch_add(1, Ordering::Relaxed);
+                continue;
+            }
+        };
         let page = if options.reads_documents { documents::dropped_page(&source) } else { None };
         match page {
             Some(Ok(page)) => {
@@ -395,6 +465,8 @@ fn copy_into_project(
             (Some(photo), _) => assets::import_any_bytes(assets_dir, &photo.bytes, &photo.name),
             (None, Source::Path(path)) => assets::import_any_file(assets_dir, path),
             (None, Source::Bytes { bytes, ext, name }) => import_any_bytes(assets_dir, bytes, ext, name),
+            // A picture is encoded before it gets here (`encode_pasted_picture`).
+            (None, Source::Picture { .. }) => Err(AssetError::Unsupported("a picture that was not encoded".to_owned())),
         };
         match imported {
             Ok(asset) => result.imported.push(Copied::Asset(asset)),
@@ -406,6 +478,18 @@ fn copy_into_project(
         copied.fetch_add(1, Ordering::Relaxed);
     }
     result
+}
+
+/// A pasted picture as PNG bytes, encoded here on the worker; every other source as it is.
+fn encode_pasted_picture(source: Source) -> Result<Source, FailedCopy> {
+    let Source::Picture { image, name } = source else { return Ok(source) };
+    match color_image_png(&image) {
+        Some(bytes) => Ok(Source::Bytes { bytes, ext: "png".to_owned(), name }),
+        None => Err(FailedCopy {
+            source: Source::Picture { image, name },
+            reason: "the picture could not be encoded".to_owned(),
+        }),
+    }
 }
 
 /// A photo scaled down to [`SHRINK_MAX_SIDE`], with the name it is imported under.
@@ -428,6 +512,8 @@ fn shrink_large_photo(source: &Source) -> Option<ShrunkPhoto> {
             (std::fs::read(path).ok()?, name)
         }
         Source::Bytes { bytes, ext, name } => (bytes.clone(), with_extension(name, ext)),
+        // A picture is encoded to bytes before it gets here (`encode_pasted_picture`).
+        Source::Picture { .. } => return None,
     };
     let format = image::guess_format(&bytes).ok()?;
     let is_photo = matches!(format, image::ImageFormat::Png | image::ImageFormat::Jpeg | image::ImageFormat::WebP);
@@ -730,8 +816,10 @@ fn poll_exports(app: &mut FrankApp, ctx: &egui::Context) {
     }
 }
 
-/// Draws the "Drop to add N files" overlay while files hover the window.
+/// Draws the "Drop to add N files" overlay while files hover the window, and the skeleton cards of the files that are
+/// still copying.
 pub fn paint_drop_overlay(app: &mut FrankApp, ui: &mut egui::Ui, canvas: egui::Rect) {
+    paint_placeholders(app, ui, canvas);
     let n = app.import_ui.hovering;
     if n == 0 {
         return;
@@ -752,8 +840,13 @@ pub fn paint_drop_overlay(app: &mut FrankApp, ui: &mut egui::Ui, canvas: egui::R
         .map(|p| app.canvas.cam.to_world(app.canvas.rect, p))
         .and_then(|w| wall::wall_at(&app.doc, w, None))
         .and_then(|w| wall_title(app, w));
-    let mut text = format!("Drop to add {n} {}", if n == 1 { "file" } else { "files" });
-    if let Some(title) = wall {
+    let noun = hover_noun(n, app.import_ui.hovering_links, app.import_ui.hovering_images);
+    let mut text = format!("Drop to add {n} {noun}");
+    // Files stack into the wall under the pointer; a link or an image from a browser lands beside it
+    // (`web_drops`).
+    if app.import_ui.hovering_links == 0
+        && let Some(title) = wall
+    {
         text.push_str(&format!(" to {title}"));
     }
 
@@ -772,6 +865,76 @@ pub fn paint_drop_overlay(app: &mut FrankApp, ui: &mut egui::Ui, canvas: egui::R
     icons::paint(&painter, icon_rect, Icon::UploadSimple, theme::accent());
     let text_pos = Pos2::new(icon_rect.max.x + PILL_GAP, pill.center().y - galley.size().y / 2.0);
     painter.galley(text_pos, galley, theme::text_primary());
+}
+
+/// What the drop overlay calls the `count` things hovering the window, `links` of which are web addresses dragged from
+/// a browser and `images` of those addresses end in an image extension.
+fn hover_noun(count: usize, links: usize, images: usize) -> &'static str {
+    let (one, many) = match (links, images) {
+        (0, _) => ("file", "files"),
+        (links, images) if links == count && images == links => ("image", "images"),
+        (links, _) if links == count => ("link", "links"),
+        _ => ("item", "items"),
+    };
+    if count == 1 { one } else { many }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Skeleton cards while files copy
+
+/// How many skeleton cards an import of `total` files draws, and how many more it only counts.
+fn placeholder_counts(total: usize) -> (usize, usize) {
+    (total.min(MAX_PLACEHOLDERS), total.saturating_sub(MAX_PLACEHOLDERS))
+}
+
+/// Draws a skeleton card at the drop point for each file an import is still copying, with a check mark on the ones
+/// already copied, so a drop shows in place what is coming (the hint line says how far it got). UI only: the cards
+/// themselves are made by [`poll`] when the copy ends. An import into an empty file card draws none, and one into a
+/// wall draws its skeletons over the wall.
+// ponytail: every skeleton is 4:3 because a file's shape isn't known until it is copied; the real cards then land
+// in the same grid with their own shapes. A wall's cards stack inside it, so there the skeletons only mark the place.
+fn paint_placeholders(app: &FrankApp, ui: &egui::Ui, canvas: Rect) {
+    if app.import_ui.pending.is_empty() {
+        return;
+    }
+    let painter = ui.painter().with_clip_rect(canvas);
+    for import in &app.import_ui.pending {
+        let is_new_cards_here = import.target.board == app.current && import.target.fill.is_none();
+        if is_new_cards_here {
+            paint_import_placeholders(&painter, app.canvas.cam, canvas, import);
+        }
+    }
+}
+
+fn paint_import_placeholders(painter: &egui::Painter, cam: Camera, canvas: Rect, import: &PendingImport) {
+    let (shown, left_out) = placeholder_counts(import.total);
+    let size = v2(CARD_W, CARD_W * PLACEHOLDER_ASPECT);
+    let centers = grid_centers(&vec![size; shown], import.target.at, CARD_W, GRID_GAP);
+    let copied = import.copied.load(Ordering::Relaxed);
+    let corners = canvas_paint::radius(canvas_paint::CARD_RADIUS * cam.zoom);
+    let outline = Stroke::new(1.0, theme::border_subtle());
+    let mut grid_bottom = import.target.at.y;
+    for (index, center) in centers.iter().enumerate() {
+        grid_bottom = grid_bottom.max(center.y + size.y * 0.5);
+        let card = Rect::from_min_max(
+            cam.to_screen(canvas, *center - size * 0.5),
+            cam.to_screen(canvas, *center + size * 0.5),
+        );
+        if !card.intersects(canvas) {
+            continue;
+        }
+        painter.rect(card, corners, canvas_paint::skeleton(), outline, egui::StrokeKind::Inside);
+        let has_room_for_check = card.width() >= PLACEHOLDER_MIN_CHECK_WIDTH;
+        if index < copied && has_room_for_check {
+            let check = Rect::from_center_size(card.center(), egui::Vec2::splat(PLACEHOLDER_CHECK_SIZE * cam.zoom));
+            icons::paint(painter, check, Icon::Check, theme::icon_secondary());
+        }
+    }
+    if left_out > 0 {
+        let label_at = cam.to_screen(canvas, v2(import.target.at.x, grid_bottom)) + vec2(0.0, PLACEHOLDER_LABEL_GAP);
+        let text = format!("+ {left_out} more");
+        painter.text(label_at, egui::Align2::CENTER_TOP, text, theme::medium(theme::UI_SM), theme::text_secondary());
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -796,34 +959,83 @@ fn handle_paste(app: &mut FrankApp, ctx: &egui::Context, pointer: Option<Pos2>) 
             egui::Event::Paste(text) => {
                 if let Some(paths) = parse_path_list(&text, Path::is_file) {
                     import_paths(app, &paths, at);
-                } else if let Some(png) = clipboard_image_png() {
-                    // Text and an image on the clipboard (browsers): the image is what a mood board wants.
-                    paste_png(app, png, at);
                 } else {
-                    // Text: a note, a link card or a map card.
-                    crate::clipboard::paste_text(app, &text, at);
+                    // Text, and maybe a picture as well (browsers put both on the clipboard, and the picture is what
+                    // a mood board wants): a worker looks, and the text becomes a note, a link card or a map card
+                    // when it finds none.
+                    start_paste_read(app, text, at, clipboard_image_png);
                 }
             }
-            egui::Event::PasteImage(img) => match color_image_png(&img) {
-                Some(png) => paste_png(app, png, at),
-                None => app.status = "Could not read the pasted image".to_owned(),
-            },
+            egui::Event::PasteImage(image) => paste_picture(app, image, at),
             _ => {}
         }
     }
 }
 
+/// Imports a picture the clipboard gave as pixels. The worker that copies it encodes the PNG.
+fn paste_picture(app: &mut FrankApp, image: std::sync::Arc<egui::ColorImage>, at: V2) {
+    let source = Source::Picture { image, name: "Pasted image".to_owned() };
+    import_sources(app, vec![source], at, 0);
+}
+
+/// Imports a picture the clipboard gave as PNG bytes.
 fn paste_png(app: &mut FrankApp, png: Vec<u8>, at: V2) {
     let src = Source::Bytes { bytes: png, ext: "png".to_owned(), name: "Pasted image".to_owned() };
     import_sources(app, vec![src], at, 0);
 }
 
-/// The clipboard image as PNG bytes, if there is one.
+/// Starts `read_picture` on a worker for a pasted `text`: the clipboard's picture as PNG bytes, if it has one (asking
+/// the program that owns the clipboard can take a while, and encoding a screenshot a few hundred milliseconds, so
+/// neither runs on the frame loop). [`poll_pastes`] pastes the picture, or the text when there is none. Without a
+/// free worker the text is pasted at once.
+fn start_paste_read(
+    app: &mut FrankApp,
+    text: String,
+    at: V2,
+    read_picture: impl FnOnce() -> Option<Vec<u8>> + Send + 'static,
+) {
+    if app.import_ui.pending_pastes.len() < MAX_PASTE_READS
+        && let Ok(worker) = std::thread::Builder::new().name("fc-paste".to_owned()).spawn(read_picture)
+    {
+        app.import_ui.pending_pastes.push(PendingPaste { board: app.current, at, text, worker });
+        return;
+    }
+    crate::clipboard::paste_text(app, &text, at);
+}
+
+/// Finishes the pastes whose clipboard read ended: the picture the clipboard held, or else the pasted text. A paste
+/// whose board was left in the meantime is dropped, as the user moved on.
+fn poll_pastes(app: &mut FrankApp, ctx: &egui::Context) {
+    if app.import_ui.pending_pastes.is_empty() {
+        return;
+    }
+    let pending = std::mem::take(&mut app.import_ui.pending_pastes);
+    let (finished, reading): (Vec<PendingPaste>, Vec<PendingPaste>) =
+        pending.into_iter().partition(|paste| paste.worker.is_finished());
+    app.import_ui.pending_pastes = reading;
+    for PendingPaste { board, at, text, worker } in finished {
+        if board != app.current {
+            app.status = "Paste cancelled: another board was opened".to_owned();
+            continue;
+        }
+        match worker.join() {
+            Ok(Some(png)) => paste_png(app, png, at),
+            // No picture on the clipboard, or its reader crashed: the text is what was pasted.
+            Ok(None) | Err(_) => crate::clipboard::paste_text(app, &text, at),
+        }
+    }
+    if !app.import_ui.pending_pastes.is_empty() {
+        ctx.request_repaint_after(PROGRESS_REPAINT);
+    }
+}
+
+/// The clipboard image as PNG bytes, if there is one. Blocking: runs on a worker.
 fn clipboard_image_png() -> Option<Vec<u8>> {
     let img = arboard::Clipboard::new().ok()?.get_image().ok()?;
     encode_png(img.width as u32, img.height as u32, img.bytes.into_owned())
 }
 
+/// A pasted picture's pixels as PNG bytes. Blocking: runs on the copy worker.
 fn color_image_png(img: &egui::ColorImage) -> Option<Vec<u8>> {
     let rgba: Vec<u8> = img.pixels.iter().flat_map(|c| c.to_srgba_unmultiplied()).collect();
     encode_png(img.size[0] as u32, img.size[1] as u32, rgba)
@@ -973,7 +1185,7 @@ fn wall_title(app: &FrankApp, wall: Id) -> Option<String> {
 fn source_name(src: &Source) -> String {
     match src {
         Source::Path(p) => p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned()),
-        Source::Bytes { name, .. } => name.clone(),
+        Source::Bytes { name, .. } | Source::Picture { name, .. } => name.clone(),
     }
 }
 
@@ -1258,5 +1470,292 @@ mod flow_tests {
         assert!(ids.iter().all(|id| app.doc.item(*id).is_none()));
         assert!(wall::children(&app.doc, w).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod paste_and_drop_tests {
+    use super::*;
+    use std::sync::Arc;
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("fc-import-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn app_in(dir: &Path) -> FrankApp {
+        let mut app = FrankApp::new(Some(dir.join("project")));
+        app.doc = fc_core::Document::default();
+        app
+    }
+
+    /// Runs `poll` the way the frame loop does until no import and no paste is waiting.
+    fn settle(app: &mut FrankApp) {
+        let ctx = egui::Context::default();
+        for _ in 0..500 {
+            poll(app, &ctx);
+            if app.import_ui.pending.is_empty() && app.import_ui.pending_pastes.is_empty() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("the import or the paste never finished");
+    }
+
+    fn picture(width: usize, height: usize) -> Arc<egui::ColorImage> {
+        let pixels = (0..width * height).map(|index| egui::Color32::from_rgb((index * 10 % 256) as u8, 20, 200));
+        Arc::new(egui::ColorImage::new([width, height], pixels.collect()))
+    }
+
+    fn png_bytes(width: u32, height: u32) -> Vec<u8> {
+        encode_png(width, height, vec![255; (width * height * 4) as usize]).unwrap()
+    }
+
+    fn notes(app: &FrankApp) -> usize {
+        app.doc.items.iter().filter(|item| matches!(item.kind, ItemKind::Note { .. })).count()
+    }
+
+    fn images(app: &FrankApp) -> usize {
+        app.doc.items.iter().filter(|item| matches!(item.kind, ItemKind::Media { .. })).count()
+    }
+
+    #[test]
+    fn a_pasted_picture_is_encoded_by_the_copy_worker_and_lands_as_an_image_card() {
+        let dir = temp_dir("paste-picture");
+        let mut app = app_in(&dir);
+        let pasted = picture(6, 4);
+        let source = Source::Picture { image: Arc::clone(&pasted), name: "Pasted image".into() };
+        import_sources(&mut app, vec![source], v2(0.0, 0.0), 0);
+        assert!(app.doc.items.is_empty(), "the paste returns before the picture is encoded");
+        settle(&mut app);
+        assert_eq!(images(&app), 1);
+        let ItemKind::Media { asset, media } = &app.doc.items[0].kind else { panic!("not an image card") };
+        assert_eq!(*media, MediaKind::Image);
+        let stored = image::open(assets::asset_path(&project::assets_dir(&app.root), asset)).unwrap().to_rgba8();
+        assert_eq!(stored.dimensions(), (6, 4));
+        assert_eq!(stored.get_pixel(1, 0).0, pasted.pixels[1].to_srgba_unmultiplied());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_picture_that_cannot_be_encoded_is_a_failed_copy_kept_for_retry() {
+        let dir = temp_dir("paste-empty");
+        let mut app = app_in(&dir);
+        let empty = Arc::new(egui::ColorImage::new([0, 0], Vec::new()));
+        import_sources(&mut app, vec![Source::Picture { image: empty, name: "Pasted image".into() }], v2(0.0, 0.0), 0);
+        settle(&mut app);
+        assert!(app.doc.items.is_empty());
+        assert!(app.status.contains("1 failed"), "{}", app.status);
+        assert!(app.import_ui.retry.is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_pasted_text_waits_for_the_clipboard_read_and_is_pasted_when_there_is_no_picture() {
+        let dir = temp_dir("paste-text");
+        let mut app = app_in(&dir);
+        start_paste_read(&mut app, "fog machine".to_owned(), v2(10.0, 10.0), || None);
+        assert_eq!(app.import_ui.pending_pastes.len(), 1, "the clipboard is read on a worker");
+        assert_eq!(notes(&app), 0, "the paste returns before the text lands");
+        settle(&mut app);
+        assert_eq!(notes(&app), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_pasted_text_with_a_picture_on_the_clipboard_pastes_the_picture_and_not_the_text() {
+        let dir = temp_dir("paste-both");
+        let mut app = app_in(&dir);
+        let png = png_bytes(8, 8);
+        start_paste_read(&mut app, "<img src=…>".to_owned(), v2(0.0, 0.0), move || Some(png));
+        settle(&mut app);
+        assert_eq!((images(&app), notes(&app)), (1, 0));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn while_the_clipboard_readers_are_all_busy_a_text_paste_goes_in_at_once() {
+        let dir = temp_dir("paste-busy");
+        let mut app = app_in(&dir);
+        let release = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        for _ in 0..MAX_PASTE_READS {
+            let release = Arc::clone(&release);
+            let slow_reader = move || {
+                while !release.load(Ordering::Relaxed) {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                None
+            };
+            start_paste_read(&mut app, "waiting".to_owned(), v2(0.0, 0.0), slow_reader);
+        }
+        assert_eq!(app.import_ui.pending_pastes.len(), MAX_PASTE_READS);
+        start_paste_read(&mut app, "now".to_owned(), v2(0.0, 0.0), || None);
+        assert_eq!(app.import_ui.pending_pastes.len(), MAX_PASTE_READS, "no fifth reader");
+        assert_eq!(notes(&app), 1, "the text went in without waiting");
+        release.store(true, Ordering::Relaxed);
+        settle(&mut app);
+        assert_eq!(notes(&app), 1 + MAX_PASTE_READS);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_paste_whose_board_was_left_is_dropped_with_a_word_on_the_status_line() {
+        let dir = temp_dir("paste-left");
+        let mut app = app_in(&dir);
+        start_paste_read(&mut app, "stale".to_owned(), v2(0.0, 0.0), || None);
+        app.import_ui.pending_pastes[0].board += 1;
+        settle(&mut app);
+        assert_eq!(notes(&app), 0);
+        assert!(app.status.starts_with("Paste cancelled"), "{}", app.status);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ctrl_v_of_text_queues_one_clipboard_read_and_makes_no_card_before_it_answers() {
+        let dir = temp_dir("ctrl-v");
+        let mut app = app_in(&dir);
+        let ctx = egui::Context::default();
+        let input = egui::RawInput { events: vec![egui::Event::Paste("a few words".into())], ..Default::default() };
+        let mut output = ctx.run_ui(input, |ui| handle_os_drops(&mut app, ui.ctx()));
+        output.textures_delta.clear();
+        assert_eq!(app.import_ui.pending_pastes.len(), 1);
+        assert!(app.doc.items.is_empty());
+        settle(&mut app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ctrl_v_of_a_picture_imports_it_through_the_copy_worker() {
+        let dir = temp_dir("ctrl-v-picture");
+        let mut app = app_in(&dir);
+        let ctx = egui::Context::default();
+        let events = vec![egui::Event::PasteImage(picture(3, 3))];
+        let mut output = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| {
+            handle_os_drops(&mut app, ui.ctx());
+        });
+        output.textures_delta.clear();
+        assert!(app.doc.items.is_empty(), "the frame returns before the picture is encoded");
+        assert_eq!(app.import_ui.pending.len(), 1);
+        settle(&mut app);
+        assert_eq!(images(&app), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A dropped entry with a path and no bytes, like the ones winit reports.
+    #[derive(Debug)]
+    struct Dropped(PathBuf);
+
+    impl egui::DroppedFile for Dropped {
+        fn path(&self) -> &Path {
+            &self.0
+        }
+
+        fn bytes(&self) -> Result<Vec<u8>, String> {
+            std::fs::read(&self.0).map_err(|error| error.to_string())
+        }
+    }
+
+    fn drop_frame(app: &mut FrankApp, dropped: Vec<PathBuf>) {
+        let ctx = egui::Context::default();
+        let dropped_files = dropped.into_iter().map(|path| -> egui::DroppedFileHandle { Arc::new(Dropped(path)) });
+        let input = egui::RawInput { dropped_files: dropped_files.collect(), ..Default::default() };
+        let mut output = ctx.run_ui(input, |ui| handle_os_drops(app, ui.ctx()));
+        output.textures_delta.clear();
+    }
+
+    #[test]
+    fn a_drop_of_a_file_and_a_web_address_imports_the_file_and_adds_the_link() {
+        let dir = temp_dir("mixed-drop");
+        let file = dir.join("a.png");
+        image::RgbaImage::new(10, 10).save(&file).unwrap();
+        let mut app = app_in(&dir);
+        crate::web::hold_jobs(&mut app);
+        drop_frame(&mut app, vec![file, PathBuf::from("https://example.com/post")]);
+        let links = app.doc.items.iter().filter(|item| matches!(item.kind, ItemKind::Bookmark(_))).count();
+        assert_eq!(links, 1, "the link card exists at once");
+        assert_eq!(crate::web::held_job_count(&app), 1, "and its preview waits on the web worker");
+        settle(&mut app);
+        assert_eq!(images(&app), 1, "the file lands after its copy");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_web_address_is_never_read_as_a_file_to_copy() {
+        let dir = temp_dir("web-only-drop");
+        let mut app = app_in(&dir);
+        crate::web::hold_jobs(&mut app);
+        drop_frame(&mut app, vec![PathBuf::from("https://example.com/a")]);
+        assert!(app.import_ui.pending.is_empty(), "no copy worker for an address");
+        assert_eq!(app.doc.items.len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_drop_overlay_calls_what_hovers_files_links_images_or_items() {
+        assert_eq!(hover_noun(1, 0, 0), "file");
+        assert_eq!(hover_noun(3, 0, 0), "files");
+        assert_eq!(hover_noun(1, 1, 0), "link");
+        assert_eq!(hover_noun(2, 2, 1), "links", "a page and a picture are links");
+        assert_eq!(hover_noun(1, 1, 1), "image");
+        assert_eq!(hover_noun(2, 2, 2), "images");
+        assert_eq!(hover_noun(2, 1, 0), "items", "a file and a link");
+    }
+
+    fn count_rects(shape: &egui::Shape, fill: egui::Color32) -> usize {
+        match shape {
+            egui::Shape::Rect(rect) => usize::from(rect.fill == fill),
+            egui::Shape::Vec(shapes) => shapes.iter().map(|inner| count_rects(inner, fill)).sum(),
+            _ => 0,
+        }
+    }
+
+    /// The skeleton cards painted in one frame over a canvas the whole drop fits in.
+    fn painted_skeletons(app: &FrankApp) -> usize {
+        let canvas = Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 1000.0));
+        let ctx = egui::Context::default();
+        let input = egui::RawInput { screen_rect: Some(canvas), ..Default::default() };
+        let mut output = ctx.run_ui(input, |ui| paint_placeholders(app, ui, canvas));
+        output.textures_delta.clear();
+        let fill = canvas_paint::skeleton();
+        output.shapes.iter().map(|clipped| count_rects(&clipped.shape, fill)).sum()
+    }
+
+    #[test]
+    fn files_that_are_copying_show_a_skeleton_card_each_up_to_a_cap_and_none_once_they_land() {
+        let dir = temp_dir("skeletons");
+        let mut app = app_in(&dir);
+        app.canvas.cam = Camera { offset: vec2(800.0, 500.0), zoom: 0.25 };
+        assert_eq!(painted_skeletons(&app), 0, "nothing is importing");
+        let files: Vec<PathBuf> = (0..MAX_PLACEHOLDERS + 6).map(|n| dir.join(format!("missing-{n}.png"))).collect();
+        import_paths(&mut app, &files, v2(0.0, 0.0));
+        assert_eq!(painted_skeletons(&app), MAX_PLACEHOLDERS, "the rest are counted in a label, not drawn");
+        settle(&mut app);
+        assert_eq!(painted_skeletons(&app), 0, "the cards replace the skeletons");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_skeleton_card_stays_out_of_an_import_into_an_empty_file_card_or_for_another_board() {
+        let dir = temp_dir("skeletons-elsewhere");
+        let mut app = app_in(&dir);
+        app.canvas.cam = Camera { offset: vec2(800.0, 500.0), zoom: 0.25 };
+        import_paths(&mut app, &[dir.join("missing.png")], v2(0.0, 0.0));
+        app.import_ui.pending[0].target.board += 1;
+        assert_eq!(painted_skeletons(&app), 0, "the drop was on another board");
+        app.import_ui.pending[0].target.board -= 1;
+        app.import_ui.pending[0].target.fill = Some(7);
+        assert_eq!(painted_skeletons(&app), 0, "a file filling a card makes no new card");
+        settle(&mut app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_big_import_draws_the_cap_and_counts_the_rest() {
+        assert_eq!(placeholder_counts(0), (0, 0));
+        assert_eq!(placeholder_counts(5), (5, 0));
+        assert_eq!(placeholder_counts(MAX_PLACEHOLDERS), (MAX_PLACEHOLDERS, 0));
+        assert_eq!(placeholder_counts(MAX_PLACEHOLDERS + 40), (MAX_PLACEHOLDERS, 40));
     }
 }

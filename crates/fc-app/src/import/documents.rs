@@ -57,6 +57,7 @@ pub(super) fn dropped_page(source: &Source) -> Option<Result<Page, String>> {
     let name = match source {
         Source::Path(_) => source_name(source),
         Source::Bytes { name, ext, .. } => with_extension(name, ext),
+        Source::Picture { .. } => return None,
     };
     let format = DocumentFormat::of_file_name(&name).filter(|format| format.becomes_page_on_drop())?;
     let page = match source {
@@ -64,6 +65,7 @@ pub(super) fn dropped_page(source: &Source) -> Option<Result<Page, String>> {
         Source::Bytes { bytes, .. } => {
             document::page_from_file(format, &name, bytes).map_err(|error| error.to_string())
         }
+        Source::Picture { .. } => return None,
     };
     Some(page.map_err(|reason| format!("{name}: {reason}")))
 }

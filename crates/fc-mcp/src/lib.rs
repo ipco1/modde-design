@@ -22,6 +22,7 @@ mod local_pipe;
 mod html_text;
 pub mod limits;
 pub mod media;
+pub mod native_host;
 
 pub mod store;
 pub mod tools;
