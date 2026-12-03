@@ -836,6 +836,8 @@ impl Run<'_> {
                 };
                 item.frame = if is_root { new_frame } else { item.frame.map(|frame| new_ids.get(&frame).copied().unwrap_or(frame)) };
                 if let ItemKind::Frame(data) = &mut item.kind {
+                    // A board has one cover frame (`frame_update` keeps it so); a copy is a plain frame.
+                    data.is_cover = false;
                     data.children = data
                         .children
                         .iter()

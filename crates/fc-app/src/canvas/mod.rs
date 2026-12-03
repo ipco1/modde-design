@@ -33,6 +33,7 @@ mod ink;
 pub(crate) mod keyboard;
 pub(crate) mod items;
 mod links;
+mod comment_pins;
 mod lock_badge;
 mod media_controls;
 pub(crate) mod menu;
@@ -66,11 +67,11 @@ pub use camera::Camera;
 pub use create::{PathEnd, finish_pen, place_with_tool, placed_size};
 pub use links::inspector as link_inspector;
 pub use pointer::pointer_world;
-pub use rich_card::{center_on_item, start_typing_on_selection};
+pub use rich_card::{center_on_item, link_exists, start_typing_on_selection, strike_broken_links};
 pub use selection_keys::BINDINGS as SELECTION_BINDINGS;
 pub use view::apply_view_set;
 pub use paint::{cover_uv, overdue_fill, overdue_text};
-pub use editor::ProjectChoices;
+pub use editor::{ProjectChoices, stop_editing};
 pub use format_bar::{BAR_GAP as FORMAT_BAR_GAP, BarFrame, layer as format_bar_layer, show as show_format_bar};
 
 use crate::app::FrankApp;
@@ -306,6 +307,8 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     let (response, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
     let rect = response.rect;
     app.canvas.rect = rect;
+    // The words a search marks inside the cards, for the card painters below.
+    crate::search::publish_words(app, ui.ctx());
     let is_press_elsewhere = pointer::note_press(app, ui.ctx(), rect);
     app.canvas.was_board_clicked = response.clicked() && !is_press_elsewhere;
     let is_tool_dragging = !matches!(app.canvas.drag, Drag::None);
@@ -362,6 +365,7 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     agent_cursor::paint(app, ui.ctx(), &painter, rect);
     crate::design::canvas_layer(app, ui, &painter, rect);
     crate::organise::badges::show(app, ui, &painter, rect);
+    comment_pins::show(app, ui, &painter, rect);
     minimap::show(app, ui, rect);
     scrollbars::show(app, ui, rect);
     if !is_locked {

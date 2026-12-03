@@ -2,8 +2,7 @@
 //! it. A result opened from the search box gets a ring that fades out; while the find bar is open, every match on
 //! the board gets a thin ring and the current one a strong one.
 //!
-//! ponytail: the ring marks the card; marking the matching words inside the card needs the card painters to take
-//! highlight ranges. Do it when rich text layout exposes per-range backgrounds.
+//! The matching words inside the card are marked by highlight.rs, with the same fade.
 
 use crate::app::FrankApp;
 use crate::canvas::Camera;
@@ -32,16 +31,19 @@ const MAX_ZOOM: f32 = 8.0;
 /// The ring of an opened result.
 pub struct Mark {
     board: BoardId,
-    item: Id,
+    pub(super) item: Id,
     /// Where the item was in `doc.items` when it was marked (checked before use).
     at: usize,
     /// `egui` input time when it appeared (seconds).
     started_at: Option<f64>,
+    /// The query's words (folded), marked inside the card while the ring shows. Empty for a result opened without a
+    /// query (a recent).
+    pub(super) terms: Vec<String>,
 }
 
 /// Opens `board` (if it isn't open), selects `item` and moves the camera so it is in the middle and readable, then
-/// marks it with a ring that fades.
-pub fn show_item(app: &mut FrankApp, board: BoardId, item: Id) {
+/// marks it with a ring that fades, and its text with the words in `terms`.
+pub fn show_item(app: &mut FrankApp, board: BoardId, item: Id, terms: Vec<String>) {
     app.open_board(board);
     let Some(at) = app.doc.items.iter().position(|found| found.id == item) else { return };
     let bounds = app.doc.transform_at(&app.doc.items[at], app.time).aabb();
@@ -49,7 +51,7 @@ pub fn show_item(app: &mut FrankApp, board: BoardId, item: Id) {
     focus_camera(&mut app.canvas.cam, app.canvas.rect, bounds);
     // Opening a board for the first time asks for a fit; the item wins.
     app.canvas.fit_requested = false;
-    app.search_ui.mark = Some(Mark { board, item, at, started_at: None });
+    app.search_ui.mark = Some(Mark { board, item, at, started_at: None, terms });
 }
 
 /// Moves the camera to `bounds` (world units): centred, keeping the zoom if it is readable and the item fits.
@@ -79,24 +81,27 @@ pub fn paint(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect) {
         }
     }
     let Some(mark) = &app.search_ui.mark else { return };
-    if mark.board != app.current {
-        return;
-    }
-    let started_at = mark.started_at.unwrap_or(now);
-    let age = now - started_at;
-    if age >= MARK_SECS {
-        return;
-    }
-    // Fading explains that the ring is temporary; under reduced motion it stays solid until it goes.
-    let opacity = if prefers_reduced_motion { 1.0 } else { (1.0 - age / MARK_SECS) as f32 };
+    let Some(opacity) = opacity(app, now, prefers_reduced_motion) else { return };
     let stroke = Stroke::new(RING_WIDTH, theme::accent().gamma_multiply(opacity));
     ring(app, painter, rect, (mark.item, mark.at), stroke);
-    let remaining = Duration::from_secs_f64(MARK_SECS - age);
+    let remaining = Duration::from_secs_f64(MARK_SECS - (now - mark.started_at.unwrap_or(now)));
     if prefers_reduced_motion {
         ui.ctx().request_repaint_after(remaining);
     } else {
         ui.ctx().request_repaint();
     }
+}
+
+/// How visible the opened result's mark is at `now` (input time, seconds): fading out over [`MARK_SECS`], solid
+/// until it goes under reduced motion. `None` when there is no mark on the open board or it is over.
+pub(super) fn opacity(app: &FrankApp, now: f64, prefers_reduced_motion: bool) -> Option<f32> {
+    let mark = app.search_ui.mark.as_ref().filter(|mark| mark.board == app.current)?;
+    let age = now - mark.started_at.unwrap_or(now);
+    if age >= MARK_SECS {
+        return None;
+    }
+    // Fading explains that the mark is temporary.
+    Some(if prefers_reduced_motion { 1.0 } else { (1.0 - age / MARK_SECS) as f32 })
 }
 
 /// Starts the fade clock of a new mark on the frame it is first painted, and drops a mark that is over. Called

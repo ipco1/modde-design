@@ -85,6 +85,11 @@ pub struct VersionsState {
     /// The agent turn a version was taken before, so a big turn gets one version.
     snapshot_taken_for: Option<TransactionId>,
     workers: Workers,
+    /// The Changes tab's filters, and the rows last read for them.
+    changes_filter: changes::ChangesFilter,
+    /// What the Versions tab lists and saves: the project or the open board.
+    scope: versions_tab::VersionScope,
+    listed: Option<changes::Listed>,
 }
 
 /// Opens or closes the window (sidebar button).
@@ -145,6 +150,7 @@ enum Action {
     SaveVersion(String),
     Select(VersionId),
     RestoreProject(VersionId, fc_core::BoardId),
+    RestoreBoard(VersionId, fc_core::BoardId),
     RestoreItem(VersionId, fc_core::BoardId, fc_core::Id),
     DeleteVersion(VersionId),
 }
@@ -165,12 +171,7 @@ fn contents(app: &mut FrankApp, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
 fn run(app: &mut FrankApp, action: Action) {
     match action {
         Action::UndoTransaction(transaction) => undo_transaction(app, transaction),
-        Action::SaveVersion(name) => {
-            let snapshot = app.snapshot();
-            let stamp = Stamp::now(Author::User);
-            app.versions_ui.workers.save(&app.root, snapshot, name, VersionReason::Named, stamp);
-            app.versions_ui.name_draft.clear();
-        }
+        Action::SaveVersion(name) => save_named_version(app, name),
         Action::Select(version) => {
             app.versions_ui.selected = Some(version);
             app.versions_ui.diff = None;
@@ -178,6 +179,10 @@ fn run(app: &mut FrankApp, action: Action) {
         }
         Action::RestoreProject(version, project) => {
             let request = VersionRestore { version, project: Some(project), board: None, item: None };
+            restore_loaded(app, &request);
+        }
+        Action::RestoreBoard(version, board) => {
+            let request = VersionRestore { version, project: None, board: Some(board), item: None };
             restore_loaded(app, &request);
         }
         Action::RestoreItem(version, board, item) => {
@@ -193,6 +198,22 @@ fn run(app: &mut FrankApp, action: Action) {
             }
         }
     }
+}
+
+/// Saves the Versions tab's name as a version of the open board or of the whole project, by its scope.
+fn save_named_version(app: &mut FrankApp, name: String) {
+    let stamp = Stamp::now(Author::User);
+    let board = match app.versions_ui.scope {
+        versions_tab::VersionScope::Project => None,
+        versions_tab::VersionScope::Board => Some(app.current),
+    };
+    let snapshot = match board {
+        None => Some(app.snapshot()),
+        Some(board) => app.read_workspace(|ws| versions::board_snapshot(ws, board)),
+    };
+    let Some(snapshot) = snapshot else { return };
+    app.versions_ui.workers.save(&app.root, snapshot, board, name, VersionReason::Named, stamp);
+    app.versions_ui.name_draft.clear();
 }
 
 /// A scrolling list of [`LIST_HEIGHT`] for the tabs.
@@ -313,13 +334,15 @@ fn take_automatic_versions(app: &mut FrankApp, now_ms: u64) {
         state.snapshot_taken_for = open;
         let before_turn = app.journal.before_open_transaction().clone();
         let stamp = Stamp::now(Author::Agent { client: client.clone() });
-        state.workers.save(&app.root, before_turn, String::new(), VersionReason::BeforeAgentTurn { client }, stamp);
+        let reason = VersionReason::BeforeAgentTurn { client };
+        state.workers.save(&app.root, before_turn, None, String::new(), reason, stamp);
     }
     if state.has_edits_since_auto && now_ms.saturating_sub(last_auto) >= versions::AUTO_EVERY_MS {
         state.has_edits_since_auto = false;
         state.last_auto_ms = Some(now_ms);
         let baseline = app.journal.before_open_transaction().clone();
-        state.workers.save(&app.root, baseline, String::new(), VersionReason::Hourly, Stamp::now(Author::User));
+        let stamp = Stamp::now(Author::User);
+        state.workers.save(&app.root, baseline, None, String::new(), VersionReason::Hourly, stamp);
     }
 }
 
@@ -343,6 +366,7 @@ fn restore_loaded(app: &mut FrankApp, request: &VersionRestore) {
     app.versions_ui.workers.save(
         &app.root,
         before,
+        None,
         String::new(),
         VersionReason::BeforeRestore,
         Stamp::now(Author::User),
@@ -373,10 +397,16 @@ fn restore_into(
 
 /// `version_save` from an agent while the app runs. Writes on the UI thread: agents save versions rarely.
 // ponytail: a large project blocks one frame (~10–50 ms per MB of JSON); move it to the worker if agents save often.
-pub fn live_save(app: &mut FrankApp, name: &str, author: Author) -> Result<VersionInfo, String> {
+pub fn live_save(
+    app: &mut FrankApp,
+    name: &str,
+    board: Option<fc_core::BoardId>,
+    author: Author,
+) -> Result<VersionInfo, String> {
     let root = app.root.clone();
     let stamp = Stamp::now(author);
-    let info = app.read_workspace(|ws| versions::save(&root, ws, name, VersionReason::Named, &stamp))?;
+    let save = |ws: &Workspace| versions::save_scoped(&root, ws, board, name, VersionReason::Named, &stamp);
+    let info = app.read_workspace(save)?;
     app.versions_ui.versions = None;
     Ok(info)
 }
@@ -384,7 +414,10 @@ pub fn live_save(app: &mut FrankApp, name: &str, author: Author) -> Result<Versi
 /// `version_compare` from an agent while the app runs.
 pub fn live_compare(app: &mut FrankApp, compare: &VersionCompare) -> Result<VersionDiff, String> {
     let version = versions::load(&app.root, compare.version)?;
-    Ok(app.read_workspace(|ws| versions::compare(&version, ws, compare.project)))
+    Ok(app.read_workspace(|ws| match compare.board {
+        Some(board) => versions::compare_board(&version, ws, board),
+        None => versions::compare(&version, ws, compare.project),
+    }))
 }
 
 /// `version_restore` from an agent while the app runs, in the agent's turn.
@@ -458,6 +491,37 @@ fn size_label(bytes: u64) -> String {
 mod tests {
     use super::*;
     use fc_core::history::Kept;
+
+    #[test]
+    fn the_activity_survives_a_restart_and_earlier_sessions_cannot_be_undone() {
+        use fc_core::command::{Command, ItemCreate};
+        use fc_core::journal::record::ActivityFilter;
+        let dir = std::env::temp_dir().join(format!("fc-activity-restart-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut app = FrankApp::new(Some(dir.clone()));
+        let kind = fc_core::ItemKind::Note { text: "before the restart".into() };
+        let create = ItemCreate {
+            board: app.current,
+            kind,
+            pos: Some(fc_core::v2(0.0, 0.0)),
+            size: None,
+            name: None,
+            wall: None,
+            index: None,
+        };
+        app.dispatch(Command::ItemCreate(create)).unwrap();
+        app.commit_history();
+        eframe::App::on_exit(&mut app);
+        drop(app);
+
+        let reopened = FrankApp::new(Some(dir.clone()));
+        let rows = reopened.journal.activity(&ActivityFilter::default());
+        let created = rows.iter().find(|row| row.info.commands.iter().any(|command| command.name == "item_create"));
+        let created = created.expect("the change of the earlier session is listed");
+        assert!(!created.is_undoable, "undo steps don't survive a restart");
+        assert_eq!(created.info.author, Author::User);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn times_read_as_how_long_ago_then_as_a_date() {

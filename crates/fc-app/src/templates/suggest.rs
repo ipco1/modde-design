@@ -8,18 +8,11 @@ use crate::icons::Icon;
 use crate::theme;
 use crate::widgets::{self, ButtonKind, ButtonSize, IconButtonSize, TooltipExt};
 use eframe::egui::{self, Align2, RichText, vec2};
-use fc_core::templates::{SystemTemplate, TemplateCommand, TemplateRef, TemplateSuggestionsSet};
+use fc_core::templates::{TemplateCommand, TemplateRef, TemplateSuggestionsSet, suggest};
 use fc_core::Command;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 
-/// The templates the bar offers.
-// ponytail: a fixed list of four; suggest by the board's name or the user's own templates later.
-const SUGGESTED: [SystemTemplate; 4] = [
-    SystemTemplate::MoodBoard,
-    SystemTemplate::Storyboard,
-    SystemTemplate::CreativeBrief,
-    SystemTemplate::ThreeActStory,
-];
-/// The close button's icon (points).
 /// Gap between the suggestions' rows and between their buttons.
 const ROW_GAP: f32 = 8.0;
 /// Gap between the bar and the canvas's right edge, and between the bar and the bottom edge, which leaves room
@@ -30,7 +23,7 @@ const BOTTOM_GAP: f32 = 80.0;
 /// What the user did in the bar this frame.
 enum Request {
     None,
-    Preview(SystemTemplate),
+    Preview(TemplateRef),
     More,
     Close,
     TurnOff,
@@ -41,6 +34,7 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     if !is_shown(app) || crate::dashboard::is_empty_project_root(app) {
         return;
     }
+    let suggested = suggested_for_board(app);
     let mut request = Request::None;
     let anchor = app.canvas.rect.right_bottom() - vec2(RIGHT_GAP, BOTTOM_GAP);
     let id = egui::Id::unique("fc-template-suggestions");
@@ -59,11 +53,11 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
                 });
             });
             ui.horizontal(|ui| {
-                for template in SUGGESTED {
-                    let info = template.info();
-                    let button = widgets::button(ui, ButtonKind::Secondary, ButtonSize::Small, None, info.name);
-                    if button.tooltip(info.description).clicked() {
-                        request = Request::Preview(template);
+                for template in &suggested {
+                    let (name, description) = describe(&app.ws, *template);
+                    let button = widgets::button(ui, ButtonKind::Secondary, ButtonSize::Small, None, &name);
+                    if button.tooltip(&description).clicked() {
+                        request = Request::Preview(*template);
                     }
                 }
             });
@@ -79,7 +73,7 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     });
     match request {
         Request::None => {}
-        Request::Preview(template) => preview::start(app, TemplateRef::System(template), true),
+        Request::Preview(template) => preview::start(app, template, true),
         Request::More => super::open_library(app),
         Request::Close => {
             app.templates_ui.dismissed.insert(app.current);
@@ -101,4 +95,54 @@ pub(super) fn is_shown(app: &FrankApp) -> bool {
         && state.preview.is_none()
         && state.library.is_none()
         && !app.dashboard_ui.is_open
+}
+
+/// What the bar remembers about the last suggestions: the board and name they were made for, and a fingerprint of
+/// the user's templates, so a new board, a rename or a saved, renamed or deleted template asks again.
+pub struct Suggested {
+    board: fc_core::BoardId,
+    name: String,
+    library: u64,
+    pub(super) templates: Vec<TemplateRef>,
+}
+
+/// The suggestions for the open board, from the cache when nothing they depend on changed.
+fn suggested_for_board(app: &mut FrankApp) -> Vec<TemplateRef> {
+    let name = app.ws.board(app.current).map(|board| board.name.clone()).unwrap_or_default();
+    let library = library_fingerprint(&app.ws);
+    let is_fresh = app.templates_ui.suggested.as_ref().is_some_and(|known| {
+        known.board == app.current && known.name == name && known.library == library
+    });
+    if !is_fresh {
+        let templates = suggest::suggest(&app.ws, &name);
+        app.templates_ui.suggested = Some(Suggested { board: app.current, name, library, templates });
+    }
+    app.templates_ui.suggested.as_ref().map(|known| known.templates.clone()).unwrap_or_default()
+}
+
+/// A number that changes when a user template is added, deleted or edited in what the suggestions read: its id,
+/// name, description and category. Cheap enough for every frame of an empty board (a few templates, short strings).
+fn library_fingerprint(ws: &fc_core::Workspace) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    for template in &ws.templates.templates {
+        template.id.hash(&mut hasher);
+        template.name.hash(&mut hasher);
+        template.description.hash(&mut hasher);
+        template.category.hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
+/// A template's name and description for the button and its tooltip.
+fn describe(ws: &fc_core::Workspace, template: TemplateRef) -> (String, String) {
+    match template {
+        TemplateRef::System(system) => {
+            let info = system.info();
+            (info.name.to_owned(), info.description.to_owned())
+        }
+        TemplateRef::User(id) => match ws.templates.get(id) {
+            Some(found) => (found.name.clone(), found.description.clone()),
+            None => ("Deleted template".to_owned(), String::new()),
+        },
+    }
 }

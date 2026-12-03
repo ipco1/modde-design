@@ -103,14 +103,16 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 |:--|:--|:--|
 | Drop / paste / pick images, GIFs, videos (into a wall or at a point) | `media_import` (paths or base64, board, position or wall) | [x] |
 | Play / pause a video | — | UI-only: hover/selection playback is viewport feedback; the file is unchanged |
-| Image bank: search free images, add one with its credit (toolbar More / canvas menu "Image bank…", DR15.4) | `image_bank_search` (read), `image_bank_add` | [x] |
+| Image bank: search free images, add one with its credit (toolbar More / canvas menu "Image bank…", DR15.4) | `image_bank_search` (read; `commercial_use` and `orientation` are the window's filters), `image_bank_add` | [x] |
 | Play a YouTube / Vimeo card in the mini player (double-click, "Play in mini player") | — | UI-only: playback in a browser window; the card is unchanged |
-| Drag a link or an image in from a browser | `url_add`, `media_import` `{url}` | blocked in the app (winit drops non-file URIs); paste works |
+| Drag a link or an image in from a browser | `url_add`, `media_import` `{url}` | blocked in the app (winit 0.30 drops non-file URIs on X11 and reads only `CF_HDROP` on Windows; fixed on winit master, not in a release eframe uses); paste works |
 
 ### View and app
 | Action (UI) | Planned tool | Status |
 |:--|:--|:--|
 | Undo / redo (Ctrl+Z, Ctrl+Shift+Z) | `history_undo`, `history_redo` | [x] |
+| History window, Changes tab: what changed, who, when, kind, board; filters by person or agent, kind and period; survives a restart (the project's `.history/journal.jsonl`) | `history_list` (`since`, `until`, `author`, `kinds`, `board`, `limit`) | [x] |
+| History window, Versions tab: Project / This board switch, save a version of one board, restore a board | `version_save` / `version_list` / `version_compare` (`board`), `version_restore` (`board` without `item`) | [x] |
 | Save (Ctrl+S, autosave) | implicit: every tool call saves (live: the app saves) | [x] |
 | Zoom in/out/100 %/fit, pan | `view_set` (live mode) | [x] |
 | Toggle sidebar / inspector | `view_set` (live mode) | [x] |
@@ -118,9 +120,11 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Hide the interface (Ctrl+\, app menu "Hide interface", D-13) | `view_set` `interface_hidden` (live); `app_status` reports it | [x] |
 | Share modal: copy the board link, copy the MCP config | — | UI-only: copies to the clipboard; the link is `board_info`'s `link` |
 | Export board as image/PDF (canvas menu Export board ▸, item menu Export selection ▸) | `board_export` (live only: the app draws it) | [x] |
+| Export the board's words as Markdown, text or Word, in reading order; every file of the board in one zip (Export board ▸ / Export selection ▸, DR14.1.3, DR14.1.4) | `board_export` `format` `markdown`, `plain_text`, `word`, `zip` (written from the data: live or offline; `items` limits it) | [x] |
 | Present the board, the selection or the zones; next/previous slide (Ctrl+Alt+P, arrows, Esc) | `present` (live) | [x] |
 | Lock editing for me (canvas menu, window menu, Draft inspector); select and inspect while locked | `view_set` `editing_locked`, `app_status`, `selection_set` (live) | [x] local only; server roles not included |
 | Local agent cursor | Live command side effect, not a document edit | [x] Unix socket and same-user Windows named pipe; remote people need a server |
+| Hide or show all comments (canvas menu View ▸ Show comments) | `view_set` `comments_hidden` (live) | [x] |
 | Preferences: undo/redo buttons, 12/24 h clock, shortcuts on/off, new board grid and zoom; Settings › General (open on start, restore zoom and position, projects folder, check for updates) and Appearance (System theme, interface scale, reduce motion) | `prefs_set` (live) | [x] |
 | Settings: Show in folder, Check now, About's links and Report a problem | — | UI-only: this computer's file manager, browser and network; no shared data changes |
 | Shortcuts window (`?`) | — | UI-only: a reference; switching a shortcut off is `prefs_set` | 
@@ -134,7 +138,12 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Design › Nudge the selected path anchor | `vector_edit` with new world points; `prefs_set` sets `nudge_small_px` and `nudge_big_px` (live) | [x] |
 | Design › Snap to other items on move and resize (ruler guides and layout tracks remain independent) | `prefs_set` `snaps_to_items` (live); position and size commands take the final coordinates | [x] |
 | Design › Keyboard marquee selects visible layers | `selection_set` for the resulting selection; toolbar focus and marquee gestures are local UI state | [x] |
-| Agent-only (no UI yet): many items and their links in one call, find free space near an item, replace one page section, look at an image or a board | `items_create`, `place_find_space`, `page_section_replace`, `image_view`, `board_render` | [x] (UI: Layout menu lacks Tree/Flow; no section replace in the page editor) |
+| Templates suggested on an empty board, chosen from its name and your own templates | `template_suggest` (read) | [x] |
+| Settings › Canvas › Drawing: ink effect and magnet on when draw mode starts | `prefs_set` `draws_with_ink_effect`, `draws_with_magnet` (live) | [x] |
+| Agent-only (no UI yet): many items and their links in one call, find free space near an item, replace one page section, look at an image or a board, read a file's text in chunks (PDF, Word, Excel, CSV, HTML, web page), how to work on a Draft board | `items_create`, `place_find_space`, `page_section_replace`, `image_view`, `board_render`, `file_read_text`, `draft_guide` | [x] (UI: Layout menu lacks Tree/Flow; no section replace in the page editor) |
+| Layout menu: Mind map from the first selected, Flow chart | `arrange_layout` `tree`, `flow` | [x] |
+| Frame menu "Set as cover" / "Remove as cover"; the Design space card's picture | `frame_update` `is_cover`; `space_preview_read` (read, MCP image) | [x] |
+| Image viewer "Download original" on an image with drawings (PNG with the strokes baked in) | `image_export` | [x] |
 | Export / import a project as one file (canvas menu) | `project_export`, `project_import` | [x] |
 
 ### Story (parked) and Motion (a launch mode; its tool list is MO26 in `docs/motion-funciones.md`)
@@ -197,6 +206,10 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Icon picker suggestions, custom icon image | `board_icon_suggest` (read), `board_icon_upload` | [x] |
 | Board shortcut card | `item_create` (`BoardShortcut`) | [x] |
 | Back / forward (Alt+←/→), deep link | `board_open` | [x] |
+| Open a board in a new tab (board card menu, project tree "Open in new tab") | `document_tabs` `open` (live) | [x] (a board in a second OS window is not built: the tab strip is the in-window model) |
+| Open an `fc://` link: `fc://board/..`, `fc://item/..`, `fc://page/..`, `fc://search?q=..` (command line, a launch handed to the running app, a click in another program) | `link_open` `url` (live) | [x] |
+| Register `fc://` with the operating system (Settings > General > Open Modde links, Windows) | — | UI-only: this computer's per-user registry key, never the project; an agent shouldn't change the user's system |
+| A document outside any board in the project tree: new, open, copy link, delete | `project_page_create`; `workspace_tree` lists a project's `documents`; edit with `page_update`, delete with `items_delete` (both on the document's `board`), open with `page_open` / `link_open` | [x] |
 
 ### Canvas view (DR3)
 | Action (UI) | Tool | Status |
@@ -213,6 +226,7 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Select by kind or label | `items_find` (read) + `selection_set` | [x] |
 | Copy, cut, paste, paste style, paste outside text | `items_copy` (read), `items_paste`, `items_paste_style`, `items_paste_text`; a pasted URL in the app = `url_add` | [x] |
 | Synced copy, break the sync | `items_synced_copy`, `items_unsync` | [x] |
+| "Make synced" after Ctrl+D on a Draft board (never in Design; Settings › Canvas › Helpers › Offer a synced copy when you duplicate) | `items_sync` (duplicates join their originals' sync group; refuses other kinds, frames, groups, zones and free walls), `prefs_set` `offers_synced_copy_on_duplicate` | [x] |
 | Lock / unlock (Ctrl+Shift+L) | `items_lock` | [x] |
 | Align, distribute, layouts (masonry, tree, flow), swap, make room, wrap in wall, connect, disconnect, convert | `arrange_align`, `arrange_distribute`, `arrange_layout`, `arrange_swap`, `arrange_make_room`, `arrange_wrap`, `arrange_connect`, `arrange_disconnect`, `arrange_convert` | [x] |
 | Alt+drag duplicate, arrow nudge, lasso, Ctrl+click | `items_duplicate`, `items_move`, `selection_set` | [x] |
@@ -221,12 +235,17 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Action (UI) | Tool | Status |
 |:--|:--|:--|
 | Page: edit, outline, analysis, export, open the editor | `page_update`, `page_read`, `page_export`, `page_open` (live) | [x] |
+| Page export as Markdown, text, Word or PDF (editor's Export menu, DR5.3.7, DR14.2); several pages as one zip (selection menu "Export pages") | `page_export` (`format` `word`/`pdf`, `path`), `pages_export` | [x] |
+| A video in a page (`/Video`, "Add a video from a file" in the page options, DR5.3.3) | `page_video_insert` (a file or a video card); the picture and play are UI-only | [x] |
 | Link card, web video, map (add a URL, refresh preview) | `url_add`, `bookmark_update`, `bookmark_preview_fetch`, `map_update`, `map_preview_fetch` | [x] |
 | Image: crop, adjust, replace, credit, info, gallery | `image_crop`, `image_adjust`, `image_replace`, `item_update` (`origin`), `image_info`, `project_images` | [x] |
 | Image stack: stack, unstack, reorder, take out | `image_stack_create`, `image_stack_split`, `image_stack_reorder`, `image_stack_pull` | [x] |
 | Image viewer zoom and pan | — | UI-only: viewing |
 | File card: import, fill, page, save a copy | `file_import`, `file_update`, `file_export` | [x] |
+| PDF viewer (double-click a PDF card): page, zoom, pan | - | UI-only: viewing. Its one action, "Show on card", is `file_update` `preview_page` |
+| Drop a Word or Markdown file (a page), document card menu "Import text as a page" / "Import as a page" / "Add pages as images", the toast's "Split into cards" (DR14.3.1–2) | `document_import` (`into`: `page`, `cards`, `images`) | [x] |
 | Video frame grab; speed | `video_frame_grab`; speed is UI-only (playback) | [x] |
+| YouTube / Vimeo card "Grab frame ›" (cover, near the start, middle, near the end; DR5.8.3) | `video_frame_grab` `still` | [x] |
 | Audio: loop region, sound, cover; play/pause/seek | `audio_update`, `file_import` (`item`); playback UI-only | [x] |
 | Swatch: new, edit, palette from an image | `swatch_create`, `swatch_update`, `swatch_palette_from_image` | [x] |
 | Font card: edit, upload, installed fonts, Google fonts | `font_update`, `font_import`, `font_system_list` (read), `project_font_create` (`source: library google_fonts`) | [x] |
@@ -241,6 +260,8 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Lines: free ends, style, routing, reconnect, waypoints | `line_create`, `link_style`, `link_reconnect`, `link_update` | [x] |
 | Drawing: strokes, erase, hide, sketch card | `drawing_stroke_add`, `drawing_strokes_erase`, `drawing_erase`, `drawing_update` | [x] |
 | Comment: add, edit, delete, resolve | `comment_add`, `comment_edit`, `comment_delete`, `comment_resolve` | [x] |
+| Comment on an item (item menu or inspector "Comment"): a thread anchored next to it, following it; detach; the open-comment count on each item; the thread's colour (inspector) | `comment_start`, `comment_anchor`, `comment_list` (read; `open_counts`), `item_style` `fill` | [x] |
+| Mentions in comments (`@name`): a notice when an agent mentions the user | notices are UI-only (Settings > Notifications); the text is `comment_start` / `comment_add` | UI-only |
 
 ### Rich text (DR6)
 | Action (UI) | Tool | Status |
@@ -255,6 +276,10 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Free wall: create empty or around the selection, collapse, header, themes | `free_wall_create`, `free_wall_collapse`, `free_wall_update`, `free_wall_theme` | [x] |
 | Free wall title, walls in sequence (Shift+Enter) | `item_update` `title`, `place_next` | [x] |
 | Zone frame: create, rename, slide order | `item_create` `{"Zone": {}}`, `item_update` `title`, `zone_move` | [x] |
+| Slides panel: drag a slide to another place (canvas menu Present ▸ "Arrange slides...") | `zone_move` (the panel itself is UI-only view state) | [x] |
+| Present a free wall step by step (item menu) | `present` `{"mode": "wall", "item": <free wall>}` (live) | [x] |
+| Slide transition between slides while presenting (Settings › Canvas › Presenting) | `prefs_set` `slide_transition` (`glide`, `fade`, `cut`; reduced motion always cuts) | [x] |
+| Drag a task pill in the calendar to another day (My tasks) | `task_update` (`due_date`) | [x] |
 
 ### Design space cards on Draft (DR5.21)
 | Action (UI) | Tool | Status |

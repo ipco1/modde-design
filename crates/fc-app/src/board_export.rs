@@ -16,7 +16,7 @@ mod pdf;
 
 use crate::app::FrankApp;
 use crate::canvas::Camera;
-use crate::canvas::menu::{entry, submenu};
+use crate::canvas::menu::{divider, entry, submenu};
 use eframe::egui::{self, ColorImage};
 use fc_core::math::{Aabb, v2};
 use fc_core::remote::{BoardExport, BoardExported, ExportFormat, Response};
@@ -107,6 +107,9 @@ pub fn start(app: &mut FrankApp, request: BoardExport, reply: Option<Sender<Resp
 fn try_start(app: &mut FrankApp, request: BoardExport, reply: Option<Sender<Response>>) -> Result<(), String> {
     if is_running(app) {
         return Err("an export is already running".into());
+    }
+    if !request.format.is_picture() {
+        return Err("only pictures are drawn by the app; documents and zips are written from the board's data".into());
     }
     if app.ws.board(request.board).is_none() {
         return Err(format!("board {} does not exist", request.board));
@@ -315,6 +318,9 @@ fn write_picture(
             let document = pdf::one_page_with_jpeg(&jpeg, rgb.width(), rgb.height());
             std::fs::write(path, document).map_err(|error| error.to_string())
         }
+        ExportFormat::Markdown | ExportFormat::PlainText | ExportFormat::Word | ExportFormat::Zip => {
+            Err("a picture was expected".into())
+        }
     }
 }
 
@@ -354,16 +360,23 @@ pub fn poll(app: &mut FrankApp) {
 /// The canvas menu's export entries (board as a picture, the project as one file).
 pub fn menu_entries(app: &mut FrankApp, ui: &mut egui::Ui) {
     let mut picked = None;
+    let mut picked_document = None;
     submenu(ui, "Export board", true, |ui| {
         for (label, format, is_high_quality) in EXPORT_CHOICES {
             if entry(ui, label, "") {
                 picked = Some((format, is_high_quality));
             }
         }
+        divider(ui);
+        picked_document = document_choices(ui);
     });
     if let Some((format, is_high_quality)) = picked {
         ui.close();
         export_with_dialog(app, format, is_high_quality, Vec::new());
+    }
+    if let Some(format) = picked_document {
+        ui.close();
+        export_document_with_dialog(app, format, Vec::new());
     }
     if entry(ui, "Export project…", "") {
         ui.close();
@@ -383,29 +396,51 @@ const EXPORT_CHOICES: [(&str, ExportFormat, bool); 5] = [
     ("PDF, high quality", ExportFormat::Pdf, true),
 ];
 
+/// The entries that write the board's data instead of drawing it: its words in reading order, and every file.
+const DOCUMENT_CHOICES: [(&str, ExportFormat); 4] = [
+    ("Words as Markdown", ExportFormat::Markdown),
+    ("Words as plain text", ExportFormat::PlainText),
+    ("Words as Word document", ExportFormat::Word),
+    ("All files as zip", ExportFormat::Zip),
+];
+
+/// Lists [`DOCUMENT_CHOICES`] in an open submenu and returns the one clicked.
+fn document_choices(ui: &mut egui::Ui) -> Option<ExportFormat> {
+    let mut picked = None;
+    for (label, format) in DOCUMENT_CHOICES {
+        if entry(ui, label, "") {
+            picked = Some(format);
+        }
+    }
+    picked
+}
+
 /// Item menu: export the selection, or the selected zone, as a picture.
 pub fn selection_section(app: &mut FrankApp, ui: &mut egui::Ui) -> std::ops::ControlFlow<()> {
     let mut picked = None;
+    let mut picked_document = None;
     submenu(ui, "Export selection", true, |ui| {
         for (label, format, is_high_quality) in EXPORT_CHOICES {
             if entry(ui, label, "") {
                 picked = Some((format, is_high_quality));
             }
         }
+        divider(ui);
+        picked_document = document_choices(ui);
     });
     if let Some((format, is_high_quality)) = picked {
         ui.close();
         export_with_dialog(app, format, is_high_quality, app.sel.items.clone());
     }
+    if let Some(format) = picked_document {
+        ui.close();
+        export_document_with_dialog(app, format, app.sel.items.clone());
+    }
     std::ops::ControlFlow::Continue(())
 }
 
 fn export_with_dialog(app: &mut FrankApp, format: ExportFormat, is_high_quality: bool, items: Vec<Id>) {
-    let extension = match format {
-        ExportFormat::Png => "png",
-        ExportFormat::Jpeg => "jpg",
-        ExportFormat::Pdf => "pdf",
-    };
+    let extension = format.extension();
     let name = app.ws.board(app.current).map_or("Board".to_owned(), |board| board.name.clone());
     let dialog = rfd::FileDialog::new()
         .set_title("Export board")
@@ -427,8 +462,38 @@ fn export_with_dialog(app: &mut FrankApp, format: ExportFormat, is_high_quality:
         items,
         zone: single_zone,
         is_high_quality,
+        // The user chose this file in the save dialog, which asks before replacing one.
+        overwrite: true,
     };
     start(app, request, None);
+}
+
+/// Asks where to save the board's words as a document (DR14.1.3) or every file of the board as a zip (DR14.1.4), and
+/// writes it on a thread. `items` limits it to those cards; empty is the whole board. The result reaches the status
+/// line when the thread is done.
+fn export_document_with_dialog(app: &mut FrankApp, format: ExportFormat, items: Vec<Id>) {
+    let extension = format.extension();
+    let name = app.ws.board(app.current).map_or("Board".to_owned(), |board| board.name.clone());
+    let stem = fc_core::kinds::page::export::file_stem(&name, "Board");
+    let dialog = rfd::FileDialog::new()
+        .set_title("Export board")
+        .add_filter(extension.to_uppercase(), &[extension])
+        .set_file_name(format!("{stem}.{extension}"));
+    let Some(path) = dialog.save_file() else { return };
+    // One copy of the cards for the thread, made at the click.
+    let board = fc_core::export::board_document::only_items(&app.doc, &items);
+    let colors = app.ws.project_info(app.current).colors.clone();
+    let assets_dir = fc_core::project::assets_dir(&app.root);
+    let written = app.export_ui.written.0.clone();
+    std::thread::spawn(move || {
+        let result = fc_core::export::board_files::write_file(&board, &name, format, &colors, &assets_dir, &path);
+        let message = match result {
+            Ok(exported) => format!("Exported {} ({} bytes)", exported.path, exported.bytes),
+            Err(error) => format!("Could not export the board: {error}"),
+        };
+        // The app only hangs up at shutdown.
+        let _ = written.send(WriteResult { message });
+    });
 }
 
 fn export_project_with_dialog(app: &mut FrankApp) {

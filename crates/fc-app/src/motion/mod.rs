@@ -172,6 +172,8 @@ pub fn enter(app: &mut FrankApp) {
     if !crate::design::is_design_board(app) {
         crate::design::open_or_create_design_space(app);
         if !crate::design::is_design_board(app) {
+            // The switcher asked which space to open: the pick ends in Motion.
+            crate::design::space_list::enter_motion_after_pick(app);
             return;
         }
     }

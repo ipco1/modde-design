@@ -411,6 +411,7 @@ fn board_list(app: &FrankApp, ui: &mut egui::Ui, board: BoardId, depth: usize, t
         BoardKind::Board => Icon::SquaresFour,
         BoardKind::Folder => Icon::FolderSimple,
         BoardKind::Design => Icon::PenNib,
+        BoardKind::Pages => Icon::FileText,
     };
     let is_current = board == app.current;
     ui.horizontal(|ui| {

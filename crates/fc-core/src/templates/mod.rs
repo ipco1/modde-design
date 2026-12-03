@@ -12,12 +12,13 @@
 //! - Guides (DR9.4) are templates whose cards are step cards (`kinds::guide`).
 //!
 //! [`TemplateCommand`] is wrapped by `Command::Template` (tools `template_<op>`); [`query`] holds the read side
-//! (`template_list`, `template_read`, `guide_read`).
+//! (`template_list`, `template_read`, `template_suggest`, `guide_read`).
 
 pub mod capture;
 pub mod command;
 pub mod place;
 pub mod query;
+pub mod suggest;
 pub mod system;
 #[cfg(test)]
 mod tests;
@@ -97,6 +98,10 @@ pub enum TemplateCategory {
     Storyboards,
     Planning,
     Writing,
+    /// Business models, personas, journeys and pitches.
+    Strategy,
+    /// Character sheets and style guides.
+    Design,
     /// Step-by-step guides (DR9.4).
     Guides,
     #[default]
@@ -104,12 +109,14 @@ pub enum TemplateCategory {
 }
 
 impl TemplateCategory {
-    pub const ALL: [TemplateCategory; 7] = [
+    pub const ALL: [TemplateCategory; 9] = [
         TemplateCategory::Moodboards,
         TemplateCategory::Briefs,
         TemplateCategory::Storyboards,
         TemplateCategory::Planning,
         TemplateCategory::Writing,
+        TemplateCategory::Strategy,
+        TemplateCategory::Design,
         TemplateCategory::Guides,
         TemplateCategory::Other,
     ];
@@ -121,6 +128,8 @@ impl TemplateCategory {
             TemplateCategory::Storyboards => "Storyboards",
             TemplateCategory::Planning => "Planning",
             TemplateCategory::Writing => "Writing",
+            TemplateCategory::Strategy => "Strategy",
+            TemplateCategory::Design => "Design",
             TemplateCategory::Guides => "Guides",
             TemplateCategory::Other => "Other",
         }

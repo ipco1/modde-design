@@ -48,6 +48,8 @@ pub enum BoardKind {
     Folder,
     /// A design space (DR5.21): a board that opens in Design mode, with frames, layers and design properties.
     Design,
+    /// A project's documents outside any board (DR5.3.8, `project_pages.rs`). Never shown as a canvas or in the tree.
+    Pages,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

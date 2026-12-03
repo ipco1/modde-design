@@ -12,14 +12,15 @@ use crate::Server;
 use crate::media::card_size;
 use fc_core::command::{Command, ItemCreate, ItemUpdate};
 use fc_core::{BoardId, Id, ItemKind, V2, project};
-use fc_net::image_bank::{self, BankImage};
+use fc_net::image_bank::{self, BankFilters, BankImage, Orientation};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// Searches the built-in image bank for free images (Creative Commons and public domain, through Openverse), like
 /// typing in the image bank window. Returns one page of up to 20 images, each with its id, title, picture and
-/// thumbnail URLs, author, source and licence. Add one to a board with `image_bank_add`.
+/// thumbnail URLs, author, source and licence. `commercial_use` and `orientation` filter like the window's. Add one
+/// to a board with `image_bank_add`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ImageBankSearch {
     /// What to look for, in any language Openverse indexes ("haunted house", "fog lighthouse"). At most 200
@@ -28,6 +29,35 @@ pub struct ImageBankSearch {
     /// Page of results, 1 to 12. Default 1.
     #[serde(default = "first_page")]
     pub page: u32,
+    /// Only images whose licence allows commercial use (no NonCommercial term), like the window's "Commercial use"
+    /// box. Default false.
+    #[serde(default)]
+    pub commercial_use: bool,
+    /// Only pictures of this shape, like the window's shape buttons. Default: any shape.
+    #[serde(default)]
+    pub orientation: Option<BankOrientation>,
+}
+
+/// The shape of a picture, for image_bank_search.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum BankOrientation {
+    /// Wider than tall.
+    Landscape,
+    /// Taller than wide.
+    Portrait,
+    /// About as wide as tall.
+    Square,
+}
+
+impl From<BankOrientation> for Orientation {
+    fn from(orientation: BankOrientation) -> Orientation {
+        match orientation {
+            BankOrientation::Landscape => Orientation::Landscape,
+            BankOrientation::Portrait => Orientation::Portrait,
+            BankOrientation::Square => Orientation::Square,
+        }
+    }
 }
 
 fn first_page() -> u32 {
@@ -79,7 +109,8 @@ pub(super) fn tools() -> Vec<Tool> {
 }
 
 fn search(args: ImageBankSearch) -> Result<Value, String> {
-    let page = image_bank::search(&args.query, args.page).map_err(|error| error.to_string())?;
+    let filters = BankFilters { commercial_use: args.commercial_use, orientation: args.orientation.map(Orientation::from) };
+    let page = image_bank::search(&args.query, &filters, args.page).map_err(|error| error.to_string())?;
     super::to_json(page)
 }
 

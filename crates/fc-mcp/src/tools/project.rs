@@ -4,6 +4,7 @@
 use super::{Desc, Tool, kind_tool, parse, to_json};
 use fc_core::ids::PersonId;
 use fc_core::project_dashboard::{self, ProjectListArgs};
+use fc_core::project_pages::ProjectPageCreate;
 use fc_core::project_info::{
     ProjectColorCreate, ProjectColorUpdate, ProjectCommand, ProjectDuplicate, ProjectFontCreate, ProjectUpdate,
 };
@@ -20,6 +21,7 @@ pub(super) fn tools() -> Vec<Tool> {
         kind_tool!("project_color_update", Project, ProjectCommand::ColorUpdate, ProjectColorUpdate),
         kind_tool!("project_font_create", Project, ProjectCommand::FontCreate, ProjectFontCreate),
         kind_tool!("project_duplicate", Project, ProjectCommand::Duplicate, ProjectDuplicate),
+        kind_tool!("project_page_create", Project, ProjectCommand::PageCreate, ProjectPageCreate),
         Tool {
             name: "project_list",
             desc: Desc::Schema("Lists the projects like the projects dashboard."),
@@ -86,5 +88,6 @@ pub(super) fn tool_name(cmd: &ProjectCommand) -> &'static str {
         ProjectCommand::FontEmbed(_) => "project_font_embed",
         ProjectCommand::Duplicate(_) => "project_duplicate",
         ProjectCommand::Import(_) => "project_import",
+        ProjectCommand::PageCreate(_) => "project_page_create",
     }
 }

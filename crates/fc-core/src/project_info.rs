@@ -7,6 +7,7 @@
 //! Colours and fonts are project resources so Design can turn them into styles later (§0.4.5).
 
 use crate::assets::AssetId;
+use crate::author::Stamp;
 use crate::color::{Color16, ColorRef};
 use crate::command::{CommandError, Outcome};
 use crate::ids::{ColorId, FontId, LabelId, PersonId};
@@ -203,6 +204,8 @@ pub enum ProjectCommand {
     Duplicate(ProjectDuplicate),
     /// A project from a project archive (DR14.4, `project_archive.rs`).
     Import(crate::project_archive::ProjectImport),
+    /// A document outside any board, in the project's documents (DR5.3.8, `project_pages.rs`).
+    PageCreate(crate::project_pages::ProjectPageCreate),
 }
 
 impl ProjectCommand {
@@ -217,6 +220,8 @@ impl ProjectCommand {
             ProjectCommand::FontEmbed(embed) => Some(embed.project),
             ProjectCommand::Duplicate(_) => None,
             ProjectCommand::Import(_) => None,
+            // The page goes on the project's hidden documents board, which the command may have to make first.
+            ProjectCommand::PageCreate(_) => None,
         }
     }
 }
@@ -324,7 +329,7 @@ pub struct ProjectDuplicate {
 // ------------------------------------------------------------------ apply
 
 /// Applies a project command. On error nothing is changed.
-pub(crate) fn apply(ws: &mut Workspace, command: &ProjectCommand) -> Result<Outcome, CommandError> {
+pub(crate) fn apply(ws: &mut Workspace, command: &ProjectCommand, stamp: &Stamp) -> Result<Outcome, CommandError> {
     match command {
         ProjectCommand::Update(update) => project_update(ws, update),
         ProjectCommand::ColorCreate(create) => color_create(ws, create),
@@ -333,6 +338,7 @@ pub(crate) fn apply(ws: &mut Workspace, command: &ProjectCommand) -> Result<Outc
         ProjectCommand::FontEmbed(embed) => font_embed(ws, embed),
         ProjectCommand::Duplicate(duplicate) => project_duplicate(ws, duplicate),
         ProjectCommand::Import(import) => crate::project_archive::apply(ws, import),
+        ProjectCommand::PageCreate(create) => crate::project_pages::create(ws, create, stamp),
     }
 }
 

@@ -21,7 +21,9 @@
 
 use crate::theme::{self, ThemeMode};
 use eframe::egui;
-pub use fc_core::remote::{DateFormat, KeyboardLayout, Language, ReduceMotion, ShortcutSet, StartPlace, WeekStart};
+pub use fc_core::remote::{
+    DateFormat, KeyboardLayout, Language, ReduceMotion, ShortcutSet, SlideTransition, StartPlace, WeekStart,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -208,6 +210,20 @@ pub struct Prefs {
     /// The first day of the calendar's weeks.
     #[serde(default)]
     pub week_start: WeekStart,
+
+    // -- Draft: duplicating, drawing and presenting --
+    /// Helpers: duplicating items offers to make them synced copies (DR4.6).
+    #[serde(default = "is_on")]
+    pub offers_synced_copy_on_duplicate: bool,
+    /// Draw mode starts with the ink effect on (DR5.17.2).
+    #[serde(default = "is_on")]
+    pub draws_with_ink_effect: bool,
+    /// Draw mode starts with the magnet on (DR5.17.5).
+    #[serde(default = "is_on")]
+    pub draws_with_magnet: bool,
+    /// How a presentation moves between slides (DR13.3).
+    #[serde(default)]
+    pub slide_transition: SlideTransition,
 }
 
 impl Default for Prefs {
@@ -274,6 +290,12 @@ impl Default for Prefs {
             language: Language::default(),
             date_format: DateFormat::default(),
             week_start: WeekStart::default(),
+
+            // -- Draft: duplicating, drawing and presenting --
+            offers_synced_copy_on_duplicate: true,
+            draws_with_ink_effect: true,
+            draws_with_magnet: true,
+            slide_transition: SlideTransition::default(),
         }
     }
 }
@@ -532,6 +554,12 @@ pub(crate) fn patch(prefs: &mut Prefs, set: &fc_core::remote::PrefsSet) {
     fc_core::patch::set(&mut prefs.language, &set.language);
     fc_core::patch::set(&mut prefs.date_format, &set.date_format);
     fc_core::patch::set(&mut prefs.week_start, &set.week_start);
+
+    // -- Draft: duplicating, drawing and presenting --
+    fc_core::patch::set(&mut prefs.offers_synced_copy_on_duplicate, &set.offers_synced_copy_on_duplicate);
+    fc_core::patch::set(&mut prefs.draws_with_ink_effect, &set.draws_with_ink_effect);
+    fc_core::patch::set(&mut prefs.draws_with_magnet, &set.draws_with_magnet);
+    fc_core::patch::set(&mut prefs.slide_transition, &set.slide_transition);
 }
 
 /// The start zooms a board accepts (`board_update`'s range).

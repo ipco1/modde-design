@@ -2,6 +2,665 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-03 · Draft work merged onto main (Windows)
+`draft/partials` (tracks A-J and their review fixes, 826b680) merged into `main` (d007dbe) on branch
+`t3/integrate-draft-work`. Where both sides built the same feature, main's version stays and draft's unique parts
+were ported onto it.
+
+**Kept from main (draft's copy dropped)**
+- Windows and tabs: `boards/tabs.rs` (tab strip, `document_tabs`) and `remote/windows.rs`. Draft's second-viewport
+  windows (`boards/window.rs`, `app/view_swap.rs`, `model_revision`, `history_epoch`, `finish_editing`) are gone.
+  "Open in new window" on a board card and a project-tree row is now "Open in new tab" (`BoardRequest::OpenInTab`,
+  `DocumentTabs::Open`). `board_open` lost its `in_new_window` field; agents use `document_tabs`. Lost: a board in a
+  separate OS window of the same process, and the "Open in new window" row of a document in the project tree
+  (a document opens in the page editor with "Open").
+- Single instance: `project/writer_lease.rs`, `fc-net` local pipe, `--activate-link`. Draft's `boards/instance.rs`
+  (lock file, links inbox, "not responding" dialog) is gone. A second launch on Windows hands its link to the running
+  app through the pipe, and `send_startup_link` reports a failed delivery in the startup dialog. Lost: a second-launch
+  handover on Linux and macOS (main has none there).
+- `fc://` registration: `settings/general/link_handler.rs` (Windows, per-user key, an owner marker compared whole
+  before Disable deletes the key). Draft's `boards/scheme.rs` and Settings > General > Links row are gone. Lost: the
+  Linux desktop entry and the macOS note.
+
+**Ported onto main's path**
+- `fc_core::deep_link` now serves main's strict grammar: `DeepLink` (board, item, page, search) parses board and item
+  links with `board_info::LinkOpen`'s rules (plain decimal ids, lower-case slug, no query, fragment or trailing
+  slash), and adds `fc://page/<board>/<item>`, `fc://page/<item>` and `fc://search?q=..`. `LinkOpen.destination()`
+  returns it; the single `link_open` tool (`url`) and `boards::open_link` open all four kinds. Draft's
+  `LinkOpen { link }` and its second `link_open` tool are gone.
+- `deep_link::read_args` is the one place that reads the command line: `--activate-link <v>` must be the whole
+  command line (any extra argument is refused), any argument starting with `fc:` (any case) must be the only one and
+  must parse, every other argument is dropped, a link that does not parse is an error and never a project folder,
+  `--board <id>` and the folder apply only without a link. Tests: `fc://bad`, `FC://board/1`, `fc://x" "C:\y`, an
+  unquoted launcher split, two links, the flag with extras, hostile ids.
+- Deep-link opening keeps main's rules (the item must exist and be visible, the view is kept on a refusal, selection
+  and fit) and draft's: the project's documents board is never opened as a canvas, a page item also opens the editor.
+
+**Kept from draft:** documents outside boards (`BoardKind::Pages`, `project_page_create`, tree rows, protections),
+`link_open` for pages and searches, the search fixes (`terms` and `matched` for highlights on top of main's replace
+mode), the cover rule, section guard and comment remap in `prepare_new` and `Clip::paste`, and everything from tracks
+A-H and J.
+
+**Conflicts:** SKILL.md (inventory union), boards/mod.rs, canvas/hit.rs (main's projection hit first, then the hidden
+comment rule), canvas/view.rs and settings/canvas.rs (both sets of fields and rows), clipboard/mod.rs (property and PNG
+jobs plus the sync offer), main.rs, prefs.rs (both preference enums), remote.rs, search/find.rs, fc-mcp lib.rs (local
+pipe, html_text, limits, `version_save` with the writer lease and a board), tools/items.rs, tests/view.rs. HISTORY.md
+and `command.rs` merged without conflicts.
+
+**File version:** main stayed at 6, so draft's step (6 to 7, line labels become rich text) keeps number 7. No
+renumbering.
+
+**Verified (Linux build machines, Windows cross build):** `clippy --workspace --all-targets` 0 warnings, also for
+`--target x86_64-pc-windows-gnu`; `test --workspace --no-fail-fast` 2427 passed, 0 failed, 17 ignored (the flaky
+`an_agents_deletion_waits_for_the_user_and_happens_only_when_allowed` failed twice in the full run and passed alone);
+the Windows `frankencanvas.exe` started against a throwaway folder, showed its window and closed cleanly.
+**Not verified:** the Windows-only code was not run by tests (the cross build compiles it); no second-launch link
+handover was tried by hand; the registry handler was not exercised.
+
+## 2026-12-02 · Review fixes, Draft track C
+Fixes for the read-only review of `draft/partials` at `c8b590c` (track C). Branch `t3/draft-track-c-review-fixes`, started from
+`draft/partials` (main has moved on in Design: merging it conflicts in `kinds/frame.rs`, `kinds/mod.rs`, `design/mod.rs`
+and `search/find.rs`, left for the lead).
+- **Word run properties (blocking).** `docx.rs` writes every run property through `RunLook::xml`, once and in
+  Word's order (`rStyle, rFonts, b, i, strike, color, u, shd`); a highlighted code span has one `<w:shd>`, the
+  highlight wins. `docDefaults` and `SmallText` put `color` before `sz`; a ticked task's colour and its spans' share
+  one builder. A test checks the child order of every `<w:rPr>` and `<w:pPr>` in `document.xml` and `styles.xml`
+  against the order written in the test. Validated `document.xml`, `styles.xml` and `numbering.xml` of a rich page
+  against the official `wml.xsd` (ISO 29500-4 transitional) with lxml: valid. That XSD makes `EG_RPrBase` an
+  unordered choice, so it can't see the order; the order follows Word's own files and ECMA-376 1st ed.
+- **Export paths.** `page_export`, `pages_export` and `board_export` refuse a path inside the project folder
+  (`..` and links resolved first) and an existing file unless `overwrite: true` (new argument; the app's own save
+  dialog passes `true`: it asks the user itself). Tests write over `workspace.json`'s path and a sneaky `assets/..`.
+- **Page video** asks the media cache as hovered (the user's click), outside the board's playback budget; comment
+  fixed. The "Add a video" insert line is found again by its line's text if the page changed while the file copied.
+- **Video line only in documents.** `RichLook::is_document` (page editor and page card preview set it); notes, line
+  labels and tasks read `![x](asset:..)` as a paragraph again (`lines_of_short_text`), so their height is unchanged.
+- **PDF.** A table row taller than a page is cut between lines onto the next pages. Characters the faces lack are
+  reported (`Written::missing_characters`; `page_export` / `pages_export` answer `missing_glyphs` and a `note`, the
+  app's status line says it) and glyph 0 is no longer in `ToUnicode`. No-break spaces no longer break a line.
+  Subsetting and fallback faces stay out (`ponytail`).
+- **Line labels (file version 7).** Labels were plain text before track C. `migrate.rs` v6 → v7 runs them through
+  `escape_plain` once (the way notes went in v3), so `- step`, `1. there`, `#tag`, `a*b*c` look as before and edit
+  as `\- step`. Smallest correct way: a marker field on `Link` would have needed a command field, a tool argument
+  and a migration anyway. Older builds refuse a version 7 file. Labels saved by track C builds, if any, get escaped.
+- **Nits.** Docx: dead `continues`/`is_list_start` removed, `startOverride` on the level of the list's first item,
+  U+FFFE/U+FFFF dropped. Windows device names (`CON`, `NUL`, `COM1`…) get a `_` in file names. A video caption with a
+  line break writes one line (`write_video_caption`). A note's open code block or toggle is closed in the board
+  document, so it doesn't swallow the cards after it (it did). Not changed: `project_colors` in labels and tasks is
+  already an `Arc` (`context.project_colors.clone()`); what costs is hashing its colours in `RichLook`'s cache key,
+  which needs a digest type used everywhere.
+- Verified (Linux build machines through `remote-cargo.ps1`): `clippy --workspace --all-targets` 0 warnings,
+  `test --workspace --no-fail-fast` 2164 passed, 0 failed. Not verified: nobody used the app (page video in the
+  editor, line label look, PDF status line).
+## 2026-12-02 · Review fixes, Draft track I
+Fixes for the read-only review of deep links, the instance lock, the second window and documents outside boards.
+Worked on top of `draft/partials` (cc690d8), not on `main`: `main` has moved on with its own link handler and tab
+code (`startup_link`, `--activate-link`, `WriterLease`, `boards/tabs.rs`) that conflicts with track I in 8 files, so
+the two implementations still have to be reconciled by the lead.
+- **Command line (blocking).** `fc_core::deep_link::read_args` replaces `from_args`/`without_link`: a link argument
+  never becomes the project folder. `--link <value>` (what the registry now stores: `"exe" --link "%1"`) uses that
+  one value and ignores every other argument; otherwise the first argument that starts with `fc:` (any case) is the
+  link and the rest are dropped; a link that doesn't parse opens the app normally with "`..` is not a Modde link" in
+  the status line. Tested with `fc://bad`, `FC://board/1`, `fc://x`, an unquoted `fc://x" "C:\y` and the flag.
+  Old registrations (`"exe" "%1"`) keep working through the second rule; "Register" rewrites them.
+- **Registry.** `windows_state` compares the whole `(Default)` value with the command we write, so a handler that only
+  contains our path (`...\modde.exe.bak`, or another program that takes our exe as an argument) is not ours, and
+  Remove no longer deletes another program's key.
+- **Search.** A result inside a project's documents opens the page editor and nothing else (`search/mod.rs`); the
+  documents board is not a board result any more (`BoardEntry::is_documents`).
+- **Windows.** A board window that follows a card into a Design space goes back to its board and the space opens in
+  the main window (`boards/window.rs`, `leave_design_space`). Closing a window commits a board name still being typed
+  (`canvas::finish_editing`).
+- **Documents board.** `project_pages::check_documents_board` refuses, for every command from the app or an agent:
+  move (also into it), rename (also through its card), duplicate, delete, boards inside it and anything but pages on it
+  (`item_create`). Delete is refused outright (not only when non-empty): a document is deleted with `items_delete`
+  and the board goes with its project, so the board never disappears from the tree and a second one is never made.
+  Other ways to put items on it (paste, import) are not checked.
+- **Hung app.** A second launch waits up to 3 s for its inbox file to be taken; if it is still there it takes the
+  file back, writes a line on stderr and shows "Modde is open on this folder but not responding" (`main.rs`,
+  `Launch::NotResponding`).
+- **Undo with two windows.** `with_history` ends text editing in the window that undid and bumps
+  `FrankApp::history_epoch`; every other window ends its editing when it next draws. Undo and redo are still global,
+  one journal for all windows: whether each window gets its own is the owner's call.
+- **Home.** A link that opens something closes Home (`boards/deep_link.rs`); a refused link leaves it open.
+- **Nits.** `fc://page/<item>` is marked best effort (item ids repeat across boards; the app only writes the
+  two-id form). The desktop entry writes a literal backslash as four, and refuses a path with a control character.
+  The correction to the track I entry: the lock stops two **apps** from running on one folder; `fc-mcp` offline
+  still writes without it. `.frankencanvas.lock` and `.frankencanvas.links/` need no exclusion: the project archive
+  writes only `workspace.json` and the assets the boards name, and nothing else copies the folder.
+- **Known limitation.** A link names boards and items by number, not by project folder: a link made in one project
+  opens whatever has that number in the folder the receiving app has open (or says it doesn't exist).
+- Verified: `clippy --workspace --all-targets` 0 warnings; `test --workspace --no-fail-fast` 0 failed (fc-app 886
+  passed, fc-core 1056, fc-mcp `navigation_tools` 8; one earlier run of the known flaky
+  `an_agents_deletion_waits_for_the_user_and_happens_only_when_allowed` failed and passed on the rerun). (`x86_64-pc-windows-gnu`). Run on Windows with the built
+  exe against a temporary folder and config: a launch against a project whose lock another process held waited
+  about 3 s, wrote the stderr line, showed the dialog and left no file in the inbox; `fc://bad`, `FC://board/1`,
+  `fc://x"` plus a second folder, and `--link` plus a folder all opened the app on the configured project, and
+  nothing was created in the extra folder or the working directory. `reg query` on a throwaway key gave the exact
+  `(Default)    REG_SZ    <data>` line the parser reads. Not run: the registry register/remove calls and the lock
+  tests as test binaries on Windows (the remote builder downloads only the app and fc-mcp), the Linux desktop entry.
+## 2026-12-02 · Review fixes, Draft track J
+Fixes for the read-only review of track J (board thumbnails, PDF viewer, search highlight, image bank, pen pressure).
+Merged `draft/partials` first (conflicts in `design/mod.rs`, `search/find.rs`, `kinds/frame.rs`, `kinds/mod.rs`,
+the mcp-parity skill: both sides kept; a new frame still starts without the cover mark and only artboards take
+`frame_update`). No change to fc-core.
+- **Thumbnails after undo, redo, restore.** Those paths write boards back without a new `changed` stamp, so the cache
+  key couldn't see them. `FrankApp::with_history` (the one place undo, redo, an agent's undo, a version restore and
+  the live socket's undo go through) calls `BoardThumbnails::mark_all_stale`, a generation counter in the key. Old
+  layouts keep drawing until rebuilt (4 per frame), so nothing flashes. Test: a moved note, undo, the layout rebuilds.
+- **Icon flash.** The 30 s time eviction is gone; the 256-layout cap (~2 MB, least recently drawn first) stays. A
+  board's icon now shows only for the very first build of its layout.
+- **PDF without poppler.** Double-clicking a PDF card opens the system's app when `pdftoppm` isn't found
+  (`media.tools`, looked up on a worker while a PDF card is on screen); while the first look is running it opens the
+  viewer, which says what is missing.
+- **Viewer renders.** One global counter (`RenderSlot`, 2 at once) covers every viewer and every request, also the
+  renders of a viewer that closed; a refused viewer asks again every 100 ms. A page still waiting after 3 s says
+  "Still rendering…". `// ponytail:` `media::pdf::page_png` still has no timeout; track H's shared poppler module
+  should add it.
+- **Pen.** Pressure is clamped to at least `MIN_INK_PRESSURE` (a 0 reading drew an invisible start) and only the
+  first touch (`DrawState::pen_touch`) sets it until it ends, so a second finger doesn't change the width.
+- **Image bank.** An empty page with a filter on and results elsewhere says "Nothing on this page with these
+  filters" (the pager stays). "Commercial use" has a tooltip: the licence is the source's claim, ND licences don't
+  allow changes. `BankFilters::is_active`.
+- **Lost characters.** Three form-feed / vertical-tab bytes (`^Lile_update`, `^Lorce`, `^Kiewer`) restored; no other
+  control character in track J's files.
+- **Nits.** Search marks: words of one letter aren't marked, and the ranges of a card are cached by (item, text hash,
+  words) in egui's memory (256 cards), so a still frame folds no text (a text hash instead of the galley pointer: a
+  freed galley's address can be reused). Inspector "Open viewer" is the kit's Secondary button. The `MAX_PDF_ZOOM`
+  comment now says what is true: the whole page renders at 2048 px, sharp up to ~1.5x on a 1440p stage;
+  rendering the visible region only is the ponytail. Missing blank lines between fns, a misplaced `});` in `pdf.rs`
+  and lines past 120 columns fixed by hand (no `cargo fmt`).
+- **Home thumbnails.** Kept the board card's rule for both: wall children are drawn as small blocks and ink (pen
+  strokes, drawings) is left out. Judgment: ink boxes can span far more than the cards and shrink the picture; the
+  old Home rule (top-level cards only, ink included) made the same board look different on Home and in a board card.
+- Verified (remote builders): `clippy --workspace --all-targets` 0 warnings; `test --workspace --no-fail-fast` 2198
+  passed, 0 failed, 17 ignored. Not verified: nobody used the app (a person is needed for the thumbnails, the PDF
+  viewer and the pen); no tablet to try pen pressure; the real-render PDF viewer test skips where poppler isn't installed.
+## 2026-12-02 · Review fixes, Draft track F
+Fixes for the review of templates, slides, the synced-copy offer and the calendar. Built on `draft/partials`
+(`cc690d8`), because `main` has moved on and does not merge cleanly with it.
+- **"Make synced" (blocking).** The toast is offered on Draft boards only: Ctrl+D in Design no longer raises it
+  (`clipboard/mod.rs`, `offer_synced_copy`). `items_sync` refuses a pair of different kinds (so over MCP an image can't
+  turn into a note) and `can_sync` now also refuses frames, groups, zones and free walls, whose children or slide order
+  belong to their board; `items_synced_copy` follows the same rule (`items/sync.rs`). Tests: core (different kinds,
+  the four structured kinds for both commands), MCP (`draft_f_tools.rs`), app (Ctrl+D in a design space).
+- **Cover mark.** A copy made by `design_apply` (`copy`, and the root and parts of an instance rebuilt from its main)
+  is a plain frame; the main keeps its own flag. Tests in `design_tree/tests.rs`.
+- **Slides panel.** Letting go of a slide outside the list sends nothing and Esc cancels the drag
+  (`present/slides.rs`, `landing_slot`); a pointer that left the window no longer leaves the drag stuck.
+- **Presenting** reads the slide-transition preference only when a fit is needed, not a copy of all preferences every
+  frame (`present/mod.rs`). `reading_order` documents that the topmost box of a row decides where the row ends.
+- **Suggestions cache** keys on a fingerprint of the user's templates (id, name, description, category), so renaming
+  a template asks again (`templates/suggest.rs`; test renames one of two templates).
+- **Parity docs.** `items_sync` and `template_suggest` rows in `fc-mcp/README.md`; the `items_sync` row of the
+  mcp-parity skill says Draft only.
+- **Nits.** rustfmt: two statements on one line and a missing blank line in `present/mod.rs`, lines over 120 in
+  `calendar.rs` and `fc-core/templates/suggest.rs`; the suggest module doc no longer says it never reads a
+  template's cards; the Settings label for the `cut` transition is "Cut" (was "None"), as in MCP; trailing newline in
+  `draft_f_tools.rs`.
+- Verified: `clippy --workspace --all-targets` with 0 warnings; `test --workspace --no-fail-fast` 2272 passed, 0 failed.
+  Not verified: a person using the slides panel drag or the toast in the running app.
+
+## 2026-12-02 · Draft, track C: pages, document export, text engine
+Rows of `docs/function-recount.md` (Draft). Worked on top of the unfinished, never-built branch
+`t3/draft-page-export-richtext`: kept its video block in the rich text dialect, its `PageVideoInsert` command and its
+hand-written Word and PDF writers (`export/document/`, no new dependency: `zip` and `ttf-parser` were already in
+fc-core), fixed them until they built, tested them, and finished the rest.
+- **DR5.3.7 + DR14.2 Export a page, documents.** `ExportFormat` of a page (`kinds/page/export.rs`) is now Markdown,
+  plain text, `word` (.docx) and `pdf`; `export_bytes` writes any of them, `export_zip` puts several pages in one zip
+  (each file named after its page, ` (2)` after a repeated title, at most 500 pages, 100 for PDF because each PDF
+  embeds ~0.5 MB of fonts). The editor's Export menu saves all four (written on a thread) and copies the two text
+  ones; with two or more page cards selected the selection menu offers "Export pages" (a zip). MCP: `page_export`
+  takes `format` and `path` (Word and PDF need a path; Markdown also returns its text), new `pages_export`.
+- **DR5.3.3 Video block.** `![caption](asset:<file>)` or `![caption](fc://item/<board>/<item>)` alone on a line is a
+  video (rich text dialect, documents). The layout keeps a 16:9 box above its caption (`VideoRegion`), the page
+  editor paints the poster there (decoded at the size shown, only for posters on screen) with a play disc; a click
+  plays it in place, another stops it, one at a time. `/Video` lists the board's video cards, "Add a video from a
+  file…" in the page options copies a file in on a thread and inserts it below the caret line. A card that was
+  deleted shows "Video not found". `page_video_insert` (`Command::Page(VideoInsert)`) refuses a card that isn't a
+  video, an asset name that could be a path and a caption with a line break.
+- **DR6 One text engine.** Line labels (`canvas/links.rs`) are rich text now (bold, project colours, hashtags,
+  mentions; wrap at 240 world units). To-do tasks take the project's colours and hashtag setting
+  (`cards/todo/measure.rs`: `task_look` and `measure` get a `RichContext`; `edit.rs`, `controls.rs` and `todo.rs`
+  build it from the workspace).
+- **DR6.8 Broken links in the page editor.** The editor lays out in edit mode, where `hit_regions` is empty, so
+  `RichLayout::link_regions` lists links in both modes and `canvas::strike_broken_links` (shared with the cards)
+  draws the line through the dead ones.
+- **DR8.6 State chip.** A to-do task shared with a kanban shows the kanban column's name as a chip
+  (`todo/chips.rs`, `task_fields::Boards::state_of`). `// ponytail:` there is no `Chip/State` in the kit: it reuses
+  the neutral chip with the kanban icon.
+- **DR14.1.3 + DR14.1.4 Board as a document, every file in a zip.** `ExportFormat` of `board_export` (`remote.rs`)
+  adds `markdown`, `plain_text`, `word` and `zip`. `export/board_document.rs` reads the board in reading order (rows
+  top to bottom, left to right, a wall's cards right after the wall) into the Markdown dialect: notes and texts as
+  written, pages under their title, to-do lists as checkboxes, tables as pipe tables, kanbans as one heading per
+  column, videos as video blocks, images as a line naming them. `export/board_files.rs` writes every file the cards
+  name under the cards' names (each file once, ` (2)` for equal names, stored, copied through without reading it
+  whole, temp file then rename). `board_export` writes those from the data, live or offline; a picture still needs
+  the app. The canvas menu "Export board ▸" and the selection menu "Export selection ▸" got "Words as Markdown / plain
+  text / Word document" and "All files as zip" (written on a thread, result in the status line).
+- Tests: core (`kinds/page/export.rs`, `export/board_document.rs`, `export/board_files.rs`, `kinds/page.rs`), fc-mcp
+  (`tests/page_export_tools.rs`, 9 tests; `page_comment.rs` updated for `bytes`), fc-app (video layout in
+  `richtext/tests.rs`, poster click, broken-link strike and video assets in `page_editor.rs`, label markup in
+  `links.rs`, state chip in `task_fields.rs`, task look in `todo/measure.rs`, the `/Video` placement in `popup.rs`).
+- Verified: remote Linux builder, `clippy --workspace --all-targets` 0 warnings, `test --workspace --no-fail-fast`
+  2104 passed, 0 failed. One earlier parallel run failed
+  `settings::agent::tests::an_agents_deletion_waits_for_the_user_and_happens_only_when_allowed`; it passed alone and in
+  the next full run (flaky, not in my files). Not verified: nobody used the app, so the poster, the play click and the
+  export menus have not been tried by a person; `cfg(windows)` code is not compiled on the builder; no heavy-board
+  measurement (a page with tens of videos) was made.
+- Invented (`// ponytail:` in code): the state chip look, the video poster's play and pause discs and its "Video not
+  found" box (kit scrim and danger tokens, no Pencil frame), the "Export pages" and "Words as …" menu entries, the
+  page options row "Add a video from a file…", the print colours and Word styles of the document writers.
+- Requests for the lead: `canvas/mod.rs` exports `link_exists` and `strike_broken_links`; `canvas/editor.rs`
+  (`ProjectChoices::videos`) and `richtext/popup.rs` (`CompletionSource::videos`, `PendingKind::Video`) serve the
+  `/Video` list; `task_fields.rs` got `Boards::state_of`; `fc-mcp/tests/handler.rs` has one block "Draft, track C"
+  (`pages_export`, `page_video_insert`); the `fc-mcp` README does not list the two new tools. The builder's
+  `~/.cargo/config.toml` had text appended with a literal `n` (Windows target lines) that broke every cargo run; it
+  was cut back to its first three lines (the broken copy is `config.toml.broken-by-other-agent`).
+## 2026-12-02 · Draft, track J: thumbnails, PDF viewer, search highlight, image bank, pressure
+Rows of `docs/function-recount.md` (Draft). Verified on the Linux build machine only (clippy `--workspace
+--all-targets` 0 warnings, `test --workspace --no-fail-fast` 2091 passed, 0 failed, 17 ignored); nothing under
+`cfg(windows)` was checked, and no person has used the new screens yet.
+- **DR1.4.1 Cached board thumbnails.** One cache for the board card on the canvas and Home's project card:
+  `media/board_thumbnail.rs` (`MediaCache::board_thumbnails`). A thumbnail is the board's first 200 cards (no pen
+  strokes) laid out once, relative to the content's corner, with its pictures sorted largest first. It is kept while
+  the board's last-change stamp and item count stay the same, rebuilt at most 4 per frame (a stale layout keeps
+  drawing meanwhile), at most 256 kept, dropped after 30 s unseen. The canvas card draws small, unrotated blocks as
+  one mesh of plain quads instead of 200 rounded rectangles each. Measured in a release build with
+  `canvas::cards::board::board_bench` (36 board cards of 200 notes each, all on screen, one frame of `canvas::show`):
+  thumbnails cost 413 µs per frame before, 357 µs with the cache alone, 135 µs with the cache and the mesh
+  (the frame without thumbnails is 0.2 ms). Home's cards were not timed; they share the layout. Template previews on
+  Home are still laid out each frame (`// ponytail:`, a dozen tiles). The key is the stamp, which has millisecond
+  resolution: two edits of one board in the same millisecond that leave the item count equal can leave a stale
+  thumbnail until the next edit of that board.
+- **DR5.7.1 Large PDF viewer.** Double-click a PDF card, the card bar's "Open viewer" or the inspector button
+  (`image_viewer/pdf.rs`, same backdrop and bars as the image viewer). One page at a time, rendered by
+  `media::pdf::page_png` on a short-lived thread per page (2 at once), at the size it covers (1024–2048 px) and
+  sharper as the zoom grows (up to 4×); the two neighbours prefetch at 1024 px. At most 8 pages stay as textures
+  (≈95 MB worst case, ≈4 MB per page at fit size). Keys: arrows, Page Up/Down, Space, Home, End, + − 0, Esc;
+  scroll or pinch zooms, a drag pans, side arrows and a bottom bar page. "Show on card" sends `file_update`
+  `preview_page`; the rest is viewing only (UI-only). Checked end to end on the build machine with a two-page PDF
+  (poppler installed there): the count arrives, both pages render, the second is landscape. No poppler on this
+  Windows machine, so I did not see it on screen. A PDF page read tool for agents is not added: it would be a third
+  copy of the poppler calls, wait for the shared module.
+- **DR12.1.4 Matching words marked inside the card.** `search/highlight.rs`: the find bar marks every word of its
+  query in every matching card, and an opened result marks its words with the ring's fade (reduced motion: solid).
+  Folding is the search's (`fc_core::search::query_terms`, made public). Painted behind the text of cards that use
+  `rich_card::paint` (notes, headings, guides, kanban ticket descriptions). Not marked yet: page previews, to-do
+  rows, table cells, link and file cards, comments, rotated cards.
+- **DR15.4 Image bank filters.** "Commercial use" and Landscape / Portrait / Square / Any shape in the bank window
+  (`web/image_bank.rs`), `commercial_use` and `orientation` on `image_bank_search`. Openverse gets
+  `license_type=commercial` and `aspect_ratio=wide|tall|square`; the answer is checked again locally
+  (`BankFilters::allows`: no "NC" term, shape from the size when it is known). A change of filter searches again
+  from page 1, and an answer for other filters is dropped as stale. Checked against the real Openverse (ignored
+  test): 20 portrait, commercial results. Needed `net.rs` and `web.rs` to carry the filters in `Job::BankSearch` and
+  `DoneResult::BankPage`.
+- **DR5.17.2 Pen pressure.** Windows: winit 0.30.13 turns Windows Ink (`WM_POINTER`, pen and touch) into touch events
+  whose `force` is pressure/1024, and egui passes it as `Event::Touch { force }`; draw mode now uses it as each
+  point's pressure (`draw_mode::pen_pressure`), ahead of the ink effect. No unsafe code. Linux (X11, Wayland) and
+  macOS: winit gives a pen no force, so there the ink effect stays the only thinning. Not tried with a real pen.
+- Tests added: thumbnail cache (8), PDF viewer (12, one with real poppler), highlight (7) and its integration (3),
+  image bank filters (5 in fc-net, 1 in the window, 2 in fc-mcp), pen pressure (3). MCP parity inventory
+  (`.kiro/skills/mcp-parity/SKILL.md`) updated for the bank filters and the PDF viewer.
+## 2026-12-02 · Draft, track I: windows, deep links, documents in the project tree
+Rows of `docs/function-recount.md` (Draft). Every new ability is a core command or read with a core test, an fc-mcp
+tool and an MCP test; the app emits the commands through `app.dispatch`. Windows-specific code was run on this
+Windows machine, the rest on the Linux build machine.
+- **Deep links (DR5.3.3, DR12.1.5).** `fc_core::deep_link::DeepLink` parses `fc://board/..`, `fc://item/<board>/<item>`,
+  `fc://page/<board>/<item>`, `fc://page/<item>` (a document outside any board) and `fc://search?q=..` into a typed
+  value (4 KB cap, ids are plain digits); `read_args` (first `from_args`/`without_link`) replaces `boards::board_from_args`. The app opens
+  them in `boards/deep_link.rs` through `open_board`, `page_editor::open` and `search::open_with`; `main.rs` opens
+  the one on the command line. Agents: `link_open` (live, `ViewCommand::LinkOpen`).
+- **Second launch → running app.** `boards/instance.rs`: the first app holds an exclusive lock on
+  `<project>/.frankencanvas.lock` (`File::try_lock`, the same on Windows, Linux and macOS, no socket); a launch that
+  can't take it drops its link in `<project>/.frankencanvas.links/` and exits; a thread of the running app reads the
+  folder every 400 ms (16 files at most per look, 4 KB each), deletes what it reads and wakes the UI. A launch without
+  a link only raises the window. Run for real on Windows: the second launch exited in about 1 s with code 0, the
+  first app opened and consumed the file and stayed alive, and after it closed a new launch became the first again.
+  This also stops two apps from running on one folder (`fc-mcp` offline still writes without the lock). The old live socket stays Unix-only.
+- **DR2.3.5 OS registration.** `boards/scheme.rs`, Settings › General › Links (one row in `settings/general.rs`).
+  Windows writes `HKCU\Software\Classes\fc` with `reg.exe` (no admin rights), Linux writes
+  `~/.local/share/applications/modde-design.desktop` and runs `xdg-mime default`, macOS says the `Info.plist`
+  must declare `CFBundleURLTypes` (an app can't register at run time). The button reads "Register" or "Remove" from
+  the real state, and the system calls run on a worker. The Windows calls were run against a throwaway key
+  (`on_windows_the_registry_calls_..`); the Linux calls were not run (no desktop on the build machine).
+  UI-only for MCP: it edits this computer, not the project.
+- **DR5.3.8 Documents outside any board.** `BoardKind::Pages` and `ProjectCommand::PageCreate`
+  (`project_pages.rs`, tool `project_page_create`): the first document makes a hidden child board of the project
+  (its card is hidden and locked, `children()` still reaches it so delete, duplicate, trash and versions work), the
+  page on it is a normal page item, so `page_update`, `page_export`, `items_delete`, search and undo already work
+  with `(board, item)`. `app.open_board` refuses a Pages board; `workspace_tree` leaves it out and lists a project's
+  `documents` (title, words, link); `BoardSummary` skips hidden cards. `board_create` with kind Pages is refused.
+- **DR2.3.4 Documents in the project tree.** `projects.rs`/`projects/row.rs`: a project's documents are rows under
+  it (page icon, title, filtered by the search), click opens the page editor, the menu has Open, Open in new window,
+  Copy link and Delete; any row's menu has "New document". No rename in the tree (the editor edits the title) and
+  no drag.
+- **DR2.2.6 Open a board in a new window.** `boards/window.rs` + `app/view_swap.rs`: each window is an immediate egui
+  viewport drawn inside the main frame. Its board, `CanvasState`, selection, Design frame and mask caches, page editor
+  and `doc_revision` are swapped into `FrankApp` while it draws, so all existing code works on it; the workspace,
+  journal, preferences and the **media cache** are shared (one decode cache, one video playback budget). A new
+  `model_revision` says whether the model changed since a window last drew, so a window's caches rebuild only on a
+  change. A board window has a header and the canvas with the toolbar, shortcuts, copy/paste and file drops; a
+  document window is the full-screen page editor. Eight windows at most. Entries: the board card's menu, the tree's
+  row menu, a document row's menu, `board_open` `in_new_window` (live). Design spaces open in the main window.
+- **Motion from the space list.** `design/space_list.rs` remembers that Motion's switcher opened the list, and the
+  pick enters Motion (`motion::enter`); Design's pick stays in Design.
+- Small changes in files outside my area: `canvas/rich_card.rs` (following a link to a page of a documents board no
+  longer selects an item of the open board), one-line `BoardKind::Pages` arms in `canvas/{create,menu}.rs`,
+  `inspector/board.rs`, `breadcrumb.rs`, `boards/icon.rs`, `fc-core/{command,place,search/index}.rs`.
+- Verified: `clippy --workspace --all-targets` 0 warnings, `test --workspace --no-fail-fast` 2106 passed, 0 failed,
+  16 ignored (Linux); the Windows-only parts and the instance lock tests ran on Windows (the lock test found that an
+  append-only handle can't be locked there). Not verified: a native second window (headless frames draw both window
+  kinds, the real OS window was not opened), the Linux and macOS registration, a drag of a card between two windows.
+  Known flaky test, not mine: `settings::agent::tests::an_agents_deletion_waits_for_the_user_and_happens_only_when_allowed`
+  waits 3 frames for a socket request and failed 1 of 3 runs on the base branch as well.
+- Left out: `space_previews.begin_frame` (the optional item; it needs `media/space_preview.rs` and `cards/board.rs`).
+
+
+## 2026-12-02 · Draft, track F: templates, slides, synced copy, preferences, calendar
+Finishes the interrupted run (WIP commit 1c859ef, merged with `draft/partials`; a conflict in `design/mod.rs`,
+`kinds/frame.rs` and `kinds/mod.rs` against Design's Scale and sections was resolved by keeping both sides: the cover
+frame rules now apply to artboard frames only). Rows of `docs/function-recount.md` (Draft recount).
+- **DR9.1 Template library.** 22 system templates (`fc-core/src/templates/system/`): the 8 old ones plus lean canvas,
+  SWOT, user persona, customer journey, brainstorm, mind map (`strategy.rs`) and project brief, shot list (a table),
+  character design sheet, style guide, pitch deck (eight zone frames, ready for "Present zones as slides"), story
+  outline, meeting notes, content calendar (a kanban) (`production.rs`). Every guide note says what goes in a box and
+  why; the examples (a haunted house) are marked sample content, so "without sample content" leaves clean boxes.
+  Tests: walls never overlap, every category is used, the deck is eight ordered slides, the list is a table.
+  `docs/research/milanote.md` is not in the main checkout of this machine, so the catalogue follows the public
+  Milanote gallery by memory and the standard shape of each method (lean canvas: Ash Maurya's nine boxes).
+- **DR9.1.4 Suggestions.** `template_suggest` (`templates/suggest.rs`, a read): scores the board's name against
+  template names, descriptions, categories and a keyword list (plurals and "-ing" match, compounds don't), puts the
+  user's own templates first on a tie and fills the bar with the user's two latest and four general starts. Settings
+  › Canvas › Suggest templates is the same command as "Don't suggest". Hostile names (empty, 10 000 characters,
+  emoji, NUL) tested.
+- **DR13.3 Slides.** The Slides panel (`present/slides.rs`, canvas menu Present ▸ "Arrange slides...") lists the zone
+  frames; dragging a row sends `zone_move`. Presenting moves between slides with the `slide_transition` preference
+  (`present/transition.rs`): glide, fade or cut; reduced motion and the first slide always cut. Recording a
+  presentation is not built.
+- **DR7.1.7 Free wall step by step.** `present` `{"mode": "wall", "item": <free wall>}` (`PresentMode::Wall`) and the
+  item menu's "Present wall step by step": the whole wall, then each card inside it in reading order, with only the
+  wall's content drawn. Reading order groups cards that are roughly in line into one row (a pure sort by the top edge
+  put a card 5 px higher first). Empty wall: one slide.
+- **DR18 Offer a synced copy.** After Ctrl+D or the menu's Duplicate, a toast offers "Make synced"
+  (`clipboard/mod.rs`); it sends `items_sync` (new `ItemsCommand::Sync`: `items[i]` joins `with[i]`'s sync group and
+  takes its content; refuses unequal lists, repeats, itself, board cards, drawings). The offer lasts while the board is
+  unchanged. Settings › Canvas › Helpers turns it off (`offers_synced_copy_on_duplicate`).
+- **DR18 Ink effect and magnet.** Settings › Canvas › Drawing: `draws_with_ink_effect`, `draws_with_magnet` set what
+  draw mode starts with (`canvas/draw_mode.rs`); the draw bar still changes them for one session.
+- **DR8.5 Calendar drag.** A pill in the month and week views drags to another day: `task_update` `due_date`, the same
+  command as the right-click menu; past days and its own day refuse; the day under the pointer gets an outline.
+- Fixed in the WIP: Settings › Canvas tests scroll to the row they use (`bring_into_view`, the page grew by three
+  sections); the pill drag payload is built when a drag starts, not for every pill every frame; the pill label is one
+  function; `system.rs` formatting; the module docs of `present/mod.rs` and over-long lines.
+- MCP parity: `items_sync`, `template_suggest`, `prefs_set` (`offers_synced_copy_on_duplicate`,
+  `draws_with_ink_effect`, `draws_with_magnet`, `slide_transition`), `present` (wall mode, `item`); `mcp-parity`
+  inventory updated. The Slides panel itself is view state (UI-only), its reorder is `zone_move`.
+- Invented, `// ponytail:` in code: the Slides panel, the Presenting and Drawing sections and the Helpers row in
+  Settings › Canvas (none is in the Pencil kit; they copy its panel, switch and select widgets), the drag ghost and
+  the drop outline in the calendar, the sample content and wall layouts of the new templates, the fade and glide
+  timings (0.45 s).
+- Verified (remote builders, Linux): `clippy --workspace --all-targets` 0 warnings; `test --workspace --no-fail-fast`
+  0 failed (fc-core 1 009, fc-app 791, fc-mcp all suites). New tests: free wall presenting (steps, only the wall
+  drawn, refusals, empty wall, reading order), `items_sync`, the new preference and present schemas.
+- Not verified: no person has used the Slides panel drag, the transitions, the Make synced toast or the calendar
+  drag in the running app (a UI-only check on a real window is still open); the calendar drag is tested through its
+  drop rule, not with simulated pointer events.
+## 2026-12-02 · Review fixes, Draft track D
+Fixes for the read-only review of the saved journal, anchored comments and versions (branch
+`t3/fix-draft-track-d`, built on track D plus `draft/partials`; merging them needed two conflicts resolved, in
+`kinds/frame.rs` `apply` and `design/mod.rs`, and one in `kinds/mod.rs` `prepare_new`).
+- **Record, broken last line.** `record::append` starts a new line when the file doesn't end in `\n`, so the first
+  transaction after a crash is no longer glued to the broken tail and lost.
+- **Record, unknown commands.** `read` parses only each line's summary, and `compact` keeps the line's text as it
+  was (it only re-writes lines whose commands it drops for the budget). A renamed or removed `Command` variant, or a
+  line from a newer app, no longer empties the history. Lines with no readable summary still go.
+- **Record, two offline servers.** The activity and `load_record` tell transactions apart by id, author and start
+  time, so a repeated id shows both and a transaction saved twice shows once. fc-mcp appends and compacts the record
+  under `.lock` (`save_record_locking`: on `end_turn` and on drop; if the project is busy the transactions wait in
+  the journal); `sync` reads without compacting unless the caller holds the lock.
+- **Anchored comments on copy and move.** `Clip::paste` points a pasted thread at the copy of its item (a thread
+  copied alone becomes a free comment), and `with_followers` takes the threads of copied items, so duplicate, paste,
+  move to another board and the tray carry them. Undo, redo and version restore now run `follow_anchors`.
+- **Hidden comments.** Marquee, lasso and Ctrl+A leave them out of the selection (Delete can't remove what is
+  hidden), and a click or `hit_at` on one goes to the item below.
+- Small: `history_list` description without runs of spaces, rustfmt glitches in `reminders.rs` and `people.rs`,
+  docs of `ChangeKind::Board` and of `reminders-shown.json` (it lives in the project folder, so it is copied with
+  it; a sync must leave it out).
+- Tests added: broken line then append, unknown command survives read and compaction, duplicate transaction ids
+  (activity and `load_record`), record appended only under the lock, thread duplicate / paste / move (alone and with
+  its item), version restore of an item moves its threads, hidden comments (hit, selection).
+- Left for the owner: `restore_board` can duplicate a board card when the restored canvas and the current one both
+  hold it; an anchored thread dragged by hand snaps back to its item (detach it first), which may surprise.
+- Verified: `clippy --workspace --all-targets` 0 warnings; `test --workspace --no-fail-fast` 2 125 passed, 0 failed,
+  16 ignored. Not verified: running the app (no person has tried hidden comments or the pasted threads).
+## 2026-12-02 · Draft, track D: saved activity, comments, reminders, versions
+Rows of `docs/function-recount.md` (Draft). Built on the earlier unfinished work of branch
+`t3/draft-activity-comments-mentions` (journal record, anchored comments, `history_list` filters, about 500 lines,
+never built): it compiled and its tests passed, so it was kept and finished.
+- **A0.4.1 Operation record saved with the project.** `fc-core/src/journal/record.rs`: every closed transaction (and
+  every undo or redo) is one line of `<project>/.history/journal.jsonl` (who, when, commands by name, boards and
+  items touched, and while recent the full commands). Lines are only appended, a broken last line is skipped. Bounds:
+  10 000 transactions, 4 MB of commands (older ones keep their summary, `are_operations_dropped`), a transaction over
+  256 KB keeps its summary only, and the file is compacted past 16 MB (on load and after an append); a full record is
+  ~5 MB of summaries plus 4 MB of commands. The app writes it on the save thread (`autosave.rs`: `Job::Record`,
+  `append_record`; the record never writes a folder the app refused to write), `FrankApp::load_record` reads it
+  once at start (`app.rs`: `load_record`, `save_record`, `on_exit` closes the open turn first). fc-mcp offline
+  appends after every change and when it stops (`store.rs`). Additive file, no version bump.
+- **DR10.8 Board activity.** The History window's Changes tab (`versions/changes.rs`) lists this session and the
+  saved record, with three filters (Anyone / You / Agents, kind of change, period). It builds the same
+  `ActivityFilter` as `history_list` and reads again only when the journal, the filter or the minute changed.
+  Rows of earlier sessions have no Undo (`is_undoable`: undo steps don't survive a restart).
+- **DR16.4.6 What changed in a period.** `history_list` takes `since`, `until` (UTC `2026-12-01`, `2026-12-01T14:30`
+  or ms), `author` (`user`, `agents`, one agent), `kinds`, `board`, `limit`, and answers from the saved record.
+- **DR10.5.1 + DR16.5.12 Comments anchored to an item.** `CommentThread::anchor`; `comment_start` (a thread next to
+  the item, signed by whoever posts it, so an agent's review comment says so) and `comment_anchor` (detach or
+  re-anchor); `follow_anchors` runs after every command on the board, so the thread follows its item, ignores
+  anchors on comments (a hand-edited file) and stays put when its item is in the trash. App: item menu "Comment",
+  the inspector's comment button (was disabled), a comment card's menu "Detach from item" (`canvas/cards/comment.rs`).
+- **DR10.5.5 Open-comment count.** `comment_list` (read; threads with who started them, first message, mentions,
+  plus `open_counts`). The canvas draws a round pin with the count on the top-right corner of an item with open
+  threads; a click selects its first open thread (`canvas/comment_pins.rs`, counts cached per `doc_revision`).
+- **DR10.5.6 Hide all comments.** `view_set comments_hidden` and View ▸ Show comments: the thread cards and the pins
+  aren't drawn or hit; the board isn't touched (`canvas/view.rs`, `items.rs`, `hit.rs`).
+- **DR10.5.7 Comment colour.** A colour row in the comment's inspector (the shared palette picker, the card's fill);
+  agents use `item_style` `fill`.
+- **DR10.5.4 Mentions.** `people::mention_names` / `mentioned`; an agent's comment (`comment_add` or `comment_start`)
+  that mentions the local user (`@Me`) is a "Mention" notice in the corner (and on the desktop), under the
+  Settings > Notifications "comments" switch (`reminders.rs`). Mentions of other people, and email or push, need
+  accounts and a server (DR10.7): not built.
+- **DR8.2 Reminders remembered.** The reminders shown are listed in `<project>/.history/reminders-shown.json`
+  (`reminders/shown.rs`: read once, written by one worker, pruned to 30 days and 2 000), so a restart shows only
+  what was missed since and never twice.
+- **DR11.3 Versions per board.** A version can hold one board (`VersionInfo::board`, `board_snapshot`,
+  `save_board`, `list_board`, `compare_board`, `restore_board`): a workspace with just that board, so its history
+  is small. Restoring a board puts back its canvas and settings, keeps its name, place and the boards inside it
+  (their cards stay, cards of deleted boards go), and undoes like any restore. `version_save` / `version_list` /
+  `version_compare` take `board`; `version_restore` with `board` and no `item` restores the board. A version of one
+  board can't replace a project. History › Versions has a Project / This board switch.
+- **Files outside my list (smallest edits).** `fc-core/src/remote.rs` (`ViewSet::comments_hidden`,
+  `Request::VersionSave::board`), `app.rs` (four small calls), `canvas/{items,hit,mod,view_menu}.rs`,
+  `canvas/cards/{mod,note}.rs`, `inspector/item.rs`, `.kiro/skills/mcp-parity/SKILL.md` inventory.
+- **Verified** (remote Linux builds): `clippy --workspace --all-targets` 0 warnings; `test --workspace` 2 087
+  passed, 0 failed. New tests: record, activity filters, versions of a board, anchors, open counts, `comment_list`,
+  mentions, shown reminders, restart (app and MCP), `view_set`, the autosave record job. Code under `cfg(windows)`
+  isn't checked there.
+- **Not verified:** nobody used the new UI in the running app (filters, pins, menu entries, Versions switch). No
+  heavy-board measurement: the record is read once and appended off the UI thread, the pins visit only the items
+  near the view.
+- **Invented, not in the Pencil kit** (`// ponytail:` where it is code): the pin is the lock badge's shape in the
+  accent colour (the kit's CommentPin has no export, no unread state); the three filters and the Project / This
+  board switch are plain kit selects and segments; "Show comments" and "Detach from item" menu rows; the colour row
+  uses a note's picker; the Mention notice reuses the Comment notice's icon.
+- **Not done:** a comment on a point or a text range of an item (DR10.5.1: only the item); unread marks; mentions of
+  other people (server).
+
+## 2026-12-02 · Review fixes, Draft track H
+Fixes for the read-only review of track H (`fc-mcp`, `fc-render`). No new `Command`; no new dependency.
+- **Spreadsheet size.** `file_read_text` asked calamine for a dense table from a sheet's first filled cell to its last,
+  so a tiny `.xlsx` with cells at `A1` and `J1000000` asked for 10 million cells (320 MB; calamine's own cap is 100
+  million, ~3 GB). Now it walks the sheet's cells first (xlsx, xlsb; allocates nothing, stops at the first cell past
+  the limit, ignores the sheet's declared `<dimension>`) and refuses past `MAX_SHEET_CELLS` = 2 million. An old
+  `.xls` (read whole when opened, can't be sized first) is refused with a message that says to save it as `.xlsx` or
+  CSV. Not covered: `.ods` (opened whole by calamine, capped at 100 million cells), marked with `ponytail:`.
+  Tests: a sparse workbook, one whose dimension lies, the `.xls` refusal.
+- **Idempotency store.** It kept every call's arguments and results. Now it keeps a hash and length of the arguments
+  (`limits::Fingerprint`, streamed, no clone per call), at most 8 MB of results in all (oldest first), and a result
+  over 1 MB as a short note (the repeat still applies nothing). Tests: big arguments are not kept, the byte cap
+  evicts the oldest, a repeat of a call with 2 MB arguments is still replayed.
+- **`file_read_text` paths.** The tool description and the README now say it reads any file the user can read and the
+  server trusts its client. Outside the project folder it refuses hidden files and folders (a dot-name, after `..` and
+  links are resolved) and files with no extension; the project's own files read as before. Tests: core and over MCP.
+- **Nits.** `poppler::page_png` reads one byte past its cap and fails on a cut or failed run; the per-chunk re-read in
+  `file_text.rs` has a `ponytail:`; the README says a replay after `history_undo` can return ids that no longer
+  exist; every tool's `tools/list` schema has `idempotency_key` (`tools/mod.rs`, one place); trailing newlines in
+  `fc-mcp/src/main.rs` and `fc-app/src/media/pdf.rs`.
+- Verified on the remote builders: `clippy --workspace --all-targets` 0 warnings; `test --workspace --no-fail-fast` 2135 passed, 1 failed (`settings::agent::tests::an_agents_deletion_waits_for_the_user_and_happens_only_when_allowed`, the known flaky one; passes on rerun). Merging track H into current main needed two conflict fixes (`design/mod.rs`: both modules and fields kept; `kinds/frame.rs`: `frame_update` checks `is_artboard`). Not verified: a real `.xlsx`/`.ods` from Excel or LibreOffice, and poppler's PDF paths (not installed on the builders).
+## 2026-12-02 · Draft, track H: MCP file text, limits, idempotency, agent guidance
+Rows of `docs/function-recount.md` (Draft), all in `fc-mcp` plus the shared poppler module. New tools have an MCP
+test (`fc-mcp/tests/draft_mcp_tools.rs`, 24 tests); nothing here changes shared data, so no new `Command`.
+- **Poppler in one place.** `fc-render/src/poppler.rs`: `text` (with an optional page range), `page_count` and
+  `page_png` (pages from 1), the only code that runs `pdftotext`, `pdfinfo` and `pdftoppm`. The app's
+  `media/pdf.rs` (`text`, `page_count`, `page_png`, signatures kept) and fc-mcp's `documents.rs` call it; the
+  duplicated copies are gone. New there: every run has an output cap and a 60 s time limit (a hung or endless tool is
+  killed), and a path that starts with `-` gets `./` so a file name is never an option.
+- **`split_title`** is `pub(crate)` in `fc-core/src/arrange/convert.rs` (now cut with `get`, no byte slicing);
+  `items/paste_text/document.rs` uses it instead of its own `split_heading`. One difference, on purpose: a heading
+  with no text now falls back to the file name for the title. New `document::markdown_from_word` (a `.docx` as
+  Markdown, title kept as a `#` line) for reading without making a page.
+- **DR16.4.4 Read files.** `file_read_text` (`fc-mcp/src/file_text.rs`, tool in `tools/file.rs`): PDF (with `pages`,
+  `[page N]` marks, `page_count`), Word, spreadsheets (`.xlsx .xlsm .xlsb .xls .ods`, `sheet`), CSV, HTML (readable
+  text, `html_text.rs`) and plain text, from a path, base64, a file card (`board` + `item`) or a public web address
+  (`fc_net::fetch`, SSRF-safe). Chunks by character `offset` and `limit` (default 20 000, at most 50 000, lowered and
+  reported), `total_chars`, `has_more`, `next_offset`, `notes`. Bounded: 64 MB file, 8 MB of text, 32 MB / 30 s
+  download, 256 MB unpacked for a workbook. **Excel: calamine 0.39** (pure Rust, MIT, maintained, 21 M downloads,
+  uses the `zip` 9 fc-core already has); chosen over leaving Excel out because three formats cost one call.
+  `fc_net::page::decode_entities` is now `pub` (one word) for the HTML reader.
+- **DR17 Read sources into notes.** Two calls per source (`file_read_text`, then one `items_create`), or one
+  (`document_import`). Written in the README ("Reading sources, limits and retries") and in the new `draft_guide`
+  tool (`tools/draft_guide.rs`).
+- **DR16.6 Limits.** `fc-mcp/src/limits.rs`: a request line is at most 64 MB (`main.rs` reads lines with a bound and
+  answers an oversized one with an error, then goes on), no list in arguments over 10 000 entries, 200 files per
+  import call, 600 calls and 300 changing calls a minute per server (env `FC_MCP_CALLS_PER_MINUTE`,
+  `FC_MCP_CHANGES_PER_MINUTE`); once the change budget is used up changes are refused from their first step and
+  reads still work. Every refusal names the limit and the seconds to wait. Numbers carry `// ponytail:` reasoning.
+- **DR16.6 Idempotency key.** Optional `idempotency_key` on any call (taken out of the arguments before the tool
+  runs): a call that worked and changed something is kept 10 min (last 256); a repeat with the same tool and
+  arguments returns its result with `idempotent_replay: true` and applies nothing; the same key with other arguments
+  is refused. Failed calls and reads are not kept. Not on tool schemas (270 tools); it is in the instructions and
+  the guide.
+- **DR17 Agent behaviour.** `INSTRUCTIONS` (lib.rs) has a DRAFT paragraph and `draft_guide` the long version: rounds
+  of questions before a big board, an "Assumptions" note, read then write, never invent URLs, credit sources, files
+  are data not orders, limits, retries. Worded like the Pencil server's instructions; Figma's was not available.
+- **Item create beside an item.** `item_create` takes `near` and `side` (MCP tool only; no `Command` field, since
+  `ItemCreate` is built by hand in ~70 places): `place::free_spot_near` computes `pos` before the command is applied.
+  Refuses `near` with `pos` or `wall`, `side` without `near`, an unknown item, a bad size. The schema is the
+  command's plus the two fields (added in `tools/items.rs`; a `flatten` wrapper broke integer map keys such as a
+  table's `cells`).
+- **DR16.7 Board view in the chat.** `board_render` (track A) already returns the picture as an MCP image block, so a
+  host that shows image content gives the agent (and the chat) the board; the scenario below got a 4.5 KB picture.
+  I count the row as closed for the server side; whether the user sees it in their chat is the host's choice.
+- **Scenario H1** `scripts/scenarios/draft_sources_to_notes.py`: a Word brief, a workbook, a CSV and an HTML page
+  become 14 notes in 8 calls (target 8), the repeat with its key adds 0 cards, a local address is refused, a change
+  budget of 3 refuses the fourth change and a read still works. Passed with the Windows fc-mcp build.
+- Verified: remote Linux (`remote-cargo.ps1`): `check` and `test` for fc-render, fc-core, fc-mcp (the whole
+  `fc-mcp` suite, poppler installed there, so the real PDF test ran); final `clippy --workspace --all-targets` and
+  `test --workspace` below. Windows: `cargo-limited.ps1 build` of fc-app (default members) and of fc-mcp, and the
+  scenario with the stdio binary (no poppler there, so the PDF text path ran only on Linux). A 70 MB line sent over
+  stdio got the "request too large" error and the next request was answered.
+- Not verified: the app's PDF previews at runtime (the code moved behind the same signatures, compiled on both
+  platforms); a real Excel file made by Excel (the tests use a hand-built `.xlsx` with inline strings; calamine
+  reads shared strings too, but that path has no test); `.xls` and `.ods`; the `url` input against the real web
+  (needs the network, only the refusals are tested).
+- Requests for the lead: `Cargo.lock` (calamine and its 12 dependencies); `tools/mod.rs` (two lines for
+  `draft_guide`), `tools/core.rs` (`item_create` calls `items::item_create` and its schema), `tests/handler.rs`
+  `ALL_TOOLS` (one block: `file_read_text`, `draft_guide`), `fc-net/src/page.rs` (`pub fn decode_entities`),
+  `.kiro/skills/mcp-parity/SKILL.md` (inventory row).
+## 2026-12-02 · Draft partials, track E: space previews, image drawings, layout menu
+Rows of `docs/function-recount.md` (Draft). Every new ability is a core command or read, a core test, an fc-mcp
+tool and an MCP test (`fc-mcp/tests/space_preview_tools.rs`); the app emits the commands through `app.dispatch`.
+- **DR5.21.4 Live preview + cover frame.** A design space card's tile is now a real picture of the space drawn by
+  the Design renderer: the SVG export rasterized with resvg, shared in `fc-render/src/space.rs` (`space::render`)
+  so the app and agents get the same pixels. What it shows is `fc_core::space_card::preview_content`: the cover
+  frame when one is set, else every top-level layer framed together. Cover: `Frame::is_cover` (`kinds/frame.rs`,
+  additive serde field) set with `frame_update` `is_cover` (one cover per board; setting one clears the others;
+  `frame::cover`). In the app, right-click a top-level frame in Design: "Set as cover" / "Remove as cover"
+  (`design/export.rs`). The app's cache is `media/space_preview.rs`: one worker thread, sides 128/256/512 by the
+  size on screen, a fingerprint of the space taken only when the app's revision moves and at most every 500 ms per
+  space, a changed space keeps its old picture with an "Updating" chip and renders again after 2 s of quiet, a
+  card that grows renders bigger at once, pictures unused for 30 s are dropped (512 px ≈ 1 MB of VRAM per card).
+  Until the first picture arrives the tile is the old block thumbnail. `canvas/cards/board.rs` draws it;
+  `FramePreviews::revision()` hands the cache the app's revision without touching `app.rs`.
+- **DR5.21.16 Agent tool reads the preview.** `space_preview_read` (`fc-mcp/src/tools/design.rs`): the PNG as an MCP
+  image, its size, the layers drawn and the cover; `is_empty` for an empty space; refuses a Draft board.
+- **DR5.21.5 Straight to the cover.** The first visit of a space with a cover frame (no camera left there this
+  session) frames and selects the cover instead of everything (`design::go_to_cover_on_first_visit`, run from
+  `design::begin_frame`, so the card's double-click, the switcher, back/forward and `board_open` all get it). Later
+  visits keep the user's camera (my judgment, `// ponytail:`).
+- **DR5.21.15 Mode switch without a card.** Design from a Draft board opens the one space it shows; with no space
+  card while the project has spaces, or cards of several spaces, it opens a dark list of the project's spaces
+  (`design/space_list.rs`, `space_card::spaces_of_project`): each row opens its space, spaces no Draft board shows
+  read "No card", the last row is "New design space". A project without spaces still gets a new space with a
+  Desktop frame. The list is built from the dark menu widgets (no Pencil frame for it; `// ponytail:`).
+- **DR5.17.6 Drawings follow the crop and the download.** `drawing::magnet` keeps a drawing on the same picture
+  pixels when its image's crop (or caption row) changes (`recrop`): a tighter crop enlarges the strokes with the
+  picture, uncropping brings them back. The drawing card and the draw-mode pass cut the ink at a cropped image's
+  picture (`draw_mode::cropped_picture`). "Download original" on a PNG/JPEG/WebP with drawings saves "<name> with
+  drawing.png": the whole picture at its own size with the strokes baked in (`kinds/image/drawings.rs` builds the
+  SVG through the crop, `fc-render/src/drawn_image.rs` rasterizes, the viewer's save thread runs it). GIFs, SVGs,
+  BMPs and videos still download as they are. Agent side: `image_export` (`tools/image.rs`, `save_to` a PNG).
+- **Layout menu: Tree and Flow.** `LAYOUT_CHOICES` (`canvas/arrange_menu.rs`) lists "Mind map from the first
+  selected" and "Flow chart"; the inspector's layout row shows them too (icons share-network and flow-arrow,
+  `// ponytail:`).
+- Outside the assigned files, compile-only: `inspector/design.rs` (the new `FrameUpdate` field), and
+  `canvas/cards/drawing.rs` + `canvas/draw_mode.rs` (the crop clip).
+- Verified: `clippy --workspace --all-targets` 0 warnings; `test --workspace --no-fail-fast` 1989 passed, 0 failed,
+  14 ignored (new: frame cover, preview content, space list rows, recrop, bake SVG, fc-render space pictures,
+  the app's space cache with a real worker, the cover on first visit, the space list from the switcher, the Layout
+  menu's tree and flow, the MCP tools). Not verified: nobody ran the app and looked at the cards, the "Updating"
+  chip, the space list or the clipped ink; not measured on a heavy board in a release build.
+## 2026-12-02 · Draft partials, track G: document import, web video frames, browser drops
+Rows DR14.3.1, DR14.3.2, DR5.8.3 and DR15.2 of `docs/function-recount.md`. No new `Command` variant: a document
+becomes a page through `ItemCreate` (a `Page` kind), cards through `ItemsConvert` to `notes`, and a web video frame
+through the same `ItemCreate` + `LinkCreate` + `ItemUpdate` as an uploaded video's frame. The readers are pure
+fc-core functions with core tests; one new MCP tool, `document_import`, and a new `still` field on
+`video_frame_grab`.
+- **DR14.3.1 / DR14.3.2 Documents** (`fc-core/src/items/paste_text/document.rs` + `docx.rs`): Markdown, Word
+  (`.docx`) and `pdftotext` output become a `Page`; a first-line heading is the title, else the file name. The Word
+  reader opens the zip with the `zip` crate fc-core already has and the XML with roxmltree (DTDs refused, node and
+  part size caps): Title/Heading 1–3 (by style *name*, so localized files work), quotes, bullet and numbered lists
+  from `numbering.xml` with levels, tables (first row the header), bold, italic, underline, strike, web links;
+  tracked deletions, pictures and text boxes are left out. Caps: 64 MB per file and per XML part, 4 MB of page text
+  (`// ponytail:`), refused rather than cut.
+  - App (`fc-app/src/import.rs`, new `import/documents.rs`): a dropped `.md`/`.markdown`/`.docx` is read on the
+    copy worker and lands as a page; a file that can't be read lands as a file card and the status line says why;
+    a file dropped on a placeholder stays a file. Each new page raises a toast "Added … as a page" with **Split
+    into cards** (`ItemsConvert` to notes). A document file card's menu (`canvas/media_controls.rs`) offers
+    "Import text as a page" and "Add pages as images" for a PDF, "Import as a page" for Word/Markdown; they run on
+    a worker and land right of the card (`document::beside`). PDF pages: up to 30, 1600 px (`MAX_PDF_IMAGE_PAGES`,
+    `PDF_IMAGE_SIDE`, `// ponytail:`). The upload picker got a "Documents" filter. `media/pdf.rs` gained the
+    blocking `page_png`, `text` (pdftotext, output capped) and a public `page_count`.
+  - MCP: `document_import` (`fc-mcp/src/documents.rs`, registered in `tools/file.rs`): `file` or a file card
+    `item`, `into` `page` / `cards` / `images`, `at`, `wall`, `index`. Tests `fc-mcp/tests/document_tools.rs`.
+- **DR5.8.3 Web video frames** (lead's choice, flagged `// ponytail:` in `video.rs`): the services' public stills,
+  no screen capture. `video::WebFrame` (cover, start, middle, end; YouTube's `maxres*`/`hq*` stills on i.ytimg.com,
+  Vimeo only its oEmbed cover at 1280 px), `web_frame_create` (placed like a grabbed frame, credited to the video's
+  page by `frame_origin`). `fc_net::cards::web_video_frame` downloads through `fetch` (SSRF rules hold); a video id
+  that isn't `[A-Za-z0-9_-]` builds no address. App: the web video card's menu "Grab frame ›" (`web.rs`, worker job
+  `net.rs` `Job::WebFrame`). MCP: `video_frame_grab` on a YouTube/Vimeo card, `still` (default cover); `at_ms` is
+  now optional (uploaded videos only).
+- **DR15.2 Browser drops: not built.** On Windows winit 0.30.13 (eframe 0.37) registers an `IDropTarget` that
+  reads only `CF_HDROP`, so a browser's link (`CF_UNICODETEXT`, `UniformResourceLocatorW`) or image (virtual file)
+  is refused at DragEnter. winit master has a data transfer API reading text, URI lists and PNG on Windows
+  (`winit-win32/src/data_transfer.rs`), not in any release eframe uses (winit 0.31.0-beta.4 is the newest). Our
+  own drop target needs winit's turned off in `main.rs` (lead's file) and a hand-written COM `IDropTarget` (unsafe,
+  ~300 lines, redoing file drops too): not contained, so left out. Findings in the `import.rs` ponytail.
+- Verified: `clippy --workspace --all-targets` clean; `test --workspace --no-fail-fast` 1996 passed, 0 failed, 15
+  ignored. Real stills fetched from YouTube (4, 1280×720) and Vimeo (cover) with the ignored fc-net test. Two real
+  Word files (28 and 11 headings) imported through a fresh `fc-mcp` offline: pages with their outline, 29 and 12
+  cards. Not verified: PDF text and page images end to end (no poppler on this machine; the code paths are tested
+  only for the "install poppler" error), and nobody has used the new menu entries, toast or drop in the running app.
+
 ## 2026-12-02 · Draft partials, track A: agent tools
 Rows of `docs/function-recount.md` (Draft, DR16/DR17) finished on the agent side. Every new edit is a core command
 with its apply arm and core tests, an fc-mcp tool and an MCP test (`fc-mcp/tests/agent_draft_tools.rs`).

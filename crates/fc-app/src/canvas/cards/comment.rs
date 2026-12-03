@@ -24,9 +24,11 @@ use crate::richtext::look::{RichLook, Weight};
 use crate::theme;
 use eframe::egui::{self, Color32, Key, Modifiers, Painter, Rect, Vec2, vec2};
 use fc_core::author::unix_ms_now;
+use fc_core::color::palette::Theme;
+use fc_core::command::ItemStyle;
 use fc_core::ids::CommentId;
 use fc_core::kinds::comment::{
-    CommentAdd, CommentDelete, CommentEdit, CommentResolve, CommentThread, author_name,
+    CommentAdd, CommentAnchor, CommentDelete, CommentEdit, CommentResolve, CommentStart, CommentThread, author_name,
 };
 use fc_core::kinds::CommentCommand;
 use fc_core::project_info::{Person, ProjectInfo};
@@ -190,6 +192,7 @@ impl Card for CommentCard {
     fn inspector(&self, ui: &mut egui::Ui, item: &Item, board: BoardId, edits: &mut Vec<Command>) {
         let ItemKind::Comment(thread) = &item.kind else { return };
         let target = Target { board, item: item.id };
+        comment_color_row(ui, item, board, edits);
         let label = if thread.is_resolved { "Reopen thread" } else { "Resolve thread" };
         if ui.button(label).clicked() {
             edits.push(target.resolve(!thread.is_resolved));
@@ -209,19 +212,58 @@ impl Card for CommentCard {
     }
 }
 
-/// The selection menu's "Resolve thread" / "Reopen thread", for one selected comment card.
+/// The thread's colour (DR10.5.7): the card's fill, from the shared palette, like a note's.
+fn comment_color_row(ui: &mut egui::Ui, item: &Item, board: BoardId, edits: &mut Vec<Command>) {
+    ui.label(egui::RichText::new("Colour").color(theme::text_secondary()));
+    let mut color = super::note::color_ref_of(item.style.fill);
+    // ponytail: project colours aren't offered here, because `Card::inspector` doesn't get the workspace (a note's
+    // colour row has the same limit).
+    let project = ProjectInfo::default();
+    if crate::color_picker::pick(ui, &mut color, &project) {
+        let fill = color.fill(Theme::Light, &project.colors);
+        let style = ItemStyle { board, item: item.id, fill: Some(fill), ..Default::default() };
+        edits.push(Command::ItemStyle(style));
+    }
+}
+
+/// The selection menu's "Comment" for one selected item, and "Resolve thread" / "Reopen thread" for one selected
+/// comment card.
 pub fn selection_section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
     let Some(id) = app.sel.single() else { return ControlFlow::Continue(()) };
-    let Some(ItemKind::Comment(thread)) = app.doc.item(id).map(|item| &item.kind) else {
+    let Some(kind) = app.doc.item(id).map(|item| &item.kind) else { return ControlFlow::Continue(()) };
+    let ItemKind::Comment(thread) = kind else {
+        if crate::canvas::menu::entry(ui, "Comment", "") {
+            ui.close();
+            comment_start(app, id);
+        }
         return ControlFlow::Continue(());
     };
     let is_resolved = thread.is_resolved;
+    let is_anchored = thread.anchor.is_some();
     let label = if is_resolved { "Reopen thread" } else { "Resolve thread" };
     if ui.button(label).clicked() {
         emit(app, Target { board: app.current, item: id }.resolve(!is_resolved));
         ui.close();
     }
+    // An anchored thread follows its item; detached, it stays where it is put.
+    if is_anchored && ui.button("Detach from item").clicked() {
+        let detach = CommentAnchor { board: app.current, item: id, target: None };
+        emit(app, Command::Comment(CommentCommand::Anchor(detach)));
+        ui.close();
+    }
     ControlFlow::Continue(())
+}
+
+/// "Comment" on an item (its menu, the inspector's comment button): starts a thread anchored to `item`, next to it,
+/// and opens it for the first message. A refusal (the item is a comment, or gone) shows on the status line.
+pub fn comment_start(app: &mut FrankApp, item: Id) {
+    let start = CommentStart { board: app.current, item, text: String::new() };
+    if let Ok(outcome) = app.dispatch(Command::Comment(CommentCommand::Start(start)))
+        && let Some(&card) = outcome.items.first()
+    {
+        app.sel.set(card);
+        app.canvas.start_editing(card, Field::Part(REPLY_PART));
+    }
 }
 
 /// "New comment": adds an empty thread at `point` and starts the first message.

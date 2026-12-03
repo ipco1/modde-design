@@ -5,22 +5,26 @@
 //! is the board's name, renamed when editing ends. A shortcut carries a link badge, and reads as broken once its
 //! board is deleted. Hover draws a dashed outline (`overlays.rs`).
 //!
-//! A design space's card (DR5.21, pen `Card/DesignSpace`) says "Open in Design" under its thumbnail; an empty space
+//! A design space's card (DR5.21, pen `Card/DesignSpace`) says "Open in Design" under its thumbnail, and its tile is
+//! the Design renderer's picture of the space, its cover frame or all its layers (`media/space_preview.rs`, rendered
+//! off the UI thread and redrawn when the space changes, with an "Updating" chip meanwhile); an empty space
 //! shows the Design mark on the canvas grey and "Empty" (`Card/DesignSpace/empty`, DR5.21.3). A shortcut whose
 //! board is in the trash fades, says when it was deleted and has a Restore button (`Card/DesignSpace/deleted`,
 //! DR5.21.9) that sends the trash window's command (`trash_restore`).
 //!
-//! Per frame the card reads only the board it opens, and only while it is on screen (the canvas culls first); the
-//! thumbnail draws at most `THUMB_MAX_CARDS` cards and decodes at most `THUMB_MAX_IMAGES` images at the size they
-//! cover on screen.
+//! Per frame the card reads only the board it opens, and only while it is on screen (the canvas culls first). The
+//! thumbnail is the board's cached layout (`media/board_thumbnail.rs`, at most 200 cards, rebuilt when the board
+//! changes); it decodes at most `THUMB_MAX_IMAGES` images, the largest, at the size they cover on screen.
 
 use super::{AddEntry, Card, CardPaint, CardView, DoubleClick};
 use crate::boards::{self, BoardRequest, IconStyle};
 use crate::canvas::Field;
 use crate::canvas::editor::{EditTarget, EditorSpec};
 use crate::canvas::paint::{self, Anchor, CARD_RADIUS, Fonts, Geo, Line, card_surface, radius, skeleton};
+use crate::media::board_thumbnail::ThumbLook;
+use crate::media::space_preview::{SpacePicture, SpaceRequest};
 use crate::media::{MediaCache, MediaFrame};
-use crate::theme::{self, vec};
+use crate::theme;
 use eframe::egui::{self, Color32, Painter, Rect, Stroke, StrokeKind, Vec2, epaint, vec2};
 use crate::icons::Icon;
 use fc_core::board_icon::{self, ShownIcon};
@@ -28,7 +32,7 @@ use fc_core::board_info::BoardSummary;
 use fc_core::board_settings::Background;
 use fc_core::ids::TrashId;
 use fc_core::trash::{TrashCommand, TrashRestore, Trashed};
-use fc_core::{Aabb, Board, BoardId, Command, Document, Item, ItemKind, MediaKind, V2};
+use fc_core::{Board, BoardId, Command, Document, Item, ItemKind, V2};
 
 /// Bottom area of a board card (name, summary), in world units.
 pub const BOARD_ROW_HEIGHT: f32 = 44.0;
@@ -43,11 +47,11 @@ const CHIP_SIZE: f32 = 24.0;
 const CHIP_INSET: f32 = 8.0;
 /// Inset of the mini cards inside the thumbnail (world units).
 const THUMB_PADDING: f32 = 8.0;
-/// At most this many cards are drawn in the thumbnail, so a huge board costs the same as a full one.
-const THUMB_MAX_CARDS: usize = 200;
 /// At most this many images are drawn as pictures in one thumbnail; the rest stay grey blocks.
 // ponytail: 8 images per card × 30 board cards on screen decode 240 images at 128 px, about 16 MB of textures.
 const THUMB_MAX_IMAGES: usize = 8;
+/// Corner radius of a thumbnail's blocks (world units).
+const BLOCK_RADIUS: f32 = 2.0;
 /// Images draw as pictures once the thumbnail covers this many screen points; smaller, they're grey blocks.
 const THUMB_MIN_IMAGE_SIDE: f32 = 48.0;
 /// The thumbnail shows at least this much of the board (world units), so one note doesn't fill it.
@@ -125,7 +129,9 @@ impl Card for BoardCard {
             board: found,
             doc: if board == paint.board { None } else { Some(&found.doc) },
         });
+        // Restore lives on shortcuts (`interact`); a plain board card to a deleted board keeps its old tile.
         if target.is_none()
+            && is_shortcut
             && let Some(trashed) = TrashedBoard::find(paint.ws, board)
         {
             paint_deleted(paint, view, &trashed);
@@ -134,7 +140,10 @@ impl Card for BoardCard {
         let painter = paint.painter;
         let geo = view.geo;
         let look = TileLook::of(paint.ws, target.as_ref());
-        let has_thumbnail = paint_thumbnail(painter, paint.media, geo, target.as_ref());
+        let has_thumbnail = match target.as_ref() {
+            Some(space) if is_design_space_with_layers(space) => paint_space_picture(paint, geo, space),
+            _ => paint_thumbnail(painter, paint.media, geo, target.as_ref()),
+        };
         if has_thumbnail {
             paint_icon_chip(paint, geo, &look);
         } else if target.as_ref().is_some_and(is_empty_design_space) {
@@ -229,61 +238,86 @@ fn tile_box(geo: &Geo) -> (Vec2, Vec2) {
     (min, size)
 }
 
-/// The board's cards as tiny blocks (images as pictures) on the board's background, in the tile. Returns false
-/// when there is nothing to show (an empty board, the board on screen, a broken shortcut): the tile is then the
-/// board's icon.
+/// The board's cards as tiny blocks (images as pictures) on the board's background, in the tile, drawn from the
+/// board's cached thumbnail (`media/board_thumbnail.rs`). Returns false when there is nothing to show (an empty
+/// board, the board on screen, a broken shortcut, a thumbnail still being laid out): the tile is then the board's
+/// icon.
 fn paint_thumbnail(painter: &Painter, media: &mut MediaCache, geo: &Geo, target: Option<&Target<'_>>) -> bool {
     let Some(target) = target else { return false };
     let Some(doc) = target.doc else { return false };
+    let Some(thumbnail) = media.board_thumbnails.get(painter.ctx(), target.board, doc) else { return false };
     let (thumb_min, thumb) = tile_box(geo);
-    let boxes: Vec<(&Item, Aabb)> = doc
-        .items
-        .iter()
-        .filter(|item| !matches!(item.kind, ItemKind::Drawing(_) | ItemKind::Path { .. }))
-        .take(THUMB_MAX_CARDS)
-        .map(|item| (item, item.transform.aabb()))
-        .collect();
-    let Some(bounds) = boxes.iter().map(|(_, bounds)| *bounds).reduce(union) else { return false };
     let fill = background_fill(target.board);
     let corners = radius(TILE_RADIUS * geo.scale);
     let tile = epaint::RectShape::new(geo.sub(thumb_min, thumb), corners, fill, hairline(geo), StrokeKind::Inside);
     painter.add(tile.with_angle(geo.rotation));
     let inner = thumb - Vec2::splat(THUMB_PADDING * 2.0);
-    let span = vec(bounds.max - bounds.min).max(Vec2::splat(1.0));
+    let span = thumbnail.span;
     let shown_span = span.max(THUMB_MIN_SPAN);
     let scale = (inner.x / shown_span.x).min(inner.y / shown_span.y);
     let offset = thumb_min + Vec2::splat(THUMB_PADDING) + (inner - span * scale) * 0.5;
     let shows_images = thumb.max_elem() * geo.scale >= THUMB_MIN_IMAGE_SIDE;
-    let mut images_left = THUMB_MAX_IMAGES;
-    for (item, card_box) in &boxes {
-        let min = offset + vec(card_box.min - bounds.min) * scale;
-        let size = (vec(card_box.max - card_box.min) * scale).max(Vec2::splat(1.0));
-        let image = match &item.kind {
-            ItemKind::Media { asset, media: kind @ (MediaKind::Image | MediaKind::Gif) } => Some((asset, *kind)),
-            _ => None,
-        };
-        if let Some((asset, kind)) = image
+    let picture_cards = &thumbnail.pictures_by_area[..thumbnail.pictures_by_area.len().min(THUMB_MAX_IMAGES)];
+    let mut batch = BlockBatch::new(geo);
+    for (index, card) in thumbnail.cards.iter().enumerate() {
+        let min = offset + card.min * scale;
+        let size = (card.size * scale).max(Vec2::splat(1.0));
+        if let ThumbLook::Media { picture: Some(picture) } = &card.look
             && shows_images
-            && images_left > 0
+            && picture_cards.contains(&index)
         {
-            images_left -= 1;
             let rect = geo.sub(min, size);
             let display_px = rect.size().max_elem() * painter.pixels_per_point();
-            let frame = media.frame_sized(painter.ctx(), asset, kind, false, false, display_px);
+            let frame = media.frame_sized(painter.ctx(), &picture.asset, picture.kind, false, false, display_px);
             if let MediaFrame::Ready { texture, .. } = frame {
+                // Blocks drawn so far sit under this picture.
+                batch.flush(painter);
                 let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
                 painter.image(texture, rect, uv, Color32::WHITE.gamma_multiply(geo.opacity));
                 continue;
             }
         }
-        let block = match item.kind {
-            ItemKind::Wall { .. } => theme::bg_wall(),
-            ItemKind::Media { .. } => skeleton(),
-            _ => theme::color(paint::surface(item.style.fill), 1.0),
+        let block = match &card.look {
+            ThumbLook::Wall => theme::bg_wall(),
+            ThumbLook::Media { .. } => skeleton(),
+            ThumbLook::Card { fill } => theme::color(paint::surface(*fill), 1.0),
         };
-        geo.fill(painter, min, size, radius(2.0 * geo.scale), block);
+        batch.block(painter, geo, min, size, block);
     }
+    batch.flush(painter);
     true
+}
+
+/// Blocks smaller than this on screen (points) have corners too small to see, so they are drawn square.
+const MAX_SQUARE_CORNER_PX: f32 = 1.5;
+
+/// The thumbnail's blocks. A card that isn't rotated and sits at a distance draws its blocks as one mesh of plain
+/// quads, which costs a fraction of 200 rounded rectangles per card; a rotated or close-up card draws each block
+/// as a rounded rectangle.
+struct BlockBatch {
+    mesh: Option<egui::Mesh>,
+}
+
+impl BlockBatch {
+    fn new(geo: &Geo) -> Self {
+        let is_batched = geo.rotation == 0.0 && BLOCK_RADIUS * geo.scale <= MAX_SQUARE_CORNER_PX;
+        BlockBatch { mesh: is_batched.then(egui::Mesh::default) }
+    }
+
+    fn block(&mut self, painter: &Painter, geo: &Geo, min: Vec2, size: Vec2, color: Color32) {
+        match &mut self.mesh {
+            Some(mesh) => mesh.add_colored_rect(geo.sub(min, size), color.gamma_multiply(geo.opacity)),
+            None => geo.fill(painter, min, size, radius(BLOCK_RADIUS * geo.scale), color),
+        }
+    }
+
+    /// Paints the blocks gathered so far.
+    fn flush(&mut self, painter: &Painter) {
+        let Some(mesh) = &mut self.mesh else { return };
+        if !mesh.is_empty() {
+            painter.add(egui::Shape::mesh(std::mem::take(mesh)));
+        }
+    }
 }
 
 /// The hairline around a tile, so a white tile reads on a white board.
@@ -368,10 +402,6 @@ fn background_fill(board: &Board) -> Color32 {
     }
 }
 
-fn union(a: Aabb, b: Aabb) -> Aabb {
-    Aabb { min: a.min.min(b.min), max: a.max.max(b.max) }
-}
-
 /// A chip with a link icon in the tile's top-right corner (top-left is the icon chip on a thumbnail).
 fn paint_shortcut_badge(painter: &Painter, geo: &Geo, has_thumbnail: bool) {
     let (tile_min, tile) = tile_box(geo);
@@ -449,6 +479,69 @@ fn paint_centered(painter: &Painter, geo: &Geo, line: Line<'_>, center_x: f32, m
     let size = galley.size() / geo.scale;
     let min = vec2(center_x - size.x * 0.5, middle_y - size.y * 0.5);
     painter.add(epaint::TextShape::new(geo.at(min), galley, line.color).with_angle(geo.rotation));
+}
+
+/// A design space with something in it, read from the workspace (not the space on screen).
+fn is_design_space_with_layers(target: &Target<'_>) -> bool {
+    target.board.kind == fc_core::BoardKind::Design && target.doc.is_some_and(|doc| !doc.items.is_empty())
+}
+
+/// A design space's tile (DR5.21.4, pen `Card/DesignSpace`): the Design renderer's picture of its cover frame or of
+/// all its layers (`media/space_preview.rs`), fitted in the tile on the canvas grey, with an "Updating" chip while
+/// a newer picture is on its way. Until the first picture arrives the tile is the block thumbnail. Returns whether
+/// the tile shows the board's content (it always does here).
+fn paint_space_picture(paint: &mut CardPaint<'_>, geo: &Geo, target: &Target<'_>) -> bool {
+    let Some(doc) = target.doc else { return false };
+    let (tile_min, tile) = tile_box(geo);
+    let tile_rect = geo.sub(tile_min, tile);
+    let request = SpaceRequest {
+        space: target.board.id,
+        doc,
+        display_px: tile_rect.size().max_elem() * paint.painter.pixels_per_point(),
+        revision: paint.media.frame_previews.revision(),
+    };
+    let picture = paint.media.space_previews.picture(paint.painter.ctx(), &request);
+    let SpacePicture::Ready { texture, size, is_updating } = picture else {
+        return paint_thumbnail(paint.painter, paint.media, geo, Some(target));
+    };
+    let corners = radius(TILE_RADIUS * geo.scale);
+    let fill = theme::bg_canvas().gamma_multiply(geo.opacity);
+    let backdrop = epaint::RectShape::new(tile_rect, corners, fill, hairline(geo), StrokeKind::Inside);
+    paint.painter.add(backdrop.with_angle(geo.rotation));
+    let inner = tile_rect.shrink(THUMB_PADDING * geo.scale);
+    let fit = (inner.width() / size.x.max(1.0)).min(inner.height() / size.y.max(1.0));
+    let shown = Rect::from_center_size(inner.center(), size * fit);
+    let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+    paint.painter.image(texture, shown, uv, Color32::WHITE.gamma_multiply(geo.opacity));
+    if is_updating {
+        paint_updating_chip(paint, geo);
+    }
+    true
+}
+
+/// The "Updating" chip in the tile's bottom-right corner, while the space's picture is being redrawn.
+// ponytail: the kit's `Card/DesignSpace/updating` badge drawn with the card's chip look (surface, hairline,
+// secondary 12 px text); check its exact colours against the pen.
+fn paint_updating_chip(paint: &mut CardPaint<'_>, geo: &Geo) {
+    if !geo.shows_text(SUMMARY_FONT) {
+        return;
+    }
+    let font = paint.fonts.regular(SUMMARY_FONT);
+    let label = geo.galley(paint.painter, "Updating", font.clone(), theme::text_secondary(), geo.size.x);
+    let width = label.size().x / geo.scale + CHIP_INSET * 2.0;
+    let (tile_min, tile) = tile_box(geo);
+    let min = tile_min + tile - vec2(width + CHIP_INSET, BADGE_SIZE + CHIP_INSET);
+    let corners = radius(f32::from(theme::RADIUS_MD) * geo.scale);
+    let chip = epaint::RectShape::new(
+        geo.sub(min, vec2(width, BADGE_SIZE)),
+        corners,
+        card_surface(),
+        hairline(geo),
+        StrokeKind::Inside,
+    );
+    paint.painter.add(chip.with_angle(geo.rotation));
+    let line = Line { text: "Updating", font, color: theme::text_secondary() };
+    paint_centered(paint.painter, geo, line, min.x + width * 0.5, min.y + BADGE_SIZE * 0.5, width);
 }
 
 /// A design space with nothing in it yet (its card shows `Card/DesignSpace/empty`). The open space reads from
@@ -603,3 +696,7 @@ mod tests {
         assert_eq!(trashed.deleted_ms, 1_000);
     }
 }
+
+#[cfg(test)]
+#[path = "board_bench.rs"]
+mod board_bench;

@@ -58,7 +58,7 @@ const ALL_TOOLS: &[&str] = &[
     "kanban_ticket_add", "kanban_ticket_update", "kanban_ticket_move", "kanban_ticket_delete",
     "kanban_ticket_detach", "kanban_ticket_attach",
     "drawing_stroke_add", "drawing_strokes_erase", "drawing_erase", "drawing_update",
-    "comment_add", "comment_edit", "comment_delete", "comment_resolve",
+    "comment_add", "comment_edit", "comment_delete", "comment_resolve", "comment_start", "comment_anchor", "comment_list",
     "audio_update",
     // Web: URLs, link and map previews.
     "url_add", "bookmark_preview_fetch", "map_preview_fetch",
@@ -67,7 +67,7 @@ const ALL_TOOLS: &[&str] = &[
     // Rich text by structure.
     "rich_text_check_toggle", "rich_text_fold_toggle", "rich_text_read",
     // Files, video frames.
-    "file_import", "file_export", "video_frame_grab",
+    "file_import", "document_import", "file_export", "video_frame_grab",
     // Page editor reads and the live editor.
     "page_read", "page_export", "page_open",
     // The people list (assignees, mentions).
@@ -93,6 +93,10 @@ const ALL_TOOLS: &[&str] = &[
     "free_wall_create", "free_wall_collapse", "free_wall_update", "free_wall_theme", "zone_move",
     "present", "board_export", "project_export", "project_import", "board_card_remove", "board_copy_items",
     "prefs_set",
+    // Draft partials, track E: a design space's preview, an image with its drawings baked in.
+    "space_preview_read", "image_export",
+    // Draft, track C: pages as documents, a video in a page.
+    "pages_export", "page_video_insert",
     "text_typography", "layout_set", "layout_remove", "layout_child", "layout_wrap",
     "ruler_guide_add", "ruler_guide_move", "ruler_guide_remove",
     "group_create", "group_ungroup", "polygon_update", "paint_update", "vector_edit", "vector_flatten", "vector_boolean",
@@ -116,6 +120,12 @@ const ALL_TOOLS: &[&str] = &[
     "marker_add", "marker_update", "marker_delete", "work_area_set", "render_queue_update",
     // Agent tools for Draft: batch create, free space, page sections, pictures for agents that see (DR16).
     "items_create", "place_find_space", "page_section_replace", "image_view", "board_render",
+    // Navigation and documents outside boards (DR2.3.5, DR5.3.8): a document in the project tree, an fc:// link.
+    "project_page_create",
+    // Draft track F: templates, slides, synced copy, preferences, calendar.
+    "template_suggest", "items_sync",
+    // Agent tools for Draft: read a file's text, how to work on a Draft board.
+    "file_read_text", "draft_guide",
 ];
 
 struct T {

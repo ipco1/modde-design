@@ -3,7 +3,8 @@
 //!
 //! - Video (DR5.8.2, DR5.8.3): the time, the speed, "Grab frame" and "Save a copy".
 //! - Audio (DR5.9): play or pause, seek, loop a region, cover, "Save a copy".
-//! - File (DR5.7): the PDF page shown, open in the system's app, "Save a copy"; an empty card asks for a file.
+//! - File (DR5.7): the PDF page shown, open in the system's app, "Save a copy"; an empty card asks for a file. A
+//!   document card's menu also imports it (DR14.3.1): its text as a page, a PDF's pages as images.
 //!
 //! Model changes go through commands (`FileUpdate`, `AudioUpdate`, the frame grab's `ItemCreate` and
 //! `LinkCreate`). Playing, pausing, seeking and the speed are playback only: they change what the app plays, not
@@ -18,6 +19,7 @@ use crate::import;
 use crate::media::video::RATES;
 use crate::theme;
 use eframe::egui::{self, Rect, pos2};
+use fc_core::items::paste_text::document::DocumentFormat;
 use fc_core::kinds::audio::{AudioUpdate, LoopRegion};
 use fc_core::kinds::file::{FileType, FileUpdate};
 use fc_core::kinds::{AudioCommand, FileCommand};
@@ -114,6 +116,9 @@ pub fn menu_section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
             {
                 ui.close();
                 import::open_in_system(app, asset);
+            }
+            if asset.is_some() {
+                document_entries(app, ui, item);
             }
             save_copy_entry(app, ui, item, asset.as_ref());
         }
@@ -313,7 +318,10 @@ fn file_bar(app: &mut FrankApp, ui: &mut egui::Ui, item: Id, asset: Option<&Asse
             set_page(app, item, shown + 1);
         }
     }
-    if icons::icon_button(ui, Icon::Export, ICON, false).tooltip("Open").clicked() {
+    if is_pdf && icons::icon_button(ui, Icon::ArrowsOut, ICON, false).tooltip("Open viewer").clicked() {
+        crate::image_viewer::open_pdf(app, item);
+    }
+    if icons::icon_button(ui, Icon::Export, ICON, false).tooltip("Open in the system's app").clicked() {
         import::open_in_system(app, asset);
     }
     if icons::icon_button(ui, Icon::DownloadSimple, ICON, false).tooltip("Save a copy…").clicked() {
@@ -327,6 +335,28 @@ fn set_page(app: &mut FrankApp, item: Id, page: u32) {
     // A refused page (the card is gone) leaves the card as it was.
     if let Err(error) = app.dispatch(Command::File(FileCommand::Update(update))) {
         app.status = error.to_string();
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Copies out
+
+/// A document card's import choices (DR14.3.1, MCP `document_import`): a PDF's text as a page or its pages as
+/// images; a Word or Markdown file (one dropped on a placeholder) as a page.
+fn document_entries(app: &mut FrankApp, ui: &mut egui::Ui, item: Id) {
+    let Some(ItemKind::File(attachment)) = app.doc.item(item).map(|found| &found.kind) else { return };
+    let Some(format) = DocumentFormat::of_file_name(&attachment.file_name) else { return };
+    let page_label = match format {
+        DocumentFormat::Pdf => "Import text as a page",
+        DocumentFormat::Word | DocumentFormat::Markdown => "Import as a page",
+    };
+    if ui.button(page_label).clicked() {
+        ui.close();
+        import::documents::import_text(app, item);
+    }
+    if format == DocumentFormat::Pdf && ui.button("Add pages as images").clicked() {
+        ui.close();
+        import::documents::add_pdf_pages(app, item);
     }
 }
 

@@ -53,6 +53,7 @@ pub enum ItemsCommand {
     PasteProperties(clip::design::properties::PasteProperties),
     SyncedCopy(ItemsSyncedCopy),
     Unsync(ItemsUnsync),
+    Sync(ItemsSync),
 }
 
 impl ItemsCommand {
@@ -68,6 +69,7 @@ impl ItemsCommand {
             ItemsCommand::PasteProperties(paste) => paste.board,
             ItemsCommand::SyncedCopy(copy) => copy.to.unwrap_or(copy.board),
             ItemsCommand::Unsync(unsync) => unsync.board,
+            ItemsCommand::Sync(sync) => sync.board,
         }
     }
 
@@ -79,6 +81,7 @@ impl ItemsCommand {
             ItemsCommand::DesignPaste(paste) => paste.replacement_targets(),
             ItemsCommand::PasteProperties(paste) => &paste.items,
             ItemsCommand::Unsync(unsync) => &unsync.items,
+            ItemsCommand::Sync(sync) => &sync.items,
             ItemsCommand::Create(_)
             | ItemsCommand::Paste(_)
             | ItemsCommand::PasteText(_)
@@ -156,6 +159,19 @@ pub struct ItemsUnsync {
     pub items: Vec<Id>,
 }
 
+/// Makes existing items synced copies of other items: `items[i]` joins the sync group of `with[i]` (a new group
+/// when `with[i]` has none) and takes its content (text, data, caption, style); position and size stay its own. The
+/// app uses it for "Make it a synced copy" after Ctrl+D. Items already synced with another group leave it. Board
+/// cards and drawings can't be synced. `items` and `with` have the same length and no item is in both lists.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ItemsSync {
+    pub board: BoardId,
+    /// The items that become synced copies.
+    pub items: Vec<Id>,
+    /// What each one becomes a copy of, in the same order.
+    pub with: Vec<Id>,
+}
+
 /// Applies an items command made at `stamp`. On error nothing is changed.
 pub(crate) fn apply(ws: &mut Workspace, command: &ItemsCommand, stamp: &Stamp) -> Result<Outcome, CommandError> {
     match command {
@@ -168,6 +184,7 @@ pub(crate) fn apply(ws: &mut Workspace, command: &ItemsCommand, stamp: &Stamp) -
         ItemsCommand::PasteProperties(paste) => clip::design::properties::paste(ws, paste),
         ItemsCommand::SyncedCopy(copy) => sync::synced_copy(ws, copy, stamp),
         ItemsCommand::Unsync(unsync) => sync::unsync(ws, unsync),
+        ItemsCommand::Sync(sync) => sync::sync_with(ws, sync, stamp),
     }
 }
 

@@ -71,6 +71,9 @@ impl Run<'_> {
             item.frame = remap(source.frame);
             item.group = remap(source.group);
             remap_children(&mut item.kind, &mirror_of, main.id, id);
+            if let ItemKind::Frame(data) = &mut item.kind {
+                data.is_cover = false;
+            }
             item.component = Some(match &source.component {
                 Some(ComponentRole::Instance(inner)) => {
                     nested.push(mirror_id);
@@ -108,6 +111,8 @@ impl Run<'_> {
             remap_children(&mut root.kind, &mirror_of, main.id, id);
             if let ItemKind::Frame(data) = &mut root.kind {
                 data.variable_mode = mode;
+                // The instance is a copy of the main: only the main can be the board's cover (`frame_update`).
+                data.is_cover = false;
             }
             root.style = main.style.clone();
             root.tokens = main.tokens.clone();

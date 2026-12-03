@@ -2,8 +2,8 @@
 //! the sample marks (DR9.1.3).
 
 use crate::color::Color16;
-use crate::ids::{ColorId, TaskId};
-use crate::kinds::{Swatch, Task, TodoList};
+use crate::ids::{ColorId, ColumnId, TaskId};
+use crate::kinds::{Kanban, KanbanColumn, Swatch, Table, TableColumn, TableRow, Task, TodoList, Ticket, Zone};
 use crate::math::{V2, v2};
 use crate::model::{Document, Id, ItemKind};
 use crate::project_info::ProjectColor;
@@ -20,8 +20,14 @@ const HEADING_FONT: f32 = 40.0;
 const HEADING_HEIGHT: f32 = 56.0;
 /// Average width of a heading character, as a share of the font size (Inter semibold).
 const HEADING_CHAR_WIDTH: f32 = 0.65;
-/// Height of a card stacked in a wall when its content doesn't decide it; notes grow to fit their text.
-pub const CARD_HEIGHT: f32 = 80.0;
+/// Height of a stacked note with no text (world units).
+const NOTE_MIN_HEIGHT: f32 = 56.0;
+/// Height of one text line of a note, and the padding above and below its text (world units).
+const NOTE_LINE_HEIGHT: f32 = 20.0;
+const NOTE_PADDING: f32 = 24.0;
+/// Characters that fit on one line of a note stacked in a wall. Counted low on purpose: a guess that is too tall
+/// leaves a gap, one that is too short makes the next row of walls overlap.
+const NOTE_LINE_CHARS: usize = 30;
 
 /// Whether a card is sample content (left out when the template is applied without samples) or structure.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,12 +71,12 @@ impl BoardBuilder {
         index as f32 * (wall::DEFAULT_WIDTH + WALL_GAP)
     }
 
-    /// A card stacked at the end of `wall`. Notes start [`CARD_HEIGHT`] high and grow to their text; other kinds
-    /// take their usual height, so the stack is laid out right before the cards first draw.
+    /// A card stacked at the end of `wall`. Notes get the height their text needs, estimated by [`note_height`]
+    /// (the canvas measures them for real when they draw); other kinds take their usual height.
     pub fn stack(&mut self, wall: Id, kind: ItemKind, role: Role) -> Id {
         let width = wall::DEFAULT_WIDTH - wall::PAD * 2.0;
         let height = match &kind {
-            ItemKind::Note { .. } => CARD_HEIGHT,
+            ItemKind::Note { text } => note_height(text),
             ItemKind::Swatch(swatch) => crate::kinds::swatch::card_height(swatch.style, swatch.format, width),
             _ => crate::command::default_size(&kind).y,
         };
@@ -106,9 +112,79 @@ impl BoardBuilder {
         id
     }
 
+    /// Lays out `sections` as walls in rows of `per_row`, each row under the tallest wall of the one above. After
+    /// each wall is made, `extra(board, index, wall)` can stack more cards in it (a to-do list, swatches).
+    pub fn sections(
+        &mut self,
+        per_row: usize,
+        sections: &[Section],
+        extra: &mut dyn FnMut(&mut BoardBuilder, usize, Id),
+    ) -> Vec<Id> {
+        let mut walls = Vec::with_capacity(sections.len());
+        let mut top = ROW_TOP;
+        for (row_index, row) in sections.chunks(per_row).enumerate() {
+            let mut row_walls = Vec::with_capacity(row.len());
+            for (column, section) in row.iter().enumerate() {
+                let left = BoardBuilder::column(column);
+                let wall = self.section(section.title, left, top, section.help, section.example);
+                extra(self, row_index * per_row + column, wall);
+                row_walls.push(wall);
+            }
+            self.settle();
+            top = self.bottom_of(&row_walls);
+            walls.extend(row_walls);
+        }
+        walls
+    }
+
+    /// A kanban with these columns and `(title, column position)` tickets, top-left at `(left, top)`.
+    pub fn kanban(&mut self, title: &str, columns: &[&str], tickets: &[(&str, u64)], left: f32, top: f32, role: Role) {
+        let column = |name: &&str| KanbanColumn { id: Default::default(), name: (*name).into(), color: None };
+        let ticket = |(text, position): &(&str, u64)| Ticket {
+            title: (*text).into(),
+            column: ColumnId(*position),
+            ..Default::default()
+        };
+        let kanban = Kanban {
+            title: title.into(),
+            columns: columns.iter().map(column).collect(),
+            tickets: tickets.iter().map(ticket).collect(),
+        };
+        let size = crate::command::default_size(&ItemKind::Kanban(Kanban::default()));
+        self.loose(ItemKind::Kanban(kanban), v2(left, top) + size * 0.5, size, role);
+    }
+
     /// Links two cards with an arrow.
     pub fn link(&mut self, from: Id, to: Id) {
         self.doc.add_link(from, to);
+    }
+
+    /// A wall titled `title` with a help note that says what goes in it (structure) and, when given, an example
+    /// that the template's "without samples" option drops.
+    pub fn section(&mut self, title: &str, left: f32, top: f32, help: &str, example: Option<&str>) -> Id {
+        let wall = self.wall(title, left, top);
+        self.note(wall, help, Role::Structure);
+        if let Some(example) = example {
+            self.note(wall, example, Role::Sample);
+        }
+        wall
+    }
+
+    /// A zone frame (a slide) with its slide order `order`, top-left at `(left, top)`.
+    pub fn zone(&mut self, title: &str, order: f64, top_left: V2, size: V2) -> Id {
+        let zone = Zone { title: title.to_owned(), order };
+        self.loose(ItemKind::Zone(zone), top_left + size * 0.5, size, Role::Structure)
+    }
+
+    /// Lays the walls out now, so [`BoardBuilder::bottom_of`] knows how tall they grew.
+    pub fn settle(&mut self) {
+        wall::layout(&mut self.doc);
+    }
+
+    /// The lowest edge of `items` after [`BoardBuilder::settle`], where the next row of walls can start.
+    pub fn bottom_of(&self, items: &[Id]) -> f32 {
+        let bottom = |id: &Id| self.doc.item(*id).map(|item| item.transform.aabb().max.y);
+        items.iter().filter_map(bottom).fold(ROW_TOP, f32::max) + WALL_GAP
     }
 
     pub fn finish(mut self) -> TemplateBoard {
@@ -123,6 +199,47 @@ impl BoardBuilder {
         }
     }
 }
+
+/// The height of a note stacked in a wall for its text: the lines it wraps to, counting a line break as a new line.
+fn note_height(text: &str) -> f32 {
+    let lines: usize = text.lines().map(|line| line.chars().count().div_ceil(NOTE_LINE_CHARS).max(1)).sum();
+    (lines as f32 * NOTE_LINE_HEIGHT + NOTE_PADDING).max(NOTE_MIN_HEIGHT)
+}
+
+/// A table with these column names and rows of cells. Columns and rows get their ids when the template is applied.
+pub fn table(title: &str, columns: &[&str], rows: &[&[&str]]) -> ItemKind {
+    let columns = columns.iter().map(|name| TableColumn::named(name)).collect();
+    let rows = rows
+        .iter()
+        .map(|row| {
+            // Without column ids a new table's cells are keyed by the column's position.
+            let cells = row.iter().enumerate().map(|(position, text)| (ColumnId(position as u64), (*text).to_owned()));
+            TableRow { cells: cells.collect(), ..Default::default() }
+        })
+        .collect();
+    ItemKind::Table(Table { title: title.to_owned(), columns, rows, ..Default::default() })
+}
+
+/// One wall of a template: its title, what goes in it, and an example the "without samples" option drops.
+#[derive(Clone, Copy)]
+pub struct Section {
+    pub title: &'static str,
+    pub help: &'static str,
+    pub example: Option<&'static str>,
+}
+
+/// A section with an example.
+pub const fn section(title: &'static str, help: &'static str, example: &'static str) -> Section {
+    Section { title, help, example: Some(example) }
+}
+
+/// A section with no example.
+pub const fn bare(title: &'static str, help: &'static str) -> Section {
+    Section { title, help, example: None }
+}
+
+/// No extra cards in any wall.
+pub fn no_extras(_: &mut BoardBuilder, _: usize, _: Id) {}
 
 /// A to-do list with these tasks, none done.
 pub fn todo(title: &str, tasks: &[&str]) -> ItemKind {

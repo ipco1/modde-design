@@ -60,12 +60,15 @@ fn main() -> eframe::Result {
     // Optional arguments: project folder (default: $FRANKENCANVAS_HOME or ~/Documents/Frankencanvas), and a board
     // link (`fc://board/<id>/<slug>` or `--board <id>`) to open.
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let activation = match boards::startup_link(&args) {
-        Ok(link) => link,
+    // A link on the command line is never taken for a folder, and a link that does not parse is refused: the system
+    // starts the app for every fc:// click, with text a web page chose (`fc_core::deep_link::read_args`).
+    let launch = match fc_core::deep_link::read_args(&args) {
+        Ok(launch) => launch,
         Err(error) => return startup_error(error),
     };
-    let board = boards::board_from_args(&args);
-    let from_args = boards::args_without_link(&args).into_iter().next().map(std::path::PathBuf::from);
+    let activation = launch.link;
+    let board = launch.board;
+    let from_args = launch.folder.map(std::path::PathBuf::from);
     // A folder on the command line wins over the one picked in Settings › General.
     let path = from_args.or_else(prefs::saved_projects_folder);
     let root = crash::project_root(path.as_ref());
@@ -94,7 +97,7 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "Frankencanvas",
         options,
-        Box::new(|cc| {
+        Box::new(move |cc| {
             theme::apply(&cc.egui_ctx);
             // The user's theme (and reduced motion) before the first frame, so the window never flashes light.
             prefs::apply_at_startup(&cc.egui_ctx);

@@ -20,13 +20,32 @@ fn template_list_and_read_show_the_system_library() {
     let guides = session.ok("template_list", json!({ "category": "guides" }))["result"].clone();
     assert_eq!(guides[0]["template"], json!({ "system": "three_act_story" }));
     let found = session.ok("template_list", json!({ "search": "storyboard" }))["result"].clone();
-    assert_eq!(found.as_array().unwrap().len(), 1);
+    let storyboard = json!({ "system": "storyboard" });
+    assert!(found.as_array().unwrap().iter().any(|template| template["template"] == storyboard), "{found}");
+    assert!(session.ok("template_list", json!({}))["result"].as_array().unwrap().len() >= 20, "the catalogue grew");
 
     let read = session.ok("template_read", json!({ "template": { "system": "three_act_story" } }));
     let steps = &read["boards"][0]["guides"][0]["steps"];
     assert_eq!(steps.as_array().unwrap().len(), 5);
     assert!(steps[0]["back"]["why"].as_str().unwrap().len() > 10);
     assert!(session.fail("template_read", json!({ "template": { "user": 999 } })).contains("does not exist"));
+}
+
+#[test]
+fn template_suggest_offers_templates_from_the_boards_name_and_your_own() {
+    let mut session = Session::new();
+    let project = session.project();
+    let board = child(&mut session, project, "Teaser storyboard");
+    let suggested = session.ok("template_suggest", json!({ "board": board }))["result"].clone();
+    assert_eq!(suggested[0]["template"], json!({ "system": "storyboard" }), "{suggested}");
+    assert!(suggested.as_array().unwrap().len() <= 4);
+
+    let saved = session.ok("template_save", json!({ "board": project, "name": "Lighthouse kit" }));
+    let own = saved["templates"][0].as_u64().unwrap();
+    let plain = child(&mut session, project, "Untitled");
+    let suggested = session.ok("template_suggest", json!({ "board": plain }))["result"].clone();
+    assert_eq!(suggested[0]["template"], json!({ "user": own }), "{suggested}");
+    assert!(session.fail("template_suggest", json!({ "board": 9999 })).contains("does not exist"));
 }
 
 #[test]

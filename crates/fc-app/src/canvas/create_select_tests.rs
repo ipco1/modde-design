@@ -304,6 +304,21 @@ fn resize(harness: &mut Harness, id: Id, delta: V2, modifiers: Modifiers) {
 }
 
 #[test]
+fn a_note_grabbed_by_a_corner_snaps_its_width_and_keeps_its_height_on_a_mood_board() {
+    let mut harness = Harness::new("resize-width-only-snap");
+    harness.app.canvas.cam.zoom = 1.0;
+    // A rectangle whose bottom edge sits 3 units under the note's, and whose right edge sits 3 units right of
+    // where the note's right edge is dragged to.
+    harness.create(ItemKind::Rect { radius: 0.0 }, v2(500.0, 3.0), v2(100.0, 100.0));
+    let note = harness.create(ItemKind::Note { text: "a".into() }, v2(0.0, 0.0), v2(200.0, 100.0));
+    let height = harness.size(note).y;
+    resize(&mut harness, note, v2(247.0, 40.0), Modifiers::NONE);
+    let size = harness.size(note);
+    assert!((size.y - height).abs() < 0.01, "a note changes its width only: {size:?}");
+    assert!(size.x >= 8.0, "{size:?}");
+}
+
+#[test]
 fn a_shape_resizes_freely_and_an_image_keeps_its_ratio_unless_shift_frees_it() {
     let mut harness = Harness::new("resize-rules");
     let shape = harness.create(ItemKind::Ellipse, v2(-300.0, 0.0), v2(100.0, 100.0));

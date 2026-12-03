@@ -1,7 +1,7 @@
 //! Markdown source → [`RichText`], built from the line reading (`lines.rs`) and the inline runs (`inline.rs`).
 
 use super::inline::{RunRole, runs};
-use super::lines::{LineInfo, LineKind, column_align, lines, table_cells};
+use super::lines::{LineInfo, LineKind, column_align, lines, table_cells, video_caption, video_line};
 use super::tree::{Block, BlockKind, ColumnAlign, RichText, Span, SpanContent, Table, normalize_spans};
 use std::ops::Range;
 
@@ -54,6 +54,7 @@ fn blocks_until_toggle_end(source: &str, infos: &[LineInfo], index: &mut usize) 
             }
             LineKind::TableHeader => BlockKind::Table(table(source, infos, index, line)),
             LineKind::Divider => BlockKind::Divider,
+            LineKind::Video => video_block(source, line),
             text_kind => text_block(text_kind, parse_spans(source, line.content.clone())),
         };
         blocks.push(Block { kind, indent: line.indent, align: line.align });
@@ -77,8 +78,16 @@ fn text_block(kind: LineKind, content: Vec<Span>) -> BlockKind {
         | LineKind::ToggleEnd
         | LineKind::TableHeader
         | LineKind::TableDelimiter
-        | LineKind::TableRow => unreachable!("only text kinds reach text_block"),
+        | LineKind::TableRow
+        | LineKind::Video => unreachable!("only text kinds reach text_block"),
     }
+}
+
+fn video_block(source: &str, line: &LineInfo) -> BlockKind {
+    // The caption starts right after `![`.
+    let rest = line.content.start - "![".len()..line.range.end;
+    let video = video_line(source, rest).expect("a video line reads as one");
+    BlockKind::Video { caption: video_caption(&source[video.caption]), source: video.source }
 }
 
 fn code_block(source: &str, infos: &[LineInfo], index: &mut usize, fence: &LineInfo) -> BlockKind {
@@ -211,5 +220,38 @@ mod tests {
         assert_eq!(spans[4].content, SpanContent::Hashtag("mood".into()));
         assert_eq!(spans[6].style.link, Some(LinkTarget::Board { board: 7 }));
         assert_eq!(spans[8], Span::text("red", SpanStyle { color: ColorRef::parse("red"), ..Default::default() }));
+    }
+}
+
+#[cfg(test)]
+mod video_tests {
+    use super::*;
+    use crate::richtext::{VideoSource, escape_plain, to_markdown};
+
+    #[test]
+    fn a_video_line_reads_as_a_video_block_and_writes_back_the_same() {
+        let source = "Intro\n  ![The *walk*](asset:ab12.mp4)\n![](fc://item/3/45)";
+        let text = parse(source);
+        assert_eq!(
+            text.blocks[1].kind,
+            BlockKind::Video { caption: "The *walk*".into(), source: VideoSource::Asset { asset: "ab12.mp4".into() } }
+        );
+        assert_eq!(text.blocks[1].indent, 1);
+        assert_eq!(text.blocks[2].kind, BlockKind::Video { caption: String::new(), source: VideoSource::Item { board: 3, item: 45 } });
+        assert_eq!(to_markdown(&text), source);
+    }
+
+    #[test]
+    fn other_image_like_lines_stay_text() {
+        for line in ["![a](https://example.com/a.mp4)", "![a](fc://board/3)", "![a](asset:../x)", "![a](asset:x) more"] {
+            assert!(matches!(parse(line).blocks[0].kind, BlockKind::Paragraph { .. }), "{line}");
+        }
+    }
+
+    #[test]
+    fn plain_text_that_looks_like_a_video_line_is_escaped() {
+        let note = "![clip](asset:ab12.mp4)";
+        assert_eq!(crate::richtext::plain_text(&escape_plain(note)), note);
+        assert!(matches!(parse(&escape_plain(note)).blocks[0].kind, BlockKind::Paragraph { .. }));
     }
 }

@@ -27,6 +27,7 @@ fn the_view_set_schema_lists_the_canvas_view_fields() {
         "theme",
         "interface_hidden",
         "editing_locked",
+        "comments_hidden",
     ];
     for field in fields {
         assert!(properties.get(field).is_some(), "{field} missing from {properties}");
@@ -140,6 +141,16 @@ fn prefs_set_sends_pixel_preview_without_changing_other_view_preferences() {
     assert_eq!(app.join().unwrap(), Request::View { view: ViewCommand::PrefsSet(expected) });
 }
 
+#[cfg(unix)]
+#[test]
+fn view_set_sends_hide_comments_to_the_running_app() {
+    use fc_core::remote::{Request, ViewCommand, ViewSet};
+
+    let expected = ViewSet { comments_hidden: Some(true), ..Default::default() };
+    let received = view_set_received(json!({ "comments_hidden": true }));
+    assert_eq!(received, Request::View { view: ViewCommand::ViewSet(expected) });
+}
+
 #[test]
 fn a_theme_that_is_not_light_or_dark_is_a_tool_error() {
     let dir = tempfile::tempdir().unwrap();
@@ -153,7 +164,7 @@ fn link_open_refuses_bad_links_and_never_opens_a_workspace_offline() {
     let dir = tempfile::tempdir().unwrap();
     let mut server = Server::new(dir.path().join("proj"), true);
     for (url, message) in [
-        ("fc://item/1/5?path=C:\\elsewhere", "Expected a Modde board or item link"),
+        ("fc://item/1/5?path=C:\\elsewhere", "Expected a Modde link (board, item, page or search)"),
         ("fc://item/1/5", fc_mcp::NOT_RUNNING),
     ] {
         let result = rpc(&mut server, "tools/call", json!({ "name": "link_open", "arguments": { "url": url } }));

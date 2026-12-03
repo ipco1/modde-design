@@ -55,7 +55,13 @@ pub enum Request {
     /// `Journal::history` of the app (`history_list`).
     History,
     /// Saves the app's workspace as a named version (`version_save`); answers a `versions::VersionInfo`.
-    VersionSave { name: String, client: String },
+    VersionSave {
+        name: String,
+        client: String,
+        /// Save only this board (`version_save` `board`).
+        #[serde(default)]
+        board: Option<BoardId>,
+    },
     /// `versions::compare` of a version with the app's workspace (`version_compare`).
     VersionCompare { args: crate::versions::VersionCompare },
     /// Restores a version in the app, in the agent's turn (`version_restore`).
@@ -267,6 +273,7 @@ pub struct BoardOpen {
     pub board: BoardId,
 }
 
+
 /// Selects items on the open board (click, Shift+click, marquee). Live mode only.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct SelectionSet {
@@ -322,6 +329,11 @@ pub struct ViewSet {
     /// edit it. Kept in this window's view state, not in the project.
     #[serde(default)]
     pub editing_locked: Option<bool>,
+    /// Hide every comment thread and the comment marks on items (canvas menu, "Hide comments"; DR10.5.6). The
+    /// threads stay on the board and still count; they are only not drawn or clicked. Kept in this window's view
+    /// state, not in the project.
+    #[serde(default)]
+    pub comments_hidden: Option<bool>,
 }
 
 /// Starts, steers or stops a presentation (DR13.1–DR13.3; canvas menu "Present", Ctrl+Alt+P): full screen with no
@@ -337,6 +349,9 @@ pub struct PresentSet {
     /// The slide to show, 0 first. Out of range goes to the last one.
     #[serde(default)]
     pub slide: Option<usize>,
+    /// The free wall to present, for the `wall` mode (DR7.1.7; item menu "Present wall step by step").
+    #[serde(default)]
+    pub item: Option<Id>,
 }
 
 /// What a presentation shows.
@@ -349,6 +364,9 @@ pub enum PresentMode {
     Selection,
     /// The board's zone frames as slides, in their slide order (DR13.3, `zone_move`).
     Zones,
+    /// One free wall, step by step (DR7.1.7): the whole wall first, then each card in it in reading order (top to
+    /// bottom, left to right), with only the wall's content drawn. Pass the wall as `item`.
+    Wall,
     /// End the presentation.
     Stop,
 }
@@ -564,6 +582,24 @@ pub struct PrefsSet {
     /// week). `monday` by default.
     #[serde(default)]
     pub week_start: Option<WeekStart>,
+
+    // -- Draft: duplicating, drawing and presenting --
+    /// Duplicating items offers to make them synced copies instead (Settings › Canvas › Helpers › Offer a synced
+    /// copy when you duplicate). On by default.
+    #[serde(default)]
+    pub offers_synced_copy_on_duplicate: Option<bool>,
+    /// Draw mode starts with the ink effect on: the pencil thins as it speeds up (Settings › Canvas › Drawing ›
+    /// Ink effect). On by default. The draw bar's pen button still turns it on or off for the current drawing.
+    #[serde(default)]
+    pub draws_with_ink_effect: Option<bool>,
+    /// Draw mode starts with the magnet on: a new drawing sticks to the card under it (Settings › Canvas › Drawing ›
+    /// Magnet). On by default. The draw bar's magnet button still turns it on or off for the current drawing.
+    #[serde(default)]
+    pub draws_with_magnet: Option<bool>,
+    /// How a presentation moves from one slide to the next (Settings › Canvas › Presenting › Slide transition):
+    /// `glide` (default), `fade` or `cut`. Reduced motion always cuts.
+    #[serde(default)]
+    pub slide_transition: Option<SlideTransition>,
 }
 
 impl PrefsSet {
@@ -678,9 +714,14 @@ pub struct BoardExport {
     /// High quality: twice the pixels (PDF: a less compressed picture).
     #[serde(default)]
     pub is_high_quality: bool,
+    /// Replace the file at `path` when it already exists. Default false: an existing file is an error, and a path
+    /// inside the project folder is always refused.
+    #[serde(default)]
+    pub overwrite: bool,
 }
 
-/// The file type of a board export.
+/// The file type of a board export. The first three are pictures the app draws; the rest are documents and files
+/// made from the board's data (no drawing, so they work without the app too).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ExportFormat {
@@ -689,6 +730,38 @@ pub enum ExportFormat {
     Jpeg,
     /// One page holding the picture.
     Pdf,
+    /// The board's words in reading order, as Markdown (DR14.1.3).
+    Markdown,
+    /// The board's words in reading order, without markup.
+    PlainText,
+    /// The board's words in reading order, as a Word file.
+    Word,
+    /// Every file of the board (pictures, GIFs, videos, sounds, attachments) in one zip, under the cards' names
+    /// (DR14.1.4).
+    Zip,
+}
+
+impl ExportFormat {
+    /// Whether the app draws the board to make this file (pictures), as against writing it from the data.
+    pub fn is_picture(self) -> bool {
+        match self {
+            ExportFormat::Png | ExportFormat::Jpeg | ExportFormat::Pdf => true,
+            ExportFormat::Markdown | ExportFormat::PlainText | ExportFormat::Word | ExportFormat::Zip => false,
+        }
+    }
+
+    /// The file name extension, without the dot.
+    pub fn extension(self) -> &'static str {
+        match self {
+            ExportFormat::Png => "png",
+            ExportFormat::Jpeg => "jpg",
+            ExportFormat::Pdf => "pdf",
+            ExportFormat::Markdown => "md",
+            ExportFormat::PlainText => "txt",
+            ExportFormat::Word => "docx",
+            ExportFormat::Zip => "zip",
+        }
+    }
 }
 
 /// What a board export wrote.
@@ -721,6 +794,7 @@ pub enum ViewCommand {
     ViewSet(ViewSet),
     /// The large page editor (DR5.3.3).
     PageOpen(crate::kinds::page::PageOpen),
+
     /// The search box with a search in it (DR12).
     SearchOpen(Box<crate::search::SearchOpen>),
     /// Takes a project off the user's recent list (Home's project menu); answers a `view_state::RecentRemoved`.
@@ -837,6 +911,19 @@ pub enum ShortcutSet {
 }
 
 // The preference types of Settings › Canvas, Media and Storage (`PrefsSet`).
+
+/// How a presentation moves between slides.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SlideTransition {
+    /// The view glides from one slide to the next.
+    #[default]
+    Glide,
+    /// The view dims, jumps to the next slide and comes back.
+    Fade,
+    /// The next slide shows at once.
+    Cut,
+}
 
 /// When GIFs on the board move.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

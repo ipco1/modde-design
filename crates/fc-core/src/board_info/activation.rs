@@ -1,22 +1,28 @@
-//! Strict board and item links for activation from outside the app.
+//! Strict links for activation from outside the app: boards, items, pages and searches.
 
 use super::{LINK_PREFIX, MAX_SLUG_CHARS};
 use crate::{BoardId, Id, Workspace};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Open a board, or select and focus an item, using its local Modde link.
+/// Open a board, select and focus an item, open a page or run a search, using its local Modde link.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LinkOpen {
-    /// `fc://board/<id>[/<slug>]` or `fc://item/<board>/<item>` in this workspace.
+    /// `fc://board/<id>[/<slug>]` or `fc://item/<board>/<item>` in this workspace, `fc://page/<board>/<item>`,
+    /// `fc://page/<item>` (a document outside any board) or `fc://search?q=...`.
     pub url: String,
 }
 
 impl LinkOpen {
-    /// Parses only the link grammar we generate. There are no paths, escapes or query arguments.
+    /// What the link points at, or why it is not a link of this app. Nothing is looked up in a workspace yet.
+    pub fn destination(&self) -> Result<crate::deep_link::DeepLink, &'static str> {
+        crate::deep_link::DeepLink::parse(&self.url).ok_or("Expected a Modde link (board, item, page or search)")
+    }
+
+    /// A board or item link's board and item, and nothing else. There are no paths, escapes or query arguments.
     pub fn target(&self) -> Result<(BoardId, Option<Id>), &'static str> {
-        parse(&self.url).ok_or("Expected a Modde board or item link")
+        parse_target(&self.url).ok_or("Expected a Modde board or item link")
     }
 
     /// Checks the entire destination before the caller changes board, camera or selection.
@@ -32,7 +38,7 @@ impl LinkOpen {
     }
 }
 
-fn parse(url: &str) -> Option<(BoardId, Option<Id>)> {
+pub(crate) fn parse_target(url: &str) -> Option<(BoardId, Option<Id>)> {
     // ponytail: these local links identify a target only inside the workspace already open.
     if let Some(rest) = url.strip_prefix(LINK_PREFIX) {
         let (id, slug) = match rest.split_once('/') {
@@ -48,13 +54,13 @@ fn parse(url: &str) -> Option<(BoardId, Option<Id>)> {
         {
             return None;
         }
-        return Some((decimal_id(id)?, None));
+        return Some((parse_decimal_id(id)?, None));
     }
     let (board, item) = url.strip_prefix("fc://item/")?.split_once('/')?;
-    Some((decimal_id(board)?, Some(decimal_id(item)?)))
+    Some((parse_decimal_id(board)?, Some(parse_decimal_id(item)?)))
 }
 
-fn decimal_id(text: &str) -> Option<u64> {
+pub(crate) fn parse_decimal_id(text: &str) -> Option<u64> {
     if text.is_empty() || text.len() > 20 || text.starts_with('0') || !text.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
@@ -67,9 +73,9 @@ mod tests {
 
     #[test]
     fn activation_accepts_generated_links_and_rejects_noncanonical_targets() {
-        assert_eq!(parse(&super::super::board_link(12, "Home 04")), Some((12, None)));
-        assert_eq!(parse("fc://board/12"), Some((12, None)));
-        assert_eq!(parse("fc://item/12/45"), Some((12, Some(45))));
+        assert_eq!(parse_target(&super::super::board_link(12, "Home 04")), Some((12, None)));
+        assert_eq!(parse_target("fc://board/12"), Some((12, None)));
+        assert_eq!(parse_target("fc://item/12/45"), Some((12, Some(45))));
         for url in [
             "",
             "fc://board/0",
@@ -87,9 +93,9 @@ mod tests {
             "fc://item/12/45 ",
             "fc://search?q=test",
         ] {
-            assert_eq!(parse(url), None, "{url:?}");
+            assert_eq!(parse_target(url), None, "{url:?}");
         }
-        assert_eq!(parse(&format!("fc://board/12/{}", "a".repeat(49))), None);
+        assert_eq!(parse_target(&format!("fc://board/12/{}", "a".repeat(49))), None);
     }
 
     #[test]

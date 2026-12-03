@@ -51,7 +51,7 @@ pub fn window(app: &mut FrankApp, ctx: &egui::Context) {
                     _ => target.name.clone(),
                 }
             } else {
-                l.label.clone()
+                fc_core::richtext::plain_text(&l.label)
             };
             Some((target.id, label))
         })

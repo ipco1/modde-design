@@ -7,11 +7,14 @@ use fc_core::remote::{DocumentTabs, Request, ViewCommand};
 pub(super) fn tools() -> Vec<Tool> {
     vec![Tool {
         name: "link_open",
-        desc: Desc::Schema("Open a Modde board or item link (live only)."),
+        desc: Desc::Schema(
+            "Open a Modde link in the app, like clicking it in another program: a board, an item (selected and in view), \
+             a page in the large editor, or a search (live only).",
+        ),
         schema: || schemars::schema_for!(LinkOpen),
         run: |server, args| {
             let link: LinkOpen = parse(args)?;
-            link.target()?;
+            link.destination()?;
             server.live_only(&Request::View { view: ViewCommand::LinkOpen(link) })
         },
     }, Tool {

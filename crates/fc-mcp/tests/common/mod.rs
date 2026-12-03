@@ -64,6 +64,14 @@ impl Session {
         self.server.root()
     }
 
+    /// Stops the server and starts a new one on the same project, as after a restart.
+    #[allow(dead_code, reason = "used by some of the test files that include this module")]
+    pub fn restart(&mut self) {
+        let root = self.server.root().to_owned();
+        self.server = Server::new(root, true);
+        self.rpc("initialize", json!({ "protocolVersion": "2025-06-18", "clientInfo": { "name": "kiro", "version": "1" } }));
+    }
+
     #[allow(dead_code, reason = "used by some of the test files that include this module")]
     pub fn item_count(&self, board: u64) -> usize {
         project::load(self.server.root()).unwrap().unwrap().board(board).unwrap().doc.items.len()

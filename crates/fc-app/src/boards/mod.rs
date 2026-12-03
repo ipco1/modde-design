@@ -6,6 +6,7 @@
 //! through a `Command` (`Command::Board` in `fc_core::board`, `ItemCreate` for shortcuts); navigation goes through
 //! `app.open_board`. Code that has no `&mut FrankApp` (the inspector, the project tree) asks with [`request`].
 
+pub mod deep_link;
 mod history;
 pub mod icon;
 mod library;
@@ -13,6 +14,8 @@ mod picker;
 mod settings;
 pub mod space_card;
 pub mod tabs;
+
+pub use deep_link::open_link;
 
 pub use icon::{IconStyle, paint as paint_icon, paint_library};
 
@@ -22,8 +25,9 @@ use crate::shortcuts::{Binding, Group, Keys, Scope};
 use crate::widgets::{self, MenuRowKind, TooltipExt};
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, PointerButton};
 use fc_core::board::{BoardCommand, BoardDuplicate, BoardMoveItems};
-use fc_core::board_info::{LinkOpen, board_link};
+use fc_core::board_info::board_link;
 use fc_core::command::ItemCreate;
+use fc_core::remote::DocumentTabs;
 use fc_core::{BoardId, Command, Id, ItemKind, V2, v2};
 use history::NavHistory;
 use std::collections::HashSet;
@@ -78,6 +82,8 @@ pub enum BoardRequest {
     OpenIconPicker(BoardId),
     Duplicate(BoardId),
     CopyLink(BoardId),
+    /// A board's row in the project tree: open it in a new tab (`tabs.rs`).
+    OpenInTab(BoardId),
 }
 
 /// What a copied image becomes once it is in the project's assets.
@@ -100,7 +106,7 @@ pub fn request(ctx: &egui::Context, request: BoardRequest) {
     ctx.data_mut(|data| data.get_temp_mut_or_default::<Vec<BoardRequest>>(key).push(request));
 }
 
-/// Runs this frame's requests, records navigation, applies a first visit's start zoom and draws the open windows.
+/// Runs this frame's requests, records navigation and applies a first visit's start zoom.
 pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     for board_request in take_requests(ctx) {
         run_request(app, ctx, board_request);
@@ -131,6 +137,7 @@ fn run_request(app: &mut FrankApp, ctx: &egui::Context, board_request: BoardRequ
         BoardRequest::OpenIconPicker(board) => open_icon_picker(app, board),
         BoardRequest::Duplicate(board) => duplicate_board(app, board),
         BoardRequest::CopyLink(board) => copy_link(app, ctx, board),
+        BoardRequest::OpenInTab(board) => tabs::run(app, DocumentTabs::Open { board }),
     }
 }
 
@@ -280,6 +287,10 @@ pub fn menu_section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
         app.open_board(board);
         return ControlFlow::Break(());
     }
+    if row(ui, Icon::ArrowSquareOut, "Open in new tab").clicked() {
+        ui.close();
+        tabs::run(app, DocumentTabs::Open { board });
+    }
     if row(ui, Icon::GearSix, "Board settings\u{2026}").clicked() {
         ui.close();
         app.boards_ui.settings = Some(board);
@@ -319,6 +330,7 @@ pub fn tree_menu(ui: &mut egui::Ui, board: BoardId, is_project: bool) {
     let entries = [
         (Icon::GearSix, "Board settings\u{2026}", BoardRequest::OpenSettings(board)),
         (Icon::Smiley, "Change icon\u{2026}", BoardRequest::OpenIconPicker(board)),
+        (Icon::ArrowSquareOut, "Open in new tab", BoardRequest::OpenInTab(board)),
         (Icon::Link, "Copy link", BoardRequest::CopyLink(board)),
     ];
     for (icon, label, board_request) in entries {
@@ -333,79 +345,6 @@ pub fn tree_menu(ui: &mut egui::Ui, board: BoardId, is_project: bool) {
         request(ui.ctx(), BoardRequest::Duplicate(board));
         ui.close();
     }
-}
-
-/// Activates a validated link in this workspace, never by opening a path from the URL.
-pub fn open_link(app: &mut FrankApp, link: &LinkOpen) -> Result<(), String> {
-    let (board, item) = app.read_workspace(|ws| link.resolve(ws))?;
-    app.dashboard_ui.is_open = false;
-    app.open_board(board);
-    if let Some(item) = item {
-        app.sel.set(item);
-        // A subsequent startup fit must not undo the requested focus.
-        app.canvas.startup_frames = 0;
-        app.canvas.view.fit_selection_requested = true;
-    }
-    Ok(())
-}
-
-/// The registered Windows command accepts one URI only; no URI can name a system path.
-pub fn startup_link(args: &[String]) -> Result<Option<LinkOpen>, String> {
-    let activation = if args.first().is_some_and(|arg| arg == "--activate-link") {
-        let [_, uri] = args else { return Err("Expected exactly one Modde link".into()) };
-        Some(uri)
-    } else {
-        let mut links = args.iter().filter(|arg| starts_with_link_scheme(arg));
-        let activation = links.next();
-        if links.next().is_some() {
-            return Err("Expected exactly one Modde link".into());
-        }
-        activation
-    };
-    activation.map(|url| {
-        let link = LinkOpen { url: url.clone() };
-        link.target()?;
-        Ok(link)
-    }).transpose()
-}
-
-/// The board a deep link on the command line opens: `fc://board/<id>/<slug>` or `--board <id>`. The other
-/// arguments are left for the caller (the project folder).
-pub fn board_from_args(args: &[String]) -> Option<BoardId> {
-    let mut iter = args.iter();
-    while let Some(arg) = iter.next() {
-        if arg == "--board" {
-            return iter.next().and_then(|id| id.parse().ok());
-        }
-        if starts_with_link_scheme(arg) {
-            let link = LinkOpen { url: arg.clone() };
-            return link.target().ok().and_then(|(board, item)| item.is_none().then_some(board));
-        }
-    }
-    None
-}
-
-/// The arguments that aren't a deep link (see [`board_from_args`]).
-pub fn args_without_link(args: &[String]) -> Vec<String> {
-    if args.first().is_some_and(|arg| arg == "--activate-link") {
-        return Vec::new();
-    }
-    let mut kept = Vec::new();
-    let mut iter = args.iter();
-    while let Some(arg) = iter.next() {
-        if arg == "--board" {
-            iter.next();
-            continue;
-        }
-        if !starts_with_link_scheme(arg) {
-            kept.push(arg.clone());
-        }
-    }
-    kept
-}
-
-fn starts_with_link_scheme(arg: &str) -> bool {
-    arg.trim_start().get(..3).is_some_and(|prefix| prefix.eq_ignore_ascii_case("fc:"))
 }
 
 /// Copies a picked image into the project's assets on a worker thread; [`poll_import`] uses it when it is done.
@@ -474,6 +413,7 @@ fn update_board(app: &mut FrankApp, update: fc_core::board_settings::BoardUpdate
 mod tests {
     use super::*;
     use fc_core::BoardKind;
+    use fc_core::board_info::LinkOpen;
 
     fn app(name: &str) -> FrankApp {
         let dir = std::env::temp_dir().join(format!("fc-boards-{name}-{}", std::process::id()));
@@ -507,17 +447,6 @@ mod tests {
     }
 
     #[test]
-    fn a_deep_link_or_board_flag_names_the_board_and_leaves_the_folder() {
-        let args: Vec<String> = ["/tmp/fc", "fc://board/12/the-cellar"].map(String::from).to_vec();
-        assert_eq!(board_from_args(&args), Some(12));
-        assert_eq!(args_without_link(&args), vec!["/tmp/fc".to_owned()]);
-        let flag: Vec<String> = ["--board", "7", "/tmp/fc"].map(String::from).to_vec();
-        assert_eq!(board_from_args(&flag), Some(7));
-        assert_eq!(args_without_link(&flag), vec!["/tmp/fc".to_owned()]);
-        assert_eq!(board_from_args(&["/tmp/fc".to_owned()]), None);
-    }
-
-    #[test]
     fn invalid_activation_preserves_the_view_and_item_activation_replaces_startup_fit() {
         let mut app = app("activation");
         let board = app.current;
@@ -536,17 +465,6 @@ mod tests {
         assert_eq!(app.sel.single(), Some(item));
         assert_eq!(app.canvas.startup_frames, 0);
         assert!(app.canvas.view.fit_selection_requested);
-    }
-
-    #[test]
-    fn external_activation_accepts_exactly_one_uri_without_a_workspace_argument() {
-        let args = ["--activate-link", "fc://item/12/45"].map(String::from);
-        assert_eq!(startup_link(&args).unwrap().unwrap().target(), Ok((12, Some(45))));
-        assert!(args_without_link(&args).is_empty());
-        let injected = ["--activate-link", "fc://item/12/45", r"C:\elsewhere"].map(String::from);
-        assert!(startup_link(&injected).is_err());
-        let path = ["--activate-link", r"C:\elsewhere"].map(String::from);
-        assert!(startup_link(&path).is_err());
     }
 
     #[test]

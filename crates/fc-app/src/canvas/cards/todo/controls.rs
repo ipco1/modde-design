@@ -8,6 +8,7 @@ use super::chips::today;
 use super::details::{self, DetailsFrame};
 use super::layout::{CHECKBOX_SIZE, DropSlot, LINE_HEIGHT, ListLayout, PAD_X, TRASH_SIZE, drop_slot, trash_min};
 use super::measure::measure;
+use crate::canvas::rich_card::RichContext;
 use crate::widgets::TooltipExt;
 use crate::canvas::cards::{CardPaint, CardView};
 use crate::canvas::paint::Geo;
@@ -68,7 +69,8 @@ pub fn interact(ui: &egui::Ui, paint: &mut CardPaint<'_>, view: &CardView<'_>, l
     if local.is_none() && !is_drag_source && !is_details_open {
         return;
     }
-    let layout = measure(ctx, list, geo.size.x);
+    let context = RichContext::for_board(ctx, paint.ws, paint.board);
+    let layout = measure(ctx, list, geo.size.x, &context);
     checkboxes(ui, paint, geo, item, list, &layout);
     trash(ui, paint, geo, item, list);
     let hovered_row = local.and_then(|local| layout.row_at_y(local.y));
@@ -191,6 +193,7 @@ struct DropTarget<'a> {
 // ponytail: reads each list's stored transform, not the animated one; motion is parked, revisit when it returns.
 fn drop_target<'a>(ctx: &egui::Context, paint: &CardPaint<'a>, pointer: Pos2) -> Option<DropTarget<'a>> {
     let world = paint.cam.to_world(paint.rect, pointer);
+    let context = RichContext::for_board(ctx, paint.ws, paint.board);
     paint.doc.items.iter().rev().find_map(|item| {
         let ItemKind::Todo(list) = &item.kind else { return None };
         let transform = &item.transform;
@@ -200,7 +203,7 @@ fn drop_target<'a>(ctx: &egui::Context, paint: &CardPaint<'a>, pointer: Pos2) ->
             return None;
         }
         let geo = Geo::new(&paint.cam, paint.rect, transform);
-        let layout = measure(ctx, list, transform.size.x);
+        let layout = measure(ctx, list, transform.size.x, &context);
         Some(DropTarget { item, list, geo, layout, local })
     })
 }

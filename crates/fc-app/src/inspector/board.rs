@@ -69,6 +69,7 @@ fn kind_name(kind: BoardKind) -> &'static str {
         BoardKind::Board => "Board",
         BoardKind::Folder => "Folder",
         BoardKind::Design => "Design space",
+        BoardKind::Pages => "Documents",
     }
 }
 

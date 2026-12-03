@@ -453,9 +453,9 @@ fn handle(app: &mut FrankApp, ctx: &egui::Context, req: Request, from: Option<&C
             }
         }
         Request::History => Response::ok(app.journal.history()),
-        Request::VersionSave { name, client } => {
+        Request::VersionSave { name, client, board } => {
             let author = fc_core::Author::Agent { client };
-            match crate::versions::live_save(app, &name, author) {
+            match crate::versions::live_save(app, &name, board, author) {
                 Ok(info) => Response::ok(info),
                 Err(error) => Response::err(error),
             }
@@ -879,6 +879,28 @@ mod tests {
 
         drop(app);
         assert!(!fc_core::remote::socket_path(&dir).exists(), "socket removed on drop");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn link_open_answers_like_the_ui_does() {
+        use fc_core::board_info::LinkOpen;
+        let dir = temp_project("links");
+        let ctx = egui::Context::default();
+        let mut app = FrankApp::new(Some(dir.clone()));
+        let parent = app.current;
+        let create = |kind| BoardCreate { parent, name: "B".into(), kind, at: None, wall: None, index: None };
+        let cellar = app.dispatch(Command::BoardCreate(create(BoardKind::Board))).unwrap().boards[0];
+        let ask_view = |app: &mut FrankApp, view| handle(app, &ctx, Request::View { view }, None);
+
+        let link = LinkOpen { url: format!("fc://board/{cellar}/cellar") };
+        assert!(ask_view(&mut app, ViewCommand::LinkOpen(link)).ok);
+        assert_eq!(app.current, cellar);
+        let nonsense = LinkOpen { url: "https://example.com".into() };
+        assert!(!ask_view(&mut app, ViewCommand::LinkOpen(nonsense)).ok);
+        let search = LinkOpen { url: "fc://search?q=fog".into() };
+        assert!(ask_view(&mut app, ViewCommand::LinkOpen(search)).ok);
+        assert!(crate::search::covers_canvas(&app), "a search link opens the search box");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -148,6 +148,7 @@ fn line_kind_name(kind: LineKind) -> (&'static str, Option<bool>) {
         LineKind::ToggleStart { is_open } => ("toggle", Some(is_open)),
         LineKind::ToggleEnd => ("toggle_end", None),
         LineKind::TableHeader | LineKind::TableDelimiter | LineKind::TableRow => ("table_row", None),
+        LineKind::Video => ("video", None),
     }
 }
 

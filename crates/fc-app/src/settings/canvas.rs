@@ -7,13 +7,14 @@
 //! MCP parity: every row is a preference (`prefs_set`: `new_board_shows_grid`, `new_board_start_zoom`,
 //! `shows_minimap`, `new_board_snaps_to_grid`, `snaps_to_items`, `double_click_adds_note`, `keeps_tool_after_use`,
 //! `avoids_overlaps`, `nudge_small_px`, `nudge_big_px`, `suggests_page_for_long_notes`, `suggests_todo_title`,
-//! `shows_done_tasks_bin`). Two rows also live with the projects: Snap to grid sets the open board's own setting
+//! `shows_done_tasks_bin`, `offers_synced_copy_on_duplicate`, `draws_with_ink_effect`, `draws_with_magnet`,
+//! `slide_transition`). Two rows also live with the projects: Snap to grid sets the open board's own setting
 //! through `board_update` (`snaps_to_grid`), the same command as the View menu's switch, and Suggest templates is the
 //! workspace's `template_suggestions_set`, the same command as the suggestions' "Don't suggest".
 
 use super::rows;
 use crate::app::FrankApp;
-use crate::prefs::{MAX_NUDGE, MIN_NUDGE, Prefs};
+use crate::prefs::{MAX_NUDGE, MIN_NUDGE, Prefs, SlideTransition};
 use crate::widgets::{self, SelectOption};
 use eframe::egui::{self, Ui};
 use fc_core::Command;
@@ -34,6 +35,14 @@ const START_ZOOMS: [SelectOption<'static, Option<StartZoom>>; 4] = [
     SelectOption { value: Some(StartZoom::Half), label: "50 %" },
     SelectOption { value: Some(StartZoom::Actual), label: "100 %" },
     SelectOption { value: Some(StartZoom::Double), label: "200 %" },
+];
+
+/// How a presentation moves between slides (DR13.3).
+// ponytail: the pen has no Presenting section; the select and its words are mine.
+const SLIDE_TRANSITIONS: [SelectOption<'static, SlideTransition>; 3] = [
+    SelectOption { value: SlideTransition::Glide, label: "Glide" },
+    SelectOption { value: SlideTransition::Fade, label: "Fade" },
+    SelectOption { value: SlideTransition::Cut, label: "Cut" },
 ];
 
 /// The fixed start zooms the select offers.
@@ -103,6 +112,7 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     if crate::design::is_design_board(app) {
         design_rows(ui, &prefs, &mut set);
     }
+    drawing_and_presenting_rows(ui, &prefs, &mut set);
 
     super::apply(app, &set);
     if let Some(snaps) = snap_change {
@@ -153,6 +163,30 @@ fn helper_rows(ui: &mut Ui, prefs: &Prefs, set: &mut PrefsSet) {
     let bin_description = "To-do lists show a bin that deletes their done tasks.";
     let shows_bin = prefs.shows_done_tasks_bin;
     switch_row(ui, "Bin for done tasks", bin_description, shows_bin, &mut set.shows_done_tasks_bin);
+    let copy_description = "Duplicating cards asks if you want synced copies, which change together.";
+    let offers_copy = prefs.offers_synced_copy_on_duplicate;
+    let copy_change = &mut set.offers_synced_copy_on_duplicate;
+    switch_row(ui, "Offer a synced copy when you duplicate", copy_description, offers_copy, copy_change);
+}
+
+/// What draw mode starts with, and how a presentation moves between slides.
+// ponytail: the pen's Canvas page has neither section; they copy its switch and select rows.
+fn drawing_and_presenting_rows(ui: &mut Ui, prefs: &Prefs, set: &mut PrefsSet) {
+    rows::section_title(ui, "Drawing");
+    let ink_description = "The pencil thins as you draw faster. The draw bar can still turn it off.";
+    switch_row(ui, "Ink effect", ink_description, prefs.draws_with_ink_effect, &mut set.draws_with_ink_effect);
+    let magnet_description = "A new drawing sticks to the card under it. The draw bar can still turn it off.";
+    switch_row(ui, "Drawing magnet", magnet_description, prefs.draws_with_magnet, &mut set.draws_with_magnet);
+
+    rows::section_title(ui, "Presenting");
+    let description = "How the view moves from one slide to the next. Reduce motion always cuts.";
+    rows::row(ui, "Slide transition", description, |ui| {
+        let mut picked = prefs.slide_transition;
+        let select = widgets::select(ui, "fc-settings-slide-transition", &mut picked, &SLIDE_TRANSITIONS, SELECT_WIDTH);
+        if select.changed() {
+            set.slide_transition = Some(picked);
+        }
+    });
 }
 
 /// Suggest templates: the workspace's own setting (every project in this folder), the same command as the
