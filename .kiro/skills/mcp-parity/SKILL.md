@@ -306,6 +306,10 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Constraints of a child out of the auto layout flow | `design_apply` (`constraints`), `layout_child` | [x] |
 | Flip horizontal / vertical (Shift+H, Shift+V, actions menu) | `design_apply` (`flip`) | [x] |
 | Resize and rotate a multi-selection (its box's handles) | `design_apply` (`resize`, `rotate`) | [x] |
+| Frame selected siblings (Ctrl+Alt+G) | `design_apply` (`frame_selection`) | [x] |
+| Resize a free frame to its content | `design_apply` (`fit_frame`) | [~] menu integration pending |
+| Snap to nearby path anchors, straight segments, or layout-guide tracks | Existing move / resize Commands take the resolved coordinates | UI-only: pointer feedback, not saved as a constraint |
+| Enter an arithmetic expression in a numeric field | The existing property Command receives the resolved number | Parser only; inspector integration pending |
 | Batch rename (Ctrl+R) | `design_apply` (`update` `name` per layer) | [x] |
 | Tab / Shift+Tab to the next / previous sibling | `selection_set` (live) | [x] |
 | Actions menu (Ctrl+/) | the tools of each action it runs | UI-only: a menu over existing actions |

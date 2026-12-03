@@ -2,6 +2,7 @@
 //! out for hug sizes and outside in for places and fill sizes, then constraints of frames that changed size.
 
 use super::{AutoLayout, ChildLayout, FlowChild, FrameSizing, MIN_ITEM_SIZE, Sizing, arrange, constrain};
+use crate::design_tree::apply::FittedFrames;
 use crate::kinds::frame::{self, Frame};
 use crate::math::{Aabb, V2, v2};
 use crate::model::{Document, Id, ItemKind};
@@ -16,6 +17,7 @@ pub struct Before {
     /// Where the items the command created were when it finished, before any layout: what their children were
     /// placed from (`design_apply` positions children from their new parent's corner).
     created: HashMap<Id, (V2, V2)>,
+    fitted: FittedFrames,
 }
 
 impl Before {
@@ -28,12 +30,17 @@ impl Before {
         } else {
             HashMap::new()
         };
-        Before { boxes, texts, created: HashMap::new() }
+        Before { boxes, texts, created: HashMap::new(), fitted: FittedFrames::new() }
     }
 
     /// Keeps every item's frame true (`frame::settle`), lays out every frame with auto layout and applies
     /// constraints (see the module doc). Nothing to do on a board without frames.
-    pub(crate) fn reflow(mut self, doc: &mut Document, adoption: frame::Adoption) {
+    pub(crate) fn reflow(self, doc: &mut Document, adoption: frame::Adoption) {
+        self.reflow_with_fits(doc, adoption, FittedFrames::new());
+    }
+
+    pub(crate) fn reflow_with_fits(mut self, doc: &mut Document, adoption: frame::Adoption, fitted: FittedFrames) {
+        self.fitted = fitted;
         let was: HashMap<Id, V2> = self.boxes.iter().map(|(id, (pos, _))| (*id, *pos)).collect();
         for item in doc.items.iter().filter(|item| !self.boxes.contains_key(&item.id)) {
             self.created.insert(item.id, (item.transform.pos, item.transform.size));
@@ -257,7 +264,10 @@ fn lay_out_frame(doc: &mut Document, parents: &HashMap<Id, Id>, before: &Before,
 /// Moves and resizes `members` of a frame that moved or changed size (from `before` to `frame_box`), each by its
 /// constraints. Members the command itself moved or resized are left where it put them.
 fn follow_constraints(doc: &mut Document, before: &Before, frame_id: Id, members: &[Id], frame_box: Aabb) {
-    let Some((old_pos, old_size)) = before.was(frame_id).or_else(|| before.created.get(&frame_id).copied()) else {
+    let frame_before = before.fitted.get(&frame_id).copied()
+        .or_else(|| before.was(frame_id))
+        .or_else(|| before.created.get(&frame_id).copied());
+    let Some((old_pos, old_size)) = frame_before else {
         return;
     };
     let old_box = Aabb { min: old_pos - old_size * 0.5, max: old_pos + old_size * 0.5 };

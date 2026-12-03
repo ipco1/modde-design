@@ -31,6 +31,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 mod components;
+mod frame_geometry;
+pub use frame_geometry::{FitFrameOp, FrameSelectionOp};
 pub(crate) use components::{place_parts as place_component_parts, sync as sync_components};
 pub use components::{
     ComponentCombineOp, ComponentCreateOp, ComponentSpec, DetachOp, InstanceSetOp, ResetOverridesOp, variant_name,
@@ -91,11 +93,13 @@ impl DesignCommand {
                 DesignOp::Detach(detach) => named(&detach.node),
                 DesignOp::ResetOverrides(reset) => named(&reset.node),
                 DesignOp::ComponentCreate(create) => named(&create.node),
+                DesignOp::FitFrame(fit) => named(&fit.node),
                 DesignOp::Insert(_)
                 | DesignOp::Delete(_)
                 | DesignOp::Copy(_)
                 | DesignOp::ComponentCombine(_)
                 | DesignOp::Flip(_)
+                | DesignOp::FrameSelection(_)
                 | DesignOp::Resize(_)
                 | DesignOp::Rotate(_) => None,
             })
@@ -140,6 +144,8 @@ pub enum DesignOp {
     Resize(super::transform::ResizeOp),
     /// Turns nodes around a point (a multi-selection's rotate handle).
     Rotate(super::transform::RotateOp),
+    FrameSelection(FrameSelectionOp),
+    FitFrame(FitFrameOp),
 }
 
 /// Adds a node and its children inside `parent` (a frame or group; leave out for the board itself).
@@ -232,6 +238,18 @@ pub(crate) fn apply(
     cmd: &DesignCommand,
     palette: &Palette,
 ) -> std::result::Result<Outcome, CommandError> {
+    apply_with_fits(doc, cmd, palette, &mut FittedFrames::new())
+}
+
+/// Frame boxes established by fitting, not by moving or resizing the contents.
+pub(crate) type FittedFrames = HashMap<Id, (V2, V2)>;
+
+pub(crate) fn apply_with_fits(
+    doc: &mut Document,
+    cmd: &DesignCommand,
+    palette: &Palette,
+    fitted_frames: &mut FittedFrames,
+) -> std::result::Result<Outcome, CommandError> {
     let moves: Vec<DesignOp>;
     let ops: &[DesignOp] = match cmd {
         DesignCommand::Apply(apply) => &apply.ops,
@@ -244,7 +262,14 @@ pub(crate) fn apply(
         return Err(CommandError(format!("one call takes at most {MAX_OPS} operations")));
     }
     let mut scratch = doc.clone();
-    let mut run = Run { doc: &mut scratch, palette, keys: BTreeMap::new(), created: Vec::new(), scope: Vec::new() };
+    let mut run = Run {
+        doc: &mut scratch,
+        palette,
+        keys: BTreeMap::new(),
+        created: Vec::new(),
+        scope: Vec::new(),
+        fitted_frames: FittedFrames::new(),
+    };
     for (index, op) in ops.iter().enumerate() {
         if let Err(error) = run.op(op) {
             return Err(CommandError(format!("op {index} ({}): {error}", describe(op))));
@@ -252,6 +277,7 @@ pub(crate) fn apply(
     }
     let names = std::mem::take(&mut run.keys);
     let created = std::mem::take(&mut run.created);
+    *fitted_frames = std::mem::take(&mut run.fitted_frames);
     *doc = scratch;
     Ok(Outcome { items: created, names, ..Default::default() })
 }
@@ -297,6 +323,8 @@ fn describe(op: &DesignOp) -> String {
         DesignOp::Flip(flip) => format!("flip {} nodes", flip.nodes.len()),
         DesignOp::Resize(resize) => format!("resize {} nodes", resize.nodes.len()),
         DesignOp::Rotate(rotate) => format!("rotate {} nodes", rotate.nodes.len()),
+        DesignOp::FrameSelection(selection) => format!("frame {} nodes", selection.nodes.len()),
+        DesignOp::FitFrame(fit) => format!("fit frame {}", node(&fit.node)),
     }
 }
 
@@ -326,6 +354,7 @@ struct Run<'a> {
     created: Vec<Id>,
     /// Keys of the components being inserted, outermost first (see `register`).
     scope: Vec<String>,
+    fitted_frames: FittedFrames,
 }
 
 impl Run<'_> {
@@ -405,6 +434,8 @@ impl Run<'_> {
                 let ids = rotate.nodes.iter().map(|node| self.resolve(node)).collect::<Result<Vec<Id>>>()?;
                 super::transform::rotate(self.doc, &ids, rotate.center, rotate.angle)?;
             }
+            DesignOp::FrameSelection(selection) => self.frame_selection(selection)?,
+            DesignOp::FitFrame(fit) => self.fit_frame(fit)?,
         }
         crate::variables::resolve(self.doc, self.palette);
         Ok(())
@@ -694,6 +725,7 @@ impl Run<'_> {
             return Err(format!("can't put node {id} inside itself or a node inside it"));
         }
         let moved_ids: HashSet<Id> = self.subtree(id).into_iter().collect();
+        let previous_frame = self.doc.item(id).and_then(|item| item.frame);
         let mut moved: Vec<Item> = Vec::new();
         let mut kept: Vec<Item> = Vec::new();
         for item in self.doc.items.drain(..) {
@@ -709,8 +741,8 @@ impl Run<'_> {
                     Holder::Board | Holder::Frame(_) => None,
                 };
                 item.frame = new_frame;
-            } else if is_group && item.group.is_some() {
-                // Members of a moved group go to the group's new frame with it.
+            } else if is_group && item.group.is_some() && item.frame == previous_frame {
+                // Members travel with the group, except content of a frame nested in it.
                 item.frame = new_frame;
             }
         }
