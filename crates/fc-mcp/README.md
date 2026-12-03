@@ -466,6 +466,15 @@ composition frame's mode and again when variables change. `timeline_read` lists 
   (`component_combine` groups existing mains); `property_definitions` (`boolean` → visibility, `text` → a text's
   words, `instance_swap` → a nested instance's main) on the set or main, `properties` on the instance. An instance of
   a set shows its first variant.
+- **Authoring after the component exists (`design_apply` operations):** `component_combine` takes plain frames and
+  mains without variant values (they get `Property 1=Default`, `Variant2`…); `variant_set` (`values`, `remove`),
+  `variant_add` (copies a variant into its set), `variant_rename` (a property, its values) edit variants;
+  `component_properties` (`add`, `update` with `rename`/`default`/`target`, `delete`) edits a main's or set's
+  properties, and instances' values follow a rename. `instance_set` `component` swaps the instance's own main.
+- **Components from another page:** `component_link` `{"page": <board>, "node": <main or set id>, "key": "btn"}`
+  makes a hidden, read-only copy of a component of another page of the same Design space (`design_pages_read`), then
+  `{"type": "instance", "component": "@btn"}` shows it. After every command on the source's page the copy is rebuilt
+  and its instances follow, in the same undo step. `design_read` gives the copy's `component.linked`.
 - **Variables:** `variables_set` takes `collections` (each with its own modes), `mode_renames`, aliases as
   `"$other"` (resolved in the target collection's mode), and `boolean` / `string` variables (bound as `visible:
   "$flag"` and `font_family: "$font"`). A frame's or board's mode applies to every collection that has a mode of

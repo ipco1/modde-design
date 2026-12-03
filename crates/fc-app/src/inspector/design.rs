@@ -111,6 +111,7 @@ fn selection_panel(app: &mut FrankApp, ui: &mut egui::Ui) {
         });
     });
     bulk::sections(app, ui);
+    component::combine_section(app, ui);
     smart::section_for(app, ui);
     super::design_paint::selection_sections(app, ui);
     export_section(app, ui);

@@ -53,7 +53,7 @@ impl Run<'_> {
         let definitions = self.swap_ids(definitions)?;
         check_definitions(self.doc, &tree, &[id], &definitions)?;
         let item = self.doc.item_mut(id).expect("resolved");
-        let main = MainComponent { variant: variant.clone(), properties: definitions };
+        let main = MainComponent { variant: variant.clone(), properties: definitions, linked: None };
         if !variant.is_empty() {
             item.name = variant_name(variant);
         }
@@ -62,6 +62,8 @@ impl Run<'_> {
     }
 
     pub(super) fn component_combine(&mut self, op: &ComponentCombineOp) -> Result<()> {
+        // Frames and mains without variant values get `Property 1=Default`, `Property 1=Variant2`…
+        self.default_variants(&op.nodes)?;
         let mut mains = Vec::new();
         for node in &op.nodes {
             let id = self.resolve(node)?;
@@ -116,7 +118,7 @@ impl Run<'_> {
         });
         data.clips_content = false;
         item.style.fill = crate::model::Rgba::TRANSPARENT;
-        item.component = Some(ComponentRole::Set(ComponentSet { properties: definitions.clone() }));
+        item.component = Some(ComponentRole::Set(ComponentSet { properties: definitions.clone(), linked: None }));
         Ok(definitions)
     }
 
@@ -516,10 +518,19 @@ pub(super) fn check_definitions(
     Ok(())
 }
 
+#[cfg(test)]
+mod authoring_tests;
+mod linked;
+mod properties;
 mod spec;
 mod sync;
 #[cfg(test)]
 mod tests;
+mod variants;
 
+pub(crate) use linked::{prepare_links, propagate_links};
+pub use linked::ComponentLinkOp;
+pub use properties::{ComponentPropertiesOp, PropertyUpdate};
 pub(crate) use sync::{clear_stray_parts, place_parts, sync};
 pub use spec::{ComponentCombineOp, ComponentCreateOp, ComponentSpec, DetachOp, InstanceSetOp, ResetOverridesOp};
+pub use variants::{VariantAddOp, VariantRenameOp, VariantSetOp};

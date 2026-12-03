@@ -826,6 +826,8 @@ pub(crate) fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) 
         }
         _ => {
             let board = cmd.board().expect("board-local command");
+            // `component_link` copies components of other pages first, as it needs them (`components/linked.rs`).
+            let link_backup = crate::design_tree::apply::prepare_links(ws, cmd)?;
             let palette = crate::variables::Palette::of(ws, board);
             let draft_frames = matches!(cmd, C::Design(design) if design.ungroups_frames()).then(|| {
                 ws.boards.values().flat_map(|board| &board.doc.items).filter_map(|item| match &item.kind {
@@ -850,7 +852,21 @@ pub(crate) fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) 
             let mut fitted_frames = crate::design_tree::apply::FittedFrames::new();
             let outcome = match cmd {
                 C::Design(design) => {
-                    crate::design_tree::apply::apply_with_fits(doc, design, &palette, &mut fitted_frames, draft_frames.as_ref())?
+                    let applied = crate::design_tree::apply::apply_with_fits(
+                        doc,
+                        design,
+                        &palette,
+                        &mut fitted_frames,
+                        draft_frames.as_ref(),
+                    );
+                    match (applied, link_backup) {
+                        (Ok(outcome), _) => outcome,
+                        (Err(error), Some(backup)) => {
+                            *doc = backup;
+                            return Err(error);
+                        }
+                        (Err(error), None) => return Err(error),
+                    }
                 }
                 C::Motion(motion) => {
                     let (outcome, deleted) = crate::motion::apply::apply(doc, motion, &palette)?;
@@ -881,6 +897,8 @@ pub(crate) fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) 
             crate::variables::resolve(doc, &palette);
             kinds::drawing::magnet::follow(doc, stuck);
             crate::trash::trash_compositions(ws, board, deleted_compositions, stamp);
+            // Linked copies of this page's components on the other pages follow it.
+            crate::design_tree::apply::propagate_links(ws, board);
             Ok(outcome)
         }
     }

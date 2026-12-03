@@ -1,9 +1,16 @@
 //! The component section of the design properties panel (kit G-06, `Props/Component`): for an instance its main's
 //! name in violet, Go to main component, Reset all changes and Detach, a select per variant property of its set, and
 //! a field per component property (a switch for a boolean, a text field, a select of mains for an instance swap).
-//! For a main, its variant and its properties; for a node inside an instance, a way to its main.
+//! For a main, its variant values (editable, with "Add variant") and its properties (add, rename, default, delete);
+//! for a node inside an instance, a way to its main. An instance also swaps its own main, to one of this page or of
+//! another.
 //!
-//! Every edit is one `design_apply` (`instance_set`, `reset_overrides`, `detach`), as agents send them.
+//! Every edit is one `design_apply` (`instance_set`, `variant_*`, `component_properties`, `reset_overrides`,
+//! `detach`), as agents send them. The variant fields are `component/variants.rs`, the property fields
+//! `component/properties.rs`.
+
+mod properties;
+mod variants;
 
 use super::super::{hint, section, wide_button};
 use crate::app::FrankApp;
@@ -14,7 +21,7 @@ use eframe::egui::{self, RichText};
 use fc_core::components::{self, ComponentProperty, ComponentRole, PropertyKind, PropertyValue};
 use fc_core::design_tree::apply::{DetachOp, InstanceSetOp, ResetOverridesOp};
 use fc_core::design_tree::{DesignApply, DesignCommand, DesignOp, NodeRef};
-use fc_core::{Command, Document, Id, Item};
+use fc_core::{BoardId, Command, Document, Id, Item};
 use std::collections::BTreeMap;
 
 /// Width of a property's field (a select, a text field) next to its label (screen points).
@@ -23,22 +30,40 @@ const FIELD_WIDTH: f32 = 136.0;
 /// What the section asks for once the panel is drawn.
 enum Action {
     Op(Box<DesignOp>),
+    /// An operation, then select the node it named with this key.
+    OpSelect(Box<DesignOp>, &'static str),
     Select(Id),
+    /// Open another page and select a node there.
+    OpenPage(BoardId, Id),
+    /// Swap an instance to a component of another page.
+    SwapToPage { instance: Id, page: BoardId, main: Id },
 }
 
 /// The section, for a main, a set, an instance or a node inside an instance. Nothing for other items.
 pub(super) fn section_for(app: &mut FrankApp, ui: &mut egui::Ui, item: &Item) {
     let Some(role) = item.component.clone() else { return };
     let mut actions = Vec::new();
+    if matches!(role, ComponentRole::Instance(_)) {
+        crate::design::assets::refresh_library_pages(app);
+    }
     match &role {
-        ComponentRole::Instance(instance) => instance_section(&app.doc, ui, item, instance, &mut actions),
+        ComponentRole::Instance(instance) => {
+            let library = crate::design::assets::library_pages(app);
+            instance_section(&app.doc, ui, item, instance, library, &mut actions);
+        }
         ComponentRole::Main(main) => main_section(&app.doc, ui, item, main, &mut actions),
         ComponentRole::Set(set) => {
             section(ui, "Component set", |ui| {
                 let count = app.doc.items.iter().filter(|other| other.frame == Some(item.id)).count();
                 hint(ui, &format!("{count} variants"));
-                properties_list(ui, &set.properties);
+                match &set.linked {
+                    Some(link) => linked_hint(ui, link.page, link.source, &mut actions),
+                    None => variants::set_rows(ui, item, &mut actions),
+                }
             });
+            if set.linked.is_none() {
+                section(ui, "Properties", |ui| properties::editor(ui, &app.doc, item, &set.properties, &mut actions));
+            }
         }
         ComponentRole::Part(part) => {
             section(ui, "Inside an instance", |ui| {
@@ -55,9 +80,31 @@ pub(super) fn section_for(app: &mut FrankApp, ui: &mut egui::Ui, item: &Item) {
                 let apply = DesignApply { board: app.current, ops: vec![*op] };
                 canvas::emit(app, Command::Design(DesignCommand::Apply(apply)));
             }
+            Action::OpSelect(op, key) => {
+                crate::design::components::apply_ops(app, vec![*op], Some(key));
+            }
             Action::Select(id) => app.sel.set(id),
+            Action::OpenPage(page, id) => {
+                crate::design::open_design_space(app, page);
+                app.sel.set(id);
+            }
+            Action::SwapToPage { instance, page, main } => {
+                crate::design::components::swap_to_page(app, instance, page, main);
+            }
         }
     }
+}
+
+/// The panel of a multi-selection of frames and components: "Combine as variants".
+pub(super) fn combine_section(app: &mut FrankApp, ui: &mut egui::Ui) {
+    if crate::design::components::combinable(&app.doc, &app.sel.items).is_empty() {
+        return;
+    }
+    section(ui, "Components", |ui| {
+        if wide_button(ui, "Combine as variants (Ctrl+Alt+Shift+V)", true) {
+            crate::design::components::combine_selection(app);
+        }
+    });
 }
 
 /// An operation to send.
@@ -75,6 +122,7 @@ fn instance_section(
     ui: &mut egui::Ui,
     item: &Item,
     instance: &components::Instance,
+    library: &[crate::design::components::LibraryPage],
     actions: &mut Vec<Action>,
 ) {
     let main = doc.item(instance.main);
@@ -82,6 +130,9 @@ fn instance_section(
     let node = NodeRef::Id(item.id);
     section(ui, "Instance", |ui| {
         title(ui, &main_name);
+        if instance.source.is_none() {
+            variants::swap_row(ui, doc, item.id, instance.main, library, actions);
+        }
         variant_rows(doc, ui, item.id, instance.main, actions);
         let definitions = definitions(doc, instance.main);
         for definition in &definitions {
@@ -98,7 +149,7 @@ fn instance_section(
             }
         }
         if main.is_some() && wide_button(ui, "Go to main component", true) {
-            actions.push(Action::Select(instance.main));
+            actions.push(go_to_main(doc, instance.main));
         }
         let has_changes = !instance.overrides.is_empty() || !instance.properties.is_empty();
         if wide_button(ui, "Reset all changes", has_changes) {
@@ -125,10 +176,10 @@ fn main_section(
         .collect();
     section(ui, "Main component", |ui| {
         title(ui, &item.name);
-        for (name, value) in &main.variant {
-            widgets::property_row(ui, name, |ui| hint(ui, value));
+        match &main.linked {
+            Some(link) => linked_hint(ui, link.page, link.source, actions),
+            None => variants::main_rows(ui, doc, item, main, actions),
         }
-        properties_list(ui, &definitions(doc, item.id));
         hint(ui, &format!("{} instances on this space", instances.len()));
         if let Some(first) = instances.first()
             && wide_button(ui, "Select an instance", true)
@@ -136,16 +187,25 @@ fn main_section(
             actions.push(Action::Select(*first));
         }
     });
+    if main.linked.is_none() {
+        let definitions = definitions(doc, item.id);
+        section(ui, "Properties", |ui| properties::editor(ui, doc, item, &definitions, actions));
+    }
 }
 
-fn properties_list(ui: &mut egui::Ui, definitions: &[ComponentProperty]) {
-    for definition in definitions {
-        let kind = match definition.kind {
-            PropertyKind::Boolean => "Boolean",
-            PropertyKind::Text => "Text",
-            PropertyKind::InstanceSwap => "Instance swap",
-        };
-        widgets::property_row(ui, &definition.name, |ui| hint(ui, &format!("{kind} · {}", definition.target)));
+/// What a copy of a component of another page says, and the way to its source.
+fn linked_hint(ui: &mut egui::Ui, page: BoardId, source: Id, actions: &mut Vec<Action>) {
+    hint(ui, "A copy of a component of another page. Change it there.");
+    if wide_button(ui, "Go to main component", true) {
+        actions.push(Action::OpenPage(page, source));
+    }
+}
+
+/// The way to an instance's main: select it here, or open the page it lives on.
+fn go_to_main(doc: &Document, main: Id) -> Action {
+    match doc.item(main).and_then(components::linked) {
+        Some(link) => Action::OpenPage(link.page, link.source),
+        None => Action::Select(main),
     }
 }
 
