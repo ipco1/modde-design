@@ -12,6 +12,7 @@ use eframe::egui::{self, RichText};
 use fc_core::author::unix_ms_now;
 use fc_core::journal::record::{ActivityFilter, AuthorFilter, ChangeKind, TimePoint};
 use fc_core::journal::{HistoryRow, UndoReport};
+use fc_core::workspace::{BoardId, Workspace};
 
 /// Rows shown at most; older transactions stay undoable over MCP.
 const MAX_ROWS: usize = 100;
@@ -113,9 +114,10 @@ pub(super) fn show(app: &mut FrankApp, ui: &mut egui::Ui, actions: &mut Vec<Acti
         widgets::empty_state(ui, Icon::ClockCounterClockwise, title, text, "");
         return;
     }
+    let ws = &app.ws;
     list_area(ui, "fc-history-changes", |ui| {
         for row in &listed.rows {
-            row_ui(ui, row, now_ms, actions);
+            row_ui(ui, row, ws, now_ms, actions);
         }
     });
 }
@@ -173,10 +175,13 @@ fn kind_label(kind: ChangeKind) -> &'static str {
     }
 }
 
-fn row_ui(ui: &mut egui::Ui, row: &HistoryRow, now_ms: u64, actions: &mut Vec<Action>) {
+fn row_ui(ui: &mut egui::Ui, row: &HistoryRow, ws: &Workspace, now_ms: u64, actions: &mut Vec<Action>) {
     let who = author_name(&row.info.author);
     let when = ago(row.info.ended_ms, now_ms);
-    let title = format!("{who} \u{b7} {when}");
+    let title = match board_label(ws, &row.info.boards) {
+        Some(place) => format!("{who} \u{b7} {when} \u{b7} {place}"),
+        None => format!("{who} \u{b7} {when}"),
+    };
     let (_, mut buttons) = two_line_row(ui, &title, &commands_label(row), false, ROW_ACTIONS_WIDTH);
     if row.is_undone {
         let tag = RichText::new("Undone").font(theme::regular(theme::UI_SM)).color(theme::text_secondary());
@@ -185,6 +190,18 @@ fn row_ui(ui: &mut egui::Ui, row: &HistoryRow, now_ms: u64, actions: &mut Vec<Ac
         && widgets::button(&mut buttons, ButtonKind::Secondary, ButtonSize::Small, None, "Undo").clicked()
     {
         actions.push(Action::UndoTransaction(row.info.transaction));
+    }
+}
+
+/// Where a row's changes happened: the board's name, or "3 boards". `None` when it changed no board, or its one
+/// board is gone since.
+// ponytail: the kit's Activity row (`Collab/ActivityRow`) has no place for it; it joins the title line so a record
+// that spans many boards and days says which board each row is about.
+fn board_label(ws: &Workspace, boards: &[BoardId]) -> Option<String> {
+    match boards {
+        [] => None,
+        [board] => ws.board(*board).map(|found| found.name.clone()),
+        several => Some(format!("{} boards", several.len())),
     }
 }
 
@@ -264,6 +281,17 @@ mod tests {
         assert_eq!(commands_label(&many), "12 × item create, 3 × items move, item update, 1 more");
         assert_eq!(commands_label(&row(&[], true)), "In progress");
         assert_eq!(commands_label(&row(&[("item_create", 1)], true)), "item create (in progress)");
+    }
+
+    #[test]
+    fn a_row_says_which_board_it_changed() {
+        let mut ws = Workspace::default();
+        let manor = ws.add_project("Manor");
+        let cellar = ws.add_child(manor, "Cellar", fc_core::BoardKind::Board, fc_core::V2::ZERO).unwrap();
+        assert_eq!(board_label(&ws, &[cellar]), Some("Cellar".to_owned()));
+        assert_eq!(board_label(&ws, &[cellar, manor]), Some("2 boards".to_owned()));
+        assert_eq!(board_label(&ws, &[]), None, "a change to no board names none");
+        assert_eq!(board_label(&ws, &[cellar + 1_000]), None, "a board deleted since has no name to show");
     }
 
     #[test]

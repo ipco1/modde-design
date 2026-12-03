@@ -186,6 +186,57 @@ fn a_transaction_saved_twice_shows_once_and_the_same_id_from_another_author_stay
     restarted.load_record(twice);
     assert_eq!(restarted.activity(&everything).len(), 2);
 }
+/// A saved transaction for the activity tests: by the user when `id` is a multiple of 3, else by kiro.
+fn saved_info(id: u64) -> TransactionInfo {
+    let author = if id.is_multiple_of(3) { Author::User } else { Author::Agent { client: "kiro".into() } };
+    TransactionInfo {
+        transaction: TransactionId(id),
+        author,
+        started_ms: id * 1_000,
+        ended_ms: id * 1_000 + 10,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_long_record_answers_with_the_newest_matching_rows_up_to_the_limit() {
+    let saved: Vec<TransactionInfo> = (1..=300).map(saved_info).collect();
+    let by_user = ActivityFilter { author: Some(AuthorFilter::User), limit: Some(4), ..Default::default() };
+    let ids = |rows: Vec<crate::journal::HistoryRow>| rows.iter().map(|row| row.info.transaction.0).collect::<Vec<_>>();
+    assert_eq!(ids(activity(Vec::new(), saved.iter(), &by_user)), vec![300, 297, 294, 291]);
+
+    // `since` cuts by when a transaction ended.
+    let recent = ActivityFilter { since: Some(TimePoint { unix_ms: 298_000 }), ..Default::default() };
+    assert_eq!(ids(activity(Vec::new(), saved.iter(), &recent)), vec![300, 299, 298]);
+
+    // This session's rows and the saved ones are one list in time order, and the limit cuts the merged list.
+    let (_, _, _, journal) = session();
+    let session_rows = journal.history();
+    assert_eq!(session_rows.len(), 2);
+    let mut earlier_session = saved_info(7);
+    earlier_session.ended_ms = 3_000;
+    let two_rows = ActivityFilter { limit: Some(2), ..Default::default() };
+    let merged = activity(session_rows, [earlier_session].iter(), &two_rows);
+    let ended: Vec<u64> = merged.iter().map(|row| row.info.ended_ms).collect();
+    assert_eq!(ended, vec![5_000, 3_000], "kiro's move at 5 000, then the saved one; the user's note at 1 000 is cut");
+}
+
+#[test]
+fn compacting_replaces_the_record_whole_and_a_temporary_file_left_by_a_crash_does_not_matter() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, _, _, mut journal) = session();
+    append(dir.path(), &journal.take_unsaved()).unwrap();
+    // A crash in an earlier compaction left its temporary file behind, half written.
+    let leftover = record_path(dir.path()).with_extension("jsonl.tmp");
+    std::fs::write(&leftover, "{\"transaction\": 5, \"half").unwrap();
+    assert_eq!(read(dir.path()).unwrap().len(), 2, "the record is only the record file");
+
+    compact(dir.path()).unwrap();
+
+    assert_eq!(read(dir.path()).unwrap().len(), 2);
+    assert!(!leftover.exists(), "the compaction's own rename took the temporary file's place");
+}
+
 #[test]
 fn times_are_milliseconds_or_utc_dates() {
     let parse = |json: serde_json::Value| serde_json::from_value::<TimePoint>(json).map(|point| point.unix_ms);

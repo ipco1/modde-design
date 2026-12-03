@@ -38,6 +38,7 @@ mod resume;
 mod richtext;
 mod search;
 mod shortcuts;
+mod shutdown;
 mod story;
 mod swatch_font;
 mod task_fields;
@@ -101,6 +102,8 @@ fn main() -> eframe::Result {
             theme::apply(&cc.egui_ctx);
             // The user's theme (and reduced motion) before the first frame, so the window never flashes light.
             prefs::apply_at_startup(&cc.egui_ctx);
+            // SIGTERM, SIGINT and SIGHUP close the window like Quit, so the last changes are saved.
+            shutdown::watch(cc.egui_ctx.clone());
             let mut app = app::FrankApp::new(Some(root));
             #[cfg(windows)]
             {
