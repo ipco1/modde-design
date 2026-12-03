@@ -6,6 +6,7 @@
 //! Time maps to x through `TimelineState::{scroll_ms, px_per_ms}`; the first frame a composition shows fits it.
 
 pub mod graph;
+pub mod graph_curves;
 pub mod markers;
 pub mod rows;
 pub mod switches;
@@ -51,6 +52,8 @@ pub struct TimelineState {
     pub whip_refusal: Option<(Id, String)>,
     /// The graph editor replaces the time area (Shift+F3).
     pub shows_graph: bool,
+    /// The graph editor's curves, framing and drag (MO12).
+    pub graph: graph::GraphState,
     /// Layers shown alone in the viewer (view state, MO8.2).
     pub solo: HashSet<Id>,
     /// The rows, rebuilt when the board, the composition or the open rows change.

@@ -14,7 +14,7 @@ use fc_core::motion::output::ExportFormat;
 fn opened(name: &str) -> Harness {
     let mut harness = Harness::new(name);
     harness.app.sel.items = vec![harness.id("badge")];
-    edit::quick_animate(&mut harness.app, &[fc_core::motion::styles::AnimationStyle::FadeIn], None);
+    edit::styles::apply(&mut harness.app, &edit::styles::QuickStyle::default());
     harness.app.commit_history();
     harness.app.sel.clear();
     harness.frame(vec![]);

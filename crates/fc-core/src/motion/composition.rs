@@ -238,10 +238,12 @@ pub enum Property {
     Radius,
     /// The fill colour (`#RRGGBB` or `#RRGGBBAA`), in place of the Design fill.
     Fill,
+    /// Pixels added to the node's layer blur (0 = as designed, sharp when the design has no blur).
+    Blur,
 }
 
 impl Property {
-    pub const ALL: [Property; 9] = [
+    pub const ALL: [Property; 10] = [
         Property::X,
         Property::Y,
         Property::Scale,
@@ -251,15 +253,20 @@ impl Property {
         Property::Height,
         Property::Radius,
         Property::Fill,
+        Property::Blur,
     ];
 
     /// The number that shows the node as designed; `None` for `fill`, whose keys are colours of their own.
     pub fn identity(self) -> Option<f32> {
         match self {
             Property::Scale | Property::Opacity => Some(1.0),
-            Property::X | Property::Y | Property::Rotation | Property::Width | Property::Height | Property::Radius => {
-                Some(0.0)
-            }
+            Property::X
+            | Property::Y
+            | Property::Rotation
+            | Property::Width
+            | Property::Height
+            | Property::Radius
+            | Property::Blur => Some(0.0),
             Property::Fill => None,
         }
     }
@@ -279,19 +286,26 @@ impl Property {
         if !number.is_finite() {
             return Err(format!("a {} key must be a number", self.name()));
         }
-        let (min, max) = match self {
+        let Some((min, max)) = self.limits() else { return Ok(()) };
+        if number < min || number > max {
+            return Err(format!("{} keys go from {min} to {max}, not {number}", self.name()));
+        }
+        Ok(())
+    }
+
+    /// The range a key's number may take; `None` for `fill`, whose keys are colours.
+    pub fn limits(self) -> Option<(f32, f32)> {
+        Some(match self {
             Property::Opacity => (0.0, 1.0),
             Property::Scale => (0.0, MAX_SCALE),
             Property::Rotation => (-MAX_ROTATION_DEGREES, MAX_ROTATION_DEGREES),
             Property::X | Property::Y | Property::Width | Property::Height | Property::Radius => {
                 (-MAX_OFFSET, MAX_OFFSET)
             }
-            Property::Fill => return Ok(()),
-        };
-        if number < min || number > max {
-            return Err(format!("{} keys go from {min} to {max}, not {number}", self.name()));
-        }
-        Ok(())
+            // A blur only adds to the design's: a negative key would be sharper than sharp.
+            Property::Blur => (0.0, crate::paint::MAX_BLUR),
+            Property::Fill => return None,
+        })
     }
 
     /// The name agents use (`x`, `opacity`).
@@ -306,6 +320,7 @@ impl Property {
             Property::Height => "height",
             Property::Radius => "radius",
             Property::Fill => "fill",
+            Property::Blur => "blur",
         }
     }
 }

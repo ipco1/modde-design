@@ -164,6 +164,14 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Animate a main component: open it from the browser's Components section, key it like any composition; instances in other compositions play it (mark, read-only strip, properties section) | `composition_create` on a main, `keys_set` (fill takes `$variables`), `timeline_read` `instances` (MOA4) | [x] |
 | An instance's own start and length for its main's animation (its bar drag; properties *Component animation*: Starts at, Length, Use the main's length) | `layer_timing_update` (`shift_ms`; `component_duration_ms`, `null` for the main's) | [x] |
 | Snap to frames | `keys_quantize` (the app snaps each move to whole frames itself) | [x] |
+| Quick animation menu: In / Out / Both, from the playhead or the layer's in/out point, fade, slide (any side), scale, rotate, bounce, blur; the "More…" window (duration, easing, angle, blur, chain after the layer's keys) | `animation_style_apply` (`style`, `side`, `angle`, `blur`, `anchor`, `chain`, `easing`; "both" is two operations in one `motion_apply`) | [x] |
+| Stagger dialog: amount, order (selection, top layer first, left to right…), easing of the spread | `layers_stagger` (`interval_ms`, `order`, `easing`) | [x] |
+| Delete a layer (Delete with no keys selected; its keys wait in the trash), rename (Enter), lock (Ctrl+L, Ctrl+Shift+L), stacking order (Ctrl+Alt+Up/Down) | `items_delete` + `trash_restore`, `item_update` `name`, `items_lock`, `layer_move` | [x] |
+| Ctrl+D, and Ctrl+C then Ctrl+Alt+V (copied layers start at the playhead) | `layers_duplicate` (`at_ms`) | [x] |
+| "Remove animation" on a layer or one property row (the value at the playhead stays in the design); Delete on the last keys (the last value stays) | `keys_remove` (`keep_value_at_ms`) | [x] |
+| Reverse keys (key menu, property row menu, graph editor's Reverse) | `keys_reverse` (`around_ms` to reverse several picks as one selection) | [x] |
+| Graph editor: drag keys in time and value, drag a segment's bezier handles; custom easing window's draggable curve | `keys_move` + `keys_set`, `keys_interpolation_set` (`ease_out` on the first key, `ease_in` on the second) | [x] |
+| Graph editor: which curves show, fit all, fit selection, auto height | — | UI-only: view state |
 | Key easing menu (right-click), F9, Shift+F9, Ctrl+Shift+F9, Ctrl+Alt+H, Custom… (Ctrl+Alt+K) | `keys_interpolation_set` | [x] |
 | Drag a layer bar or its ends, `[` `]`, Alt+`[` `]`, Alt+Page Up/Down | `layer_timing_update` | [x] |
 | Sequence layers | `layers_sequence` | [~] no app entry yet |

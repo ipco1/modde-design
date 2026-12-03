@@ -33,6 +33,8 @@ pub struct NodePose {
     pub opacity: f32,
     pub size_change: V2,
     pub radius_change: f32,
+    /// Pixels added to the node's layer blur.
+    pub blur_change: f32,
     pub fill: Option<Rgba>,
     /// Outside its layer's in and out points.
     pub is_hidden: bool,
@@ -48,9 +50,20 @@ impl NodePose {
             opacity: 1.0,
             size_change: V2::ZERO,
             radius_change: 0.0,
+            blur_change: 0.0,
             fill: None,
             is_hidden: false,
         }
+    }
+
+    /// A pose that changes only `values`: what a property keeps in the design when its animation is removed
+    /// (`keys_remove`). Applied with [`apply_pose`], it moves what is inside the node like the animation did.
+    pub(super) fn holding(node: Id, values: &[(Property, KeyValue)]) -> Self {
+        let mut pose = NodePose::at_rest(node);
+        for (property, value) in values {
+            pose.set(*property, *value);
+        }
+        pose
     }
 
     /// Whether the node looks as designed (a fill key always counts as a change).
@@ -77,6 +90,7 @@ impl NodePose {
             Property::Width => self.size_change.x = number,
             Property::Height => self.size_change.y = number,
             Property::Radius => self.radius_change = number,
+            Property::Blur => self.blur_change = number.max(0.0),
             Property::Fill => {}
         }
     }
@@ -230,8 +244,26 @@ pub(super) fn restyle(item: &mut crate::model::Item, node: &NodePose) {
             _ => {}
         }
     }
+    if node.blur_change > 0.0 {
+        add_layer_blur(item, node.blur_change);
+    }
     if let Some(fill) = node.fill {
         item.style.fill = fill;
+    }
+}
+
+/// Makes the item `extra` pixels blurrier: its layer blur grows by it (the effect is added when the design has
+/// none), up to the widest blur Design takes.
+fn add_layer_blur(item: &mut crate::model::Item, extra: f32) {
+    use crate::paint::{Effect, EffectKind, MAX_BLUR, Paint};
+    let paint = item.paint.get_or_insert_with(Paint::default);
+    let blur = paint.effects.iter_mut().find_map(|effect| match &mut effect.kind {
+        EffectKind::LayerBlur { radius } if effect.is_visible => Some(radius),
+        _ => None,
+    });
+    match blur {
+        Some(radius) => *radius = (*radius + extra).min(MAX_BLUR),
+        None => paint.effects.push(Effect { kind: EffectKind::LayerBlur { radius: extra.min(MAX_BLUR) }, is_visible: true }),
     }
 }
 

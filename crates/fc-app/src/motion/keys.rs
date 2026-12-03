@@ -6,6 +6,7 @@
 //! None of these keys fires while a text field has the keyboard.
 
 use super::edit::markers::AreaEnd;
+use super::edit::layers::Stack;
 use super::edit::{self, EasingChoice, KeyRef, LayerEnd};
 use super::viewer::CreateTool;
 use super::{MotionTool, bars, composition, timeline};
@@ -21,6 +22,7 @@ const COMMAND: Modifiers = Modifiers::COMMAND;
 const ALT_SHIFT: Modifiers = Modifiers::ALT.plus(Modifiers::SHIFT);
 const COMMAND_SHIFT: Modifiers = Modifiers::COMMAND.plus(Modifiers::SHIFT);
 const COMMAND_ALT: Modifiers = Modifiers::COMMAND.plus(Modifiers::ALT);
+const COMMAND_ALT_SHIFT: Modifiers = Modifiers::COMMAND.plus(Modifiers::ALT).plus(Modifiers::SHIFT);
 
 /// Frames a Shift step moves (After Effects' ten).
 const BIG_STEP: f32 = 10.0;
@@ -183,6 +185,22 @@ pub const BINDINGS: &[Binding] = &[
     bind!(MotionLayers, "motion.layers_later_ten", "Move layers 10 frames later",
         |app| nudge_layers(app, BIG_STEP), key(ALT_SHIFT, Key::PageDown)),
     bind!(MotionLayers, "motion.duplicate_layers", "Duplicate layers", duplicate_layers, key(COMMAND, Key::D)),
+    bind!(MotionLayers, "motion.rename_layer", "Rename the layer", super::layer_edit::begin_rename_selected,
+        key(NONE, Key::Enter)),
+    bind!(MotionLayers, "motion.lock_layers", "Lock or unlock the layers", edit::layers::toggle_lock_selected,
+        key(COMMAND, Key::L)),
+    bind!(MotionLayers, "motion.unlock_all_layers", "Unlock every layer", edit::layers::unlock_all,
+        key(COMMAND_SHIFT, Key::L)),
+    bind!(MotionLayers, "motion.layers_forward", "Bring the layers forward",
+        |app| restack_selected(app, Stack::Forward), key(COMMAND_ALT, Key::ArrowUp)),
+    bind!(MotionLayers, "motion.layers_backward", "Send the layers backward",
+        |app| restack_selected(app, Stack::Backward), key(COMMAND_ALT, Key::ArrowDown)),
+    bind!(MotionLayers, "motion.layers_to_front", "Bring the layers to the front",
+        |app| restack_selected(app, Stack::Front), key(COMMAND_ALT_SHIFT, Key::ArrowUp)),
+    bind!(MotionLayers, "motion.layers_to_back", "Send the layers to the back",
+        |app| restack_selected(app, Stack::Back), key(COMMAND_ALT_SHIFT, Key::ArrowDown)),
+    bind!(MotionLayers, "motion.paste_layers", "Paste layers at the playhead",
+        edit::layers::paste_layers_at_playhead, key(COMMAND_ALT, Key::V)),
     bind!(MotionLayers, "motion.precompose", "Precompose", super::precompose::begin, key(COMMAND_SHIFT, Key::C)),
     // Compositions, queue, tabs.
     bind!(MotionCompositions, "motion.new_composition", "New composition", new_composition, key(COMMAND, Key::N)),
@@ -377,7 +395,7 @@ fn nudge_layers(app: &mut FrankApp, frames: f32) {
     edit::shift_layers(app, &nodes, frames * frame_ms);
 }
 
-/// Delete: the selected keys, else the selected marker.
+/// Delete: the selected keys, else the selected marker, else the selected layers (they go to the trash).
 fn delete_selected_keys(app: &mut FrankApp) {
     let keys = std::mem::take(&mut app.motion_ui.timeline.selected_keys);
     if keys.is_empty()
@@ -386,7 +404,17 @@ fn delete_selected_keys(app: &mut FrankApp) {
         edit::markers::delete(app, marker);
         return;
     }
+    if keys.is_empty() {
+        let nodes = edit::selected_nodes(app);
+        edit::layers::delete_layers(app, &nodes);
+        return;
+    }
     edit::delete_keys(app, &keys);
+}
+
+fn restack_selected(app: &mut FrankApp, stack: Stack) {
+    let nodes = edit::selected_nodes(app);
+    edit::layers::restack(app, &nodes, stack);
 }
 
 /// Ctrl+Alt+A: every key of the composition.
@@ -440,35 +468,7 @@ fn trim_at_playhead(app: &mut FrankApp, end: LayerEnd) {
 /// Ctrl+D: duplicates the selected layers with their keys and timing (MO8.11).
 fn duplicate_layers(app: &mut FrankApp) {
     let nodes = edit::selected_nodes(app);
-    let Some(composition) = composition(app).cloned() else { return };
-    let mut copies = Vec::new();
-    for node in nodes {
-        let duplicate = fc_core::command::ItemsDuplicate { board: app.current, items: vec![node], offset: None };
-        let Ok(outcome) = app.dispatch(fc_core::Command::ItemsDuplicate(duplicate)) else { continue };
-        let Some(&copy) = outcome.items.first() else { continue };
-        copies.push(copy);
-        let Some(layer) = composition.layer(node) else { continue };
-        let read = fc_core::motion::read::KeysCopy {
-            board: app.current,
-            composition: Some(fc_core::design_tree::NodeRef::Id(composition.id())),
-            node: fc_core::design_tree::NodeRef::Id(node),
-            properties: None,
-            start_ms: None,
-            end_ms: None,
-        };
-        let Ok(copied) = fc_core::motion::read::copy(&app.doc, &read) else { continue };
-        let paste = fc_core::motion::apply::KeysPaste {
-            composition: Some(fc_core::design_tree::NodeRef::Id(composition.id())),
-            nodes: vec![fc_core::design_tree::NodeRef::Id(copy)],
-            at_ms: layer.start_ms(),
-            tracks: copied.tracks,
-            stagger_ms: None,
-        };
-        edit::run(app, vec![fc_core::motion::MotionOp::KeysPaste(paste)]);
-    }
-    if !copies.is_empty() {
-        app.sel.items = copies;
-    }
+    edit::layers::duplicate_layers(app, &nodes, None);
 }
 
 /// Ctrl+N: a composition of the selected frame, another one when it has one already (MO1.3); without a

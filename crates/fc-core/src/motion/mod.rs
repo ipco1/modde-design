@@ -41,6 +41,10 @@ mod markers_tests;
 mod trash_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod keys_style_tests;
+#[cfg(test)]
+mod layer_edit_tests;
 
 pub use apply::{MotionApply, MotionCommand, MotionOp};
 pub use composition::{Composition, Property};
@@ -260,9 +264,7 @@ impl Timeline {
     }
 
     /// Drops what animates removed items: their Draft tracks, their time layers, and the compositions of removed
-    /// frames.
-    // ponytail: the trash keeps Draft tracks only; restoring a node from the trash doesn't bring its time layer
-    // back (undo does). Keep layers in `trash::Trashed` when Motion gets a person scenario.
+    /// frames. The trash takes the time layers of deleted nodes first (`trash::take_items`) and gives them back.
     pub fn forget(&mut self, ids: &[Id]) {
         self.tracks.retain(|track| !ids.contains(&track.item));
         self.compositions.retain(|composition| !ids.contains(&composition.frame));

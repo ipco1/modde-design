@@ -12,8 +12,8 @@ use fc_core::command::Command;
 use fc_core::design_tree::NodeRef;
 use fc_core::motion::apply::{
     AnimationStyleApply, CompositionCreate, CompositionDelete, CompositionDuplicate, CompositionNest,
-    CompositionUpdate, KeysInterpolationSet, KeysLengthSet, KeysMove, KeysPaste, KeysQuantize, KeysRemove, KeysScale,
-    KeysSet, LayerTimingUpdate, LayerUpdate, LayersPrecompose, LayersSequence, LayersStagger, MarkerAdd,
+    CompositionUpdate, KeysInterpolationSet, KeysLengthSet, KeysMove, KeysPaste, KeysQuantize, KeysRemove, KeysReverse,
+    KeysScale, KeysSet, LayerTimingUpdate, LayerUpdate, LayersDuplicate, LayersPrecompose, LayersSequence, LayersStagger, MarkerAdd,
     MarkerDelete, MarkerUpdate, MotionPathSet, RenderQueueAdd, RenderQueueRemove, RenderQueueUpdate,
     VariantTransition, WorkAreaSet,
 };
@@ -63,6 +63,7 @@ pub(super) fn tools() -> Vec<Tool> {
         op_tool!("keys_move", KeysMove),
         op_tool!("keys_scale", KeysScale),
         op_tool!("keys_remove", KeysRemove),
+        op_tool!("keys_reverse", KeysReverse),
         op_tool!("keys_paste", KeysPaste),
         op_tool!("keys_interpolation_set", KeysInterpolationSet),
         op_tool!("keys_length_set", KeysLengthSet),
@@ -73,6 +74,7 @@ pub(super) fn tools() -> Vec<Tool> {
         op_tool!("layer_update", LayerUpdate),
         op_tool!("layers_stagger", LayersStagger),
         op_tool!("layers_sequence", LayersSequence),
+        op_tool!("layers_duplicate", LayersDuplicate),
         op_tool!("layers_precompose", LayersPrecompose),
         op_tool!("render_queue_add", RenderQueueAdd),
         op_tool!("render_queue_remove", RenderQueueRemove),
@@ -166,6 +168,9 @@ fn on_board<T: JsonSchema>() -> schemars::Schema {
 struct Applied {
     #[serde(flatten)]
     timeline: TimelineView,
+    /// What the call made: the render queue items `render_queue_add` queued and the copies `layers_duplicate` made.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    items: Vec<Id>,
     /// What the call left undone and why (a variant transition's differences no property animates).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     notes: Vec<String>,
@@ -182,7 +187,7 @@ fn run_ops(server: &mut Server, board: BoardId, ops: Vec<MotionOp>) -> Result<Va
     let outcome = server.apply(command)?;
     let (doc, _) = server.board_doc(board)?;
     let read = TimelineRead { board, include_keys: Some(false), ..Default::default() };
-    to_json(Applied { timeline: read::timeline(&doc, &read)?, notes: outcome.notes })
+    to_json(Applied { timeline: read::timeline(&doc, &read)?, items: outcome.items, notes: outcome.notes })
 }
 
 // ------------------------------------------------------------------ reads
@@ -469,10 +474,15 @@ node whose design key is `sidebar`. `timeline_read` and `design_read` give paths
 ]}
 ```
 - Operations without `composition` use the one the operation before used (or the board's only one).
-- Styles (`animate`, also `animation_style_apply`): `fade_in`, `slide_in`, `scale_in` and `fade_out`,
-  `slide_out`, `scale_out`; a list plays together. `side` (`left`, `right`, `top`, `bottom`), `distance` (px,
-  default 24), `scale` (default 0.9), `start_ms` (default 0; exits end with the composition), `duration_ms`
-  (default 400), `stagger_ms` (each next node that much later), `easing` (default `ease_out` in, `ease_in` out).
+- Styles (`animate`, also `animation_style_apply`): `fade_in`, `slide_in`, `scale_in`, `rotate_in`, `bounce_in`,
+  `blur_in` and `fade_out`, `slide_out`, `scale_out`, `rotate_out`, `bounce_out`, `blur_out`; a list plays
+  together. `side` (`left`, `right`, `top`, `bottom`), `distance` (px, default 24), `scale` (default 0.9; 0.5 for
+  a bounce), `angle` (degrees a rotate turns, default 90, negative the other way), `blur` (px, default 12),
+  `start_ms` (default 0; exits end with the composition), `duration_ms` (default 400), `stagger_ms` (each next
+  node that much later), `easing` (default `ease_out` in, `ease_in` out, `spring_bouncy` for `bounce_in`).
+  Where it goes: `anchor: "in_point"` starts it at each node's in point, `"out_point"` ends it at the out point
+  (an in and out together are two `animate` operations, one with each anchor), and `chain: true` starts each
+  node's style where its keys already end (a second style after the first).
 - Keys by hand: `{"op": "keys_set", "nodes": [...], "property": "rotation", "keys": [{"time_ms": 0, "value": -8,
   "easing": "ease_out"}, {"time_ms": 600, "value": 0}], "stagger_ms": 80}`. `easing` on a key shapes the segment
   to the next key.
@@ -488,6 +498,13 @@ node whose design key is `sidebar`. `timeline_read` and `design_read` give paths
   `anchor: "each_layer"` keeps every node's start; `duration_ms` sets the span), `keys_remove`, `keys_quantize` (snap to frames), `layer_timing_update`
   (`shift_ms`, `in_ms`, `out_ms`: the node shows only in between), `layers_stagger` (`interval_ms`),
   `layers_sequence` (one after another, `overlap_ms`). Keys picks take `property`, `start_ms`, `end_ms`.
+  `layers_stagger` also takes `order` (`selection`, `top_down`, `bottom_up`, `left_to_right`, `right_to_left`,
+  `top_to_bottom`, `bottom_to_top`) and an `easing` that spreads the starts over the same total time.
+- `keys_remove` leaves a property that has no keys left with a value: the last removed key's, or what it showed
+  at `keep_value_at_ms` (the playhead, for "Remove animation"); it is written into the design, moving what is
+  inside the node. `keys_reverse` plays the picked keys backwards (times mirrored, easing sides swapped).
+  `layers_duplicate` copies layers with their keys and what is inside (Ctrl+D); `at_ms` starts the copies there
+  (paste at the playhead). Deleting a layer is `items_delete`: its keys wait in the trash for `trash_restore`.
 - `composition_update` changes `duration_ms`, or `extend_ms` (500 adds a half-second hold at the end), or
   `fit_to_content: true` (the length becomes where the last key, out point or nested composition ends). Its other
   settings (MO1.4): `fps`, `repeat`, `background` (`null`: transparent), `speed` (the viewer's preview speed,

@@ -113,6 +113,8 @@ const ALL_TOOLS: &[&str] = &[
     "keys_set", "keys_move", "keys_scale", "keys_remove", "keys_paste", "keys_interpolation_set", "keys_length_set",
     "keys_quantize", "motion_path_set", "variant_transition", "layer_timing_update", "layer_update", "layers_stagger",
     "layers_sequence", "timeline_read",
+    // Motion: reverse keys, duplicate layers.
+    "keys_reverse", "layers_duplicate",
     "composition_list", "keys_copy", "composition_pose_read",
     "composition_frame_render", "motion_guide", "render_queue_add", "render_queue_remove", "composition_export",
     "render_queue_render", "frame_send_to_draft",
