@@ -312,6 +312,10 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Enter an arithmetic expression in a numeric field | The existing property Command receives the resolved number | Parser only; inspector integration pending |
 | Batch rename (Ctrl+R) | `design_apply` (`update` `name` per layer) | [x] |
 | Tab / Shift+Tab to the next / previous sibling | `selection_set` (live) | [x] |
+| Design Select: invert, same fill/stroke/font, matching objects and counterpart layers across variants | `design_selection_find` (read), then `selection_set` (live) | [x] |
+| Design multi-selection: common width, height, base fill, stroke, single-line text and font size | `design_apply` (`update` per layer, one batch) | [x] |
+| Switch the variants shown by selected instances of one component set | `design_apply` (`instance_set` per changed instance, one batch) | [x] |
+| Design Arrange: Tidy up free siblings; Smart selection gap and inspector drag-to-reorder for an aligned free row or column | `arrange_smart_read` (read), `arrange_tidy` (`gap`, `reorder`) | [x] |
 | Actions menu (Ctrl+/) | the tools of each action it runs | UI-only: a menu over existing actions |
 | Ctrl+= / Ctrl+- zoom the canvas | `view_set` (live) | [x] |
 | Export ▸ Code… (HTML, CSS, Tailwind; Copy, Save folder…) | `design_export_code` (read; `save_to` writes the folder) | [x] (DA6) |
