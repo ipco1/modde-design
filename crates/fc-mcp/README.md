@@ -236,6 +236,8 @@ this local server.
 | `image_info`, `project_images` | Read the file behind an image card or stack (absolute path, size, credit); list every image of a project once (the gallery) |
 | `image_view` | Look at an image or GIF card, or an image stack's images: MCP image blocks, scaled to `max_side` (JPEG, or PNG with transparency) |
 | `board_render` | A sketch of a Draft board (or some items) as an MCP image: images as pictures, notes, walls, scenes and pages with their first words, other cards as labelled boxes, links as lines. To check a mood board you built or compare a board with a screenshot |
+| `space_preview_read` | The picture a Design space card shows (its cover frame, or the whole space) as an MCP image. Choose the cover with `frame_update` `is_cover` |
+| `image_export` | Saves an image card's whole picture with its drawings baked in as a PNG; returns a copy no side longer than 1024 px to look at |
 | `todo_update`, `todo_task_add`, `todo_task_update`, `todo_task_delete`, `todo_task_move`, `todo_clear_done` | Edit a to-do list and its tasks |
 | `table_update`, `table_column_*` (add, update, delete, move), `table_row_*` (add, delete, move), `table_cell_set` | Edit a table |
 | `kanban_update`, `kanban_column_*` (add, update, delete, move), `kanban_ticket_*` (add, update, move, delete) | Edit a kanban |
@@ -261,7 +263,8 @@ this local server.
 | `media_import` | Drop, paste or pick images, GIFs and videos (paths, base64 or web URLs; at a point or into a wall) |
 | `file_import` | Drop, paste or pick any files: file cards (type icon, name, size), audio cards for sounds, media cards for images and videos; with `item`, "Choose file…" into a file card or "Choose sound…" / "Choose cover…" on an audio card |
 | `file_export` | "Save a copy…" of a file card's file, an audio card's sound or a media card's original (never overwrites) |
-| `video_frame_grab` | "Grab frame" under a selected video: the frame at a time as an image next to the video, linked from it, with the video's origin |
+| `document_import` | Drop a Word or Markdown file (a formatted page), a PDF card's menu "Import text as a page" / "Add pages as images", the page toast's "Split into cards": `into` `page`, `cards` or `images`; from a `file` or a file card `item` |
+| `video_frame_grab` | "Grab frame" under a selected video: the frame at a time as an image next to the video, linked from it, with the video's origin; on a YouTube or Vimeo card, "Grab frame ›" with a still the service publishes (`still`: cover, start, middle, end) |
 | `url_add` | Paste a URL or use Add link…: a link card with its preview, a web video, a map or an image card |
 | `image_bank_search` | Search the image bank window ("Image bank…"): free Openverse images with author, source and licence (read-only) |
 | `image_bank_add` | Click a result in the image bank: the image lands on the board credited to its author, source and licence |

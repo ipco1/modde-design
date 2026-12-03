@@ -10,6 +10,8 @@
 //!   images, colours and fonts dropped on a design space card reach the space by reference (the copies name the
 //!   same asset files and project colours and fonts).
 //! - [`card_count`] counts a space's cards, so the app knows when the last one goes.
+//! - [`preview_content`] (DR5.21.4) is what a space's cards picture: its cover frame, else all its top-level layers.
+//! - [`spaces_of_project`] (DR5.21.15) lists a project's spaces and whether any Draft board has a card for each.
 
 use crate::author::Stamp;
 use crate::command::{CommandError, Outcome};
@@ -83,6 +85,58 @@ pub fn card_count(ws: &Workspace, space: BoardId) -> usize {
             matches!(kind, ItemKind::BoardRef { board } | ItemKind::BoardShortcut { board } if *board == space)
         };
     ws.boards.values().flat_map(|board| &board.doc.items).filter(|item| shows_space(&item.kind)).count()
+}
+
+/// What a design space's cards on Draft show (DR5.21.4) and `space_preview_read` returns: the cover frame when the
+/// space has one (`frame_update` `is_cover`), else every top-level layer framed together.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PreviewContent {
+    /// The layers drawn (their children come with them).
+    pub items: Vec<Id>,
+    /// The world box drawn: the cover frame's box, or `None` to frame the layers' own bounds.
+    pub area: Option<crate::math::Aabb>,
+    /// The cover frame, when the preview shows one.
+    pub cover: Option<Id>,
+}
+
+/// The preview of a design space's board, `None` for an empty space (its card shows the empty tile).
+pub fn preview_content(doc: &crate::model::Document) -> Option<PreviewContent> {
+    if let Some(cover) = crate::kinds::frame::cover(doc)
+        && let Some(frame) = doc.item(cover)
+    {
+        let area = Some(frame.transform.aabb());
+        return Some(PreviewContent { items: vec![cover], area, cover: Some(cover) });
+    }
+    let items: Vec<Id> = doc
+        .items
+        .iter()
+        .filter(|item| item.parent.is_none() && crate::design_tree::tree_parent(item).is_none())
+        .map(|item| item.id)
+        .collect();
+    if items.is_empty() {
+        return None;
+    }
+    Some(PreviewContent { items, area: None, cover: None })
+}
+
+/// The design spaces of `project`, in board order, each with whether some Draft board shows it on a card (its own
+/// board card or a shortcut). The mode switcher lists them when a Draft board doesn't say which one to open
+/// (DR5.21.15); a space without a card is only reachable from the project tree otherwise.
+pub fn spaces_of_project(ws: &Workspace, project: BoardId) -> Vec<(BoardId, bool)> {
+    let mut shown = std::collections::HashSet::new();
+    for board in ws.boards.values().filter(|board| board.kind != crate::workspace::BoardKind::Design) {
+        for item in &board.doc.items {
+            if let ItemKind::BoardRef { board } | ItemKind::BoardShortcut { board } = item.kind {
+                shown.insert(board);
+            }
+        }
+    }
+    ws.boards
+        .values()
+        .filter(|board| board.kind == crate::workspace::BoardKind::Design)
+        .filter(|board| ws.project_of(board.id) == project)
+        .map(|board| (board.id, shown.contains(&board.id)))
+        .collect()
 }
 
 #[cfg(test)]
@@ -191,5 +245,45 @@ mod tests {
         let resize = ItemTransform { board: project, item: card, size: Some(v2(600.0, 200.0)), ..Default::default() };
         run(&mut workspace, Command::ItemTransform(resize)).unwrap();
         assert_eq!(workspace.board(space).unwrap().doc, before);
+    }
+
+    fn add_frame(workspace: &mut Workspace, space: BoardId) -> Id {
+        let create =
+            crate::kinds::frame::FrameCreate { board: space, preset: Some("Phone".into()), ..Default::default() };
+        run(workspace, Command::FrameCreate(create)).unwrap().items[0]
+    }
+
+    #[test]
+    fn a_space_preview_shows_every_top_level_layer_until_a_cover_is_chosen() {
+        let (mut workspace, _, space, _) = project_with_a_space();
+        assert_eq!(preview_content(&workspace.board(space).unwrap().doc), None, "an empty space has no preview");
+        let first = add_frame(&mut workspace, space);
+        let second = add_frame(&mut workspace, space);
+        let preview = preview_content(&workspace.board(space).unwrap().doc).unwrap();
+        assert_eq!(preview.items, vec![first, second]);
+        assert_eq!((preview.area, preview.cover), (None, None));
+        let cover = crate::kinds::frame::FrameUpdate {
+            board: space,
+            item: second,
+            is_cover: Some(true),
+            ..Default::default()
+        };
+        run(&mut workspace, Command::Frame(crate::kinds::FrameCommand::Update(cover))).unwrap();
+        let doc = &workspace.board(space).unwrap().doc;
+        let preview = preview_content(doc).unwrap();
+        assert_eq!(preview.items, vec![second]);
+        assert_eq!(preview.cover, Some(second));
+        assert_eq!(preview.area, Some(doc.item(second).unwrap().transform.aabb()));
+    }
+
+    #[test]
+    fn the_space_list_marks_spaces_whose_cards_were_all_removed() {
+        let (mut workspace, project, space, card) = project_with_a_space();
+        assert_eq!(spaces_of_project(&workspace, project), vec![(space, true)]);
+        let remove = BoardCardRemove { board: project, items: vec![card] };
+        run(&mut workspace, Command::Board(BoardCommand::CardRemove(remove))).unwrap();
+        assert_eq!(spaces_of_project(&workspace, project), vec![(space, false)], "no card in Draft any more");
+        let other = workspace.add_project("Other");
+        assert!(spaces_of_project(&workspace, other).is_empty(), "only the project's own spaces");
     }
 }

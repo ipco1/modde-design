@@ -59,13 +59,17 @@ pub const DISTRIBUTE_CHOICES: [Choice<Axis>; 2] = [
     choice("Distribute vertically", Icon::ArrowsOutLineVertical, Axis::Vertical),
 ];
 
-/// Layouts (DR4.11).
-pub const LAYOUT_CHOICES: [Choice<LayoutShape>; 5] = [
+/// Layouts (DR4.11), and the graph layouts that follow the links between the items (DR16.5.8): a mind map growing
+/// right from the first selected item, and a flow chart from top to bottom along the arrows.
+// ponytail: share-network and flow-arrow stand in for a mind map and a flow chart; the kit has no icons for them.
+pub const LAYOUT_CHOICES: [Choice<LayoutShape>; 7] = [
     choice("Row", Icon::Columns, LayoutShape::Row),
     choice("Stack", Icon::Rows, LayoutShape::Stack),
     choice("Grid", Icon::GridFour, LayoutShape::Grid),
     choice("Masonry", Icon::Layout, LayoutShape::Masonry),
     choice("Orbit around the first selected", Icon::CirclesThree, LayoutShape::Orbit),
+    choice("Mind map from the first selected", Icon::ShareNetwork, LayoutShape::Tree),
+    choice("Flow chart", Icon::FlowArrow, LayoutShape::Flow),
 ];
 
 /// Connect patterns (DR4.15) and the fewest items each needs.
@@ -507,5 +511,27 @@ mod tests {
         assert_eq!(targets.free, vec![free]);
         assert_eq!(targets.all, vec![free, pinned], "connecting doesn't move, so locked items connect");
         assert_eq!(targets.converts_to, vec![ConvertTarget::Page, ConvertTarget::Todo]);
+    }
+
+    #[test]
+    fn the_layout_menu_offers_a_mind_map_and_a_flow_chart_along_the_links() {
+        let shapes: Vec<LayoutShape> = LAYOUT_CHOICES.iter().map(|layout| layout.value).collect();
+        assert!(shapes.contains(&LayoutShape::Tree) && shapes.contains(&LayoutShape::Flow));
+        let mut app = app("graph");
+        let root = note(&mut app, v2(0.0, 0.0), v2(100.0, 50.0));
+        let child = note(&mut app, v2(0.0, 400.0), v2(100.0, 50.0));
+        app.sel.items = vec![root, child];
+        let targets = Targets::of(&app);
+        app.dispatch(Command::Arrange(targets.connect(app.current, ConnectPattern::Chain))).unwrap();
+        let tree = targets.layout(app.current, LayoutShape::Tree, LayoutSettings::default());
+        app.dispatch(Command::Arrange(tree)).unwrap();
+        let root_box = app.doc.item(root).unwrap().transform.aabb();
+        let child_box = app.doc.item(child).unwrap().transform.aabb();
+        assert!(child_box.min.x > root_box.max.x, "the first selected is the root; its child goes to its right");
+        let flow = targets.layout(app.current, LayoutShape::Flow, LayoutSettings::default());
+        app.dispatch(Command::Arrange(flow)).unwrap();
+        let root_box = app.doc.item(root).unwrap().transform.aabb();
+        let child_box = app.doc.item(child).unwrap().transform.aabb();
+        assert!(child_box.min.y > root_box.max.y, "the flow chart follows the arrow down");
     }
 }

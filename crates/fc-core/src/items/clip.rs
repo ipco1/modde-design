@@ -120,6 +120,10 @@ impl Clip {
             if let ItemKind::Drawing(drawing) = &mut item.kind {
                 drawing.attached_to = drawing.attached_to.and_then(|target| new_ids.get(&target).copied());
             }
+            // A board has one cover frame (`frame_update` keeps it so); a copy of the cover is a plain frame.
+            if let ItemKind::Frame(frame) = &mut item.kind {
+                frame.is_cover = false;
+            }
             items.push(item.id);
             doc.items.push(item);
         }

@@ -15,6 +15,7 @@
 pub mod audio;
 pub mod frame_preview;
 pub mod pdf;
+pub mod space_preview;
 pub mod still;
 pub mod tools;
 pub mod video;
@@ -92,6 +93,8 @@ pub struct MediaCache {
     pub pdf: pdf::PdfPreviews,
     /// Design frames sent to Draft, still or playing (MO28).
     pub frame_previews: frame_preview::FramePreviews,
+    /// Design space cards' pictures (DR5.21.4).
+    pub space_previews: space_preview::SpacePreviews,
     /// Whether ffmpeg and pdftoppm are on this computer (Settings › Media).
     pub tools: tools::ToolsCheck,
 }
@@ -368,6 +371,7 @@ impl MediaCache {
             audio: audio::AudioPlayer::default(),
             pdf: pdf::PdfPreviews::default(),
             frame_previews: frame_preview::FramePreviews::new(assets_dir.clone()),
+            space_previews: space_preview::SpacePreviews::new(assets_dir.clone()),
             tools: tools::ToolsCheck::default(),
             assets_dir,
         }
@@ -618,6 +622,7 @@ impl MediaCache {
         self.evict_gifs_over_budget();
         self.update_video_sound();
         self.pdf.end_frame();
+        self.space_previews.end_frame();
         self.audio.end_frame(self.ctx.as_ref());
         self.frame_no += 1;
         self.playing_now = 0;

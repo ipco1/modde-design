@@ -172,7 +172,7 @@ fn file_picture(assets_dir: &std::path::Path, asset: &AssetId, max_side: u32) ->
 
 /// Decodes a raster file (a GIF's first frame) and encodes it again no larger than `max_side`: PNG when it has
 /// transparency, JPEG otherwise (several times smaller for photos).
-fn small_copy(bytes: &[u8], max_side: u32) -> Result<(McpImage, [u32; 2]), String> {
+pub(super) fn small_copy(bytes: &[u8], max_side: u32) -> Result<(McpImage, [u32; 2]), String> {
     let decoded = image::load_from_memory(bytes).map_err(|error| format!("can't decode the image: {error}"))?;
     let small = if decoded.width() > max_side || decoded.height() > max_side {
         decoded.thumbnail(max_side, max_side)

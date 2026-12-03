@@ -100,7 +100,7 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Play / pause a video | — | UI-only: hover/selection playback is viewport feedback; the file is unchanged |
 | Image bank: search free images, add one with its credit (toolbar More / canvas menu "Image bank…", DR15.4) | `image_bank_search` (read), `image_bank_add` | [x] |
 | Play a YouTube / Vimeo card in the mini player (double-click, "Play in mini player") | — | UI-only: playback in a browser window; the card is unchanged |
-| Drag a link or an image in from a browser | `url_add`, `media_import` `{url}` | blocked in the app (winit drops non-file URIs); paste works |
+| Drag a link or an image in from a browser | `url_add`, `media_import` `{url}` | blocked in the app (winit 0.30 drops non-file URIs on X11 and reads only `CF_HDROP` on Windows; fixed on winit master, not in a release eframe uses); paste works |
 
 ### View and app
 | Action (UI) | Planned tool | Status |
@@ -122,7 +122,10 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Settings › General › Open on start (last board, Home, a new board) | `prefs_set` `opens_on_start` (`last_board`, `home`, `new_board`) | [x] |
 | Settings › Canvas: avoid overlaps (also Arrange menu), double-click adds a note (also View menu, board inspector), Helpers (page for long notes, to-do title, done tasks bin) | `prefs_set` `avoids_overlaps`, `double_click_adds_note`, `suggests_page_for_long_notes`, `suggests_todo_title`, `shows_done_tasks_bin` (live) | [x] |
 | Settings › Canvas › Suggest templates on new boards | `template_suggestions_set` | [x] |
-| Agent-only (no UI yet): many items and their links in one call, find free space near an item, replace one page section, look at an image or a board | `items_create`, `place_find_space`, `page_section_replace`, `image_view`, `board_render` | [x] (UI: Layout menu lacks Tree/Flow; no section replace in the page editor) |
+| Agent-only (no UI yet): many items and their links in one call, find free space near an item, replace one page section, look at an image or a board | `items_create`, `place_find_space`, `page_section_replace`, `image_view`, `board_render` | [x] (UI: no section replace in the page editor) |
+| Layout menu: Mind map from the first selected, Flow chart | `arrange_layout` `tree`, `flow` | [x] |
+| Frame menu "Set as cover" / "Remove as cover"; the Design space card's picture | `frame_update` `is_cover`; `space_preview_read` (read, MCP image) | [x] |
+| Image viewer "Download original" on an image with drawings (PNG with the strokes baked in) | `image_export` | [x] |
 | Export / import a project as one file (canvas menu) | `project_export`, `project_import` | [x] |
 
 ### Story (parked) and Motion (a launch mode; its tool list is MO26 in `docs/motion-funciones.md`)
@@ -214,7 +217,9 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Image stack: stack, unstack, reorder, take out | `image_stack_create`, `image_stack_split`, `image_stack_reorder`, `image_stack_pull` | [x] |
 | Image viewer zoom and pan | — | UI-only: viewing |
 | File card: import, fill, page, save a copy | `file_import`, `file_update`, `file_export` | [x] |
+| Drop a Word or Markdown file (a page), document card menu "Import text as a page" / "Import as a page" / "Add pages as images", the toast's "Split into cards" (DR14.3.1–2) | `document_import` (`into`: `page`, `cards`, `images`) | [x] |
 | Video frame grab; speed | `video_frame_grab`; speed is UI-only (playback) | [x] |
+| YouTube / Vimeo card "Grab frame ›" (cover, near the start, middle, near the end; DR5.8.3) | `video_frame_grab` `still` | [x] |
 | Audio: loop region, sound, cover; play/pause/seek | `audio_update`, `file_import` (`item`); playback UI-only | [x] |
 | Swatch: new, edit, palette from an image | `swatch_create`, `swatch_update`, `swatch_palette_from_image` | [x] |
 | Font card: edit, upload, installed fonts, Google fonts | `font_update`, `font_import`, `font_system_list` (read), `project_font_create` (`source: library google_fonts`) | [x] |

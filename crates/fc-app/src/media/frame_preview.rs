@@ -118,6 +118,11 @@ impl FramePreviews {
         self.entries.retain(|_, entry| entry.last_used.elapsed() < EVICT_AFTER);
     }
 
+    /// The app's revision this frame, for other previews that version their pictures by it (space cards).
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
     /// The picture a preview card shows now, asking the worker for it when it is missing or stale.
     pub fn frame(&mut self, ctx: &egui::Context, request: &PreviewRequest<'_>) -> PreviewFrame {
         self.receive(ctx);
