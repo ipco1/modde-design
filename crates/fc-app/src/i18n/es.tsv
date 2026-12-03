@@ -931,3 +931,20 @@ Can't load this image	No se puede cargar esta imagen
 Added {} link from the browser	Se añadió {} enlace desde el navegador
 Added {} links from the browser	Se añadieron {} enlaces desde el navegador
 {} · {} more left out	{} · {} más quedaron fuera
+Show time as	Mostrar el tiempo como
+0:00:01:12, 1.5 s or the frame number. A bare number you type is read in this unit.	0:00:01:12, 1,5 s o el número de fotograma. Un número suelto que escribas se lee en esta unidad.
+Snapping	Ajuste
+Snap to targets	Ajustar a los objetivos
+Drags stick to the playhead, keys and markers. Shift flips it for one drag.	Al arrastrar se pega al cabezal, las claves y los marcadores. Mayús lo invierte en un arrastre.
+New compositions	Composiciones nuevas
+Duration	Duración
+Animate on a frame makes a composition this long.	Animar un frame crea una composición de esta duración.
+Frames per second	Fotogramas por segundo
+Time code	Código de tiempo
+Seconds	Segundos
+Frames	Fotogramas
+Save as…	Guardar como…
+Rename…	Cambiar nombre…
+Delete this set	Eliminar este conjunto
+Add another key combination	Añadir otra combinación de teclas
+Remove the keys	Quitar las teclas

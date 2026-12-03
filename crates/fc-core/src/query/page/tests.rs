@@ -243,13 +243,8 @@ fn the_filters_apply_before_the_page_so_the_counts_and_the_cursor_follow_the_mat
 fn the_first_page_carries_compositions_and_later_pages_do_not() {
     let (workspace, board) = board_with_notes(6);
     let mut view = view_of(&workspace, board);
-    let queued = crate::motion::output::RenderItem {
-        id: 1,
-        composition: 1,
-        format: crate::motion::output::ExportFormat::Mp4,
-        scale: 1.0,
-        range: crate::motion::markers::RenderRange::Whole,
-    };
+    let (format, range) = (crate::motion::output::ExportFormat::Mp4, crate::motion::markers::RenderRange::Whole);
+    let queued = crate::motion::output::RenderItem::new(1, 1, format, 1.0, range);
     view.render_queue.push(queued);
     let first = read(&view, BoardReadArgs { limit: Some(3), ..args(board) });
     let later = read(&view, BoardReadArgs { limit: Some(3), after: Some(3), ..args(board) });
