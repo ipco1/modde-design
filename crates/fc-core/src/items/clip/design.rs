@@ -89,6 +89,9 @@ pub(crate) fn paste(ws: &mut Workspace, paste: &DesignPaste, stamp: &Stamp) -> R
             return Err(error("paste needs a finite position"));
         }
     }
+    // Into another project, the variables and text styles the layers are bound to come along by name.
+    let bound = clip.items.iter().filter_map(|item| item.tokens.as_ref());
+    crate::variables::carry::carry(ws, paste.source_board, paste.board, bound);
     let palette = crate::variables::Palette::of(ws, paste.board);
     let doc = super::super::doc_mut(ws, paste.board)?;
     let before = crate::auto_layout::Before::note(doc);

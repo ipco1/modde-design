@@ -777,7 +777,7 @@ pub(crate) fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) 
         C::Template(template) => crate::templates::command::apply(ws, template, stamp),
         C::Guide(guide) => kinds::guide::apply(ws, guide),
         C::RulerGuide(guide) => crate::ruler_guides::apply(ws, guide),
-        C::Variables(variables) => crate::variables::apply(ws, variables),
+        C::Variables(variables) => crate::variables::apply(ws, variables, stamp),
         // Motion changes the board's compositions only, so none of the item follow-ups below apply; a nest also
         // places instances, so it takes the Design path below.
         C::Motion(motion) if !motion.edits_design() => {

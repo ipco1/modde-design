@@ -59,6 +59,16 @@ pub fn button(ui: &mut egui::Ui, owner: Id) -> Option<Rgba> {
     picked
 }
 
+/// Starts a pick for `owner` without a button (Design's `I` key). Its colour comes back through [`take`].
+pub fn start_for(ctx: &egui::Context, owner: Id) {
+    start(ctx, &shared(ctx), owner);
+}
+
+/// The colour picked for `owner`, once. Call it every frame while a pick may be running.
+pub fn take(ctx: &egui::Context, owner: Id) -> Option<Rgba> {
+    take_picked(&shared(ctx), owner)
+}
+
 /// Whether a pick is running (its layer covers the window and Escape cancels it).
 pub fn is_picking(ctx: &egui::Context) -> bool {
     matches!(*shared(ctx).lock(), Phase::Waiting { .. } | Phase::Picking { .. })

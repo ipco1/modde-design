@@ -14,7 +14,7 @@ use crate::app::FrankApp;
 use crate::canvas;
 use crate::icons::Icon;
 use crate::theme;
-use crate::widgets::{self, IconButtonSize, NavRow, NavTrailing};
+use crate::widgets::{self, IconButtonSize, NavRow, NavTrailing, TooltipExt};
 use eframe::egui::{self, Margin, RectAlign, Sense, Ui, pos2, vec2};
 use fc_core::variables::{
     self, CollectionSpec, ModeRename, Variable, VariableKind, VariableRename, VariableSpec, VariableValue,
@@ -23,7 +23,7 @@ use fc_core::variables::{
 use fc_core::variables::Palette;
 use fc_core::{BoardId, Command, Id, Rgba};
 use std::sync::Arc;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The window's size, the collections column and a value column (kit G-11, 880 wide).
 const WINDOW_WIDTH: f32 = 880.0;
@@ -85,14 +85,56 @@ pub struct VariablesState {
     /// The mode being renamed (a double-click on its header) and the name typed so far.
     renaming_mode: Option<(String, String)>,
     search: String,
-    /// The row picked last (accent row, kit G-11's `accent/default`).
-    selected: Option<String>,
-    /// The hex of the colour being picked, as typed so far.
-    hex: String,
+    /// The rows picked (accent rows, kit G-11's `accent/default`): a click picks one, Ctrl or Cmd adds or removes
+    /// one, Shift picks the range from the last click.
+    selected: BTreeSet<String>,
+    /// The row clicked last, where a Shift click's range starts.
+    anchor: Option<String>,
+    /// A row click this frame, and the keys held; worked out once the table knows the rows' order.
+    clicked: Option<(String, egui::Modifiers)>,
+    /// "Copy as CSS" was pressed: the names to write, empty for every variable of the collection shown.
+    css_request: Option<Vec<String>>,
     /// The variable being renamed (a double-click on its name) and the name typed so far.
     renaming: Option<(String, String)>,
     /// The easing being typed (variable, mode, text) while it doesn't parse yet.
     easing_edit: Option<(String, String, String)>,
+}
+
+impl VariablesState {
+    /// Picks only `name`.
+    fn select_only(&mut self, name: String) {
+        self.selected.clear();
+        self.selected.insert(name.clone());
+        self.anchor = Some(name);
+    }
+
+    /// Applies a click on `name` with `modifiers`, among the rows shown in `order`.
+    fn click(&mut self, name: &str, modifiers: egui::Modifiers, order: &[&str]) {
+        let anchor_at = self.anchor.as_deref().and_then(|anchor| order.iter().position(|shown| *shown == anchor));
+        let clicked_at = order.iter().position(|shown| *shown == name);
+        if modifiers.shift
+            && let (Some(from), Some(to)) = (anchor_at, clicked_at)
+        {
+            let (first, last) = (from.min(to), from.max(to));
+            self.selected = order[first..=last].iter().map(|shown| (*shown).to_owned()).collect();
+            return;
+        }
+        if modifiers.command {
+            if !self.selected.remove(name) {
+                self.selected.insert(name.to_owned());
+            }
+            self.anchor = Some(name.to_owned());
+            return;
+        }
+        self.select_only(name.to_owned());
+    }
+
+    /// The variables "Copy as CSS" writes: the picked ones that are shown, else every one shown.
+    fn css_names(&self, shown: &[&str]) -> Vec<String> {
+        let picked: Vec<String> =
+            shown.iter().filter(|name| self.selected.contains(**name)).map(|name| (*name).to_owned()).collect();
+        if picked.is_empty() { shown.iter().map(|name| (*name).to_owned()).collect() } else { picked }
+    }
 }
 
 /// The open board's palette and the mode of one item, worked out once per board revision: `Palette::of` clones
@@ -174,6 +216,9 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     if is_closed || modal.should_close() {
         app.design_ui.variables.is_open = false;
     }
+    if let Some(names) = app.design_ui.variables.css_request.take() {
+        copy_as_css(app, ctx, &palette, &names);
+    }
     if edits.is_empty() {
         return;
     }
@@ -188,6 +233,18 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
         ..VariablesSet::default()
     };
     canvas::emit(app, Command::Variables(VariablesCommand::Set(set)));
+}
+
+/// "Copy as CSS": the variables as custom properties on the clipboard, the same text as the `variables_css` tool.
+fn copy_as_css(app: &mut FrankApp, ctx: &egui::Context, palette: &Palette, names: &[String]) {
+    match variables::css::to_css(palette, names) {
+        Ok(css) => {
+            ctx.copy_text(css);
+            let count = names.len();
+            app.status = format!("Copied {count} {} as CSS", if count == 1 { "variable" } else { "variables" });
+        }
+        Err(error) => app.status = error.to_string(),
+    }
 }
 
 /// "Local variables", the search field and the close button. Returns whether close was clicked.
@@ -279,8 +336,9 @@ fn table(ui: &mut Ui, state: &mut VariablesState, all: &[Variable], modes: &[Str
         .filter(|variable| query.is_empty() || variable.name.to_lowercase().contains(&query))
         .collect();
     egui::ScrollArea::vertical().max_height(TABLE_HEIGHT).auto_shrink([false, true]).show(ui, |ui| {
+        let order: Vec<&str> = shown.iter().map(|variable| variable.name.as_str()).collect();
         let mut group: Option<&str> = None;
-        for variable in shown {
+        for variable in &shown {
             let own_group = variable.name.rsplit_once('/').map(|(prefix, _)| prefix);
             if own_group.is_some() && own_group != group {
                 ui.add_space(4.0);
@@ -289,8 +347,17 @@ fn table(ui: &mut Ui, state: &mut VariablesState, all: &[Variable], modes: &[Str
             group = own_group;
             row(ui, state, variable, all, modes, edits);
         }
+        if let Some((name, modifiers)) = state.clicked.take() {
+            state.click(&name, modifiers, &order);
+        }
         let (kind, size) = (widgets::ButtonKind::Ghost, widgets::ButtonSize::Small);
         let create = widgets::button(ui, kind, size, Some(Icon::Plus), "Create variable");
+        let picked_count = order.iter().filter(|name| state.selected.contains(**name)).count();
+        let label = if picked_count > 0 { format!("Copy {picked_count} as CSS") } else { "Copy as CSS".to_owned() };
+        let tooltip = "Copy the picked variables, or all of them, as CSS custom properties. Ctrl-click and Shift-click pick more.";
+        if widgets::button(ui, kind, size, Some(Icon::Copy), &label).tooltip(tooltip).clicked() && !order.is_empty() {
+            state.css_request = Some(state.css_names(&order));
+        }
         egui::Popup::menu(&create).frame(widgets::menu_frame()).show(|ui| {
             widgets::menu_header(ui, "Create variable");
             for (variable_kind, _, label) in NEW_NAMES {
@@ -305,7 +372,7 @@ fn table(ui: &mut Ui, state: &mut VariablesState, all: &[Variable], modes: &[Str
                     let mut spec = new_variable(&name, variable_kind);
                     spec.collection = state.collection.clone();
                     edits.specs.push(spec);
-                    state.selected = Some(name);
+                    state.select_only(name);
                     ui.close();
                 }
             }
@@ -362,7 +429,7 @@ fn row(
     modes: &[String],
     edits: &mut Edits,
 ) {
-    let is_selected = state.selected.as_deref() == Some(variable.name.as_str());
+    let is_selected = state.selected.contains(&variable.name);
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
     if is_selected {
         ui.painter().rect_filled(rect, 0.0, theme::accent_subtle());
@@ -370,7 +437,7 @@ fn row(
         ui.painter().rect_filled(rect, 0.0, theme::bg_hover());
     }
     if response.clicked() {
-        state.selected = Some(variable.name.clone());
+        state.clicked = Some((variable.name.clone(), ui.input(|input| input.modifiers)));
     }
     if response.double_clicked() {
         state.renaming = Some((variable.name.clone(), variable.name.clone()));
@@ -433,7 +500,7 @@ fn name_cell(ui: &mut Ui, state: &mut VariablesState, variable: &Variable, edits
     let to = buffer.trim().to_owned();
     if !is_cancelled && !to.is_empty() && to != *from {
         edits.renamed = Some(VariableRename { from: from.clone(), to: to.clone() });
-        state.selected = Some(to);
+        state.select_only(to);
     }
     state.renaming = None;
 }
@@ -471,7 +538,7 @@ fn value_cell(
                 .filter(|other| other.kind == VariableKind::Color && other.name != variable.name)
                 .map(|other| other.name.as_str())
                 .collect();
-            color_cell(ui, state, (&variable.name, mode), color, &aliases, field_width)
+            color_cell(ui, (&variable.name, mode), color, &aliases, field_width)
         }
         VariableKind::Number => {
             let mut number = value.as_ref().and_then(variables::number_of).unwrap_or(0.0);
@@ -540,10 +607,9 @@ fn easing_cell(
     if response.changed() && parses && text != stored { Some(VariableValue::Text(text)) } else { None }
 }
 
-/// A colour value: the kit's colour field with its hex; a click opens a picker and a hex field.
+/// A colour value: the kit's colour field with its hex; a click opens the colour picker and the variables to alias.
 fn color_cell(
     ui: &mut Ui,
-    state: &mut VariablesState,
     key: (&str, &str),
     color: Rgba,
     aliases: &[&str],
@@ -554,9 +620,6 @@ fn color_cell(
     let hex = hex_of(color);
     let value = widgets::ColorFieldValue { color: chip, label: &hex, is_variable: false, opacity_percent: None };
     let field = widgets::color_field(ui, &value, width);
-    if field.clicked() {
-        state.hex = hex.clone();
-    }
     let shown = egui::Popup::from_toggle_button_response(&field)
         .id(egui::Id::unique(("fc-variable-colour", key.0, key.1)))
         .frame(widgets::menu_frame().inner_margin(Margin::same(8)))
@@ -565,16 +628,16 @@ fn color_cell(
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| {
             ui.set_width(PICKER_WIDTH);
-            let mut edited = egui::ecolor::Hsva::from_srgba_unmultiplied(color.0);
-            let alpha = egui::color_picker::Alpha::OnlyBlend;
-            let mut picked = egui::color_picker::color_picker_hsva_2d(ui, &mut edited, alpha)
-                .then(|| Rgba(edited.to_srgba_unmultiplied()));
-            let typed = widgets::Input::new(&mut state.hex).hint("RRGGBB").width(PICKER_WIDTH).show(ui);
-            if typed.changed()
-                && let Some(parsed) = fc_core::color::Color16::from_hex(state.hex.trim())
-            {
-                picked = Some(Rgba::from(parsed));
-            }
+            let picker = super::color::PickerContext {
+                id: field.id.with("picker"),
+                page_colors: &[],
+                variables: None,
+                text_contrast: None,
+            };
+            let picked = match super::color::show(ui, &picker, color) {
+                Some(super::color::Picked::Color(picked)) => Some(picked),
+                Some(super::color::Picked::Variable(_) | super::color::Picked::CreateVariable) | None => None,
+            };
             let mut value = picked.map(|picked| VariableValue::Text(format!("#{}", hex_of(picked))));
             if !aliases.is_empty() {
                 widgets::menu_header(ui, "Alias of");
@@ -648,6 +711,59 @@ mod tests {
         assert_eq!(new_name(&[], VariableKind::Color), "color");
         assert_eq!(new_name(&[variable("color"), variable("color-2")], VariableKind::Color), "color-3");
         assert_eq!(new_name(&[variable("color")], VariableKind::Number), "number");
+    }
+
+    const ORDER: [&str; 5] = ["a", "b", "c", "d", "e"];
+
+    fn picked(state: &VariablesState) -> Vec<&str> {
+        state.selected.iter().map(String::as_str).collect()
+    }
+
+    #[test]
+    fn a_click_picks_one_ctrl_adds_and_removes_and_shift_picks_the_range() {
+        let mut state = VariablesState::default();
+        state.click("b", egui::Modifiers::NONE, &ORDER);
+        assert_eq!(picked(&state), ["b"]);
+        state.click("d", egui::Modifiers::COMMAND, &ORDER);
+        assert_eq!(picked(&state), ["b", "d"]);
+        state.click("b", egui::Modifiers::COMMAND, &ORDER);
+        assert_eq!(picked(&state), ["d"]);
+        state.click("a", egui::Modifiers::SHIFT, &ORDER);
+        assert_eq!(picked(&state), ["a", "b"], "from the last click, b, back to a");
+        state.click("d", egui::Modifiers::SHIFT, &ORDER);
+        assert_eq!(picked(&state), ["b", "c", "d"], "a Shift click keeps the anchor");
+        state.click("e", egui::Modifiers::NONE, &ORDER);
+        assert_eq!(picked(&state), ["e"]);
+    }
+
+    #[test]
+    fn copy_as_css_writes_the_picked_variables_that_are_shown_or_all_when_none_are() {
+        let mut state = VariablesState::default();
+        assert_eq!(state.css_names(&ORDER), ["a", "b", "c", "d", "e"]);
+        state.click("c", egui::Modifiers::NONE, &ORDER);
+        state.click("x-hidden", egui::Modifiers::COMMAND, &ORDER);
+        assert_eq!(state.css_names(&ORDER), ["c"], "a picked variable that isn't shown is left out");
+    }
+
+    #[test]
+    fn copy_as_css_says_how_many_variables_went_to_the_clipboard_and_which_name_is_wrong() {
+        let mut harness = super::super::canvas_tests::Harness::new("variables-css");
+        let board = harness.app.current;
+        let spec = |name: &str, value: f32| VariableSpec {
+            name: name.into(),
+            value: Some(VariableValue::Number(value)),
+            ..VariableSpec::default()
+        };
+        let set = VariablesSet { board, variables: vec![spec("gap", 8.0), spec("pad", 16.0)], ..VariablesSet::default() };
+        harness.app.dispatch(Command::Variables(VariablesCommand::Set(set))).unwrap();
+        let palette = palette(&mut harness.app);
+        let ctx = harness.ctx.clone();
+        copy_as_css(&mut harness.app, &ctx, &palette, &["gap".into(), "pad".into()]);
+        assert_eq!(harness.app.status, "Copied 2 variables as CSS");
+        copy_as_css(&mut harness.app, &ctx, &palette, &["gap".into()]);
+        assert_eq!(harness.app.status, "Copied 1 variable as CSS");
+        copy_as_css(&mut harness.app, &ctx, &palette, &["nope".into()]);
+        assert!(harness.app.status.contains("no variable `$nope`"), "{}", harness.app.status);
     }
 
     #[test]

@@ -8,22 +8,21 @@
 //! an unbound row is the caller's `item_style`, as before.
 
 use super::super::popover;
+use crate::design::color::{self, Choice, Picked, PickerContext, VariablesContext};
 use crate::icons::Icon;
 use crate::theme;
 use crate::widgets::{self, ColorFieldValue, IconButtonSize};
-use eframe::egui::{self, Sense, vec2};
+use eframe::egui;
 use fc_core::design_tree::apply::UpdateOp;
+use fc_core::design_tree::check::TextContrast;
 use fc_core::design_tree::spec::ColorValue;
 use fc_core::design_tree::{DesignApply, DesignCommand, DesignOp, NodeProps, NodeRef};
-use fc_core::variables::{Palette, VariableKind};
+use fc_core::variables::{ColorField, Palette, VariableFromColor, VariablesCommand};
 use fc_core::{BoardId, Command, Item, Rgba};
+use std::sync::Arc;
 
 /// Gap between the colour field and the variable button (screen points).
 const BUTTON_GAP: f32 = 4.0;
-/// A row of the variable list: height, chip side, inset (screen points).
-const LIST_ROW_HEIGHT: f32 = 28.0;
-const LIST_CHIP_SIDE: f32 = 14.0;
-const LIST_INSET: f32 = 8.0;
 
 /// Which colour of the item a row edits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,6 +39,10 @@ pub(in crate::inspector) struct TokenContext<'a> {
     pub palette: &'a Palette,
     /// The mode the item resolves its variables in (`variables::mode_of`), for the swatches of the list.
     pub mode: String,
+    /// The picker's "On this page" colours (`color::refresh_page_colors`).
+    pub page_colors: Arc<Vec<Rgba>>,
+    /// What a text's colour must reach, for the picker's contrast line. `None` unless the item is a text.
+    pub text_contrast: Option<TextContrast>,
 }
 
 /// A colour row of `item` that can follow a variable. Pushes a bind or detach command into `commands`; returns a
@@ -73,7 +76,7 @@ pub(in crate::inspector) fn color_row(
         if bound.is_some() {
             variable_list(&field, item, token, color, bound.as_deref(), context, commands);
         } else {
-            picked = color_picker(&field, color);
+            picked = color_picker(&field, item, token, color, context, commands);
         }
         variable_list(&button, item, token, color, bound.as_deref(), context, commands);
         picked
@@ -90,15 +93,46 @@ fn bound_variable(item: &Item, token: ColorToken) -> Option<String> {
     }
 }
 
-/// The colour picker under an unbound row's field. Returns the colour while it changes.
-fn color_picker(field: &egui::Response, color: Rgba) -> Option<Rgba> {
-    // Edited as unmultiplied HSVA, so a translucent colour keeps its RGB from edit to edit.
-    let picked = popover(field, |ui| {
-        let mut edited = egui::ecolor::Hsva::from_srgba_unmultiplied(color.0);
-        let alpha = egui::color_picker::Alpha::OnlyBlend;
-        egui::color_picker::color_picker_hsva_2d(ui, &mut edited, alpha).then_some(edited)
-    });
-    picked.flatten().map(|edited| Rgba(edited.to_srgba_unmultiplied()))
+/// The colour picker under an unbound row's field. Returns the colour while it changes; a variable chosen in its
+/// Variables tab, or made from the colour, goes into `commands`.
+fn color_picker(
+    field: &egui::Response,
+    item: &Item,
+    token: ColorToken,
+    color: Rgba,
+    context: &TokenContext<'_>,
+    commands: &mut Vec<Command>,
+) -> Option<Rgba> {
+    let picker = PickerContext {
+        id: field.id.with("picker"),
+        page_colors: &context.page_colors,
+        variables: Some(VariablesContext { palette: context.palette, mode: &context.mode }),
+        text_contrast: if token == ColorToken::Text { context.text_contrast } else { None },
+    };
+    let picked = popover(field, |ui| color::show(ui, &picker, color)).flatten()?;
+    match picked {
+        Picked::Color(color) => Some(color),
+        Picked::Variable(name) => {
+            commands.push(bind_command(item, token, Some(name), color, context.board));
+            None
+        }
+        Picked::CreateVariable => {
+            commands.push(create_variable_command(item, token, color, context));
+            None
+        }
+    }
+}
+
+/// "Create variable": a colour variable from the colour the row shows, bound to the row, in one command.
+fn create_variable_command(item: &Item, token: ColorToken, color: Rgba, context: &TokenContext<'_>) -> Command {
+    let field = match token {
+        ColorToken::Fill => ColorField::Fill,
+        ColorToken::Stroke => ColorField::Stroke,
+        ColorToken::Text => ColorField::Color,
+    };
+    let name = Some(fc_core::variables::suggest_color_name(context.palette, color));
+    let from = VariableFromColor { board: context.board, node: item.id, field, name, collection: None };
+    Command::Variables(VariablesCommand::FromColor(from))
 }
 
 /// The project's colour variables under `button`, each with its colour in the board's mode; a click binds it.
@@ -112,38 +146,18 @@ fn variable_list(
     context: &TokenContext<'_>,
     commands: &mut Vec<Command>,
 ) {
-    let palette = context.palette;
-    let mut names: Vec<&String> = palette
-        .variables
-        .values()
-        .filter(|variable| variable.kind == VariableKind::Color)
-        .map(|variable| &variable.name)
-        .collect();
-    names.sort();
-    let chosen = popover(button, |ui| {
-        if names.is_empty() {
-            let empty = "No colour variables yet. Add them in Local variables.";
-            ui.label(egui::RichText::new(empty).color(theme::text_secondary()));
-        }
-        let mut chosen: Option<Option<String>> = None;
-        for name in &names {
-            let swatch = palette.color(name, &context.mode).unwrap_or(Rgba([0, 0, 0, 0]));
-            if list_row(ui, name, swatch, bound == Some(name.as_str())).clicked() {
-                chosen = Some(Some((*name).clone()));
-            }
-        }
-        if bound.is_some() {
-            widgets::separator(ui);
-            let kind = widgets::MenuRowKind::Default;
-            let detach = widgets::menu_row(ui, kind, Some(Icon::LinkBreak), "Detach variable", "");
-            if detach.clicked() {
-                chosen = Some(None);
-            }
-        }
-        chosen
-    });
+    let chosen = popover(button, |ui| color::variable_list(ui, context.palette, &context.mode, bound));
     let Some(Some(choice)) = chosen else { return };
-    let value = match choice {
+    let name = match choice {
+        Choice::Variable(name) => Some(name),
+        Choice::Detach => None,
+    };
+    commands.push(bind_command(item, token, name, color, context.board));
+}
+
+/// Binds the row to variable `name`, or, for `None`, gives it the plain `color` it shows (`design_apply` update).
+fn bind_command(item: &Item, token: ColorToken, name: Option<String>, color: Rgba, board: BoardId) -> Command {
+    let value = match name {
         Some(name) => ColorValue::Text(format!("${name}")),
         None => ColorValue::Rgba(color.0),
     };
@@ -154,27 +168,5 @@ fn variable_list(
         ColorToken::Text => props.color = Some(value),
     }
     let update = DesignOp::Update(UpdateOp { node: NodeRef::Id(item.id), props });
-    let apply = DesignApply { board: context.board, ops: vec![update] };
-    commands.push(Command::Design(DesignCommand::Apply(apply)));
-}
-
-/// One variable in the list: its colour chip and its name, accent when it is the bound one.
-fn list_row(ui: &mut egui::Ui, name: &str, swatch: Rgba, is_bound: bool) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), LIST_ROW_HEIGHT), Sense::click());
-    if is_bound {
-        ui.painter().rect_filled(rect, theme::RADIUS_MD, theme::accent_subtle());
-    } else if response.hovered() {
-        ui.painter().rect_filled(rect, theme::RADIUS_MD, theme::bg_hover());
-    }
-    let chip_rect = egui::Rect::from_center_size(
-        egui::pos2(rect.left() + LIST_INSET + LIST_CHIP_SIDE / 2.0, rect.center().y),
-        egui::Vec2::splat(LIST_CHIP_SIDE),
-    );
-    let [red, green, blue, alpha] = swatch.0;
-    let chip = egui::Color32::from_rgba_unmultiplied(red, green, blue, alpha);
-    widgets::paint_color_chip(ui.painter(), chip_rect, chip, theme::bg_panel());
-    let text_pos = egui::pos2(chip_rect.right() + LIST_INSET, rect.center().y);
-    let color = if is_bound { theme::accent_text() } else { theme::text_primary() };
-    ui.painter().text(text_pos, egui::Align2::LEFT_CENTER, name, theme::regular(theme::UI_SM), color);
-    response
+    Command::Design(DesignCommand::Apply(DesignApply { board, ops: vec![update] }))
 }

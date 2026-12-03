@@ -396,6 +396,12 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Actions menu (Ctrl+/) | the tools of each action it runs | UI-only: a menu over existing actions |
 | Ctrl+= / Ctrl+- zoom the canvas | `view_set` (live) | [x] |
 | Export ▸ Code… (HTML, CSS, Tailwind; Copy, Save folder…) | `design_export_code` (read; `save_to` writes the folder) | [x] (DA6) |
+| Colour picker (kit G-07): square, hue, opacity, Hex / RGB / HSL field that also takes any CSS colour (`rgb()`, `hsl()`, a name), "On this page" colours, contrast line for a text colour | `design_apply` (`fill`, `stroke`, `color` take `#rrggbb[aa]`, `rgb()`, `hsl()`, a CSS name, `none`, `$variable`); `design_check` (the contrast it shows) | [x] |
+| Eyedropper in a colour field, and the `I` key (picks a pixel of the window for the selected layers) | — | UI-only: reads screen pixels; the picked colour goes through `design_apply` |
+| Picker's "Create variable" (a colour variable from the layer's colour, bound to it, one undo step) | `variables_from_color` (`board`, `node`, `field` `fill`/`stroke`/`color`, `name`, `collection`) | [x] |
+| Variables window: pick rows (Ctrl and Shift click), "Copy as CSS" (`:root` and `[data-mode]` blocks) | `variables_css` (read; `names`, default every variable) | [x] |
+| Paste Design layers into another project: the variables and text styles they are bound to come along, by name; a name the destination has keeps its value | `items_design_paste` (`source_board` is the project it comes from) | [x] |
+| Check tab of the left panel: the `design_check` list (Page or Selection), a row selects its layer | `design_check` (`ids`) | [x] |
 
 ### Status (2026-11-22, after the DR1–DR6 run)
 147 tools then, 208 after the Design layout run (2026-11-26), 218 after Design v2 (2026-11-27), 262 after Motion core (2026-12-01), 267 after Motion output (2026-12-01), 268 after MOA3/MOA4 (`keys_scale`, 2026-12-01), 270 after MOA5–MOA7 (`motion_path_set`, `composition_nest`, 2026-12-01) (`fc-mcp/tests/handler.rs` `ALL_TOOLS`, checked

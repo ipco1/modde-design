@@ -292,3 +292,47 @@ fn design_export_code_answers_html_css_and_tailwind_and_writes_a_hand_off_folder
     let message = session.fail("design_export_code", json!({ "board": space, "item": 9_999 }));
     assert!(message.contains("does not exist"), "{message}");
 }
+
+#[test]
+fn variable_from_color_makes_a_variable_from_a_fill_and_binds_the_layer() {
+    let mut session = Session::new();
+    let space = design_space(&mut session);
+    let ops = json!([{ "op": "insert", "node": { "type": "rect", "key": "box", "width": 40, "height": 40, "fill": "rgb(240 140 46)" } }]);
+    let applied = session.ok("design_apply", json!({ "board": space, "ops": ops }));
+    let node = applied["names"]["box"].as_u64().unwrap();
+    let made = session.ok("variables_from_color", json!({ "board": space, "node": node, "field": "fill" }));
+    assert!(made["notes"][0].as_str().unwrap().contains("color-f08c2e"), "{made}");
+    let variables = session.ok("variables_read", json!({ "board": space }));
+    assert_eq!(variables["variables"]["color-f08c2e"]["values"]["dark"], "#F08C2E");
+    assert_eq!(session.item(space, node).tokens.unwrap().fill.as_deref(), Some("color-f08c2e"));
+    let again = session.fail("variables_from_color", json!({ "board": space, "node": node, "field": "fill" }));
+    assert!(again.contains("already follows"), "{again}");
+}
+
+#[test]
+fn variables_css_copies_the_chosen_variables_with_their_modes() {
+    let mut session = Session::new();
+    let space = design_space(&mut session);
+    tokens(&mut session, space);
+    session.ok("variables_set", json!({ "board": space, "variables": [{ "name": "gap", "value": 16 }] }));
+    let all = session.ok("variables_css", json!({ "board": space }));
+    let css = all["css"].as_str().unwrap();
+    assert!(css.starts_with(":root {\n  --fg: #18181B;\n  --gap: 16px;\n  --surface: #FFFFFF;\n}"), "{css}");
+    assert!(css.contains("[data-mode=\"dark\"] {\n  --fg: #FAFAFA;\n  --surface: #18181B;\n}"), "{css}");
+    let one = session.ok("variables_css", json!({ "board": space, "names": ["$surface"] }));
+    assert_eq!(one["css"], ":root {\n  --surface: #FFFFFF;\n}\n\n[data-mode=\"dark\"] {\n  --surface: #18181B;\n}\n");
+    let message = session.fail("variables_css", json!({ "board": space, "names": ["nope"] }));
+    assert!(message.contains("no variable `$nope`"), "{message}");
+}
+
+#[test]
+fn design_apply_takes_css_colours_and_says_which_it_cannot_read() {
+    let mut session = Session::new();
+    let space = design_space(&mut session);
+    let ops = json!([{ "op": "insert", "node": { "type": "rect", "key": "box", "width": 8, "height": 8, "fill": "hsl(0 100% 50% / 50%)" } }]);
+    let applied = session.ok("design_apply", json!({ "board": space, "ops": ops }));
+    let node = applied["names"]["box"].as_u64().unwrap();
+    assert_eq!(session.item(space, node).style.fill, fc_core::Rgba([255, 0, 0, 128]));
+    let bad = json!([{ "op": "update", "node": node, "fill": "lab(1 2 3)" }]);
+    assert!(session.fail("design_apply", json!({ "board": space, "ops": bad })).contains("not a colour"));
+}

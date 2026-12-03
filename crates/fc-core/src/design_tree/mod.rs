@@ -23,6 +23,8 @@ pub mod spec;
 pub mod text;
 pub mod transform;
 #[cfg(test)]
+mod contrast_tests;
+#[cfg(test)]
 mod tests;
 
 pub use apply::{DesignApply, DesignCommand, DesignMove, DesignOp};

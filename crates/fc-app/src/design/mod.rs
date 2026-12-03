@@ -13,7 +13,9 @@
 pub mod actions;
 pub mod assets;
 pub mod components;
+pub mod check_panel;
 pub mod code_export;
+pub mod color;
 pub mod empty;
 pub mod export;
 pub mod flyouts;
@@ -67,7 +69,7 @@ const LINE_COLOR: Rgba = Rgba::rgb(24, 24, 27);
 const LINE_WIDTH: f32 = 2.0;
 
 /// Design's keys, Figma's and Pencil's: Shift+A adds auto layout, Ctrl+Shift+K places an image or video,
-/// Ctrl+Shift+4 shows or hides layout guides.
+/// I picks a colour from the window for the selection, Ctrl+Shift+4 shows or hides layout guides.
 pub const BINDINGS: &[Binding] = &[
     Binding {
         id: "design.pencil",
@@ -92,6 +94,14 @@ pub const BINDINGS: &[Binding] = &[
         keys: Keys::Consume(&[crate::shortcuts::command_shift(Key::K)]),
         scope: Scope::Canvas,
         run: place_image,
+    },
+    Binding {
+        id: "design.eyedropper",
+        name: "Eyedropper",
+        group: Group::Design,
+        keys: Keys::Exact(&[KeyboardShortcut::new(Modifiers::NONE, Key::I)]),
+        scope: Scope::Canvas,
+        run: color::sample::request,
     },
     Binding {
         id: "design.layout_guides",
@@ -164,6 +174,10 @@ pub struct DesignState {
     /// The actions menu (Ctrl+/).
     pub actions: actions::ActionsState,
     pub scale: scale::ScaleState,
+    /// The `I` key's eyedropper pick (`color/sample.rs`).
+    pub sample: color::sample::SampleState,
+    /// The Check tab's list (`check_panel.rs`).
+    pub check: check_panel::CheckState,
     /// The mode switcher's list of design spaces (DR5.21.15).
     pub space_list: space_list::SpaceListState,
     /// The board the canvas showed last frame, so entering a design space is noticed once (the cover frame).
@@ -176,6 +190,8 @@ pub enum LeftTab {
     #[default]
     Layers,
     Assets,
+    /// What `design_check` finds (`check_panel.rs`).
+    Check,
 }
 
 /// What Design draws and takes over a design space's canvas each frame, after the cards: the auto layout,
@@ -191,6 +207,7 @@ pub fn canvas_layer(app: &mut FrankApp, ui: &mut egui::Ui, painter: &egui::Paint
     rulers::show(app, ui, rect);
     assets::accept_drop(app, ui, rect);
     components::accept_drop(app, ui, rect);
+    color::sample::poll(app, ui.ctx());
     variables::show(app, ui.ctx());
     icon_picker::show(app, ui.ctx());
     code_export::show(app, ui.ctx());

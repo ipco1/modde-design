@@ -106,6 +106,8 @@ const ALL_TOOLS: &[&str] = &[
     // Design v2: the node tree, checks, renders, icons and variables.
     "design_apply", "design_move", "design_read", "design_check", "design_render", "design_guide", "icon_search",
     "variables_set", "variables_mode_set", "variables_read", "moodboard_read",
+    // Design colour picker and tokens: a variable from a colour, variables as CSS.
+    "variables_from_color", "variables_css",
     "design_page_create", "design_page_rename", "design_page_move", "design_page_set_separator", "design_pages_read",
     // Design output: code hand-off.
     "design_export_code",

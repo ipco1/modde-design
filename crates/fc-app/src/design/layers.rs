@@ -122,6 +122,10 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
         ui.add_enabled_ui(!is_locked, |ui| super::assets::show(app, ui));
         return;
     }
+    if app.design_ui.left_tab == super::LeftTab::Check {
+        super::check_panel::show(app, ui);
+        return;
+    }
     pages_panel(app, ui);
     reveal_selection(app);
     refresh_rows(app);
@@ -315,9 +319,17 @@ fn tab_bar(app: &mut FrankApp, ui: &mut Ui) {
     let layout = egui::Layout::left_to_right(egui::Align::Center);
     let mut bar = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(layout));
     // ponytail: the kit's Assets tab also lists components (G-02); they come with components (M11).
+    // ponytail: the Check tab is not in the kit; it sits after Assets, with the problem count once it is known.
+    let problems = app.design_ui.check.count(app.current, app.doc_revision);
     let tabs = [
         widgets::Tab { value: super::LeftTab::Layers, label: "Layers", count: None, tooltip: "" },
         widgets::Tab { value: super::LeftTab::Assets, label: "Assets", count: None, tooltip: "Colours, fonts, images" },
+        widgets::Tab {
+            value: super::LeftTab::Check,
+            label: "Check",
+            count: problems.filter(|count| *count > 0),
+            tooltip: "Text that overflows, low contrast, missing fonts and icons",
+        },
     ];
     widgets::tabs(&mut bar, &mut app.design_ui.left_tab, &tabs);
     bar.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
