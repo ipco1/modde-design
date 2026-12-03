@@ -1,14 +1,20 @@
-//! Comment card: a comment thread that lives as its own card (DR5.18). The thread type is the one
-//! anchored comments will use (DR10.5).
+//! Comment card: a comment thread that lives as its own card (DR5.18), free on the board or anchored to an item
+//! (DR10.5.1, DR16.5.12).
 //!
 //! A message's author and date always come from the command's stamp, so an agent can't post as
 //! the user. Only a message's author can edit or delete it.
+//!
+//! An anchored thread sits next to its item: its top-left corner [`ANCHOR_GAP`] right of the item's top-right
+//! corner. `command::apply` calls [`follow_anchors`] after every command on a board, so the thread follows the item
+//! when it moves or resizes; detach it ([`CommentAnchor`] with no target) to place it freely. When the item goes
+//! to the trash the thread stays where it was, and follows again if the item is restored.
 
 use super::{error, kind_command, kind_mut, wrong_kind};
 use crate::author::{Author, Stamp};
 use crate::command::{CommandError, Outcome};
 use crate::ids::{CommentId, PersonId, next_part_id};
 use crate::project_info::Person;
+use crate::math::{V2, v2};
 use crate::model::{Document, Id, ItemKind};
 use crate::workspace::BoardId;
 use schemars::JsonSchema;
@@ -21,7 +27,15 @@ pub struct CommentThread {
     pub messages: Vec<Comment>,
     #[serde(default)]
     pub is_resolved: bool,
+    /// The item this thread is about, on the same board; `None` for a free comment card.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anchor: Option<Id>,
 }
+
+/// Space between an anchored thread and its item (world units).
+pub const ANCHOR_GAP: f32 = 16.0;
+/// Size of a new thread (world units); its height then follows the messages.
+pub const NEW_THREAD_SIZE: V2 = V2 { x: 280.0, y: 120.0 };
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Comment {
@@ -82,8 +96,34 @@ kind_command!(
         Edit(CommentEdit),
         Delete(CommentDelete),
         Resolve(CommentResolve),
+        Start(CommentStart),
+        Anchor(CommentAnchor),
     }
 );
+
+/// Comments on an item: a new thread anchored to `item`, next to it, with `text` as its first message (select an
+/// item, then "Comment" in its menu). An agent's review comment is signed as the agent's. Returns the thread's card
+/// in `items` and the message in `parts`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct CommentStart {
+    pub board: BoardId,
+    /// The item commented on. Not a comment card.
+    pub item: Id,
+    /// The first message, rich text as Markdown; `@name` mentions a person. Empty starts an empty thread.
+    #[serde(default)]
+    pub text: String,
+}
+
+/// Anchors a comment card to an item, so it sits next to it and follows it, or detaches it (`target` left out).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct CommentAnchor {
+    pub board: BoardId,
+    /// The comment card.
+    pub item: Id,
+    /// The item to anchor to, on the same board; leave out to detach.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<Id>,
+}
 
 /// Posts a message in a comment thread (typing a reply). Returns its id in `parts`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -119,6 +159,11 @@ pub struct CommentResolve {
 }
 
 pub(crate) fn apply(doc: &mut Document, cmd: &CommentCommand, stamp: &Stamp) -> Result<Outcome, CommandError> {
+    match cmd {
+        CommentCommand::Start(start) => return start_thread(doc, start, stamp),
+        CommentCommand::Anchor(anchor) => return set_anchor(doc, anchor),
+        _ => {}
+    }
     let item = cmd.item();
     let thread = match kind_mut(doc, item)? {
         ItemKind::Comment(thread) => thread,
@@ -144,8 +189,81 @@ pub(crate) fn apply(doc: &mut Document, cmd: &CommentCommand, stamp: &Stamp) -> 
             thread.messages.remove(index);
         }
         CommentCommand::Resolve(resolve) => thread.is_resolved = resolve.is_resolved,
+        CommentCommand::Start(_) | CommentCommand::Anchor(_) => {}
     }
     Ok(Outcome::default())
+}
+
+/// Checks that `target` can carry a thread: it exists and isn't a comment card.
+fn check_anchor_target(doc: &Document, target: Id) -> Result<(), CommandError> {
+    match doc.item(target).map(|item| &item.kind) {
+        None => error(format!("item {target} does not exist on this board")),
+        Some(ItemKind::Comment(_)) => error("a comment can't be anchored to another comment; reply in its thread"),
+        Some(_) => Ok(()),
+    }
+}
+
+fn start_thread(doc: &mut Document, start: &CommentStart, stamp: &Stamp) -> Result<Outcome, CommandError> {
+    check_anchor_target(doc, start.item)?;
+    let mut thread = CommentThread { anchor: Some(start.item), ..Default::default() };
+    let mut parts = Vec::new();
+    if !start.text.trim().is_empty() {
+        let id = CommentId(1);
+        thread.messages.push(Comment { id, text: start.text.clone(), posted: stamp.clone(), edited_at_ms: None });
+        parts.push(id.0);
+    }
+    let card = doc.add_item(ItemKind::Comment(thread), V2::ZERO, NEW_THREAD_SIZE);
+    follow_anchors(doc);
+    Ok(Outcome { items: vec![card], parts, ..Default::default() })
+}
+
+fn set_anchor(doc: &mut Document, anchor: &CommentAnchor) -> Result<Outcome, CommandError> {
+    if let Some(target) = anchor.target {
+        if target == anchor.item {
+            return error("a comment can't be anchored to itself");
+        }
+        check_anchor_target(doc, target)?;
+    }
+    match kind_mut(doc, anchor.item)? {
+        ItemKind::Comment(thread) => thread.anchor = anchor.target,
+        other => return Err(wrong_kind(anchor.item, "comment card", other)),
+    }
+    follow_anchors(doc);
+    Ok(Outcome::default())
+}
+
+/// Where an anchored thread of `size` sits next to an item with these bounds: right of it, tops aligned.
+fn anchored_center(target_min: V2, target_max: V2, size: V2) -> V2 {
+    v2(target_max.x + ANCHOR_GAP + size.x * 0.5, target_min.y + size.y * 0.5)
+}
+
+/// Moves every anchored thread next to its item. Threads whose item is gone stay where they are.
+pub(crate) fn follow_anchors(doc: &mut Document) {
+    let anchored: Vec<(Id, Id)> = doc
+        .items
+        .iter()
+        .filter_map(|item| match &item.kind {
+            ItemKind::Comment(CommentThread { anchor: Some(target), .. }) => Some((item.id, *target)),
+            _ => None,
+        })
+        .collect();
+    for (card, target) in anchored {
+        let Some(bounds) = doc.item(target).map(|item| item.transform.aabb()) else { continue };
+        let Some(item) = doc.item_mut(card) else { continue };
+        let size = item.transform.size * item.transform.scale;
+        let center = anchored_center(bounds.min, bounds.max, size);
+        if item.transform.pos != center {
+            item.transform.pos = center;
+        }
+    }
+}
+
+/// The anchored threads of `target`, in board order.
+pub fn threads_on(doc: &Document, target: Id) -> impl Iterator<Item = (Id, &CommentThread)> {
+    doc.items.iter().filter_map(move |item| match &item.kind {
+        ItemKind::Comment(thread) if thread.anchor == Some(target) => Some((item.id, thread)),
+        _ => None,
+    })
 }
 
 #[cfg(test)]
@@ -176,6 +294,7 @@ mod tests {
         let thread = CommentThread {
             messages: vec![Comment { text: "Darker?".into(), ..Default::default() }],
             is_resolved: false,
+            anchor: None,
         };
         let item = doc.add_item(ItemKind::Comment(thread), V2::ZERO, v2(240.0, 120.0));
         let user = Stamp::new(Author::User, 10);
@@ -213,10 +332,57 @@ mod tests {
     }
 
     #[test]
+    fn a_thread_started_on_an_item_is_anchored_signed_and_follows_the_item() {
+        let mut doc = Document::default();
+        let image = doc.add_item(ItemKind::Note { text: "Bat".into() }, v2(100.0, 100.0), v2(200.0, 100.0));
+        let agent = Stamp::new(Author::Agent { client: "kiro".into() }, 5);
+        let start = CommentCommand::Start(CommentStart { board: 1, item: image, text: "Too dark?".into() });
+        let outcome = apply(&mut doc, &start, &agent).unwrap();
+        let card = outcome.items[0];
+        let item = doc.item(card).unwrap();
+        let ItemKind::Comment(thread) = &item.kind else { panic!() };
+        assert_eq!(thread.anchor, Some(image));
+        assert_eq!(thread.messages[0].posted, agent, "marked as the agent's");
+        let left_top = item.transform.pos - item.transform.size * 0.5;
+        assert_eq!(left_top, v2(200.0 + ANCHOR_GAP, 50.0), "next to the item's top-right corner");
+        assert_eq!(threads_on(&doc, image).count(), 1);
+
+        doc.item_mut(image).unwrap().transform.pos = v2(500.0, 100.0);
+        follow_anchors(&mut doc);
+        assert_eq!(doc.item(card).unwrap().transform.pos.x, 600.0 + ANCHOR_GAP + NEW_THREAD_SIZE.x * 0.5);
+
+        let detach = CommentCommand::Anchor(CommentAnchor { board: 1, item: card, target: None });
+        apply(&mut doc, &detach, &agent).unwrap();
+        doc.item_mut(image).unwrap().transform.pos = v2(0.0, 0.0);
+        follow_anchors(&mut doc);
+        assert_eq!(doc.item(card).unwrap().transform.pos.x, 600.0 + ANCHOR_GAP + NEW_THREAD_SIZE.x * 0.5);
+    }
+
+    #[test]
+    fn threads_anchor_only_to_other_items_that_are_not_comments() {
+        let mut doc = Document::default();
+        let note = doc.add_item(ItemKind::Note { text: "Bat".into() }, V2::ZERO, v2(100.0, 100.0));
+        let user = Stamp::new(Author::User, 1);
+        let start = CommentCommand::Start(CommentStart { board: 1, item: note, text: String::new() });
+        let card = apply(&mut doc, &start, &user).unwrap().items[0];
+        let ItemKind::Comment(thread) = &doc.item(card).unwrap().kind else { panic!() };
+        assert!(thread.messages.is_empty(), "an empty start is an empty thread");
+        let on_comment = CommentCommand::Start(CommentStart { board: 1, item: card, text: "x".into() });
+        assert!(apply(&mut doc, &on_comment, &user).is_err());
+        let on_itself = CommentCommand::Anchor(CommentAnchor { board: 1, item: card, target: Some(card) });
+        assert!(apply(&mut doc, &on_itself, &user).is_err());
+        let on_missing = CommentCommand::Anchor(CommentAnchor { board: 1, item: card, target: Some(999) });
+        assert!(apply(&mut doc, &on_missing, &user).is_err());
+        let not_a_comment = CommentCommand::Anchor(CommentAnchor { board: 1, item: note, target: Some(card) });
+        assert!(apply(&mut doc, &not_a_comment, &user).is_err());
+    }
+
+    #[test]
     fn a_created_thread_is_signed_by_its_creator() {
         let mut thread = CommentThread {
             messages: vec![Comment { text: "hi".into(), posted: Stamp::new(Author::User, 1), ..Default::default() }],
             is_resolved: false,
+            anchor: None,
         };
         let agent = Stamp::new(Author::Agent { client: "kiro".into() }, 5);
         thread.prepare_new(&agent);

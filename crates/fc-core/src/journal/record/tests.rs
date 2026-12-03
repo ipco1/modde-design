@@ -1,0 +1,161 @@
+use super::*;
+use crate::author::Stamp;
+use crate::command::{Command, ItemCreate, ItemPos, ItemsMove};
+use crate::journal::{Journal, TouchedItem, TransactionKey};
+use crate::math::{V2, v2};
+use crate::model::{Id, ItemKind};
+use crate::workspace::Workspace;
+
+fn note(board: BoardId, text: &str) -> Command {
+    Command::ItemCreate(ItemCreate {
+        board,
+        kind: ItemKind::Note { text: text.into() },
+        pos: Some(V2::ZERO),
+        size: None,
+        name: None,
+        wall: None,
+        index: None,
+    })
+}
+
+fn move_to(board: BoardId, item: Id, x: f32) -> Command {
+    Command::ItemsMove(ItemsMove { board, moves: vec![ItemPos { item, pos: v2(x, 0.0) }], time: 0.0, record: false })
+}
+
+fn kiro(at_ms: u64, turn: u64) -> (Stamp, TransactionKey) {
+    (Stamp::new(Author::Agent { client: "kiro".into() }, at_ms), TransactionKey::AgentTurn { turn })
+}
+
+/// A session: the user adds a note at 1 000, kiro moves it at 5 000. Returns the workspace, board, note, journal.
+fn session() -> (Workspace, BoardId, Id, Journal) {
+    let mut ws = Workspace::default();
+    let board = ws.add_project("Manor");
+    let mut journal = Journal::new(&ws);
+    let user = Stamp::new(Author::User, 1_000);
+    let item = journal.apply(&mut ws, &note(board, "a"), &user, TransactionKey::Gesture).unwrap().items[0];
+    journal.settle(&ws);
+    let (stamp, turn) = kiro(5_000, 1);
+    journal.apply(&mut ws, &move_to(board, item, 40.0), &stamp, turn).unwrap();
+    journal.end_turn(&ws);
+    (ws, board, item, journal)
+}
+
+#[test]
+fn closed_transactions_are_saved_with_their_commands_and_load_back_in_a_new_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let (ws, board, item, mut journal) = session();
+    let unsaved = journal.take_unsaved();
+    assert_eq!(unsaved.len(), 2);
+    assert_eq!(unsaved[0].operations.len(), 1, "the command travels with its transaction");
+    assert_eq!(unsaved[1].info.items, vec![TouchedItem { board, item }]);
+    assert_eq!(unsaved[1].info.boards, vec![board]);
+    append(dir.path(), &unsaved).unwrap();
+    assert!(!journal.has_unsaved());
+
+    // A restart: a new journal knows nothing until it loads the record.
+    let mut restarted = Journal::new(&ws);
+    assert!(restarted.activity(&ActivityFilter::default()).is_empty());
+    restarted.load_record(load(dir.path()).unwrap());
+    let rows = restarted.activity(&ActivityFilter::default());
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].info.author, Author::Agent { client: "kiro".into() }, "newest first");
+    assert!(rows.iter().all(|row| !row.is_undoable), "steps don't survive a restart");
+
+    // New transactions are numbered after the saved ones.
+    let user = Stamp::new(Author::User, 9_000);
+    let mut ws = ws;
+    restarted.apply(&mut ws, &note(board, "b"), &user, TransactionKey::Gesture).unwrap();
+    restarted.settle(&ws);
+    let newest = restarted.take_unsaved().remove(0).info.transaction;
+    assert!(rows.iter().all(|row| row.info.transaction < newest));
+}
+
+#[test]
+fn the_activity_filters_by_author_kind_period_and_board() {
+    let (_, board, _, journal) = session();
+    let only = |filter: ActivityFilter| journal.activity(&filter).len();
+    assert_eq!(only(ActivityFilter { author: Some(AuthorFilter::User), ..Default::default() }), 1);
+    assert_eq!(only(ActivityFilter { author: Some(AuthorFilter::Agents), ..Default::default() }), 1);
+    let other_agent = AuthorFilter::Agent { client: "codex".into() };
+    assert_eq!(only(ActivityFilter { author: Some(other_agent), ..Default::default() }), 0);
+    assert_eq!(only(ActivityFilter { kinds: vec![ChangeKind::Arrange], ..Default::default() }), 1);
+    assert_eq!(only(ActivityFilter { kinds: vec![ChangeKind::Create, ChangeKind::Arrange], ..Default::default() }), 2);
+    let since = Some(TimePoint { unix_ms: 2_000 });
+    assert_eq!(only(ActivityFilter { since, ..Default::default() }), 1);
+    let until = Some(TimePoint { unix_ms: 2_000 });
+    assert_eq!(only(ActivityFilter { until, ..Default::default() }), 1);
+    assert_eq!(only(ActivityFilter { board: Some(board), ..Default::default() }), 2);
+    assert_eq!(only(ActivityFilter { board: Some(board + 100), ..Default::default() }), 0);
+    assert_eq!(only(ActivityFilter { limit: Some(1), ..Default::default() }), 1);
+}
+
+#[test]
+fn an_undo_is_recorded_as_a_change_of_its_own() {
+    let (mut ws, _, _, mut journal) = session();
+    journal.take_unsaved();
+    journal.undo_own(&mut ws, &Author::Agent { client: "kiro".into() });
+    let saved = journal.take_unsaved();
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].info.commands[0].name, crate::journal::UNDO_NAME);
+    assert_eq!(saved[0].info.kinds(), BTreeSet::from([ChangeKind::Undo]));
+}
+
+#[test]
+fn compacting_keeps_the_newest_transactions_and_drops_old_commands_first() {
+    let (_, _, _, mut journal) = session();
+    let template = journal.take_unsaved().remove(0);
+    let bytes = operations_bytes(&template.operations);
+    let mut entries: Vec<RecordEntry> = (1..=10)
+        .map(|index| {
+            let mut entry = template.clone();
+            entry.info.transaction = crate::ids::TransactionId(index);
+            entry
+        })
+        .collect();
+    trim(&mut entries, 6, bytes * 2);
+    let ids: Vec<u64> = entries.iter().map(|entry| entry.info.transaction.0).collect();
+    assert_eq!(ids, vec![5, 6, 7, 8, 9, 10]);
+    let with_commands: Vec<bool> = entries.iter().map(|entry| !entry.operations.is_empty()).collect();
+    assert_eq!(with_commands, vec![false, false, false, false, true, true]);
+    assert!(entries[0].are_operations_dropped);
+}
+
+#[test]
+fn a_broken_last_line_is_skipped_and_compaction_rewrites_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, _, _, mut journal) = session();
+    append(dir.path(), &journal.take_unsaved()).unwrap();
+    let path = record_path(dir.path());
+    let mut file = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+    file.write_all(b"{\"transaction\": 9, \"aut").unwrap();
+    drop(file);
+    assert_eq!(read(dir.path()).unwrap().len(), 2);
+    compact(dir.path()).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(text.lines().count(), 2, "the broken line is gone");
+    assert!(read(&dir.path().join("missing")).unwrap().is_empty());
+}
+
+#[test]
+fn times_are_milliseconds_or_utc_dates() {
+    let parse = |json: serde_json::Value| serde_json::from_value::<TimePoint>(json).map(|point| point.unix_ms);
+    assert_eq!(parse(serde_json::json!(1_000)).unwrap(), 1_000);
+    assert_eq!(parse(serde_json::json!("1970-01-02")).unwrap(), 86_400_000);
+    assert_eq!(parse(serde_json::json!("2026-12-01T14:30Z")).unwrap(), 1_796_135_400_000);
+    assert!(parse(serde_json::json!("yesterday")).is_err());
+    assert!(parse(serde_json::json!("2026-12-01T25:00")).is_err());
+}
+
+#[test]
+fn command_names_map_to_kinds_of_change() {
+    assert_eq!(ChangeKind::of("item_create"), ChangeKind::Create);
+    assert_eq!(ChangeKind::of("items_duplicate"), ChangeKind::Create);
+    assert_eq!(ChangeKind::of("items_move"), ChangeKind::Arrange);
+    assert_eq!(ChangeKind::of("item_style"), ChangeKind::Style);
+    assert_eq!(ChangeKind::of("items_delete"), ChangeKind::Delete);
+    assert_eq!(ChangeKind::of("comment_add"), ChangeKind::Comment);
+    assert_eq!(ChangeKind::of("board_move_items"), ChangeKind::Board);
+    assert_eq!(ChangeKind::of("history_undo"), ChangeKind::Undo);
+    assert_eq!(ChangeKind::of("version_restore"), ChangeKind::Undo);
+    assert_eq!(ChangeKind::of("item_update"), ChangeKind::Edit);
+}

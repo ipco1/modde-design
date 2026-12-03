@@ -29,6 +29,45 @@ fn history_list_shows_the_turns_and_history_transaction_undo_reverts_one() {
 }
 
 #[test]
+fn history_list_answers_for_earlier_sessions_and_filters_by_period_author_kind_and_board() {
+    let mut session = Session::new();
+    let board = session.project();
+    let other = session.ok("board_create", json!({ "parent": board, "name": "Refs" }))["boards"][0].as_u64().unwrap();
+    session.ok("history_checkpoint", json!({}));
+    let note = session.create(board, json!({ "Note": { "text": "before the restart" } }));
+    session.ok("history_checkpoint", json!({}));
+    session.ok("items_move", json!({ "board": board, "moves": [{ "item": note, "pos": { "x": 300, "y": 0 } }] }));
+    session.ok("history_checkpoint", json!({}));
+    session.restart();
+
+    let rows = session.ok("history_list", json!({}))["result"].clone();
+    let names: Vec<&str> = rows.as_array().unwrap().iter().map(|row| row["commands"][0]["name"].as_str().unwrap()).collect();
+    assert_eq!(names, vec!["items_move", "item_create", "board_create", "project_create"], "saved before the restart");
+    assert_eq!(rows[0]["is_undoable"], false, "undo steps don't survive a restart");
+    assert_eq!(rows[0]["items"][0], json!({ "board": board, "item": note }));
+
+    let count = |session: &mut Session, filter: serde_json::Value| {
+        session.ok("history_list", filter)["result"].as_array().unwrap().len()
+    };
+    assert_eq!(count(&mut session, json!({ "kinds": ["arrange"] })), 1);
+    assert_eq!(count(&mut session, json!({ "kinds": ["create", "board"] })), 3);
+    assert_eq!(count(&mut session, json!({ "author": { "type": "agents" } })), 4);
+    assert_eq!(count(&mut session, json!({ "author": { "type": "user" } })), 0);
+    assert_eq!(count(&mut session, json!({ "board": other })), 1, "board_create changed the new board");
+    assert_eq!(count(&mut session, json!({ "since": "2000-01-01", "until": "2999-01-01" })), 4);
+    assert_eq!(count(&mut session, json!({ "until": "2000-01-01T00:00" })), 0);
+    assert_eq!(count(&mut session, json!({ "limit": 2 })), 2);
+    let error = session.fail("history_list", json!({ "since": "last week" }));
+    assert!(error.contains("not a time"), "{error}");
+
+    // A new turn after the restart is listed first and can be undone.
+    session.create(board, json!({ "Note": { "text": "after" } }));
+    session.ok("history_checkpoint", json!({}));
+    let rows = session.ok("history_list", json!({}))["result"].clone();
+    assert_eq!((rows[0]["is_undoable"].clone(), rows.as_array().unwrap().len()), (json!(true), 5));
+}
+
+#[test]
 fn a_saved_version_compares_with_now_and_restores_a_deleted_item() {
     let mut session = Session::new();
     let board = session.project();

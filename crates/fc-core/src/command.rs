@@ -719,6 +719,8 @@ pub fn apply(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<Outcome
     // Deletes and other workspace-level commands change members too: every group fits its members again.
     if let Some(doc) = cmd.board().and_then(|board| ws.board_mut(board)).map(|board| &mut board.doc) {
         kinds::group::refit(doc);
+        // Anchored comment threads follow their item (DR10.5.1).
+        kinds::comment::follow_anchors(doc);
     }
     crate::tasks::sync_after(ws, cmd, &outcome, stamp);
     items::propagate_synced(ws, cmd, stamp);
