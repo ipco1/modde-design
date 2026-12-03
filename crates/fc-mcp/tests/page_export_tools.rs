@@ -174,6 +174,37 @@ fn board_export_writes_the_boards_words_as_markdown_text_and_word_without_the_ap
 }
 
 #[test]
+fn board_export_reads_the_boards_inside_only_when_asked_and_zips_their_files_too() {
+    let mut session = Session::new();
+    let board = session.project();
+    session.create(board, json!({ "Note": { "text": "outside" } }));
+    let cellar = session.ok("board_create", json!({ "parent": board, "name": "Cellar" }))["boards"][0].as_u64().unwrap();
+    session.create(cellar, json!({ "Note": { "text": "wine" } }));
+    let source = tempfile::tempdir().unwrap();
+    let png = source.path().join("barrel.png");
+    std::fs::write(&png, PNG_1X1).unwrap();
+    session.ok("media_import", json!({ "board": cellar, "files": [{ "path": png.to_str().unwrap() }] }));
+
+    let alone = source.path().join("alone.md");
+    session.ok("board_export", json!({ "board": board, "path": alone.to_str().unwrap(), "format": "markdown" }));
+    assert!(!std::fs::read_to_string(&alone).unwrap().contains("wine"));
+    let with = source.path().join("with.md");
+    session.ok(
+        "board_export",
+        json!({ "board": board, "path": with.to_str().unwrap(), "format": "markdown", "include_boards": true }),
+    );
+    let text = std::fs::read_to_string(&with).unwrap();
+    assert!(text.contains("outside") && text.contains("## Cellar") && text.contains("wine"), "{text}");
+
+    let zip = source.path().join("all.zip");
+    session.ok("board_export", json!({ "board": board, "path": zip.to_str().unwrap(), "format": "zip", "include_boards": true }));
+    assert_eq!(entry_names(&zip), ["barrel.png"]);
+    let plain = source.path().join("plain.zip");
+    let answer = session.ok("board_export", json!({ "board": board, "path": plain.to_str().unwrap(), "format": "zip" }));
+    assert_eq!(answer["files"], 0, "the board alone holds no files");
+}
+
+#[test]
 fn board_export_limits_a_document_to_the_chosen_items_and_refuses_zones() {
     let mut session = Session::new();
     let board = session.project();

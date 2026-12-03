@@ -23,6 +23,7 @@
 //! document card offers its text as a page or a PDF's pages as images ([`documents`], MCP `document_import`).
 
 pub mod documents;
+pub mod notion;
 
 use crate::app::FrankApp;
 use crate::icons::{self, Icon};
@@ -82,6 +83,8 @@ pub struct ImportState {
     retry: Option<RetryImport>,
     /// Documents read into pages or page images, and the "Split into cards" offer.
     documents: documents::DocumentsState,
+    /// Notion exports being read (DR14.3.4).
+    notion: notion::NotionState,
 }
 
 /// Files to copy again, and where their cards go.
@@ -327,6 +330,7 @@ pub fn poll(app: &mut FrankApp, ctx: &egui::Context) {
     poll_frames(app, ctx);
     poll_exports(app, ctx);
     documents::poll(app, ctx);
+    notion::poll(app, ctx);
     if toast::take_clicked(ctx, RETRY_KEY) {
         retry_failed(app);
     }

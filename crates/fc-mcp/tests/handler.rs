@@ -67,7 +67,7 @@ const ALL_TOOLS: &[&str] = &[
     // Rich text by structure.
     "rich_text_check_toggle", "rich_text_fold_toggle", "rich_text_read",
     // Files, video frames.
-    "file_import", "document_import", "file_export", "video_frame_grab",
+    "file_import", "document_import", "notion_import", "file_export", "video_frame_grab",
     // Page editor reads and the live editor.
     "page_read", "page_export", "page_open",
     // The people list (assignees, mentions).

@@ -15,6 +15,7 @@
 
 pub mod document;
 mod docx;
+pub mod notion;
 
 use crate::kinds::bookmark::kind_for_url;
 use crate::model::ItemKind;

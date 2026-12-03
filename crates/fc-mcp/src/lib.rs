@@ -15,6 +15,7 @@
 mod base64;
 mod batch;
 pub mod documents;
+pub mod notion;
 mod file_text;
 pub mod files;
 pub mod fonts;
