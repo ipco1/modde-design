@@ -1,5 +1,6 @@
 //! The calendar views of My tasks (DR8.5): the dated tasks on a month grid or on a week, one pill per task. A pill
-//! opens its card on the board; its right-click menu moves its due date. The arrows and "Today" move through
+//! opens its card on the board; its right-click menu moves its due date, and so does dragging it to another day
+//! (past days refuse it, as the menu does). The arrows and "Today" move through
 //! months or weeks. Weeks start on the day the user picked (Settings › Language and region › First day of the week,
 //! Monday by default), and the week's title writes dates in the user's date format.
 
@@ -8,11 +9,11 @@ use crate::icons::Icon;
 use crate::my_tasks::{Action, SMALL_SIZE, TasksView, due_menu};
 use crate::theme;
 use crate::widgets::{self, ButtonKind, ButtonSize, IconButtonSize, TooltipExt};
-use eframe::egui::{self, CornerRadius, Id, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use eframe::egui::{self, CornerRadius, CursorIcon, DragAndDrop, Id, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use crate::clock::DateParts;
 use fc_core::kinds::todo::dates;
 use fc_core::remote::{DateFormat, WeekStart};
-use fc_core::tasks::{DateGroup, ListedTask, TaskList, weekday};
+use fc_core::tasks::{DateGroup, ListedTask, TaskList, TaskRef, TaskUpdate, weekday};
 use std::collections::HashMap;
 
 /// A month grid always has six weeks, so its height doesn't jump between months.
@@ -36,6 +37,19 @@ const PILL_GAP: f32 = 2.0;
 const PILL_PAD_X: f32 = 6.0;
 const PILL_RADIUS: u8 = theme::RADIUS_SM;
 const MIN_CELL_HEIGHT: f32 = 72.0;
+/// Thickness of the outline of the day a dragged pill would land on.
+const DROP_OUTLINE_WIDTH: f32 = 2.0;
+/// Where the ghost of a dragged pill sits from the pointer (screen points), so the pointer doesn't cover it.
+const GHOST_OFFSET: egui::Vec2 = vec2(12.0, 12.0);
+
+/// A pill being dragged to another day: what the move needs, and its label for the ghost under the pointer.
+#[derive(Clone, Debug, PartialEq)]
+struct PillDrag {
+    task: TaskRef,
+    due_date: Option<String>,
+    reminder: Option<String>,
+    label: String,
+}
 
 /// The days a month grid shows for the month of `day`: from the first day of the week on or before the 1st, six
 /// weeks.
@@ -92,6 +106,7 @@ pub(crate) fn month(ui: &mut Ui, list: &TaskList, day: &str, today: &str, action
             day_cell(ui, &date, cell, tasks, today, is_other_month, actions);
         }
     });
+    paint_drag_ghost(ui);
 }
 
 /// The week view: seven columns from the first day of the week, each with every task due that day.
@@ -118,6 +133,7 @@ pub(crate) fn week(ui: &mut Ui, list: &TaskList, day: &str, today: &str, actions
             day_cell(ui, &date, cell, tasks, today, false, actions);
         }
     });
+    paint_drag_ghost(ui);
 }
 
 /// The dated tasks of the list per due date, in the list's order (by time within a day).
@@ -218,6 +234,7 @@ fn day_cell(
         let pill = Rect::from_min_size(pos2(cell.left() + CELL_PAD, top), pill_size);
         task_pill(ui, task, pill, today, actions);
     }
+    show_drop_target(ui, date, cell, today, actions);
     let hidden = tasks.len() - shown;
     if hidden > 0 {
         let top = pills_top + shown as f32 * (PILL_HEIGHT + PILL_GAP);
@@ -236,7 +253,15 @@ fn day_cell(
 /// A task on a day: its time and title. Overdue in red, done struck through and grey.
 fn task_pill(ui: &mut Ui, task: &ListedTask, pill: Rect, today: &str, actions: &mut Vec<Action>) {
     let entry = &task.entry;
-    let response = ui.interact(pill, Id::unique(("fc-calendar-pill", entry.task)), Sense::click());
+    let response = ui.interact(pill, Id::unique(("fc-calendar-pill", entry.task)), Sense::click_and_drag());
+    let label = match &entry.due_time {
+        Some(time) => format!("{time} {}", entry.title),
+        None => entry.title.clone(),
+    };
+    let drag = PillDrag { task: entry.task, due_date: entry.due_date.clone(), reminder: entry.reminder.clone(), label };
+    if response.drag_started() {
+        response.dnd_set_drag_payload(drag);
+    }
     let is_late = task.group == DateGroup::Overdue;
     let (fill, text) = match (is_late, entry.is_done) {
         (true, _) => (overdue_fill(), overdue_text()),
@@ -246,12 +271,8 @@ fn task_pill(ui: &mut Ui, task: &ListedTask, pill: Rect, today: &str, actions: &
     let fill = if response.hovered() { theme::bg_pressed() } else { fill };
     let painter = ui.painter();
     painter.rect_filled(pill, CornerRadius::same(PILL_RADIUS), fill);
-    let label = match &entry.due_time {
-        Some(time) => format!("{time} {}", entry.title),
-        None => entry.title.clone(),
-    };
     let max_width = pill.width() - PILL_PAD_X * 2.0;
-    let galley = crate::projects::truncated(ui, &label, theme::regular(SMALL_SIZE), text, max_width);
+    let galley = crate::projects::truncated(ui, &drag_label(entry),  theme::regular(SMALL_SIZE), text, max_width);
     let text_pos = pos2(pill.left() + PILL_PAD_X, pill.center().y - galley.size().y * 0.5);
     let text_width = galley.size().x;
     ui.painter().galley(text_pos, galley, text);
@@ -266,6 +287,57 @@ fn task_pill(ui: &mut Ui, task: &ListedTask, pill: Rect, today: &str, actions: &
         actions.push(Action::Open(entry.task));
     }
     response.context_menu(|ui| due_menu(ui, task, today, actions));
+}
+
+/// While a pill is dragged over this day: an outline when it can land here, the "not allowed" cursor on a past day,
+/// and on release the pill's due date moves here.
+fn show_drop_target(ui: &mut Ui, date: &str, cell: Rect, today: &str, actions: &mut Vec<Action>) {
+    let Some(drag) = DragAndDrop::payload::<PillDrag>(ui.ctx()) else { return };
+    if !ui.rect_contains_pointer(cell) {
+        return;
+    }
+    let Some(action) = drop_action(&drag, date, today) else {
+        if date < today {
+            ui.ctx().set_cursor_icon(CursorIcon::NotAllowed);
+        }
+        return;
+    };
+    let outline = Stroke::new(DROP_OUTLINE_WIDTH, theme::accent());
+    ui.painter().rect_stroke(cell, CornerRadius::same(CELL_RADIUS), outline, StrokeKind::Inside);
+    if ui.input(|input| input.pointer.any_released()) {
+        actions.push(action);
+    }
+}
+
+/// What dropping `drag` on `date` does: move its due date there. Nothing on its own day and on a past day (due dates
+/// can't be set in the past from the app, DR8.1).
+fn drop_action(drag: &PillDrag, date: &str, today: &str) -> Option<Action> {
+    if date < today || drag.due_date.as_deref() == Some(date) {
+        return None;
+    }
+    let update = TaskUpdate::due_change(drag.task, drag.due_date.as_deref(), drag.reminder.as_deref(), Some(date.to_owned()));
+    Some(Action::Update(update))
+}
+
+/// The dragged pill's label next to the pointer, above everything.
+fn paint_drag_ghost(ui: &Ui) {
+    let Some(drag) = DragAndDrop::payload::<PillDrag>(ui.ctx()) else { return };
+    let Some(pointer) = ui.input(|input| input.pointer.interact_pos()) else { return };
+    let layer = egui::LayerId::new(egui::Order::Tooltip, Id::unique("fc-calendar-drag-ghost"));
+    let painter = ui.ctx().layer_painter(layer);
+    let galley = painter.layout_no_wrap(drag.label.clone(), theme::regular(SMALL_SIZE), theme::text_primary());
+    let size = galley.size() + vec2(PILL_PAD_X * 2.0, 0.0);
+    let pill = Rect::from_min_size(pointer + GHOST_OFFSET, vec2(size.x, PILL_HEIGHT));
+    painter.rect_filled(pill, CornerRadius::same(PILL_RADIUS), theme::accent_subtle());
+    painter.galley(pill.left_center() + vec2(PILL_PAD_X, -galley.size().y * 0.5), galley, theme::text_primary());
+}
+
+/// A task's pill label: its time and title.
+fn drag_label(entry: &fc_core::tasks::TaskEntry) -> String {
+    match &entry.due_time {
+        Some(time) => format!("{time} {}", entry.title),
+        None => entry.title.clone(),
+    }
 }
 
 fn first_of_month(day: &str) -> Option<String> {
@@ -395,5 +467,29 @@ mod tests {
         assert_eq!(week_title("2026-11-23", "2026-11-29", iso), "2026-11-23 \u{2013} 2026-11-29");
         let numeric = DateFormat::DayMonthYearNumeric;
         assert_eq!(week_title("2026-11-23", "2026-11-29", numeric), "23/11/2026 \u{2013} 29/11/2026");
+    }
+
+    fn drag_of(due_date: Option<&str>) -> PillDrag {
+        let task = TaskRef::Todo(fc_core::tasks::TodoTaskAt { board: 1, item: 2, task: fc_core::ids::TaskId(1) });
+        PillDrag { task, due_date: due_date.map(str::to_owned), reminder: None, label: "Rent a hearse".into() }
+    }
+
+    #[test]
+    fn dropping_a_pill_on_a_later_day_moves_its_due_date_there() {
+        let drag = drag_of(Some("2026-11-25"));
+        let Some(Action::Update(update)) = drop_action(&drag, "2026-11-27", "2026-11-24") else {
+            panic!("a later day takes the pill");
+        };
+        assert_eq!(update.due_date, Some(Some("2026-11-27".to_owned())));
+        assert_eq!(update.task, drag.task);
+        let today = drop_action(&drag_of(Some("2026-11-25")), "2026-11-24", "2026-11-24");
+        assert!(today.is_some(), "today is not the past");
+    }
+
+    #[test]
+    fn dropping_a_pill_on_its_own_day_or_on_a_past_day_does_nothing() {
+        let drag = drag_of(Some("2026-11-25"));
+        assert_eq!(drop_action(&drag, "2026-11-25", "2026-11-24"), None, "its own day");
+        assert_eq!(drop_action(&drag, "2026-11-23", "2026-11-24"), None, "a past day is refused, as the menu does");
     }
 }

@@ -35,6 +35,8 @@ pub struct TemplatesState {
     pub step_view: Option<step_view::StepView>,
     /// Boards whose suggestions the user closed this session.
     pub dismissed: HashSet<BoardId>,
+    /// The templates the suggestions bar offers on the open board.
+    suggested: Option<suggest::Suggested>,
 }
 
 /// Called once per frame, after the canvas: the windows and the suggestions bar.

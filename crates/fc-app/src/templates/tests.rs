@@ -114,6 +114,34 @@ fn suggestions_show_on_an_empty_board_until_closed_or_turned_off() {
 }
 
 #[test]
+fn the_suggestions_follow_the_boards_name_and_ask_again_when_it_changes() {
+    let mut harness = Harness::new("suggest-name");
+    // An empty project root shows Home's own templates instead, so the bar is tested on a board inside it.
+    let create = command::BoardCreate {
+        parent: harness.app.current,
+        name: "Untitled".into(),
+        kind: Default::default(),
+        at: None,
+        wall: None,
+        index: None,
+    };
+    let board = harness.app.dispatch(Command::BoardCreate(create)).unwrap().boards[0];
+    harness.app.open_board(board);
+    harness.frames(2);
+    let rename = command::BoardRename { board, name: "Teaser storyboard".into() };
+    harness.app.dispatch(Command::BoardRename(rename)).unwrap();
+    harness.frames(2);
+    let offered = harness.app.templates_ui.suggested.as_ref().expect("the bar asked").templates.clone();
+    assert_eq!(offered[0], TemplateRef::System(SystemTemplate::Storyboard));
+
+    let rename = command::BoardRename { board, name: "Pitch deck".into() };
+    harness.app.dispatch(Command::BoardRename(rename)).unwrap();
+    harness.frames(2);
+    let offered = harness.app.templates_ui.suggested.as_ref().expect("the bar asked").templates.clone();
+    assert_eq!(offered[0], TemplateRef::System(SystemTemplate::PitchDeck));
+}
+
+#[test]
 fn the_library_previews_the_chosen_template_and_use_applies_it_and_closes() {
     let mut harness = Harness::new("library");
     open_library(&mut harness.app);

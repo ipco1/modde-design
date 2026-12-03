@@ -3,7 +3,8 @@
 
 use super::{Desc, Tool, kind_tool, parse, to_json};
 use fc_core::items::{
-    Clip, ItemsCommand, ItemsCreate, ItemsLock, ItemsPaste, ItemsPasteStyle, ItemsPasteText, ItemsSyncedCopy, ItemsUnsync,
+    Clip, ItemsCommand, ItemsCreate, ItemsLock, ItemsPaste, ItemsPasteStyle, ItemsPasteText, ItemsSync, ItemsSyncedCopy,
+    ItemsUnsync,
 };
 use fc_core::{BoardId, Id};
 use schemars::JsonSchema;
@@ -42,6 +43,7 @@ pub(super) fn tools() -> Vec<Tool> {
         kind_tool!("items_paste_style", Items, ItemsCommand::PasteStyle, ItemsPasteStyle),
         kind_tool!("items_synced_copy", Items, ItemsCommand::SyncedCopy, ItemsSyncedCopy),
         kind_tool!("items_unsync", Items, ItemsCommand::Unsync, ItemsUnsync),
+        kind_tool!("items_sync", Items, ItemsCommand::Sync, ItemsSync),
     ]
 }
 
@@ -55,5 +57,6 @@ pub(super) fn tool_name(cmd: &ItemsCommand) -> &'static str {
         ItemsCommand::PasteStyle(_) => "items_paste_style",
         ItemsCommand::SyncedCopy(_) => "items_synced_copy",
         ItemsCommand::Unsync(_) => "items_unsync",
+        ItemsCommand::Sync(_) => "items_sync",
     }
 }

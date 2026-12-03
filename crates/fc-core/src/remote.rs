@@ -325,6 +325,9 @@ pub struct PresentSet {
     /// The slide to show, 0 first. Out of range goes to the last one.
     #[serde(default)]
     pub slide: Option<usize>,
+    /// The free wall to present, for the `wall` mode (DR7.1.7; item menu "Present wall step by step").
+    #[serde(default)]
+    pub item: Option<Id>,
 }
 
 /// What a presentation shows.
@@ -337,6 +340,9 @@ pub enum PresentMode {
     Selection,
     /// The board's zone frames as slides, in their slide order (DR13.3, `zone_move`).
     Zones,
+    /// One free wall, step by step (DR7.1.7): the whole wall first, then each card in it in reading order (top to
+    /// bottom, left to right), with only the wall's content drawn. Pass the wall as `item`.
+    Wall,
     /// End the presentation.
     Stop,
 }
@@ -531,6 +537,24 @@ pub struct PrefsSet {
     /// week). `monday` by default.
     #[serde(default)]
     pub week_start: Option<WeekStart>,
+
+    // -- Draft: duplicating, drawing and presenting --
+    /// Duplicating items offers to make them synced copies instead (Settings › Canvas › Helpers › Offer a synced
+    /// copy when you duplicate). On by default.
+    #[serde(default)]
+    pub offers_synced_copy_on_duplicate: Option<bool>,
+    /// Draw mode starts with the ink effect on: the pencil thins as it speeds up (Settings › Canvas › Drawing ›
+    /// Ink effect). On by default. The draw bar's pen button still turns it on or off for the current drawing.
+    #[serde(default)]
+    pub draws_with_ink_effect: Option<bool>,
+    /// Draw mode starts with the magnet on: a new drawing sticks to the card under it (Settings › Canvas › Drawing ›
+    /// Magnet). On by default. The draw bar's magnet button still turns it on or off for the current drawing.
+    #[serde(default)]
+    pub draws_with_magnet: Option<bool>,
+    /// How a presentation moves from one slide to the next (Settings › Canvas › Presenting › Slide transition):
+    /// `glide` (default), `fade` or `cut`. Reduced motion always cuts.
+    #[serde(default)]
+    pub slide_transition: Option<SlideTransition>,
 }
 
 impl PrefsSet {
@@ -788,6 +812,19 @@ pub enum ShortcutSet {
 }
 
 // The preference types of Settings › Canvas, Media and Storage (`PrefsSet`).
+
+/// How a presentation moves between slides.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SlideTransition {
+    /// The view glides from one slide to the next.
+    #[default]
+    Glide,
+    /// The view dims, jumps to the next slide and comes back.
+    Fade,
+    /// The next slide shows at once.
+    Cut,
+}
 
 /// When GIFs on the board move.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
