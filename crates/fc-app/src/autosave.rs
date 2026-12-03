@@ -12,13 +12,18 @@
 //! - The operation record (`fc_core::journal::record`) goes through the same thread: [`Autosave::append_record`]
 //!   queues the transactions the journal closed, and the thread appends them to `.history/journal.jsonl`. A record
 //!   that fails to write is logged, not reported: it is the project's history, and the project itself is saved.
+//! - So do the small files only this computer reads ([`LocalFile`]: where the person left the project, the
+//!   reminders already shown): [`Autosave::write_local`] queues the whole text and the newest one of each file wins.
+//!   One thread writes everything, and [`Autosave::finish`] waits for it, so the last write before quitting is on
+//!   disk when the window closes.
 //! - A failed write is reported by [`Autosave::take_failure`]; the app marks itself unsaved again, so the next
 //!   frame past the interval retries.
 //! - A project the app couldn't open (a newer build's file, a broken one) is never written over:
 //!   [`Autosave::refuse_writes`] turns automatic saves into nothing and Ctrl+S into an error that says why.
 
 use fc_core::journal::record::{self, RecordEntry};
-use fc_core::{Workspace, project};
+use fc_core::{Workspace, project, view_state};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::JoinHandle;
@@ -33,6 +38,36 @@ enum Job {
     Snapshot { generation: u64, ws: Workspace },
     /// Closed transactions to append to the operation record.
     Record(Vec<RecordEntry>),
+    /// The whole text of a small local file; a newer text of the same file replaces it.
+    Local { file: LocalFile, text: String },
+}
+
+/// A small file in the project folder that only this computer reads: it is not shared data, no Command writes it,
+/// and a sync must leave it out. A missing or broken one reads as empty.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum LocalFile {
+    /// `view-state.json`: the board and camera the person left each project at, their recent boards and the boards
+    /// they locked (`resume.rs`).
+    ViewState,
+    /// `.history/reminders-shown.json`: the reminders already shown (`reminders/shown.rs`).
+    RemindersShown,
+}
+
+impl LocalFile {
+    fn name(self) -> &'static str {
+        match self {
+            LocalFile::ViewState => view_state::VIEW_STATE_FILE,
+            LocalFile::RemindersShown => crate::reminders::shown::SHOWN_FILE,
+        }
+    }
+
+    /// Writes `text` as this file of the project in `root`, replacing it whole.
+    fn write(self, root: &Path, text: &str) -> std::io::Result<()> {
+        match self {
+            LocalFile::ViewState => view_state::write(root, text),
+            LocalFile::RemindersShown => crate::reminders::shown::write(root, text),
+        }
+    }
 }
 
 /// The save thread's report on one write.
@@ -117,6 +152,23 @@ impl Autosave {
         }
     }
 
+    /// Queues the whole `text` of a local file. Only the newest text of each file is written, and nothing for a
+    /// folder that must not be written (see [`Autosave::refuse_writes`]): the view state of a project the app
+    /// couldn't open would otherwise be replaced by the sample's.
+    pub fn write_local(&mut self, file: LocalFile, text: String) {
+        if self.refusal.is_some() {
+            return;
+        }
+        let Some(jobs) = &self.jobs else {
+            write_local_logged(&self.root, file, &text);
+            return;
+        };
+        if let Err(mpsc::SendError(Job::Local { file, text })) = jobs.send(Job::Local { file, text }) {
+            self.jobs = None;
+            write_local_logged(&self.root, file, &text);
+        }
+    }
+
     /// Writes `ws` and waits until it is on disk.
     pub fn flush(&mut self, ws: Workspace) -> Result<(), String> {
         if let Some(reason) = &self.refusal {
@@ -148,7 +200,7 @@ impl Autosave {
         self.failure.take()
     }
 
-    /// Writes everything queued and stops the save thread. Later saves happen inline.
+    /// Writes everything queued, local files included, and stops the save thread. Later saves happen inline.
     pub fn finish(&mut self) {
         self.jobs = None;
         if let Some(worker) = self.worker.take() {
@@ -170,23 +222,44 @@ impl Drop for Autosave {
     }
 }
 
-/// The save thread: waits for a snapshot, skips to the newest one queued, writes it, and reports.
+/// The save thread: waits for a job, takes everything queued behind it, writes the newest snapshot, the closed
+/// transactions and the newest text of each local file, and reports the snapshot.
 fn save_loop(root: &Path, inbox: &Receiver<Job>, report: &Sender<Written>) {
     while let Ok(first) = inbox.recv() {
         let mut newest_snapshot = None;
         let mut closed = Vec::new();
+        let mut local_files: BTreeMap<LocalFile, String> = BTreeMap::new();
         for job in std::iter::once(first).chain(std::iter::from_fn(|| inbox.try_recv().ok())) {
             match job {
                 Job::Snapshot { generation, ws } => newest_snapshot = Some((generation, ws)),
                 Job::Record(entries) => closed.extend(entries),
+                Job::Local { file, text } => {
+                    local_files.insert(file, text);
+                }
             }
         }
         append_logged(root, &closed);
-        let Some((generation, ws)) = newest_snapshot else { continue };
-        let result = project::save(root, &ws);
-        if report.send(Written { generation, result }).is_err() {
+        let written = newest_snapshot.map(|(generation, ws)| Written { generation, result: project::save(root, &ws) });
+        // Reported before the small files, so Ctrl+S doesn't wait for them.
+        let is_reader_gone = written.is_some_and(|written| report.send(written).is_err());
+        // After the snapshot: a first save is what creates the project folder.
+        for (file, text) in &local_files {
+            write_local_logged(root, *file, text);
+        }
+        if is_reader_gone {
             return;
         }
+    }
+}
+
+/// Writes a local file; a failure goes to the log, since the file is a convenience and the project is saved on its
+/// own. A missing project folder is no failure: it appears with the first save, and until then there is nowhere to
+/// write.
+fn write_local_logged(root: &Path, file: LocalFile, text: &str) {
+    if let Err(error) = file.write(root, text)
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
+        eprintln!("modde: could not save {}: {error}", file.name());
     }
 }
 
@@ -288,6 +361,66 @@ mod tests {
         autosave.append_record(vec![entry(1)]);
         autosave.finish();
         assert!(!refused.exists(), "nothing is written for a refused folder");
+    }
+
+    #[test]
+    fn a_local_file_keeps_only_its_newest_text_and_is_on_disk_when_finish_returns() {
+        let root = temp_root("local");
+        std::fs::create_dir_all(&root).expect("temp folder");
+        let mut autosave = Autosave::start(root.clone());
+        for text in ["first", "second", "third"] {
+            autosave.write_local(LocalFile::ViewState, text.to_owned());
+        }
+        autosave.write_local(LocalFile::RemindersShown, "[]".to_owned());
+        autosave.finish();
+        let view = std::fs::read_to_string(view_state::view_state_path(&root)).expect("view state written");
+        assert_eq!(view, "third");
+        let shown = std::fs::read_to_string(crate::reminders::shown::shown_path(&root)).expect("shown written");
+        assert_eq!(shown, "[]");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_local_file_queued_after_finish_is_written_at_once() {
+        let root = temp_root("local-late");
+        std::fs::create_dir_all(&root).expect("temp folder");
+        let mut autosave = Autosave::start(root.clone());
+        autosave.finish();
+        autosave.write_local(LocalFile::ViewState, "late".to_owned());
+        let view = std::fs::read_to_string(view_state::view_state_path(&root)).expect("view state written");
+        assert_eq!(view, "late");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_first_save_creates_the_project_folder_a_view_state_alone_does_not() {
+        let root = temp_root("local-first");
+        let mut autosave = Autosave::start(root.clone());
+        autosave.write_local(LocalFile::ViewState, "nowhere to go".to_owned());
+        autosave.finish();
+        assert!(!root.exists(), "a view state doesn't create the project folder");
+
+        let mut autosave = Autosave::start(root.clone());
+        autosave.send(workspace_with_boards(1), Instant::now());
+        autosave.write_local(LocalFile::ViewState, "with the first save".to_owned());
+        autosave.finish();
+        let view = std::fs::read_to_string(view_state::view_state_path(&root)).expect("view state written");
+        assert_eq!(view, "with the first save", "written after the snapshot made the folder");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_folder_that_must_not_be_written_gets_no_local_files() {
+        let root = temp_root("local-refused");
+        std::fs::create_dir_all(&root).expect("temp folder");
+        let mut autosave = Autosave::start(root.clone());
+        autosave.refuse_writes("a newer file".into());
+        autosave.write_local(LocalFile::ViewState, "from the sample".to_owned());
+        autosave.write_local(LocalFile::RemindersShown, "[]".to_owned());
+        autosave.finish();
+        assert!(!view_state::view_state_path(&root).exists());
+        assert!(!crate::reminders::shown::shown_path(&root).exists());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

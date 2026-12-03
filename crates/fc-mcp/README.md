@@ -210,7 +210,7 @@ this local server.
 | `project_update` | Project details dialog or the new project dialog: description, cover, status; the status menu; dragging a project to another kanban column on the dashboard |
 | `project_duplicate` | "Duplicate project" in a project's menu (dashboard or sidebar): boards, items, colours, fonts and labels with fresh ids, no comment cards, no history |
 | `project_list` | Open the projects dashboard (Ctrl+Shift+H): every project with status, cover, owner, last change and counts, filtered by status and sorted like the table |
-| `view_state_read` | Where the user left each project (last board, camera per board) and the dashboard's Recent row |
+| `view_state_read` | Where the user left each project (last board, camera per board), the dashboard's Recent row and the boards the user locked for editing (`locked_boards`) |
 | `project_color_create`, `project_color_update` | Add a project colour (Brand colours), rename or change it (swatch inspector: name, value, eyedropper, "Show in every colour picker") |
 | `project_font_create` | Add a project font |
 | `board_update` | Board settings: icon, colour, background, grid, snap, start zoom |
@@ -263,7 +263,7 @@ this local server.
 | `item_describe` | Item menu "Describe for search…": what an image shows, in words and tags, so search finds it by content (DR12.3; look at the image with `image_info`'s path first). `search` with `is_described: false` lists the images still to describe |
 | `search_open` | Open the search box with a search, like pasting a search link (live only) |
 | `history_undo`, `history_redo` | The agent's own Ctrl+Z, Ctrl+Shift+Z: its last turn (never the user's edits) |
-| `history_list`, `history_transaction_undo` | History window, Changes tab: the recent transactions, and Undo on one of them (an agent turn after later user edits; what changed since is kept and listed) |
+| `history_list`, `history_transaction_undo` | History window, Changes tab: the transactions of this session and of earlier ones (the project's saved record, `.history/journal.jsonl`), filtered by `since`/`until`, `author`, `kinds` and `board`, and Undo on one of this session's (an agent turn after later user edits; what changed since is kept and listed) |
 | `history_checkpoint` | Ends the agent's turn (see below) |
 | `trash_list`, `trash_restore`, `trash_delete`, `trash_empty` | Trash window: what was deleted and where it was, Restore, Delete forever, Empty trash (deletes always go to the trash, Motion compositions too; retention is `project_update`'s `trash_retention_days`) |
 | `version_list`, `version_save`, `version_compare`, `version_restore`, `version_delete` | History window, Versions tab: named and automatic versions of the project folder (`.history/`), what changed since, restore a project or one item |

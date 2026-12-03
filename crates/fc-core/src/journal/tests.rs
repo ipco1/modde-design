@@ -117,6 +117,62 @@ fn apply_all_is_all_or_nothing() {
 }
 
 #[test]
+fn a_failed_command_leaves_no_empty_transaction_open_and_no_undo() {
+    let (mut ws, board, mut journal) = setup();
+    let before = ws.clone();
+    let missing_board = note(board + 100, "x");
+    assert!(journal.apply(&mut ws, &missing_board, &user(), TransactionKey::Gesture).is_err());
+    assert_eq!(ws, before);
+    assert_eq!(journal.open_transaction(), None, "no empty transaction is left open");
+    assert!(!journal.can_undo(), "nothing happened, so Undo stays off");
+    assert!(journal.history().is_empty());
+
+    // The failed attempt didn't use up a transaction id.
+    journal.apply(&mut ws, &note(board, "a"), &user(), TransactionKey::Gesture).unwrap();
+    assert_eq!(journal.history()[0].info.transaction, TransactionId(1));
+}
+
+#[test]
+fn a_failed_command_leaves_the_transaction_that_was_already_open_as_it_was() {
+    let (mut ws, board, mut journal) = setup();
+    let (stamp, turn) = agent(1);
+    journal.apply(&mut ws, &note(board, "a"), &stamp, turn).unwrap();
+    let open = journal.open_transaction();
+
+    assert!(journal.apply(&mut ws, &note(board + 100, "x"), &stamp, turn).is_err());
+
+    assert_eq!(journal.open_transaction(), open);
+    assert_eq!(journal.open_operation_count(), 1, "the failed command joined nothing");
+    assert_eq!(journal.operations().count(), 1);
+    assert!(journal.undo(&mut ws));
+    assert_eq!(note_count(&ws, board), 0, "the turn still undoes whole");
+}
+
+#[test]
+fn a_refused_command_of_someone_else_still_closes_the_open_gesture_and_opens_nothing() {
+    let (mut ws, board, mut journal) = setup();
+    journal.apply(&mut ws, &note(board, "mine"), &user(), TransactionKey::Gesture).unwrap();
+    let (stamp, turn) = agent(1);
+
+    assert!(journal.apply(&mut ws, &note(board + 100, "x"), &stamp, turn).is_err());
+
+    assert_eq!(journal.open_transaction(), None, "the gesture is closed and the refusal opened no turn");
+    assert_eq!(journal.history().len(), 1, "the user's gesture is one finished step");
+    assert!(journal.can_undo_own(&Author::User));
+    assert!(!journal.can_undo_own(&stamp.by), "the agent has nothing to undo");
+}
+
+#[test]
+fn a_failed_change_that_is_not_a_command_leaves_no_empty_transaction_either() {
+    let (mut ws, _, mut journal) = setup();
+    let refused = |_: &mut Workspace| -> Result<(), CommandError> { Err(CommandError("no such version".into())) };
+    let (stamp, turn) = agent(1);
+    assert!(journal.apply_change(&mut ws, "version_restore", &stamp, turn, refused).is_err());
+    assert_eq!(journal.open_transaction(), None);
+    assert!(!journal.can_undo());
+}
+
+#[test]
 fn the_log_keeps_the_newest_operations_within_its_budget() {
     let mut ws = Workspace::default();
     let mut journal = Journal::with_budget(&ws, LogBudget { operations: 3, bytes: usize::MAX });

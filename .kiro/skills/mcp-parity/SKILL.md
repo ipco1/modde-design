@@ -122,7 +122,7 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Export board as image/PDF (canvas menu Export board ▸, item menu Export selection ▸) | `board_export` (live only: the app draws it) | [x] |
 | Export the board's words as Markdown, text or Word, in reading order; every file of the board in one zip (Export board ▸ / Export selection ▸, DR14.1.3, DR14.1.4) | `board_export` `format` `markdown`, `plain_text`, `word`, `zip` (written from the data: live or offline; `items` limits it) | [x] |
 | Present the board, the selection or the zones; next/previous slide (Ctrl+Alt+P, arrows, Esc) | `present` (live) | [x] |
-| Lock editing for me (canvas menu, window menu, Draft inspector); select and inspect while locked | `view_set` `editing_locked`, `app_status`, `selection_set` (live) | [x] local only; server roles not included |
+| Lock editing for me (canvas menu, window menu, Draft inspector); select and inspect while locked; the lock is remembered across restarts | `view_set` `editing_locked`, `app_status`, `selection_set` (live); `view_state_read` lists `locked_boards` | [x] local only; server roles not included |
 | Local agent cursor | Live command side effect, not a document edit | [x] Unix socket and same-user Windows named pipe; remote people need a server |
 | Hide or show all comments (canvas menu View ▸ Show comments) | `view_set` `comments_hidden` (live) | [x] |
 | Preferences: undo/redo buttons, 12/24 h clock, shortcuts on/off, new board grid and zoom; Settings › General (open on start, restore zoom and position, projects folder, check for updates) and Appearance (System theme, interface scale, reduce motion) | `prefs_set` (live) | [x] |
