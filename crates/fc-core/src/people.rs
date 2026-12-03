@@ -91,6 +91,7 @@ pub fn mentioned(text: &str, people: &[Person]) -> Vec<PersonId> {
     }
     found
 }
+
 fn checked_name(name: &str) -> Result<String, CommandError> {
     let name: String = name.trim().chars().take(MAX_NAME_CHARS).collect();
     if name.is_empty() {

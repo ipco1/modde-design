@@ -408,6 +408,39 @@ mod tests {
     }
 
     #[test]
+    fn a_thread_anchored_to_a_moved_item_moves_with_it_and_stays_anchored() {
+        use crate::kinds::comment::{CommentCommand, CommentStart};
+        let (mut ws, project, cellar) = two_boards();
+        let note = create(&mut ws, project, ItemKind::Note { text: "Bat".into() }, v2(100.0, 100.0), None);
+        let start = CommentCommand::Start(CommentStart { board: project, item: note, text: "Darker?".into() });
+        let thread = run(&mut ws, Command::Comment(start)).items[0];
+
+        let outcome = run(&mut ws, move_items(project, vec![note], cellar, Some(V2::ZERO)));
+
+        assert_eq!(outcome.items.len(), 2, "the note, then the thread about it");
+        let source = &ws.board(project).unwrap().doc;
+        assert!(source.item(note).is_none() && source.item(thread).is_none(), "no thread is left pointing at nothing");
+        let target = &ws.board(cellar).unwrap().doc;
+        let ItemKind::Comment(moved) = &target.item(outcome.items[1]).unwrap().kind else { panic!("not a thread") };
+        assert_eq!(moved.anchor, Some(outcome.items[0]), "it is about the moved note's new id");
+    }
+
+    #[test]
+    fn a_thread_moved_alone_loses_its_anchor_instead_of_pointing_at_the_old_board() {
+        use crate::kinds::comment::{CommentCommand, CommentStart};
+        let (mut ws, project, cellar) = two_boards();
+        let note = create(&mut ws, project, ItemKind::Note { text: "Bat".into() }, v2(100.0, 100.0), None);
+        let start = CommentCommand::Start(CommentStart { board: project, item: note, text: "Darker?".into() });
+        let thread = run(&mut ws, Command::Comment(start)).items[0];
+
+        let outcome = run(&mut ws, move_items(project, vec![thread], cellar, Some(V2::ZERO)));
+
+        assert!(ws.board(project).unwrap().doc.item(note).is_some(), "the note stays");
+        let target = &ws.board(cellar).unwrap().doc;
+        let ItemKind::Comment(moved) = &target.item(outcome.items[0]).unwrap().kind else { panic!("not a thread") };
+        assert_eq!(moved.anchor, None, "it is a free comment on the new board");
+    }
+    #[test]
     fn moving_to_the_same_board_or_a_missing_item_is_refused() {
         let (mut ws, project, cellar) = two_boards();
         let note = create(&mut ws, project, ItemKind::Note { text: "a".into() }, V2::ZERO, None);

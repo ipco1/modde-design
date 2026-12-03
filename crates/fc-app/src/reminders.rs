@@ -295,7 +295,8 @@ fn agent_comments_since(journal: &Journal, after: Option<OperationId>, people: &
             let target = NoticeTarget::Item { board, item };
             Some(AgentComment { by: client.clone(), target, text: richtext::plain_text(text), mentions_user })
         })
-        .collect();    comments.reverse();
+        .collect();
+    comments.reverse();
     comments
 }
 

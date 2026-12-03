@@ -92,9 +92,10 @@ fn menu_separator(ui: &mut egui::Ui) {
     ui.add_space(4.0);
 }
 
-/// Selects every item on the board (cards in walls too).
+/// Selects every item on the board (cards in walls too), except comment cards while the view hides them.
 pub fn select_all(app: &mut FrankApp) {
-    app.sel.items = app.doc.items.iter().map(|item| item.id).collect();
+    let ids = app.doc.items.iter().map(|item| item.id).collect();
+    app.sel.items = super::hit::without_hidden_comments(app, ids);
     app.sel.link = None;
 }
 

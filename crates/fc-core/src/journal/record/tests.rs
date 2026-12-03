@@ -104,38 +104,88 @@ fn an_undo_is_recorded_as_a_change_of_its_own() {
 fn compacting_keeps_the_newest_transactions_and_drops_old_commands_first() {
     let (_, _, _, mut journal) = session();
     let template = journal.take_unsaved().remove(0);
-    let bytes = operations_bytes(&template.operations);
-    let mut entries: Vec<RecordEntry> = (1..=10)
+    let mut lines: Vec<SavedLine> = (1..=10)
         .map(|index| {
             let mut entry = template.clone();
-            entry.info.transaction = crate::ids::TransactionId(index);
-            entry
+            entry.info.transaction = TransactionId(index);
+            SavedLine::parse(&serde_json::to_string(&entry).unwrap()).unwrap()
         })
         .collect();
-    trim(&mut entries, 6, bytes * 2);
-    let ids: Vec<u64> = entries.iter().map(|entry| entry.info.transaction.0).collect();
+    let bytes = lines[0].command_bytes;
+    assert_eq!(bytes, operations_bytes(&template.operations), "the budget counts the commands' JSON");
+    trim(&mut lines, 6, bytes * 2);
+    let ids: Vec<u64> = lines.iter().map(|line| line.info.transaction.0).collect();
     assert_eq!(ids, vec![5, 6, 7, 8, 9, 10]);
-    let with_commands: Vec<bool> = entries.iter().map(|entry| !entry.operations.is_empty()).collect();
+    let with_commands: Vec<bool> = lines.iter().map(|line| line.has_operations).collect();
     assert_eq!(with_commands, vec![false, false, false, false, true, true]);
-    assert!(entries[0].are_operations_dropped);
+    let oldest: RecordEntry = serde_json::from_str(&lines[0].text).unwrap();
+    assert!(oldest.operations.is_empty() && oldest.are_operations_dropped);
 }
 
 #[test]
 fn a_broken_last_line_is_skipped_and_compaction_rewrites_the_file() {
     let dir = tempfile::tempdir().unwrap();
     let (_, _, _, mut journal) = session();
-    append(dir.path(), &journal.take_unsaved()).unwrap();
+    let entries = journal.take_unsaved();
+    append(dir.path(), &entries).unwrap();
     let path = record_path(dir.path());
     let mut file = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
     file.write_all(b"{\"transaction\": 9, \"aut").unwrap();
     drop(file);
     assert_eq!(read(dir.path()).unwrap().len(), 2);
+
+    // The next append starts on its own line instead of continuing the broken one.
+    let mut third = entries[0].clone();
+    third.info.transaction = TransactionId(99);
+    append(dir.path(), &[third]).unwrap();
+    let saved = read(dir.path()).unwrap();
+    assert_eq!(saved.len(), 3, "the first transaction after the break is not eaten");
+    assert_eq!(saved[2].transaction, TransactionId(99));
+
     compact(dir.path()).unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
-    assert_eq!(text.lines().count(), 2, "the broken line is gone");
+    assert_eq!(text.lines().count(), 3, "the broken line is gone");
     assert!(read(&dir.path().join("missing")).unwrap().is_empty());
 }
 
+#[test]
+fn a_line_with_a_command_this_version_does_not_know_is_still_read_and_survives_compaction() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, _, _, mut journal) = session();
+    let entries = journal.take_unsaved();
+    let mut future = serde_json::to_value(&entries[0]).unwrap();
+    future["operations"][0]["command"] = serde_json::json!({ "type": "a_command_from_the_future", "board": 1 });
+    let future_line = future.to_string();
+    assert!(serde_json::from_str::<RecordEntry>(&future_line).is_err(), "a whole-entry parse would lose the line");
+    let path = record_path(dir.path());
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let second = serde_json::to_string(&entries[1]).unwrap();
+    std::fs::write(&path, format!("{future_line}\n{second}\n")).unwrap();
+
+    assert_eq!(read(dir.path()).unwrap().len(), 2);
+    compact(dir.path()).unwrap();
+    assert_eq!(read(dir.path()).unwrap().len(), 2, "the history survives a compaction");
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("a_command_from_the_future"), "its commands are kept as they were");
+}
+
+#[test]
+fn a_transaction_saved_twice_shows_once_and_the_same_id_from_another_author_stays() {
+    let (_, _, _, mut journal) = session();
+    let infos: Vec<TransactionInfo> = journal.take_unsaved().into_iter().map(|entry| entry.info).collect();
+    let twice: Vec<TransactionInfo> = infos.iter().chain(infos.iter()).cloned().collect();
+    let everything = ActivityFilter::default();
+    assert_eq!(activity(Vec::new(), twice.iter(), &everything).len(), 2);
+
+    let mut other_agent = infos[0].clone();
+    other_agent.author = Author::Agent { client: "codex".into() };
+    let with_other_agent: Vec<TransactionInfo> = infos.iter().cloned().chain([other_agent]).collect();
+    assert_eq!(activity(Vec::new(), with_other_agent.iter(), &everything).len(), 3);
+
+    let mut restarted = Journal::new(&Workspace::default());
+    restarted.load_record(twice);
+    assert_eq!(restarted.activity(&everything).len(), 2);
+}
 #[test]
 fn times_are_milliseconds_or_utc_dates() {
     let parse = |json: serde_json::Value| serde_json::from_value::<TimePoint>(json).map(|point| point.unix_ms);

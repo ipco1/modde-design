@@ -465,6 +465,9 @@ pub fn restore_project(
         if let Some(found) = version.board(*board) {
             ws.boards.insert(*board, found.clone());
         }
+        if let Some(inserted) = ws.board_mut(*board) {
+            crate::kinds::comment::follow_anchors(&mut inserted.doc);
+        }
     }
     if !ws.projects.contains(&project) {
         let index = version.projects.iter().position(|id| *id == project).unwrap_or(ws.projects.len());
@@ -514,6 +517,7 @@ pub fn restore_board(ws: &mut Workspace, version: &Workspace, board: BoardId) ->
     current.doc = doc;
     current.settings = source.settings.clone();
     crate::wall::layout(&mut current.doc);
+    crate::kinds::comment::follow_anchors(&mut current.doc);
     ws.next_id = ws.next_id.max(version.next_id);
     Ok(())
 }
@@ -552,6 +556,8 @@ pub fn restore_item(ws: &mut Workspace, version: &Workspace, board: BoardId, ite
     let max_id = doc.items.iter().map(|found| found.id).chain(doc.links.iter().map(|link| link.id)).max().unwrap_or(0);
     doc.next_id = doc.next_id.max(max_id + 1);
     crate::wall::layout(doc);
+    // The item may sit elsewhere than the threads about it (or the thread than its item) now.
+    crate::kinds::comment::follow_anchors(doc);
     Ok(())
 }
 

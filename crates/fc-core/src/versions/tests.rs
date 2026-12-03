@@ -142,6 +142,26 @@ fn restoring_one_item_brings_back_its_old_content_with_the_same_id() {
 }
 
 #[test]
+fn restoring_one_item_brings_its_comment_threads_along() {
+    use crate::command::{ItemPos, ItemsMove};
+    use crate::kinds::comment::{CommentCommand, CommentStart};
+    use crate::math::v2;
+    let (mut ws, project) = setup();
+    let target = note(&mut ws, project, "Bat");
+    let start = CommentCommand::Start(CommentStart { board: project, item: target, text: "Darker?".into() });
+    let thread = run(&mut ws, Command::Comment(start)).items[0];
+    let version = ws.clone();
+    let moves = vec![ItemPos { item: target, pos: v2(600.0, 0.0) }];
+    run(&mut ws, Command::ItemsMove(ItemsMove { board: project, moves, time: 0.0, record: false }));
+    let thread_x = |ws: &Workspace| ws.board(project).unwrap().doc.item(thread).unwrap().transform.pos.x;
+    let version_thread_x = thread_x(&version);
+    assert_ne!(thread_x(&ws), version_thread_x, "the thread followed the move");
+
+    restore_item(&mut ws, &version, project, target).unwrap();
+
+    assert_eq!(thread_x(&ws), version_thread_x, "the thread is next to the item again, not where it was left");
+}
+#[test]
 fn restoring_a_project_replaces_its_boards_and_brings_a_deleted_project_back() {
     let (mut ws, project) = setup();
     let other = ws.add_project("Other");

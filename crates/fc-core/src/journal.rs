@@ -454,15 +454,20 @@ impl Journal {
     }
 
     /// Takes in the record saved by earlier sessions (oldest first), when a project opens. New transactions are
-    /// numbered after the saved ones. Transactions this session already closed stay.
+    /// numbered after the saved ones. Transactions this session already closed stay (see [`record::identity`]).
     pub fn load_record(&mut self, saved: Vec<TransactionInfo>) {
         let newest_saved = saved.iter().map(|info| info.transaction.0).max().unwrap_or(0);
         self.next_transaction = self.next_transaction.max(newest_saved + 1);
         let in_session: Vec<TransactionInfo> = self.record.drain(..).collect();
-        let session_ids: std::collections::HashSet<TransactionId> =
-            in_session.iter().map(|info| info.transaction).collect();
-        let mut merged: Vec<TransactionInfo> =
-            saved.into_iter().filter(|info| !session_ids.contains(&info.transaction)).chain(in_session).collect();
+        // A saved transaction this session also closed, or one saved twice, counts once.
+        let mut seen: std::collections::HashSet<_> = in_session.iter().map(record::identity).collect();
+        let is_new: Vec<bool> = saved.iter().map(|info| seen.insert(record::identity(info))).collect();
+        let mut merged: Vec<TransactionInfo> = saved
+            .into_iter()
+            .zip(is_new)
+            .filter_map(|(info, is_new)| is_new.then_some(info))
+            .chain(in_session)
+            .collect();
         merged.sort_by_key(|info| (info.ended_ms, info.transaction));
         let extra = merged.len().saturating_sub(record::MAX_RECORD_TRANSACTIONS);
         self.record = merged.into_iter().skip(extra).collect();

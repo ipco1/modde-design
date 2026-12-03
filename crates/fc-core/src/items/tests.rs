@@ -387,3 +387,54 @@ fn a_synced_wall_syncs_each_of_its_cards() {
     run(&mut ws, Command::WallInsert(insert));
     assert_eq!(note_text(&ws, project, card), "b", "moving a copy changes nothing else");
 }
+
+// ------------------------------------------------------------------ anchored comments
+
+/// A thread started on `target`.
+fn thread_on(ws: &mut Workspace, board: BoardId, target: Id) -> Id {
+    let start = crate::kinds::comment::CommentStart { board, item: target, text: "Darker?".into() };
+    run(ws, Command::Comment(crate::kinds::CommentCommand::Start(start))).items[0]
+}
+
+fn anchor_of(ws: &Workspace, board: BoardId, thread: Id) -> Option<Id> {
+    match &item(ws, board, thread).kind {
+        ItemKind::Comment(thread) => thread.anchor,
+        other => panic!("not a thread: {other:?}"),
+    }
+}
+
+#[test]
+fn duplicating_an_item_duplicates_its_threads_anchored_to_the_copy() {
+    let (mut ws, board, _) = two_boards();
+    let target = create(&mut ws, board, note("Bat"), v2(100.0, 100.0), None);
+    let thread = thread_on(&mut ws, board, target);
+    let duplicate = ItemsDuplicate { board, items: vec![target], offset: Some(v2(0.0, 300.0)) };
+    let copies = run(&mut ws, Command::ItemsDuplicate(duplicate)).items;
+    assert_eq!(copies.len(), 2, "the note and its thread");
+    assert_eq!(anchor_of(&ws, board, copies[1]), Some(copies[0]), "the copy of the thread is about the copy");
+    assert_eq!(anchor_of(&ws, board, thread), Some(target), "the original thread keeps its item");
+    let copy_top = item(&ws, board, copies[0]).transform.aabb().min.y;
+    let thread_top = item(&ws, board, copies[1]).transform.aabb().min.y;
+    assert_eq!(thread_top, copy_top, "the copied thread sits next to the copied note");
+}
+
+#[test]
+fn duplicating_a_thread_alone_makes_a_free_comment() {
+    let (mut ws, board, _) = two_boards();
+    let target = create(&mut ws, board, note("Bat"), v2(100.0, 100.0), None);
+    let thread = thread_on(&mut ws, board, target);
+    let duplicate = ItemsDuplicate { board, items: vec![thread], offset: None };
+    let copy = run(&mut ws, Command::ItemsDuplicate(duplicate)).items[0];
+    assert_eq!(anchor_of(&ws, board, copy), None, "a copy must not claim the old item");
+    assert_eq!(anchor_of(&ws, board, thread), Some(target));
+}
+
+#[test]
+fn pasting_a_thread_on_another_board_does_not_keep_an_anchor_that_means_something_else_there() {
+    let (mut ws, project, cellar) = two_boards();
+    let target = create(&mut ws, project, note("Bat"), v2(100.0, 100.0), None);
+    let thread = thread_on(&mut ws, project, target);
+    let clip = Clip::copy(&ws.board(project).unwrap().doc, &[target, thread]);
+    let pasted = run(&mut ws, Command::Items(ItemsCommand::Paste(ItemsPaste { board: cellar, clip, at: Some(V2::ZERO) })));
+    assert_eq!(anchor_of(&ws, cellar, pasted.items[1]), Some(pasted.items[0]));
+}

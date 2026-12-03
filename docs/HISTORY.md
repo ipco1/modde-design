@@ -2,6 +2,34 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-02 · Review fixes, Draft track D
+Fixes for the read-only review of the saved journal, anchored comments and versions (branch
+`t3/fix-draft-track-d`, built on track D plus `draft/partials`; merging them needed two conflicts resolved, in
+`kinds/frame.rs` `apply` and `design/mod.rs`, and one in `kinds/mod.rs` `prepare_new`).
+- **Record, broken last line.** `record::append` starts a new line when the file doesn't end in `\n`, so the first
+  transaction after a crash is no longer glued to the broken tail and lost.
+- **Record, unknown commands.** `read` parses only each line's summary, and `compact` keeps the line's text as it
+  was (it only re-writes lines whose commands it drops for the budget). A renamed or removed `Command` variant, or a
+  line from a newer app, no longer empties the history. Lines with no readable summary still go.
+- **Record, two offline servers.** The activity and `load_record` tell transactions apart by id, author and start
+  time, so a repeated id shows both and a transaction saved twice shows once. fc-mcp appends and compacts the record
+  under `.lock` (`save_record_locking`: on `end_turn` and on drop; if the project is busy the transactions wait in
+  the journal); `sync` reads without compacting unless the caller holds the lock.
+- **Anchored comments on copy and move.** `Clip::paste` points a pasted thread at the copy of its item (a thread
+  copied alone becomes a free comment), and `with_followers` takes the threads of copied items, so duplicate, paste,
+  move to another board and the tray carry them. Undo, redo and version restore now run `follow_anchors`.
+- **Hidden comments.** Marquee, lasso and Ctrl+A leave them out of the selection (Delete can't remove what is
+  hidden), and a click or `hit_at` on one goes to the item below.
+- Small: `history_list` description without runs of spaces, rustfmt glitches in `reminders.rs` and `people.rs`,
+  docs of `ChangeKind::Board` and of `reminders-shown.json` (it lives in the project folder, so it is copied with
+  it; a sync must leave it out).
+- Tests added: broken line then append, unknown command survives read and compaction, duplicate transaction ids
+  (activity and `load_record`), record appended only under the lock, thread duplicate / paste / move (alone and with
+  its item), version restore of an item moves its threads, hidden comments (hit, selection).
+- Left for the owner: `restore_board` can duplicate a board card when the restored canvas and the current one both
+  hold it; an anchored thread dragged by hand snaps back to its item (detach it first), which may surprise.
+- Verified: `clippy --workspace --all-targets` 0 warnings; `test --workspace --no-fail-fast` 2 125 passed, 0 failed,
+  16 ignored. Not verified: running the app (no person has tried hidden comments or the pasted threads).
 ## 2026-12-02 · Draft, track D: saved activity, comments, reminders, versions
 Rows of `docs/function-recount.md` (Draft). Built on the earlier unfinished work of branch
 `t3/draft-activity-comments-mentions` (journal record, anchored comments, `history_list` filters, about 500 lines,

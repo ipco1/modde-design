@@ -8,7 +8,11 @@
 //! - Each line is a [`RecordEntry`]: the transaction's [`TransactionInfo`] (who, when, which commands, which boards
 //!   and items) and, while it is recent, its operations with their full commands.
 //! - Lines are only appended, so saving costs the new transactions, not the whole record. A crash in the middle of
-//!   an append leaves a broken last line; reading skips lines that don't parse.
+//!   an append leaves a broken last line; reading skips lines that don't parse, and the next append starts on a
+//!   new line so it isn't glued to the broken one.
+//! - Reading needs only a line's summary, so a command this version doesn't know (a renamed or removed `Command`
+//!   variant, or one from a newer app) never makes a line unreadable: [`read`] doesn't look at the commands, and
+//!   [`compact`] keeps their text as it was.
 //! - The record is bounded. [`compact`] keeps the newest [`MAX_RECORD_TRANSACTIONS`] transactions, and the commands
 //!   of only the newest [`MAX_RECORD_OPERATION_BYTES`] of them: older transactions keep their summary and lose
 //!   their commands (`are_operations_dropped`). It runs when the file passes [`COMPACT_AT_BYTES`], on load and
@@ -17,17 +21,18 @@
 //!   kind of change and board.
 //!
 //! The file functions do blocking I/O; the app calls them off the UI thread or once at start.
-// ponytail: transaction ids continue after the highest saved one, per process. Two processes writing the same
-// record at once (the app and an offline fc-mcp never do: fc-mcp goes live while the app runs) could repeat an id.
-// Sync (DR10.6) will need ids qualified by replica.
+// ponytail: transaction ids continue after the highest saved one, per process. Two offline fc-mcp servers on one
+// project can both write transaction 7: the activity tells transactions apart by id, author and start time
+// ([`identity`]) rather than by id alone, so neither is hidden. Sync (DR10.6) will need ids qualified by replica.
 
 use super::{HistoryRow, Operation, TransactionInfo};
 use crate::author::Author;
+use crate::ids::TransactionId;
 use crate::workspace::BoardId;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashSet};
-use std::io::Write;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 pub const RECORD_FILE: &str = "journal.jsonl";
@@ -70,9 +75,12 @@ pub fn load(root: &Path) -> Result<Vec<TransactionInfo>, String> {
     read(root)
 }
 
-/// The saved transactions, oldest first, without compacting (a reader while another process writes).
+/// The saved transactions, oldest first, without compacting (a reader while another process writes). Only each
+/// line's summary is parsed: its commands are skipped, whatever they hold.
 pub fn read(root: &Path) -> Result<Vec<TransactionInfo>, String> {
-    Ok(read_entries(&record_path(root))?.into_iter().map(|entry| entry.info).collect())
+    let text = read_text(&record_path(root))?;
+    // A line that doesn't parse is the tail of an interrupted append; skip it.
+    Ok(text.lines().filter_map(|line| serde_json::from_str::<TransactionInfo>(line).ok()).collect())
 }
 
 /// Appends closed transactions, then compacts when the file grew past [`COMPACT_AT_BYTES`].
@@ -82,6 +90,11 @@ pub fn append(root: &Path, entries: &[RecordEntry]) -> Result<(), String> {
     }
     let path = record_path(root);
     let mut text = String::new();
+    // A crash in the middle of an earlier append left a line without its end: close it first, so the first new
+    // transaction doesn't become the tail of that broken line.
+    if ends_mid_line(&path) {
+        text.push('\n');
+    }
     for entry in entries {
         text.push_str(&serde_json::to_string(entry).expect("a record entry is always serializable"));
         text.push('\n');
@@ -101,14 +114,16 @@ pub fn append(root: &Path, entries: &[RecordEntry]) -> Result<(), String> {
     Ok(())
 }
 
-/// Rewrites the record within its budget (see the module docs), atomically.
+/// Rewrites the record within its budget (see the module docs), atomically. Lines whose summary can be read are
+/// kept; a line that can't (a broken tail) goes. Call it with the project's lock held when another process may
+/// append: the file is read and replaced as a whole.
 pub fn compact(root: &Path) -> Result<(), String> {
     let path = record_path(root);
-    let mut entries = read_entries(&path)?;
-    trim(&mut entries, MAX_RECORD_TRANSACTIONS, MAX_RECORD_OPERATION_BYTES);
+    let mut lines = read_lines(&path)?;
+    trim(&mut lines, MAX_RECORD_TRANSACTIONS, MAX_RECORD_OPERATION_BYTES);
     let mut text = String::new();
-    for entry in &entries {
-        text.push_str(&serde_json::to_string(entry).expect("a record entry is always serializable"));
+    for line in &lines {
+        text.push_str(&line.text);
         text.push('\n');
     }
     let tmp = path.with_extension("jsonl.tmp");
@@ -123,19 +138,59 @@ pub fn compact(root: &Path) -> Result<(), String> {
     })
 }
 
-/// Keeps the newest `max_transactions`, and the operations of the newest ones within `max_operation_bytes`.
-fn trim(entries: &mut Vec<RecordEntry>, max_transactions: usize, max_operation_bytes: usize) {
-    let extra = entries.len().saturating_sub(max_transactions);
-    entries.drain(..extra);
+/// One line of the file as it was written, with only what compaction needs read from it.
+struct SavedLine {
+    info: TransactionInfo,
+    text: String,
+    has_operations: bool,
+    /// JSON size of its operations' commands, as [`operations_bytes`] measures them.
+    command_bytes: usize,
+}
+
+/// The operations of a line, only to size their commands. A command is read as a [`serde_json::Value`], so a
+/// variant this version doesn't know still counts.
+#[derive(Default, Deserialize)]
+struct StoredOperations {
+    #[serde(default)]
+    operations: Vec<StoredOperation>,
+}
+
+#[derive(Deserialize)]
+struct StoredOperation {
+    #[serde(default)]
+    command: serde_json::Value,
+}
+
+impl SavedLine {
+    /// `None` when the summary can't be read.
+    fn parse(line: &str) -> Option<SavedLine> {
+        let info = serde_json::from_str::<TransactionInfo>(line).ok()?;
+        let stored: StoredOperations = serde_json::from_str(line).unwrap_or_default();
+        let command_bytes = stored.operations.iter().map(|operation| operation.command.to_string().len()).sum();
+        Some(SavedLine { info, text: line.to_string(), has_operations: !stored.operations.is_empty(), command_bytes })
+    }
+
+    /// Keeps the summary, drops the commands.
+    fn drop_operations(&mut self) {
+        let entry = RecordEntry { info: self.info.clone(), operations: Vec::new(), are_operations_dropped: true };
+        self.text = serde_json::to_string(&entry).expect("a record entry is always serializable");
+        self.has_operations = false;
+        self.command_bytes = 0;
+    }
+}
+
+/// Keeps the newest `max_transactions`, and the commands of the newest ones within `max_command_bytes`.
+fn trim(lines: &mut Vec<SavedLine>, max_transactions: usize, max_command_bytes: usize) {
+    let extra = lines.len().saturating_sub(max_transactions);
+    lines.drain(..extra);
     let mut kept_bytes = 0;
-    for entry in entries.iter_mut().rev() {
-        if entry.operations.is_empty() {
+    for line in lines.iter_mut().rev() {
+        if !line.has_operations {
             continue;
         }
-        kept_bytes += operations_bytes(&entry.operations);
-        if kept_bytes > max_operation_bytes {
-            entry.operations.clear();
-            entry.are_operations_dropped = true;
+        kept_bytes += line.command_bytes;
+        if kept_bytes > max_command_bytes {
+            line.drop_operations();
         }
     }
 }
@@ -145,16 +200,27 @@ pub(super) fn operations_bytes(operations: &[Operation]) -> usize {
     operations.iter().map(|operation| serde_json::to_string(&operation.command).map_or(0, |json| json.len())).sum()
 }
 
-fn read_entries(path: &Path) -> Result<Vec<RecordEntry>, String> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(format!("{}: {e}", path.display())),
-    };
-    // A line that doesn't parse is the tail of an interrupted append, or a line from a newer app; skip it.
-    Ok(text.lines().filter_map(|line| serde_json::from_str::<RecordEntry>(line).ok()).collect())
+fn read_lines(path: &Path) -> Result<Vec<SavedLine>, String> {
+    // A line without a readable summary is the tail of an interrupted append; skip it.
+    Ok(read_text(path)?.lines().filter_map(SavedLine::parse).collect())
 }
 
+/// The file's text; a missing file is an empty record.
+fn read_text(path: &Path) -> Result<String, String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(format!("{}: {e}", path.display())),
+    }
+}
+
+/// The file ends in the middle of a line (a crash while appending).
+fn ends_mid_line(path: &Path) -> bool {
+    let Ok(mut file) = std::fs::File::open(path) else { return false };
+    let mut last = [0_u8; 1];
+    // An empty file has no last byte: the seek fails.
+    file.seek(SeekFrom::End(-1)).is_ok() && file.read_exact(&mut last).is_ok() && last[0] != b'\n'
+}
 fn file_len(path: &Path) -> u64 {
     std::fs::metadata(path).map_or(0, |metadata| metadata.len())
 }
@@ -177,7 +243,7 @@ pub enum ChangeKind {
     Delete,
     /// Comments and their threads.
     Comment,
-    /// Boards and projects: create, rename, move, settings.
+    /// Boards and projects: create, rename, move, settings, and items sent to another board (`board_move_items`).
     Board,
     /// Undo, redo and restoring a version.
     Undo,
@@ -195,7 +261,8 @@ impl ChangeKind {
         ChangeKind::Undo,
     ];
 
-    /// The kind of a command from its name (`item_create`, `board_move_items`, `history_undo`).
+    /// The kind of a command from its name (`item_create`, `history_undo`). A name starting with `board` is a
+    /// Board change, `board_move_items` too, whatever else its words say.
     // ponytail: read from the name's words rather than an exhaustive match on `Command`, which has ~70 variants
     // in many families; a new command lands in Edit until its name says otherwise.
     pub fn of(command_name: &str) -> ChangeKind {
@@ -361,20 +428,26 @@ impl ActivityFilter {
     }
 }
 
+/// What tells one transaction from another: its id, author and start time. Ids alone can repeat when two
+/// processes wrote the same record, but those transactions differ in author or time.
+pub(super) fn identity(info: &TransactionInfo) -> (TransactionId, &Author, u64) {
+    (info.transaction, &info.author, info.started_ms)
+}
+
 /// The session's history rows and the saved transactions as one list, newest first, filtered. A transaction in
-/// both is the session's row (it can be undone); saved ones from earlier sessions can't be undone here.
+/// both is the session's row (it can be undone); saved ones from earlier sessions can't be undone here. A
+/// transaction saved twice shows once.
 pub fn activity<'a>(
     session: Vec<HistoryRow>,
     saved: impl DoubleEndedIterator<Item = &'a TransactionInfo>,
     filter: &ActivityFilter,
 ) -> Vec<HistoryRow> {
-    let in_session: HashSet<_> = session.iter().map(|row| row.info.transaction).collect();
-    let earlier = saved.rev().filter(|info| !in_session.contains(&info.transaction)).map(|info| HistoryRow {
-        info: info.clone(),
-        is_undone: false,
-        is_open: false,
-        is_undoable: false,
-    });
+    let mut seen: HashSet<_> = session.iter().map(|row| identity(&row.info)).collect();
+    let earlier: Vec<HistoryRow> = saved
+        .rev()
+        .filter(|info| seen.insert(identity(info)))
+        .map(|info| HistoryRow { info: info.clone(), is_undone: false, is_open: false, is_undoable: false })
+        .collect();
     let mut rows: Vec<HistoryRow> = session.into_iter().chain(earlier).filter(|row| filter.matches(&row.info)).collect();
     // The open row first, then by time, newest first.
     rows.sort_by(|a, b| {

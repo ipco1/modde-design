@@ -14,7 +14,12 @@ pub(super) fn history_list_tool() -> Tool {
     Tool {
         name: "history_list",
         desc: Desc::Hand(
-            "Lists what changed in the project, newest first, like the History window's Changes tab: each              transaction with who made it (the user or an agent), when, which commands, and the boards and items it              changed. It reads the project's saved record, so it answers for earlier sessions too. Filter by period              (`since`, `until`: a UTC date `2026-12-01`, a date and time `2026-12-01T14:30`, or ms since the epoch),              by `author` (user, agents, one agent), by `kinds` of change and by `board`. `is_undoable` rows can be              undone with history_transaction_undo; undone ones wait for a redo; the open one may still grow.",
+            "Lists what changed in the project, newest first, like the History window's Changes tab: each \
+             transaction with who made it (the user or an agent), when, which commands, and the boards and items it \
+             changed. It reads the project's saved record, so it answers for earlier sessions too. Filter by period \
+             (`since`, `until`: a UTC date `2026-12-01`, a date and time `2026-12-01T14:30`, or ms since the epoch), \
+             by `author` (user, agents, one agent), by `kinds` of change and by `board`. `is_undoable` rows can be \
+             undone with history_transaction_undo; undone ones wait for a redo; the open one may still grow.",
         ),
         schema: || schemars::schema_for!(ActivityFilter),
         run: |server, args| {

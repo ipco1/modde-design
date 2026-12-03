@@ -6,8 +6,9 @@
 //! disk. It is bounded: reminders older than [`KEEP_MS`] can't be shown again anyway (the catch-up window is
 //! 12 hours), and at most [`MAX_SHOWN`] are kept, the newest.
 //!
-//! The file belongs to this computer and isn't shared data: it never travels with a sync. A missing or broken file
-//! reads as empty.
+//! The file records what this computer showed and isn't shared data: it isn't in `workspace.json` and no Command
+//! writes it, so a sync must leave it out. It does live in the project folder, so copying the folder copies it
+//! (the copy then won't repeat those reminders). A missing or broken file reads as empty.
 
 use fc_core::tasks::TaskRef;
 use serde::{Deserialize, Serialize};
