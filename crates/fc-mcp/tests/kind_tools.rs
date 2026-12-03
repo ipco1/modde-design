@@ -315,6 +315,100 @@ fn image_tools_crop_adjust_credit_and_replace_a_card() {
     assert!(error.contains("not an asset id"), "{error}");
 }
 
+/// Writes a `size` × `size` PNG of `picture(x, y)` into the project folder and imports it as a media card.
+fn import_picture(
+    session: &mut Session,
+    board: u64,
+    name: &str,
+    size: u32,
+    picture: impl Fn(u32, u32) -> [u8; 4],
+) -> u64 {
+    let path = session.root().join(name);
+    std::fs::create_dir_all(session.root()).unwrap();
+    image::RgbaImage::from_fn(size, size, |x, y| image::Rgba(picture(x, y))).save(&path).unwrap();
+    let files = json!([{ "path": path.display().to_string() }]);
+    session.ok("media_import", json!({ "board": board, "files": files }))["items"][0].as_u64().unwrap()
+}
+
+fn asset_of(session: &Session, board: u64, item: u64) -> String {
+    match session.item(board, item).kind {
+        fc_core::ItemKind::Media { asset, .. } => asset,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn image_remove_background_cuts_a_plain_background_and_keeps_the_cards_crop_credit_and_size() {
+    let mut session = Session::new();
+    let board = session.project();
+    let disc = |x: u32, y: u32| {
+        let is_inside = (x as f32 - 31.5).hypot(y as f32 - 31.5) <= 14.0;
+        if is_inside { [200, 30, 30, 255] } else { [255; 4] }
+    };
+    let image = import_picture(&mut session, board, "product.png", 64, disc);
+    let left_half = json!({ "x": 0.0, "y": 0.0, "width": 0.5, "height": 1.0 });
+    session.ok("image_crop", json!({ "board": board, "item": image, "crop": left_half }));
+    let origin = json!({ "site": "Studio", "author": "Ana" });
+    session.ok("item_update", json!({ "board": board, "item": image, "origin": origin }));
+    let original = asset_of(&session, board, image);
+    let before = session.item(board, image);
+
+    let result = session.ok("image_remove_background", json!({ "board": board, "item": image }));
+    let cut_out = asset_of(&session, board, image);
+    assert_ne!(cut_out, original, "the card shows the new file");
+    assert_eq!(result["asset"], json!(cut_out));
+    assert!(result["removed_percent"].as_f64().unwrap() > 70.0, "{result}");
+    assert_eq!(result["background"], json!([255, 255, 255]));
+    let assets = session.root().join("assets");
+    assert!(assets.join(&original).exists(), "the original file stays in the project");
+    let stored = image::open(assets.join(&cut_out)).unwrap().to_rgba8();
+    assert_eq!((stored.get_pixel(0, 0).0[3], stored.get_pixel(32, 32).0[3]), (0, 255));
+
+    let after = session.item(board, image);
+    assert_eq!(after.image, before.image, "the crop stays");
+    assert_eq!(after.origin, before.origin, "so does the credit");
+    assert_eq!(after.transform, before.transform, "and the size and place");
+}
+
+#[test]
+fn image_remove_background_refuses_a_busy_background_a_gif_and_a_bad_card_and_stores_nothing() {
+    let mut session = Session::new();
+    let board = session.project();
+    let noise = |x: u32, y: u32| [(x * 8) as u8, (y * 8) as u8, (x * y) as u8, 255];
+    let busy = import_picture(&mut session, board, "busy.png", 32, noise);
+    let busy_asset = asset_of(&session, board, busy);
+    let error = session.fail("image_remove_background", json!({ "board": board, "item": busy }));
+    assert!(error.contains("not one plain colour"), "{error}");
+    assert_eq!(asset_of(&session, board, busy), busy_asset, "the card keeps its picture");
+    let stored = std::fs::read_dir(session.root().join("assets")).unwrap().count();
+    assert_eq!(stored, 1, "a refused cut leaves no file behind");
+
+    let gif = session.create(board, json!({ "Media": { "asset": "0123456789abcdef.gif", "media": "Gif" } }));
+    let error = session.fail("image_remove_background", json!({ "board": board, "item": gif }));
+    assert!(error.contains("only an image card can be cut out"), "{error}");
+    let note = session.create(board, json!({ "Note": { "text": "Fog" } }));
+    assert!(session.fail("image_remove_background", json!({ "board": board, "item": note })).contains("not an image"));
+    assert!(session.fail("image_remove_background", json!({ "board": board, "item": 999 })).contains("does not exist"));
+}
+
+#[test]
+fn image_remove_background_tolerance_decides_what_counts_as_background() {
+    let mut session = Session::new();
+    let board = session.project();
+    // A pale grey subject on white: kept at a low tolerance, taken for background (and refused) at a high one.
+    let pale = |x: u32, y: u32| {
+        let is_inside = (x as f32 - 31.5).hypot(y as f32 - 31.5) <= 14.0;
+        if is_inside { [225, 225, 225, 255] } else { [255; 4] }
+    };
+    let image = import_picture(&mut session, board, "pale.png", 64, pale);
+    let error = session.fail("image_remove_background", json!({ "board": board, "item": image, "tolerance": 40 }));
+    assert!(error.contains("nothing would be left"), "{error}");
+    session.ok("image_remove_background", json!({ "board": board, "item": image, "tolerance": 8 }));
+    let cut_out = asset_of(&session, board, image);
+    let stored = image::open(session.root().join("assets").join(cut_out)).unwrap().to_rgba8();
+    assert_eq!(stored.get_pixel(32, 32).0, [225, 225, 225, 255], "the pale subject stays");
+}
+
 #[test]
 fn project_images_lists_each_file_once_and_stack_tools_reorder_and_pull() {
     let mut session = Session::new();

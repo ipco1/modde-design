@@ -25,6 +25,7 @@ mod html_text;
 pub mod limits;
 mod text_encoding;
 pub mod media;
+pub mod native_host;
 
 pub mod store;
 pub mod toolset;

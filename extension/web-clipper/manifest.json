@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "Modde Web Clipper",
+  "version": "0.1.0",
+  "description": "Save a page, the text you selected or a picture to the Unsorted tray of a Modde board.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuBFxv3kyMMEtmk3IJc0t4lfNjzHfSvK2IabaVd7z3ZXjnUmDBEj6tGWJ7WGME6oKZUpVv1TeH5LR6tGx6mtV/nwtbL7kvyMwXfMnFROzHI/BvPm9q0fl4lq0q1EjBRy2H4CCvT61hjNFeM2raXNOUaJ+pwnQMq5vgWNpEkRwmOVWNnJpvoJ6yHoOKdyWw4W5jRVWki79XFQHzClxW/RYxYT83596dQlnrbpu6PzXJKi9w+h+3XCW8kQvwe7RbOG6ZUFXbdBWejpk8TpsRE/SvhitUvF+KB6VclAJrHdPdhE7X4h0kDfXQFKxHZ1kd0tLFRuVPig1REl2LxWmLC7fQQIDAQAB",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_title": "Save to Modde",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png"
+    }
+  },
+  "permissions": ["activeTab", "scripting", "contextMenus", "nativeMessaging", "storage"],
+  "background": {
+    "service_worker": "background.js",
+    "scripts": ["shared.js", "background.js"]
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "clipper@modde.design",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": { "required": ["none"] }
+    }
+  }
+}

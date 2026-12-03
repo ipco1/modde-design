@@ -119,6 +119,24 @@ fn show_tooltip(response: &Response, text: &str, shortcut: &str, hint: &str) {
     });
 }
 
+/// Shows `text` in the kit's tooltip at the pointer, for something painted without a widget of its own (the reason
+/// a card can't show its picture). `layer` is the layer it is painted in and `id` names the tooltip. Call it only
+/// while that thing is hovered: the tooltip stays open for as long as it is called.
+pub fn tooltip_at_pointer(ctx: &egui::Context, layer: egui::LayerId, id: egui::Id, text: &str) {
+    if text.is_empty() {
+        return;
+    }
+    let mut tooltip = egui::Tooltip::always_open(ctx.clone(), layer, id, egui::PopupAnchor::Pointer);
+    tooltip.popup = tooltip.popup.frame(tooltip_frame());
+    tooltip.show(|ui| {
+        ui.set_max_width(TOOLTIP_HINT_WIDTH);
+        let label = egui::RichText::new(text)
+            .font(theme::regular(theme::UI_SM))
+            .color(theme::palette().text_on_tooltip);
+        ui.add(egui::Label::new(label).wrap());
+    });
+}
+
 /// Gives the widget the tooltip as its accessible description, and as its name when it has none (an icon-only
 /// button), as egui's `on_hover_text` does.
 fn describe_for_accessibility(response: &Response, text: &str) {

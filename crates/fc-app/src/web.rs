@@ -521,6 +521,18 @@ fn show_prompt(app: &mut FrankApp, ctx: &egui::Context) {
     }
 }
 
+/// Tests of other modules: the web worker keeps its jobs instead of running them, so nothing reaches the network.
+#[cfg(test)]
+pub(crate) fn hold_jobs(app: &mut FrankApp) {
+    app.web.workers.held = Some(Vec::new());
+}
+
+/// Tests of other modules: how many jobs the web worker is holding (see [`hold_jobs`]).
+#[cfg(test)]
+pub(crate) fn held_job_count(app: &FrankApp) -> usize {
+    app.web.workers.held.as_ref().map_or(0, Vec::len)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

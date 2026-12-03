@@ -917,3 +917,17 @@ Recent	Recientes
 All projects	Todos los proyectos
 Drafts	Borradores
 Star a project to keep it here.	Marca un proyecto con una estrella para tenerlo aquí.
+Remove background	Quitar el fondo
+Only an image can have its background removed	Solo se puede quitar el fondo de una imagen
+Two backgrounds are being removed already; try again in a moment	Ya se están quitando dos fondos; inténtalo de nuevo en un momento
+Removing the background…	Quitando el fondo…
+Could not start removing the background: {}	No se pudo empezar a quitar el fondo: {}
+Couldn't remove the background: {}	No se pudo quitar el fondo: {}
+Couldn't remove the background: the worker crashed	No se pudo quitar el fondo: el proceso de trabajo se cerró
+Removed the background ({}% of the picture)	Fondo quitado ({}% de la imagen)
+Paste cancelled: another board was opened	Pegado cancelado: se abrió otro tablero
+Can't play this video	No se puede reproducir este vídeo
+Can't load this image	No se puede cargar esta imagen
+Added {} link from the browser	Se añadió {} enlace desde el navegador
+Added {} links from the browser	Se añadieron {} enlaces desde el navegador
+{} · {} more left out	{} · {} más quedaron fuera

@@ -6,7 +6,10 @@
 //! worker pool. Results come back over a channel that `frame()` drains and uploads as textures.
 //!
 //! Images, GIFs and videos decode near the size their card covers on screen, and decode again sharper when the
-//! card grows past that. The GIFs on screen share `GIF_TEXTURE_BUDGET` for their frames.
+//! card grows past that. The GIFs on screen share `GIF_TEXTURE_BUDGET` for their frames: a GIF that landed while few
+//! were on screen keeps its bigger share until the budget runs out, and then decodes again smaller.
+//!
+//! A card that drew its skeleton while its picture decoded fades the picture in over it ([`MediaCache::reveal`]).
 //!
 //! Settings › Media reaches the cache through [`MediaCache::set_playback`] (how many videos play, when GIFs move,
 //! video sound), which the canvas calls once per frame, and [`MediaCache::set_heard_video`] (the one video whose
@@ -54,6 +57,11 @@ const MIN_DECODE_SIDE: u32 = 128;
 // ponytail: 512 MiB is a guess. 40 GIFs of 60 frames at 256 px (16:9) take ~350 MB and fit; at 512 px on a HiDPI
 // screen they would take ~1.2 GB, so each keeps about every third frame. Raise it on machines with more VRAM.
 const GIF_TEXTURE_BUDGET: usize = 512 * 1024 * 1024;
+/// A GIF decodes again smaller when the cache is over `GIF_TEXTURE_BUDGET` and the GIF was thinned to a share at least
+/// this many times its share now. A smaller change (a GIF more or less on screen) isn't worth a decode.
+const GIF_REDECODE_RATIO: usize = 2;
+/// How long a picture takes to fade in over its skeleton.
+const REVEAL_SECS: f64 = 0.25;
 /// Repaint interval for a playing video whose player gives no hint.
 // ponytail: guess, ~30 fps.
 const VIDEO_FALLBACK_TICK: Duration = Duration::from_millis(33);
@@ -63,8 +71,8 @@ pub enum MediaFrame {
     Loading,
     /// Current frame. `size` = natural pixel size (use it for aspect ratio).
     Ready { texture: egui::TextureId, size: egui::Vec2 },
-    // ponytail: the message isn't shown yet; surface it in a card tooltip.
-    Failed(#[allow(dead_code)] String),
+    /// Why the file can't be shown. Cards say it in a tooltip while they are hovered.
+    Failed(String),
 }
 
 pub struct MediaCache {
@@ -86,6 +94,9 @@ pub struct MediaCache {
     sounding_video: Option<audio::CardKey>,
     /// `GIF_TEXTURE_BUDGET`, kept as a field so tests can make it small.
     gif_budget: usize,
+    /// While the GIFs hold more than the budget: the equal share of it each GIF on screen may keep. Set by
+    /// [`end_frame`](Self::end_frame) for the frames that follow; a GIF holding more re-decodes smaller.
+    gif_share_cap: Option<usize>,
     /// Playback speed of each video the user sped up or slowed down (`video.rs`), kept while the app runs.
     video_rates: HashMap<String, f32>,
     /// The sound playing on an audio card (DR5.9).
@@ -174,7 +185,10 @@ struct Gif {
     side: u32,
     /// Texture bytes of all frames, counted against the GIF budget.
     bytes: usize,
-    /// A sharper decode is on its way; the card keeps showing these frames until it lands.
+    /// The bytes the frames were thinned to fit when they landed: this GIF's share of the budget at that time.
+    allowance: usize,
+    /// Another decode is on its way (sharper, or smaller to fit the budget); the card keeps showing these frames
+    /// until it lands.
     is_redecoding: bool,
 }
 
@@ -209,6 +223,10 @@ struct Entry {
     content: Content,
     last_used: Instant,
     used_frame: u64,
+    /// A card drew this entry's skeleton, so its picture fades in when it lands.
+    was_drawn_loading: bool,
+    /// When the picture landed after a skeleton (egui time, seconds): the start of its fade-in.
+    revealed_at: Option<f64>,
 }
 
 enum JobKind {
@@ -345,6 +363,19 @@ fn gif_bytes(entry: &Entry) -> usize {
     }
 }
 
+/// Whether a GIF on screen holds more texture bytes than `share_cap` (the cache is over budget, see
+/// `MediaCache::share_cap_over_budget`) and was thinned to a share at least [`GIF_REDECODE_RATIO`] times that: a
+/// decode now, thinned to the share it has, would be worth it.
+fn holds_more_than_its_share(gif: &Gif, share_cap: Option<usize>) -> bool {
+    share_cap.is_some_and(|share| gif.bytes > share && gif.allowance >= share.saturating_mul(GIF_REDECODE_RATIO))
+}
+
+/// When the picture that just landed in `entry` starts to fade in: now, if its card drew the skeleton and no picture
+/// has landed yet; else what it was (a sharper or smaller decode of a picture on show doesn't fade again).
+fn reveal_start(entry: &Entry, now_secs: f64) -> Option<f64> {
+    if entry.revealed_at.is_none() && entry.was_drawn_loading { Some(now_secs) } else { entry.revealed_at }
+}
+
 fn vec2(s: [u32; 2]) -> egui::Vec2 {
     egui::vec2(s[0] as f32, s[1] as f32)
 }
@@ -370,6 +401,7 @@ impl MediaCache {
             heard_video: None,
             sounding_video: None,
             gif_budget: GIF_TEXTURE_BUDGET,
+            gif_share_cap: None,
             video_rates: HashMap::new(),
             audio: audio::AudioPlayer::default(),
             pdf: pdf::PdfPreviews::default(),
@@ -444,6 +476,7 @@ impl MediaCache {
         self.touch(asset, kind);
 
         let now = ctx.input(|i| i.time);
+        let gif_share_cap = self.gif_share_cap;
         let mut want: Option<JobKind> = None;
         let mut want2: Option<JobKind> = None;
         let entry = self.entries.get_mut(asset).expect("touched above");
@@ -478,7 +511,8 @@ impl MediaCache {
                 Slot::Pending => MediaFrame::Loading,
                 Slot::Ready(gif) => {
                     let wanted_side = decode_side(display_px, still::GIF_MAX_SIDE);
-                    if !gif.is_redecoding && wants_sharper(gif.side, wanted_side, size) {
+                    let is_sharper_wanted = wants_sharper(gif.side, wanted_side, size);
+                    if !gif.is_redecoding && (is_sharper_wanted || holds_more_than_its_share(gif, gif_share_cap)) {
                         gif.is_redecoding = true;
                         want = Some(JobKind::Gif(wanted_side));
                     }
@@ -552,6 +586,9 @@ impl MediaCache {
                 }
             }
         };
+        if matches!(out, MediaFrame::Loading) {
+            entry.was_drawn_loading = true;
+        }
         for kind in [want, want2].into_iter().flatten() {
             self.submit(asset, kind);
         }
@@ -559,6 +596,15 @@ impl MediaCache {
             let _ = self.jobs.send(Job::Drop(p));
         }
         out
+    }
+
+    /// How much of `asset`'s picture shows while it fades in over the skeleton its card drew: 0 as it lands, 1 once
+    /// the fade is over. 1 for a picture whose card never drew a skeleton (it was decoded already) and for one
+    /// that is not known. Cards ask once a frame while they draw the picture, and call for a repaint while it is
+    /// below 1.
+    pub fn reveal(&self, asset: &str, time_secs: f64) -> f32 {
+        let Some(started_secs) = self.entries.get(asset).and_then(|entry| entry.revealed_at) else { return 1.0 };
+        ((time_secs - started_secs) / REVEAL_SECS).clamp(0.0, 1.0) as f32
     }
 
     /// True while this asset's video is actually decoding (it may be asked to play but be over budget).
@@ -623,7 +669,8 @@ impl MediaCache {
         for p in dropped {
             let _ = self.jobs.send(Job::Drop(p));
         }
-        self.evict_gifs_over_budget();
+        let gif_bytes_left = self.evict_gifs_over_budget();
+        self.gif_share_cap = self.share_cap_over_budget(gif_bytes_left);
         self.update_video_sound();
         self.pdf.end_frame();
         self.space_previews.end_frame();
@@ -687,11 +734,12 @@ impl MediaCache {
     }
 
     /// Over the GIF budget: drops the GIFs that weren't drawn this frame, least recently used first, until the rest
-    /// fit. A GIF on screen is never dropped here, because it was thinned to fit when it arrived.
-    fn evict_gifs_over_budget(&mut self) {
+    /// fit. A GIF on screen is never dropped here; it decodes again smaller instead (`share_cap_over_budget`).
+    /// Returns the texture bytes the GIFs hold afterwards.
+    fn evict_gifs_over_budget(&mut self) -> usize {
         let mut total_bytes: usize = self.entries.values().map(gif_bytes).sum();
         if total_bytes <= self.gif_budget {
-            return;
+            return total_bytes;
         }
         let mut off_screen: Vec<(Instant, String)> = self
             .entries
@@ -708,6 +756,24 @@ impl MediaCache {
                 total_bytes -= gif_bytes(&entry);
             }
         }
+        total_bytes
+    }
+
+    /// The share of the budget each GIF on screen may keep while the GIFs hold `total_bytes`, more than the budget:
+    /// an equal one. `None` while they fit. A GIF that landed while fewer were on screen holds a bigger share
+    /// (`gif_allowance`), and zooming out puts them all on screen at once, so the ones over their share decode
+    /// again smaller (`holds_more_than_its_share`) instead of keeping the total above the budget until they leave.
+    fn share_cap_over_budget(&self, total_bytes: usize) -> Option<usize> {
+        if total_bytes <= self.gif_budget {
+            return None;
+        }
+        let is_gif_on_screen =
+            |entry: &&Entry| entry.used_frame == self.frame_no && matches!(entry.content, Content::Gif(_));
+        let on_screen = self.entries.values().filter(is_gif_on_screen).count();
+        if on_screen == 0 {
+            return None;
+        }
+        Some(self.gif_budget / on_screen)
     }
 
     /// Marks an entry as used this frame, creating it if needed.
@@ -728,6 +794,8 @@ impl MediaCache {
                 },
                 last_used: now,
                 used_frame: frame,
+                was_drawn_loading: false,
+                revealed_at: None,
             }
         });
         if entry.kind != kind {
@@ -757,6 +825,7 @@ impl MediaCache {
 
     /// Applies finished jobs: uploads textures, records sizes and failures.
     fn drain(&mut self, ctx: &egui::Context) {
+        let now_secs = ctx.input(|input| input.time);
         while let Ok(done) = self.results.try_recv() {
             // Measured before borrowing the entry, because it reads the other GIFs.
             let gif_allowance = match &done.result {
@@ -771,6 +840,8 @@ impl MediaCache {
                 continue;
             };
             let name = format!("media:{}", done.asset);
+            // Where the fade-in starts, if a picture landing now makes one (read before `entry.content` is borrowed).
+            let revealed_at = reveal_start(entry, now_secs);
             match (done.result, &mut entry.content) {
                 (Outcome::Probe(r), _) => {
                     if let (Ok(s), None) = (r, entry.size) {
@@ -779,6 +850,7 @@ impl MediaCache {
                 }
                 (Outcome::Image { side, result }, Content::Image(slot)) => match result {
                     Ok((pixels, natural)) => {
+                        entry.revealed_at = revealed_at;
                         entry.size = Some(vec2(natural));
                         let texture = ctx.load_texture(name, pixels, egui::TextureOptions::LINEAR);
                         *slot = Slot::Ready(ImageTexture { texture, side, is_redecoding: false });
@@ -790,6 +862,7 @@ impl MediaCache {
                 },
                 (Outcome::Gif { side, result }, Content::Gif(slot)) => match result {
                     Ok(mut decoded) => {
+                        entry.revealed_at = revealed_at;
                         entry.size = Some(vec2(decoded.natural));
                         still::thin_frames(&mut decoded, gif_allowance);
                         let bytes: usize =
@@ -801,7 +874,8 @@ impl MediaCache {
                             .map(|(i, img)| ctx.load_texture(format!("{name}#{i}"), img, egui::TextureOptions::LINEAR))
                             .collect();
                         let delays_ms = decoded.delays_ms;
-                        *slot = Slot::Ready(Gif { frames, delays_ms, side, bytes, is_redecoding: false });
+                        let allowance = gif_allowance;
+                        *slot = Slot::Ready(Gif { frames, delays_ms, side, bytes, allowance, is_redecoding: false });
                     }
                     // Same as for images: keep the frames the card shows.
                     Err(_) if matches!(slot, Slot::Ready(_)) => {}
@@ -809,6 +883,7 @@ impl MediaCache {
                 },
                 (Outcome::Poster(r), Content::Video { poster, .. }) => match r {
                     Ok(img) => {
+                        entry.revealed_at = revealed_at;
                         if entry.size.is_none() {
                             entry.size = Some(img.source_size);
                         }
@@ -880,7 +955,7 @@ mod tests {
         use image::{Delay, Frame, Rgba};
         let mut encoder = GifEncoder::new(std::fs::File::create(path).unwrap());
         for index in 0..frame_count {
-            let pixels = image::RgbaImage::from_pixel(width, height, Rgba([index * 40, 0, 0, 255]));
+            let pixels = image::RgbaImage::from_pixel(width, height, Rgba([index.saturating_mul(40), 0, 0, 255]));
             encoder.encode_frame(Frame::from_parts(pixels, 0, 0, Delay::from_numer_denom_ms(100, 1))).unwrap();
         }
     }
@@ -952,6 +1027,111 @@ mod tests {
         assert!(!cache.entries.contains_key("first.gif"));
         assert!(ready_gif(&cache, "second.gif").is_some());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn gifs_that_landed_while_few_were_on_screen_decode_again_smaller_when_the_budget_runs_out() {
+        let dir = std::env::temp_dir().join(format!("fc-media-gif-shrink-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        write_gif(&dir.join("first.gif"), 8, 8, 10);
+        write_gif(&dir.join("second.gif"), 8, 8, 10);
+        let ctx = egui::Context::default();
+        let mut cache = MediaCache::new(dir.clone());
+        let frame_bytes = 8 * 8 * size_of::<egui::Color32>();
+        cache.gif_budget = frame_bytes * 12; // one whole GIF (10 frames) fits, two don't
+
+        // Zoomed in on the first GIF alone: it keeps every frame and is allowed the whole budget.
+        wait_ready_at(&mut cache, &ctx, "first.gif", MediaKind::Gif, 100.0);
+        let first = ready_gif(&cache, "first.gif").unwrap();
+        assert_eq!((first.frames.len(), first.allowance), (10, cache.gif_budget));
+
+        // Zoomed out, the second GIF is on screen too and lands with half the budget: five frames. Together they
+        // are over the budget, so the first decodes again to its own half and neither is dropped meanwhile.
+        for _ in 0..500 {
+            cache.frame_sized(&ctx, "first.gif", MediaKind::Gif, false, false, 100.0);
+            cache.frame_sized(&ctx, "second.gif", MediaKind::Gif, false, false, 100.0);
+            cache.end_frame();
+            let half = cache.gif_budget / 2;
+            let is_first_smaller = ready_gif(&cache, "first.gif").is_some_and(|gif| gif.allowance == half);
+            if is_first_smaller && ready_gif(&cache, "second.gif").is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let (first, second) = (ready_gif(&cache, "first.gif").unwrap(), ready_gif(&cache, "second.gif").unwrap());
+        assert_eq!((first.frames.len(), second.frames.len()), (5, 5));
+        assert!(first.bytes + second.bytes <= cache.gif_budget, "the GIFs on screen fit the budget again");
+        assert_eq!(cache.gif_share_cap, None, "nothing is over the budget any more");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_gif_decodes_again_for_the_budget_only_when_it_holds_more_than_its_share_by_a_clear_margin() {
+        let gif = |bytes: usize, allowance: usize| Gif {
+            frames: Vec::new(),
+            delays_ms: Vec::new(),
+            side: 256,
+            bytes,
+            allowance,
+            is_redecoding: false,
+        };
+        assert!(!holds_more_than_its_share(&gif(900, 1_000), None), "the budget is not over");
+        assert!(holds_more_than_its_share(&gif(900, 1_000), Some(500)), "it holds more and was given twice the share");
+        assert!(!holds_more_than_its_share(&gif(400, 1_000), Some(500)), "it holds less than the share");
+        let small_change = holds_more_than_its_share(&gif(900, 900), Some(500));
+        assert!(!small_change, "a small change in the share isn't worth a decode");
+        assert!(!holds_more_than_its_share(&gif(900, 1_000), Some(usize::MAX)), "no overflow");
+    }
+
+    #[test]
+    fn a_picture_that_landed_after_its_skeleton_fades_in_over_a_quarter_second() {
+        let dir = std::env::temp_dir().join(format!("fc-media-reveal-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        image::RgbaImage::from_pixel(40, 20, image::Rgba([1, 2, 3, 255])).save(dir.join("late.png")).unwrap();
+        let ctx = egui::Context::default();
+        let mut cache = MediaCache::new(dir.clone());
+        assert_eq!(cache.reveal("late.png", 0.0), 1.0, "an asset the cache doesn't know shows as it is");
+
+        // The first frame draws the skeleton; the picture lands on a later one, whose time starts the fade.
+        let mut time_secs = 10.0;
+        let mut landed_secs = None;
+        for _ in 0..500 {
+            let draw = |ctx: &egui::Context| cache.frame_sized(ctx, "late.png", MediaKind::Image, false, false, 100.0);
+            let (frame, _) = draw_once(&ctx, time_secs, draw);
+            if matches!(frame, MediaFrame::Ready { .. }) {
+                landed_secs = Some(time_secs);
+                break;
+            }
+            time_secs += 0.016;
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let landed_secs = landed_secs.expect("the picture never landed");
+        assert_eq!(cache.reveal("late.png", landed_secs), 0.0);
+        assert!((cache.reveal("late.png", landed_secs + REVEAL_SECS / 2.0) - 0.5).abs() < 1e-3);
+        assert_eq!(cache.reveal("late.png", landed_secs + REVEAL_SECS), 1.0);
+        assert_eq!(cache.reveal("late.png", landed_secs + 60.0), 1.0, "it stays shown");
+        assert_eq!(cache.reveal("late.png", landed_secs - 5.0), 0.0, "a clock that went back is not a reveal past 1");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_sharper_decode_of_a_picture_on_show_does_not_fade_in_again_and_one_never_drawn_loading_does_not_fade() {
+        let mut entry = Entry {
+            generation: 1,
+            kind: MediaKind::Image,
+            size: None,
+            probing: false,
+            content: Content::Image(Slot::Empty),
+            last_used: Instant::now(),
+            used_frame: 0,
+            was_drawn_loading: false,
+            revealed_at: None,
+        };
+        assert_eq!(reveal_start(&entry, 5.0), None, "its card never drew a skeleton, so there is nothing to fade from");
+        entry.was_drawn_loading = true;
+        assert_eq!(reveal_start(&entry, 5.0), Some(5.0));
+        entry.revealed_at = Some(5.0);
+        assert_eq!(reveal_start(&entry, 9.0), Some(5.0), "the fade starts once");
     }
 
     /// Runs one frame at `time_secs` that draws with `draw`; returns what it drew and whether the frame asked

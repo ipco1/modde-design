@@ -105,7 +105,8 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Play / pause a video | — | UI-only: hover/selection playback is viewport feedback; the file is unchanged |
 | Image bank: search free images, add one with its credit (toolbar More / canvas menu "Image bank…", DR15.4) | `image_bank_search` (read; `commercial_use` and `orientation` are the window's filters), `image_bank_add` | [x] |
 | Play a YouTube / Vimeo card in the mini player (double-click, "Play in mini player") | — | UI-only: playback in a browser window; the card is unchanged |
-| Drag a link or an image in from a browser | `url_add`, `media_import` `{url}` | blocked in the app (winit 0.30 drops non-file URIs on X11 and reads only `CF_HDROP` on Windows; fixed on winit master, not in a release eframe uses); paste works |
+| Drag a link or an image in from a browser (a page becomes a link card, an image address an image card once it has downloaded; several land in a grid at the drop point) | `url_add`, `media_import` `{url}` | [x] on Linux (X11, XWayland) and Windows through the patched winit (`ipco1/winit`, root `Cargo.toml`); macOS and native Wayland have no browser drops, and paste (Ctrl+V of a link or an image) works everywhere |
+| Web clipper (DR15.1): save a page, the text you selected or pictures from the browser extension into a board's Unsorted tray (toolbar popup, right-click menu); the extension talks to `fc-clip-host`, which runs the tool | `tray_clip` (fetches pages and pictures), `tray_add` (the command: items made straight in the tray) | [x] (`extension/web-clipper/`) |
 
 ### View and app
 | Action (UI) | Planned tool | Status |
@@ -246,6 +247,7 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | A video in a page (`/Video`, "Add a video from a file" in the page options, DR5.3.3) | `page_video_insert` (a file or a video card); the picture and play are UI-only | [x] |
 | Link card, web video, map (add a URL, refresh preview) | `url_add`, `bookmark_update`, `bookmark_preview_fetch`, `map_update`, `map_preview_fetch` | [x] |
 | Image: crop, adjust, replace, credit, info, gallery | `image_crop`, `image_adjust`, `image_replace`, `item_update` (`origin`), `image_info`, `project_images` | [x] |
+| Image menu "Remove background" (a picture whose edges are one flat colour; refuses a busy background and says why) | `image_remove_background` (`ImageCommand::RemoveBackground`; undo brings the original back) | [x] |
 | Image stack: stack, unstack, reorder, take out | `image_stack_create`, `image_stack_split`, `image_stack_reorder`, `image_stack_pull` | [x] |
 | Image viewer zoom and pan | — | UI-only: viewing |
 | File card: import, fill, page, save a copy | `file_import`, `file_update`, `file_export` | [x] |

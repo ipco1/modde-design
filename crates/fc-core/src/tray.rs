@@ -2,8 +2,9 @@
 //!
 //! Items arrive when they are dropped on a board card or moved with "Move to board" without a point
 //! (`board_move_items` without `at`), when the user sends a selection there ([`TraySend`], DR7.3.3), and later from
-//! the web clipper and phone capture (DR15). Placing one ([`TrayPlace`], dragging it out of the tray panel, DR7.3.2)
-//! gives it a position.
+//! the web clipper and phone capture (DR15). The clipper's items are made in the tray directly ([`TrayAdd`]: a link
+//! card, a note or a picture from the browser, DR15.1). Placing one ([`TrayPlace`], dragging it out of the tray
+//! panel, DR7.3.2) gives it a position.
 //!
 //! The tray lives in the board's [`Document`] (`Document::tray`), so it is saved, undone and copied with the board.
 //! An item keeps its id while it goes in and out of the tray, so links come back with it: a link with an item end
@@ -19,15 +20,16 @@
 //! writes the group's content on tray items too), so placing it never brings stale content.
 //!
 //! [`TrayCommand`] is wrapped by `Command::Tray` and serialized as `{"type": "tray", "op": "send", ...}`; the MCP
-//! tool of an op is `tray_<op>` (`tray_send`, `tray_place`, `tray_delete`). `tray_read` lists the tray.
+//! tool of an op is `tray_<op>` (`tray_send`, `tray_place`, `tray_delete`, `tray_add`). `tray_read` lists the tray.
 
 use crate::author::Stamp;
-use crate::command::{CommandError, Outcome, free_spot};
+use crate::command::{CommandError, Outcome, default_size, free_spot};
 use crate::items::Clip;
 use crate::items::clip::{self, BoardCards, OutsideWall};
 use crate::link::Link;
 use crate::math::{V2, v2};
 use crate::model::{Document, Id, Item, ItemKind};
+use crate::origin::Origin;
 use crate::trash::{TrashedItem, TrashedItems};
 use crate::wall;
 use crate::workspace::{BoardId, Workspace};
@@ -37,6 +39,13 @@ use std::collections::{HashMap, HashSet};
 
 /// Gap between items placed side by side from the tray (world units), on the 4 px grid.
 const PLACE_GAP: f32 = 24.0;
+/// Most items one [`TrayAdd`] takes: a clipper sends a page, a few pictures and some text.
+pub const MAX_ADD_ITEMS: usize = 50;
+/// Longest name an added item keeps (characters).
+const MAX_NAME_CHARS: usize = 200;
+/// Longest note text an added item keeps (characters): a long article selected on a page. Longer text is refused, so
+/// the caller can make a page of it instead.
+pub const MAX_NOTE_CHARS: usize = 100_000;
 
 /// A board's Unsorted tray.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -83,6 +92,7 @@ pub enum TrayCommand {
     Send(TraySend),
     Place(TrayPlace),
     Delete(TrayDelete),
+    Add(TrayAdd),
 }
 
 impl TrayCommand {
@@ -91,15 +101,17 @@ impl TrayCommand {
             TrayCommand::Send(send) => send.board,
             TrayCommand::Place(place) => place.board,
             TrayCommand::Delete(delete) => delete.board,
+            TrayCommand::Add(add) => add.board,
         }
     }
 
-    /// Items whose place the command changes.
+    /// Items whose place the command changes. An add makes new items, so it changes none.
     pub fn items(&self) -> &[Id] {
         match self {
             TrayCommand::Send(send) => &send.items,
             TrayCommand::Place(place) => &place.items,
             TrayCommand::Delete(delete) => &delete.items,
+            TrayCommand::Add(_) => &[],
         }
     }
 }
@@ -136,6 +148,35 @@ pub struct TrayDelete {
     pub items: Vec<Id>,
 }
 
+/// Makes new items in a board's Unsorted tray, without ever putting them on the canvas (what the browser extension's
+/// "clip" does, DR15.1: a page, text you selected or a picture, to sort later). Each item is a note, link, map,
+/// image, GIF, video, page or file card, with the file it shows already in the project's assets folder and the page
+/// it came from as its `origin`. They arrive together, one row in the order given, and `tray_read` lists them. Returns
+/// the new ids in `items`. Everything is checked first: one bad item adds none.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TrayAdd {
+    pub board: BoardId,
+    /// The items, in the order the tray lists them (at most 50).
+    pub items: Vec<TrayNewItem>,
+}
+
+/// One item of a [`TrayAdd`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TrayNewItem {
+    /// What it is, as `item_create` takes it: `{"Note": {"text": "..."}}`, `{"Bookmark": {"url": "https://..."}}`,
+    /// `{"Media": {"asset": "<file in assets>", "media": "Image"}}`. A note's text is Markdown.
+    pub kind: ItemKind,
+    /// The card's name. Default: the kind's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Size on the board once it is placed. Default depends on the kind, as in `item_create`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<V2>,
+    /// Where it came from, shown on the card as "From example.com". The page the clip was taken from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<Origin>,
+}
+
 /// Reads a board's Unsorted tray (`tray_read`, the tray panel).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct TrayRead {
@@ -148,7 +189,93 @@ pub(crate) fn apply(ws: &mut Workspace, command: &TrayCommand, stamp: &Stamp) ->
         TrayCommand::Send(request) => send(ws, request),
         TrayCommand::Place(request) => place(ws, request),
         TrayCommand::Delete(request) => delete(ws, request, stamp),
+        TrayCommand::Add(request) => add(ws, request, stamp),
     }
+}
+
+/// An item of a [`TrayAdd`] that passed its checks.
+struct Prepared {
+    kind: ItemKind,
+    name: Option<String>,
+    size: V2,
+    origin: Option<Origin>,
+}
+
+fn add(ws: &mut Workspace, request: &TrayAdd, stamp: &Stamp) -> Result<Outcome, CommandError> {
+    let doc = doc_mut(ws, request.board)?;
+    if request.items.is_empty() {
+        return error("no items to add to the tray");
+    }
+    if request.items.len() > MAX_ADD_ITEMS {
+        return error(format!("one call adds at most {MAX_ADD_ITEMS} items to the tray"));
+    }
+    // Everything is checked before anything is made, so a refusal leaves the tray as it was.
+    let mut prepared = Vec::with_capacity(request.items.len());
+    for (index, entry) in request.items.iter().enumerate() {
+        let refuse = |refusal: CommandError| CommandError(format!("item {}: {}", index + 1, refusal.0));
+        prepared.push(prepare(entry, stamp).map_err(refuse)?);
+    }
+    // Made on the canvas and moved to the tray within this command, so no frame ever draws them there.
+    let mut left = 0.0;
+    let mut ids = Vec::with_capacity(prepared.len());
+    for new in prepared {
+        let center = v2(left + new.size.x * 0.5, new.size.y * 0.5);
+        left += new.size.x + PLACE_GAP;
+        let id = doc.add_item(new.kind, center, new.size);
+        if let Some(item) = doc.item_mut(id) {
+            if let Some(name) = new.name {
+                item.name = name;
+            }
+            item.origin = new.origin;
+            item.created = Some(stamp.clone());
+            item.edited = Some(stamp.clone());
+        }
+        ids.push(id);
+    }
+    take(doc, &ids);
+    Ok(Outcome { items: ids, ..Default::default() })
+}
+
+/// Checks one item of a [`TrayAdd`] the way the command does, so a caller that builds many (the clipper) can leave
+/// out the one that would make the whole command refuse.
+pub fn check_new_item(entry: &TrayNewItem) -> Result<(), CommandError> {
+    prepare(entry, &Stamp::default()).map(|_| ())
+}
+
+/// The checks `item_create` makes, for one item of a [`TrayAdd`], and the kinds a clip may be.
+fn prepare(entry: &TrayNewItem, stamp: &Stamp) -> Result<Prepared, CommandError> {
+    let is_clippable = matches!(
+        entry.kind,
+        ItemKind::Note { .. }
+            | ItemKind::Bookmark(_)
+            | ItemKind::Map(_)
+            | ItemKind::Media { .. }
+            | ItemKind::Page(_)
+            | ItemKind::File(_)
+    );
+    if !is_clippable {
+        let label = entry.kind.label();
+        return error(format!("a {label} can't be made in the tray; a clip is a note, link, map, image, page or file"));
+    }
+    if let ItemKind::Note { text } = &entry.kind
+        && text.chars().count() > MAX_NOTE_CHARS
+    {
+        return error(format!("a note holds at most {MAX_NOTE_CHARS} characters; make a page of longer text"));
+    }
+    for asset in crate::kinds::asset_ids(&entry.kind) {
+        crate::kinds::image::check_asset_id(asset)?;
+    }
+    let mut kind = entry.kind.clone();
+    crate::kinds::prepare_new(&mut kind, stamp)?;
+    let size = entry.size.unwrap_or_else(|| default_size(&kind));
+    let is_size_usable = size.x.is_finite() && size.y.is_finite() && size.x > 0.0 && size.y > 0.0;
+    if !is_size_usable {
+        return error("size must be positive");
+    }
+    let origin = entry.origin.as_ref().map(Origin::checked).transpose()?;
+    let name = entry.name.as_deref().map(str::trim).filter(|name| !name.is_empty());
+    let name = name.map(|name| name.chars().take(MAX_NAME_CHARS).collect());
+    Ok(Prepared { kind, name, size, origin })
 }
 
 fn send(ws: &mut Workspace, request: &TraySend) -> Result<Outcome, CommandError> {

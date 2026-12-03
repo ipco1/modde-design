@@ -53,6 +53,12 @@ fn media_entries(app: &mut FrankApp, ui: &mut egui::Ui, id: Id, media: MediaKind
         app.canvas.start_editing(id, Field::Part(CAPTION_PART));
         ui.close();
     }
+    // Works when the picture's edges are one flat colour (`fc_core::cutout`), which the menu doesn't promise: it
+    // says why when a picture can't be cut.
+    if media == MediaKind::Image && entry(ui, "Remove background", "") {
+        crate::import::cutout::start(app, id);
+        ui.close();
+    }
     if entry(ui, "Replace…", "") {
         ui.close();
         image_viewer::replace(app, id);

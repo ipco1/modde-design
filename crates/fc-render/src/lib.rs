@@ -3,9 +3,10 @@
 //! GIF, WebM with transparency or a PNG sequence through ffmpeg, and [`lottie`] writes it as a Lottie file with
 //! its pictures drawn. Platform work (threads, child processes, files) lives here, not in fc-core.
 //! [`space`] pictures a design space for its Draft cards and agents, and [`drawn_image`] bakes the drawings on an
-//! image card into its picture. [`poppler`] reads a PDF's text and draws its pages, and [`poster`] takes a frame
-//! out of a video.
+//! image card into its picture. [`poppler`] reads a PDF's text and draws its pages, [`poster`] takes a frame
+//! out of a video, and [`cutout`] removes the plain background of an image file.
 
+pub mod cutout;
 pub mod drawn_image;
 pub mod lottie;
 pub mod poppler;

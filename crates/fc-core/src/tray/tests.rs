@@ -317,3 +317,128 @@ fn restoring_a_tray_delete_from_the_trash_puts_the_entries_back_in_the_tray_wher
     assert_eq!(doc(&ws, board).tray, before, "same ids, same places in the tray, the link waits again");
     assert!(doc(&ws, board).item(items[1]).is_none(), "it comes back to the tray, not the canvas");
 }
+
+// ---------------------------------------------------------------------------------------------
+// Clips from the browser (DR15.1)
+
+fn add(board: BoardId, items: Vec<TrayNewItem>) -> Command {
+    Command::Tray(TrayCommand::Add(TrayAdd { board, items }))
+}
+
+fn new_item(kind: ItemKind) -> TrayNewItem {
+    TrayNewItem { kind, name: None, size: None, origin: None }
+}
+
+fn clipped_note(text: &str) -> TrayNewItem {
+    new_item(ItemKind::Note { text: text.into() })
+}
+
+#[test]
+fn added_items_arrive_in_the_tray_in_order_and_never_touch_the_canvas() {
+    let mut ws = Workspace::default();
+    let board = ws.add_project("Manor");
+    let page = new_item(ItemKind::Bookmark(crate::kinds::Bookmark::of_url("https://example.com/post")));
+    let image = new_item(ItemKind::Media { asset: "c0ffee.png".into(), media: crate::MediaKind::Image });
+
+    let added = run(&mut ws, add(board, vec![clipped_note("Fog rolls in"), page, image])).unwrap().items;
+
+    assert_eq!(added.len(), 3);
+    assert!(doc(&ws, board).items.is_empty(), "the canvas never held them");
+    let in_tray: Vec<Id> = doc(&ws, board).tray.entries().map(|item| item.id).collect();
+    assert_eq!(in_tray, added, "the tray lists them as they were given");
+    assert!(matches!(doc(&ws, board).tray.items[1].kind, ItemKind::Bookmark(_)));
+    let lefts: Vec<f32> = doc(&ws, board).tray.items.iter().map(|item| item.transform.aabb().min.x).collect();
+    assert!(lefts.windows(2).all(|pair| pair[1] > pair[0]), "one row, left to right: {lefts:?}");
+}
+
+#[test]
+fn an_added_item_keeps_its_name_and_credit_and_is_stamped_by_its_author() {
+    let mut ws = Workspace::default();
+    let board = ws.add_project("Manor");
+    let origin = Origin { url: "https://example.com/post".into(), site: "example.com".into(), ..Default::default() };
+    let clip = TrayNewItem {
+        name: Some("  Fog notes  ".into()),
+        origin: Some(origin.clone()),
+        ..clipped_note("Fog rolls in")
+    };
+    let id = run(&mut ws, add(board, vec![clip])).unwrap().items[0];
+    let item = doc(&ws, board).tray.items.iter().find(|item| item.id == id).unwrap();
+    assert_eq!(item.name, "Fog notes");
+    assert_eq!(item.origin, Some(origin));
+    assert_eq!(item.created, Some(user()));
+    assert_eq!(item.edited, Some(user()));
+}
+
+#[test]
+fn an_added_item_is_placed_on_the_canvas_like_any_tray_item_and_keeps_its_credit() {
+    let mut ws = Workspace::default();
+    let board = ws.add_project("Manor");
+    let origin = Origin::of_url("https://example.com/post");
+    let id = run(&mut ws, add(board, vec![TrayNewItem { origin: Some(origin.clone()), ..clipped_note("Fog") }]))
+        .unwrap()
+        .items[0];
+    run(&mut ws, place(board, vec![id], Some(v2(500.0, 500.0)))).unwrap();
+    let item = doc(&ws, board).item(id).unwrap();
+    assert_eq!(item.transform.pos, v2(500.0, 500.0));
+    assert_eq!(item.origin, Some(origin));
+    assert!(doc(&ws, board).tray.is_empty());
+}
+
+#[test]
+fn one_bad_item_adds_none_and_says_which() {
+    let mut ws = Workspace::default();
+    let board = ws.add_project("Manor");
+    let good = clipped_note("Fog");
+    let bad_asset = new_item(ItemKind::Media { asset: "../../workspace.json".into(), media: crate::MediaKind::Image });
+    let error = run(&mut ws, add(board, vec![good.clone(), bad_asset])).unwrap_err();
+    assert!(error.0.starts_with("item 2: "), "{error}");
+    assert!(error.0.contains("not an asset id"), "{error}");
+    assert!(doc(&ws, board).tray.is_empty(), "the good one wasn't added either");
+
+    let refused = |item: TrayNewItem| run(&mut ws.clone(), add(board, vec![item])).unwrap_err().0;
+    assert!(refused(new_item(ItemKind::Wall { title: "Mood".into() })).contains("can't be made in the tray"));
+    assert!(refused(new_item(ItemKind::BoardRef { board })).contains("can't be made in the tray"));
+    assert!(refused(clipped_note(&"x".repeat(MAX_NOTE_CHARS + 1))).contains("make a page"));
+    let bad_origin = Origin { url: "javascript:alert(1)".into(), ..Default::default() };
+    assert!(refused(TrayNewItem { origin: Some(bad_origin), ..good.clone() }).contains("not an http or https URL"));
+    for size in [v2(0.0, 10.0), v2(f32::NAN, 10.0), v2(10.0, f32::INFINITY), v2(-1.0, 5.0)] {
+        let sized = TrayNewItem { size: Some(size), ..good.clone() };
+        assert!(refused(sized).contains("size must be positive"), "{size:?}");
+    }
+    let bad_url = new_item(ItemKind::Bookmark(crate::kinds::Bookmark::of_url("ftp://example.com")));
+    assert!(!refused(bad_url).is_empty());
+}
+
+#[test]
+fn nothing_too_few_too_many_or_for_another_board_is_added() {
+    let mut ws = Workspace::default();
+    let board = ws.add_project("Manor");
+    assert!(run(&mut ws, add(board, Vec::new())).unwrap_err().0.contains("no items"));
+    let many = vec![clipped_note("x"); MAX_ADD_ITEMS + 1];
+    assert!(run(&mut ws, add(board, many)).unwrap_err().0.contains("at most"));
+    assert!(run(&mut ws, add(board + 99, vec![clipped_note("x")])).unwrap_err().0.contains("does not exist"));
+    let limit = vec![clipped_note("x"); MAX_ADD_ITEMS];
+    assert_eq!(run(&mut ws, add(board, limit)).unwrap().items.len(), MAX_ADD_ITEMS);
+}
+
+#[test]
+fn adding_to_the_tray_undoes_as_one_step() {
+    let mut ws = Workspace::default();
+    let board = ws.add_project("Manor");
+    let mut journal = crate::journal::Journal::new(&ws);
+    let key = crate::journal::TransactionKey::Gesture;
+    journal.apply(&mut ws, &add(board, vec![clipped_note("a"), clipped_note("b")]), &user(), key).unwrap();
+    journal.settle(&ws);
+    assert_eq!(doc(&ws, board).tray.count(), 2);
+    journal.undo(&mut ws);
+    assert!(doc(&ws, board).tray.is_empty());
+}
+
+#[test]
+fn an_add_command_round_trips_through_json_as_a_tray_op() {
+    let command = add(7, vec![clipped_note("Fog")]);
+    let json = serde_json::to_value(&command).unwrap();
+    assert_eq!(json["type"], "tray");
+    assert_eq!(json["op"], "add");
+    assert_eq!(serde_json::from_value::<Command>(json).unwrap(), command);
+}

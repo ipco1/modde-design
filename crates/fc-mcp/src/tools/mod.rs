@@ -48,6 +48,7 @@ mod task;
 mod template;
 mod todo;
 mod trash;
+mod tray_clip;
 mod vector;
 mod versions;
 mod video;
@@ -224,6 +225,7 @@ pub fn tools() -> Vec<Tool> {
         search::tools(),
         organisation::tools(),
         trash::tools(),
+        tray_clip::tools(),
         versions::tools(),
         task::tools(),
         template::tools(),

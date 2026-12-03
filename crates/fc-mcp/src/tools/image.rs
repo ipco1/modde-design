@@ -1,4 +1,5 @@
-//! Tools for image, GIF and video cards (DR5.5): crop, adjust, replace, origin, plus three reads: one card's file
+//! Tools for image, GIF and video cards (DR5.5): crop, adjust, replace, remove the plain background, origin, plus three
+//! reads: one card's file
 //! (`image_info`, what "Download original" and "Copy file path" give the user), the project gallery
 //! (`project_images`, DR5.5.2) and the picture with its drawings baked in (`image_export`, DR5.17.6).
 //!
@@ -11,7 +12,7 @@ use crate::media::MediaFile;
 use fc_core::assets::{AssetId, MediaKind};
 use fc_core::command::Command;
 use fc_core::gallery::{self, GalleryImage, ProjectImagesArgs};
-use fc_core::kinds::image::{ImageAdjust, ImageCrop, ImageReplace};
+use fc_core::kinds::image::{ImageAdjust, ImageCrop, ImageRemoveBackground, ImageReplace};
 use fc_core::kinds::ImageCommand;
 use fc_core::origin::Origin;
 use fc_core::query::TreeNode;
@@ -35,6 +36,12 @@ pub(super) fn tools() -> Vec<Tool> {
             desc: Desc::Schema("Puts another file in a media card."),
             schema: || schemars::schema_for!(ImageReplaceArgs),
             run: |server, args| replace(server, parse::<ImageReplaceArgs>(args)?),
+        },
+        Tool {
+            name: "image_remove_background",
+            desc: Desc::Schema("Removes the plain background of an image card."),
+            schema: || schemars::schema_for!(ImageRemoveBackgroundArgs),
+            run: |server, args| remove_background(server, parse::<ImageRemoveBackgroundArgs>(args)?),
         },
         Tool {
             name: "image_info",
@@ -121,6 +128,7 @@ pub(super) fn tool_name(cmd: &ImageCommand) -> &'static str {
         ImageCommand::Crop(_) => "image_crop",
         ImageCommand::Adjust(_) => "image_adjust",
         ImageCommand::Replace(_) => "image_replace",
+        ImageCommand::RemoveBackground(_) => "image_remove_background",
     }
 }
 
@@ -137,6 +145,39 @@ pub struct ImageReplaceArgs {
     /// A file to import: `{"path": "/abs/file.png"}` or `{"base64": "...", "name": "file.png"}`.
     #[serde(default)]
     pub file: Option<MediaFile>,
+}
+
+/// Removes the plain background of an image card, like the Image menu's "Remove background": every pixel of the
+/// colour the picture's edges are made of, joined to the edge, becomes transparent, with a soft edge. It needs no
+/// model, so it works only on a picture whose edges are one flat colour (a product on white, a logo on a colour, a
+/// sprite on a sheet) and refuses a busy background with the reason. The card keeps its place, size, crop, adjustments
+/// and credit and shows the new PNG; the original file stays in the project, and undo (`history_undo`) brings it
+/// back. Images only (PNG, JPEG, WebP), not GIFs or videos. Returns the new file's asset id, how much of the picture
+/// was removed, the background colour found and a look at the result.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ImageRemoveBackgroundArgs {
+    pub board: BoardId,
+    /// An image card.
+    pub item: Id,
+    /// How far each colour channel (0 to 255) may be from the background colour and still count as background.
+    /// Default 32. Raise it for a grainy or shaded background, lower it when the subject is close to the
+    /// background's colour.
+    #[serde(default)]
+    pub tolerance: Option<u8>,
+}
+
+/// What `image_remove_background` answers.
+#[derive(Serialize)]
+struct BackgroundRemoved {
+    /// The cut-out file, now the card's picture.
+    asset: AssetId,
+    /// Share of the picture made transparent, in percent.
+    removed_percent: f32,
+    /// The background colour found, `[red, green, blue]`.
+    background: [u8; 3],
+    /// Turned into an MCP image block by `tool_result`.
+    #[serde(rename = "_mcp_image")]
+    image: crate::McpImage,
 }
 
 /// Arguments of `image_info`.
@@ -191,6 +232,27 @@ fn replace(server: &mut Server, args: ImageReplaceArgs) -> Result<Value, String>
     };
     let replace = ImageReplace { board: args.board, item: args.item, asset, media, source_size: size, origin };
     server.apply(Command::Image(ImageCommand::Replace(replace))).and_then(to_json)
+}
+
+fn remove_background(server: &mut Server, args: ImageRemoveBackgroundArgs) -> Result<Value, String> {
+    // Check the card first, so a GIF or a note doesn't leave a cut-out file behind for nothing.
+    let (doc, _) = server.board_doc(args.board)?;
+    let item = doc.item(args.item).ok_or_else(|| format!("item {} does not exist on board {}", args.item, args.board))?;
+    let ItemKind::Media { asset, media: MediaKind::Image } = &item.kind else {
+        let label = item.kind.label();
+        return Err(format!("item {} is a {label}, not an image: only an image card can be cut out", args.item));
+    };
+    let tolerance = args.tolerance.unwrap_or(fc_core::cutout::DEFAULT_TOLERANCE);
+    let assets_dir = project::assets_dir(server.root());
+    let cut = fc_render::cutout::cut_out_asset(&assets_dir, asset, tolerance)?;
+    let cut_out = ImageRemoveBackground { board: args.board, item: args.item, asset: cut.asset.id.clone() };
+    server.apply(Command::Image(ImageCommand::RemoveBackground(cut_out)))?;
+    to_json(BackgroundRemoved {
+        asset: cut.asset.id,
+        removed_percent: (cut.cut.removed_share() * 1000.0).round() / 10.0,
+        background: cut.cut.background,
+        image: super::vision::small_copy(&cut.png, PREVIEW_SIDE)?.0,
+    })
 }
 
 /// The media kind of a stored asset, from its extension (the import names files by kind).

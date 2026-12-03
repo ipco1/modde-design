@@ -45,7 +45,7 @@ const ALL_TOOLS: &[&str] = &[
     // Item kinds.
     "page_update", "bookmark_update", "map_update", "file_update", "image_stack_create", "image_stack_split",
     "image_stack_reorder", "image_stack_pull",
-    "image_crop", "image_adjust", "image_replace", "image_info", "project_images",
+    "image_crop", "image_adjust", "image_replace", "image_remove_background", "image_info", "project_images",
     "swatch_update", "font_update",
     "swatch_create", "swatch_palette_from_image", "font_import", "font_system_list", "font_search", "project_font_embed",
     "todo_update", "todo_task_add", "todo_task_update", "todo_task_delete", "todo_task_move", "todo_clear_done",
@@ -76,7 +76,8 @@ const ALL_TOOLS: &[&str] = &[
     "search", "item_describe", "search_open",
     // Organisation: labels, the Unsorted tray, reactions, favourites.
     "label_create", "label_update", "label_delete", "label_assign", "label_unassign", "label_pack_add",
-    "label_usage", "label_items", "tray_send", "tray_place", "tray_read", "reaction_set", "favourite_add",
+    "label_usage", "label_items", "tray_send", "tray_place", "tray_add", "tray_clip", "tray_read", "reaction_set",
+    "favourite_add",
     "favourite_remove", "favourite_list",
     // Draft local, track K: delete from the tray, reorder favourites.
     "tray_delete", "favourite_move",

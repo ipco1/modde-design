@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Save to Modde</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main>
+    <h1>Save to Modde</h1>
+    <p id="project" class="hint"></p>
+
+    <p id="setup" class="notice" hidden></p>
+
+    <form id="clip" hidden>
+      <label for="board">Board</label>
+      <select id="board"></select>
+
+      <fieldset>
+        <legend>What to save</legend>
+        <label class="choice"><input type="checkbox" id="page" checked> <span>This page</span></label>
+        <p id="page-title" class="hint"></p>
+        <label class="choice" id="selection-row" hidden><input type="checkbox" id="selection" checked> <span id="selection-label">Selected text</span></label>
+      </fieldset>
+
+      <fieldset id="pictures-row" hidden>
+        <legend>Pictures on this page</legend>
+        <div id="pictures"></div>
+      </fieldset>
+
+      <button type="submit" id="save">Save</button>
+    </form>
+
+    <p id="status" role="status"></p>
+  </main>
+  <script src="shared.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>
