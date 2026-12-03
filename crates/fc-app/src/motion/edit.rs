@@ -7,7 +7,10 @@
 //! instead, as in After Effects without the stopwatch (position, rotation and opacity, with `items_move` and
 //! `item_transform`); scale, size, radius and fill have no plain design edit here and always write a key.
 
+pub mod keys;
+pub mod layers;
 pub mod markers;
+pub mod styles;
 
 use crate::app::FrankApp;
 use eframe::egui;
@@ -15,15 +18,14 @@ use fc_core::command::{Command, ItemPos, ItemTransform, ItemsMove};
 use fc_core::design_tree::NodeRef;
 use fc_core::design_tree::spec::ColorValue;
 use fc_core::motion::apply::{
-    AnimationStyleApply, CompositionCreate, CompositionDelete, CompositionDuplicate, CompositionNest,
+    CompositionCreate, CompositionDelete, CompositionDuplicate, CompositionNest,
     CompositionUpdate, KeyInput, KeyPick, KeysInterpolationSet, KeysMove, KeysPaste, KeysRemove, KeysScale, KeysSet,
-    LayerTimingUpdate, LayersStagger, MAX_SCALE_FACTOR, MotionPathSet, PathPointInput, RenderQueueAdd, ScaleAnchor,
-    StyleList, TimeGridSet, ValueInput,
+    LayerTimingUpdate, MAX_SCALE_FACTOR, MotionPathSet, PathPointInput, RenderQueueAdd, ScaleAnchor, TimeGridSet,
+    ValueInput,
 };
 use fc_core::motion::composition::{Composition, KeyValue, Property, SAME_INSTANT_MS};
 use fc_core::motion::easing::{Easing, EasingPreset, Interpolation};
 use fc_core::motion::read::KeysCopy;
-use fc_core::motion::styles::{AnimationStyle, Side};
 use fc_core::motion::{MotionApply, MotionCommand, MotionOp};
 use fc_core::{Id, ItemKind, Rgba};
 
@@ -32,10 +34,6 @@ const PICK_SLACK_MS: f32 = 0.5;
 /// After Effects' Easy Ease handles: 33.33 % influence, speed 0.
 const EASY_EASE_OUT: Interpolation = Interpolation::Bezier([1.0 / 3.0, 0.0]);
 const EASY_EASE_IN: Interpolation = Interpolation::Bezier([2.0 / 3.0, 1.0]);
-/// The quick animation menu's timing: each style takes this long, starting at the playhead.
-const QUICK_DURATION_MS: f32 = 400.0;
-/// A stagger from the timeline's menu puts each next layer this much later.
-pub const DEFAULT_STAGGER_MS: f32 = 100.0;
 
 /// A move shorter than this moves nothing (float noise of a drag that came back to where it started).
 const MIN_MOVE_MS: f32 = 0.001;
@@ -188,7 +186,7 @@ pub fn toggle_key(app: &mut FrankApp, node_id: Id, property: Property) {
     let time_ms = app.motion_ui.playhead_ms;
     if has_key_at(composition, node_id, property, time_ms) {
         let frame = CompositionRef(composition.id());
-        let remove = KeysRemove { pick: pick(&frame, &KeyRef { node: node_id, property, time_ms }) };
+        let remove = KeysRemove { pick: pick(&frame, &KeyRef { node: node_id, property, time_ms }), ..Default::default() };
         run(app, vec![MotionOp::KeysRemove(remove)]);
         return;
     }
@@ -274,7 +272,7 @@ fn edit_design(app: &mut FrankApp, node_id: Id, property: Property, number: f32)
             }
             app.dispatch(Command::ItemTransform(transform)).is_ok()
         }
-        Property::Scale | Property::Width | Property::Height | Property::Radius | Property::Fill => false,
+        Property::Scale | Property::Width | Property::Height | Property::Radius | Property::Fill | Property::Blur => false,
     }
 }
 
@@ -377,10 +375,16 @@ pub fn scale_factor(composition: &Composition, anchor_ms: f32, grab_ms: f32, del
     (new_span_ms / span_ms).clamp(1.0 / MAX_SCALE_FACTOR, MAX_SCALE_FACTOR)
 }
 
-/// Deletes keys (Delete, MO10.7).
+/// Deletes keys (Delete, MO10.7). A property left with no keys keeps the value of the last key deleted, so the
+/// keys go in time order.
 pub fn delete_keys(app: &mut FrankApp, keys: &[KeyRef]) {
     let Some(frame) = app.motion_ui.active.map(CompositionRef) else { return };
-    let ops = keys.iter().map(|key| MotionOp::KeysRemove(KeysRemove { pick: pick(&frame, key) })).collect();
+    let mut ordered = keys.to_vec();
+    ordered.sort_by(|a, b| a.time_ms.total_cmp(&b.time_ms));
+    let ops = ordered
+        .iter()
+        .map(|key| MotionOp::KeysRemove(KeysRemove { pick: pick(&frame, key), ..Default::default() }))
+        .collect();
     run(app, ops);
 }
 
@@ -461,7 +465,11 @@ pub fn toggle_hold(app: &mut FrankApp, keys: &[KeyRef]) {
 /// Ctrl+C on keys: copies the selected keys of the first selected node (`keys_copy`, a read).
 pub fn copy_keys(app: &mut FrankApp) {
     let keys = app.motion_ui.timeline.selected_keys.clone();
-    let Some(first) = keys.first() else { return };
+    let Some(first) = keys.first() else {
+        // No keys selected: Ctrl+C copies the selected layers for Ctrl+Alt+V (MO8.11).
+        layers::copy_layers(app);
+        return;
+    };
     let start = keys.iter().filter(|key| key.node == first.node).map(|key| key.time_ms).fold(f32::INFINITY, f32::min);
     let end = keys.iter().filter(|key| key.node == first.node).map(|key| key.time_ms).fold(f32::NEG_INFINITY, f32::max);
     let mut properties: Vec<Property> =
@@ -572,44 +580,6 @@ pub fn layers_to_playhead(app: &mut FrankApp, end: LayerEnd) {
         })
         .collect();
     run(app, ops);
-}
-
-/// Staggers the selected layers `interval_ms` apart in selection order (MO8.5.2).
-pub fn stagger(app: &mut FrankApp, interval_ms: f32) {
-    let nodes = selected_nodes(app);
-    if nodes.len() < 2 {
-        app.status = "Select two layers or more to stagger them".into();
-        return;
-    }
-    let stagger = LayersStagger {
-        composition: active(app),
-        nodes: nodes.into_iter().map(node).collect(),
-        interval_ms,
-        start_ms: None,
-    };
-    run(app, vec![MotionOp::LayersStagger(stagger)]);
-}
-
-/// The quick animation menu (MO2.4): a style on the selected layers from the playhead; exits end at the playhead.
-pub fn quick_animate(app: &mut FrankApp, styles: &[AnimationStyle], side: Option<Side>) {
-    let nodes = selected_nodes(app);
-    if nodes.is_empty() {
-        app.status = "Select layers in the viewer or the timeline to animate them".into();
-        return;
-    }
-    let playhead_ms = app.motion_ui.playhead_ms;
-    let is_exit = styles.iter().all(|style| style.is_exit());
-    let start_ms = if is_exit { (playhead_ms - QUICK_DURATION_MS).max(0.0) } else { playhead_ms };
-    let apply = AnimationStyleApply {
-        composition: active(app),
-        nodes: nodes.into_iter().map(node).collect(),
-        style: StyleList::Many(styles.to_vec()),
-        side,
-        start_ms: Some(start_ms),
-        duration_ms: Some(QUICK_DURATION_MS.into()),
-        ..Default::default()
-    };
-    run(app, vec![MotionOp::AnimationStyleApply(apply)]);
 }
 
 /// Add to queue (Ctrl+M, MO6.1.1): queues the active composition with its output settings. Returns the item.
@@ -780,7 +750,7 @@ pub fn show_custom_easing(app: &mut FrankApp, ctx: &egui::Context) {
                     ui.add(egui::DragValue::new(value).speed(0.01).range(range).max_decimals(2));
                 }
             });
-            paint_curve(ui, custom.curve);
+            crate::motion::curve_editor::show(ui, &mut custom.curve);
             if crate::widgets::button(ui, crate::widgets::ButtonKind::Primary, crate::widgets::ButtonSize::Medium, None, "Apply")
                 .clicked()
             {
@@ -795,28 +765,6 @@ pub fn show_custom_easing(app: &mut FrankApp, ctx: &egui::Context) {
     if is_open {
         app.motion_ui.custom_easing = Some(custom);
     }
-}
-
-/// The curve in a small square, as the keyframe section draws it.
-fn paint_curve(ui: &mut egui::Ui, curve: [f32; 4]) {
-    const SIDE: f32 = 160.0;
-    const STEPS: usize = 40;
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(SIDE, SIDE), egui::Sense::hover());
-    let painter = ui.painter();
-    painter.rect_filled(rect, crate::theme::RADIUS_MD, crate::theme::bg_input());
-    let inner = rect.shrink(16.0);
-    let at = |x: f32, y: f32| egui::pos2(inner.left() + x * inner.width(), inner.bottom() - y * inner.height());
-    let (out, into) = Easing::Curve(curve).sides().unwrap_or((Interpolation::Linear, Interpolation::Linear));
-    let points: Vec<egui::Pos2> = (0..=STEPS)
-        .map(|step| {
-            let fraction = step as f32 / STEPS as f32;
-            at(fraction, fc_core::motion::easing::progress(out, into, fraction))
-        })
-        .collect();
-    painter.add(egui::Shape::line(points, egui::Stroke::new(1.5, crate::theme::accent())));
-    let handle = egui::Stroke::new(1.0, crate::theme::text_secondary());
-    painter.line_segment([at(0.0, 0.0), at(curve[0], curve[1])], handle);
-    painter.line_segment([at(1.0, 1.0), at(curve[2], curve[3])], handle);
 }
 
 /// A layer switch the screen changes (the row's Orient switch, its Matte and Parent & Link cells, the properties

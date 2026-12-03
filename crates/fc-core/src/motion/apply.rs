@@ -11,6 +11,8 @@
 //!
 //! Times are composition milliseconds; key values are relative to Design (`composition.rs`).
 
+mod duplicate;
+mod hold;
 mod keys;
 mod grid;
 mod layers;
@@ -18,6 +20,7 @@ mod markers;
 mod nest;
 mod precompose;
 mod queue;
+mod reverse;
 mod switches;
 mod transition;
 
@@ -29,7 +32,7 @@ pub use queue::{RenderQueueDuplicate, RenderQueueMove, RenderQueueUpdate};
 pub use switches::{refuse_matte, refuse_parent};
 
 use super::composition::{Composition, Property, Repeat};
-use super::easing::Interpolation;
+use super::easing::{Easing, Interpolation};
 use super::timing::{DurationValue, EasingValue};
 use super::output::{self, ExportFormat, RenderItem};
 use super::styles::{AnimationStyle, Side};
@@ -69,7 +72,7 @@ impl MotionCommand {
     /// follow-ups (instance sync, auto layout) run after it like after a Design edit.
     pub fn edits_design(&self) -> bool {
         let MotionCommand::Apply(apply) = self;
-        apply.ops.iter().any(|op| matches!(op, MotionOp::CompositionNest(_) | MotionOp::LayersPrecompose(_)))
+        apply.ops.iter().any(|op| matches!(op, MotionOp::CompositionNest(_) | MotionOp::LayersPrecompose(_) | MotionOp::LayersDuplicate(_)))
     }
 }
 
@@ -103,6 +106,7 @@ pub enum MotionOp {
     KeysMove(KeysMove),
     KeysScale(KeysScale),
     KeysRemove(KeysRemove),
+    KeysReverse(KeysReverse),
     KeysPaste(KeysPaste),
     KeysInterpolationSet(KeysInterpolationSet),
     KeysLengthSet(KeysLengthSet),
@@ -113,6 +117,7 @@ pub enum MotionOp {
     LayerUpdate(LayerUpdate),
     LayersStagger(LayersStagger),
     LayersSequence(LayersSequence),
+    LayersDuplicate(LayersDuplicate),
     LayersPrecompose(LayersPrecompose),
     RenderQueueAdd(RenderQueueAdd),
     RenderQueueRemove(RenderQueueRemove),
@@ -140,6 +145,7 @@ impl MotionOp {
             MotionOp::KeysMove(_) => "keys_move",
             MotionOp::KeysScale(_) => "keys_scale",
             MotionOp::KeysRemove(_) => "keys_remove",
+            MotionOp::KeysReverse(_) => "keys_reverse",
             MotionOp::KeysPaste(_) => "keys_paste",
             MotionOp::KeysInterpolationSet(_) => "keys_interpolation_set",
             MotionOp::KeysLengthSet(_) => "keys_length_set",
@@ -150,6 +156,7 @@ impl MotionOp {
             MotionOp::LayerUpdate(_) => "layer_update",
             MotionOp::LayersStagger(_) => "layers_stagger",
             MotionOp::LayersSequence(_) => "layers_sequence",
+            MotionOp::LayersDuplicate(_) => "layers_duplicate",
             MotionOp::LayersPrecompose(_) => "layers_precompose",
             MotionOp::RenderQueueAdd(_) => "render_queue_add",
             MotionOp::RenderQueueRemove(_) => "render_queue_remove",
@@ -321,10 +328,13 @@ pub struct CompositionDuplicate {
 
 // ------------------------------------------------------------------ styles and keys
 
-/// Animates nodes with styles (Motion: the quick animation menu): `fade_in`, `slide_in`, `scale_in` and their
-/// `_out` exits; several play together (`["fade_in", "slide_in"]`). With `stagger_ms` each next node starts that
-/// much later. Writes ordinary keys relative to each node's design, so the last frame of an entrance is the
-/// design itself.
+/// Animates nodes with styles (Motion: the quick animation menu): `fade_in`, `slide_in`, `scale_in`, `rotate_in`,
+/// `bounce_in`, `blur_in` and their `_out` exits; several play together (`["fade_in", "slide_in"]`). With
+/// `stagger_ms` each next node starts that much later. Writes ordinary keys relative to each node's design, so the
+/// last frame of an entrance is the design itself. Where it starts: `start_ms`, or `anchor` (each node's in or out
+/// point), or `chain` (right after what the node's keys already do): the quick animation menu's "In", "Out" and
+/// "Both" are `anchor` calls, one or two in a `motion_apply`. A second style on a property that a first one keyed
+/// replaces the keys at the same instants.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct AnimationStyleApply {
     #[serde(default)]
@@ -341,9 +351,24 @@ pub struct AnimationStyleApply {
     /// Where `scale_in` starts and `scale_out` ends, × the design size. Default 0.9.
     #[serde(default)]
     pub scale: Option<f32>,
+    /// How far `rotate_in` and `rotate_out` turn, in degrees: positive arrives clockwise (a negative angle turns the
+    /// other way). Default 90.
+    #[serde(default)]
+    pub angle: Option<f32>,
+    /// How blurry `blur_in` starts and `blur_out` ends, in pixels added to the design's blur. Default 12.
+    #[serde(default)]
+    pub blur: Option<f32>,
     /// When the first node starts. Default: 0 for entrances; exits end with the composition.
     #[serde(default)]
     pub start_ms: Option<f32>,
+    /// Instead of `start_ms`: `in_point` starts the style at each node's in point (its layer's, else the start of
+    /// the composition); `out_point` ends it at the node's out point (else the end of the composition).
+    #[serde(default)]
+    pub anchor: Option<LayerPoint>,
+    /// `true`: each node's styles start where its own keys end (a second style after the first), and `start_ms`
+    /// only places nodes that have no keys yet. Exits chained this way start there too.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chain: bool,
     /// How long each node's animation takes: milliseconds, or a duration variable (`"$fast"`) the keys follow.
     /// Default 400.
     #[serde(default)]
@@ -354,6 +379,14 @@ pub struct AnimationStyleApply {
     /// Default `ease_out` for entrances, `ease_in` for exits; an easing variable (`"$smooth"`) binds it.
     #[serde(default)]
     pub easing: Option<EasingValue>,
+}
+
+/// A point of a layer's bar a style is placed against.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LayerPoint {
+    InPoint,
+    OutPoint,
 }
 
 /// One style, or several that play together.
@@ -490,11 +523,33 @@ pub enum AnchorName {
     EachLayer,
 }
 
-/// Deletes keys (Motion: Delete on selected keys; every key of a property removes its animation, MO9.5).
+/// Deletes keys (Motion: Delete on selected keys; every key of a property removes its animation, MO9.5). A
+/// property left with no keys stops being animated and **keeps a value**: it is written into the design, moving
+/// what is inside the node as the animation did. By default that is the value of the last key removed (MO10.7);
+/// `keep_value_at_ms` gives the instant whose value it keeps instead (the playhead, for "Remove animation").
+/// Other compositions of the frame key relative to the design, so they follow the new design value.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct KeysRemove {
     #[serde(flatten)]
     pub pick: KeyPick,
+    /// Composition time whose value a property with no keys left keeps. Default: its last removed key's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep_value_at_ms: Option<f32>,
+}
+
+/// Plays the picked keys backwards in time (Motion: the key menu's "Reverse keys", After Effects' Time-Reverse
+/// Keyframes, MO10.5.2): each key moves to its mirror image inside the span from the first to the last picked key,
+/// and the two sides of its easing swap (a curve is mirrored), so the motion plays in reverse. The span covers all
+/// picked keys, so keys of several properties stay in step. Springs and holds stay as they are; easing variables
+/// and length variables on reversed keys are detached.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct KeysReverse {
+    #[serde(flatten)]
+    pub pick: KeyPick,
+    /// Composition time to mirror around instead of the middle of the picked keys' span: several operations that
+    /// share it reverse separate picks as one selection (the timeline does this for keys of different properties).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub around_ms: Option<f32>,
 }
 
 /// Pastes keys copied with `keys_copy` (Motion: Ctrl+V at the playhead). Values are relative, so the motion fits
@@ -719,7 +774,9 @@ pub struct MatteInput {
 }
 
 /// Offsets nodes in time, each `interval_ms` after the one before, keeping their durations (MO8.5.2): the
-/// nodes' animations start at `start_ms` (default: where the first one starts), then one interval apart.
+/// nodes' animations start at `start_ms` (default: where the first one starts), then one interval apart, in the
+/// `order` given. With `easing` the starts are spread along that curve over the same total time
+/// (`interval_ms` × (nodes − 1)): `ease_out` bunches them at the end, `ease_in` at the start.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct LayersStagger {
     #[serde(default)]
@@ -728,6 +785,48 @@ pub struct LayersStagger {
     pub interval_ms: f32,
     #[serde(default)]
     pub start_ms: Option<f32>,
+    /// Which node goes first. Default: the order of `nodes`.
+    #[serde(default)]
+    pub order: Option<StaggerOrder>,
+    /// How the starts are spread. Default: evenly. A CSS curve or a preset other than `hold` and the springs.
+    #[serde(default)]
+    pub easing: Option<Easing>,
+}
+
+/// The order a stagger visits nodes in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StaggerOrder {
+    /// As `nodes` lists them (the selection's order).
+    #[default]
+    Selection,
+    /// The layers panel top to bottom: the front-most node first.
+    TopDown,
+    /// The layers panel bottom to top.
+    BottomUp,
+    /// By position in the viewer, from the left.
+    LeftToRight,
+    /// By position in the viewer, from the right.
+    RightToLeft,
+    /// By position in the viewer, from the top.
+    TopToBottom,
+    /// By position in the viewer, from the bottom.
+    BottomToTop,
+}
+
+/// Copies layers with their keys and timing (Motion: Ctrl+D, and Ctrl+Alt+V which pastes copied layers at the
+/// playhead, MO8.11). Each node is duplicated in Design (with what is inside it, like `items_duplicate`) and its
+/// time layer is copied to the duplicate: keys, in and out points, switches and the layers of what is inside. With
+/// `at_ms` each copy's animation starts there instead of where the original's does. The copies' ids are in the
+/// answer's `items`, one per node, in order.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LayersDuplicate {
+    #[serde(default)]
+    pub composition: Option<NodeRef>,
+    pub nodes: Vec<NodeRef>,
+    /// Composition time where each copy starts. Default: where the original does.
+    #[serde(default)]
+    pub at_ms: Option<f32>,
 }
 
 /// Plays nodes one after another (MO8.5.1): each starts when the one before ends, less `overlap_ms`.
@@ -879,7 +978,7 @@ struct Run<'a> {
     render_queue: Vec<RenderItem>,
     /// The composition the last operation used.
     current: Option<usize>,
-    /// Render queue items this call added.
+    /// What the answer's `items` lists: render queue items this call added and the copies `layers_duplicate` made.
     queued: Vec<u64>,
     /// Markers this call added.
     parts: Vec<u64>,
@@ -904,6 +1003,7 @@ impl Run<'_> {
             MotionOp::KeysMove(moved) => self.keys_move(moved),
             MotionOp::KeysScale(scale) => self.keys_scale(scale),
             MotionOp::KeysRemove(remove) => self.keys_remove(remove),
+            MotionOp::KeysReverse(reverse) => self.keys_reverse(reverse),
             MotionOp::KeysPaste(paste) => self.keys_paste(paste),
             MotionOp::KeysInterpolationSet(set) => self.keys_interpolation_set(set),
             MotionOp::KeysLengthSet(set) => self.keys_length_set(set),
@@ -914,6 +1014,7 @@ impl Run<'_> {
             MotionOp::LayerUpdate(update) => self.layer_update(update),
             MotionOp::LayersStagger(stagger) => self.layers_stagger(stagger),
             MotionOp::LayersSequence(sequence) => self.layers_sequence(sequence),
+            MotionOp::LayersDuplicate(duplicate) => self.layers_duplicate(duplicate),
             MotionOp::LayersPrecompose(precompose) => self.layers_precompose(precompose),
             MotionOp::RenderQueueAdd(add) => self.render_queue_add(add),
             MotionOp::RenderQueueRemove(remove) => self.render_queue_remove(remove),

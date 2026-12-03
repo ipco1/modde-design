@@ -3,13 +3,13 @@
 use super::{
     AnchorName, AnimationStyleApply, CopiedTrack, KeyInput, KeyPick, KeysInterpolationSet, KeysLengthSet, KeysMove,
     KeysPaste, KeysQuantize, KeysRemove, KeysScale, KeysSet, MotionPathSet, Result, Run, ScaleAnchor, ValueInput,
-    check_time,
+    LayerPoint, check_time,
 };
 use crate::motion::timing::{self, DurationValue, EasingValue};
 use crate::variables::VariableKind;
 use crate::model::Id;
 use crate::motion::composition::{Key, KeyValue, MAX_KEYS_PER_TRACK, Property, PropertyTrack, TimeLayer};
-use crate::motion::easing::{Easing, EasingPreset, Interpolation};
+use crate::motion::easing::{Easing, Interpolation};
 use crate::motion::styles::{self, AnimationStyle, Reach};
 use crate::motion::target;
 use crate::variables::Palette;
@@ -21,10 +21,12 @@ impl Run<'_> {
         if styles.is_empty() {
             return Err("give at least one style".into());
         }
-        let reach = Reach {
+        let reach_of = |style: &AnimationStyle| Reach {
             side: apply.side.unwrap_or_default(),
             distance: apply.distance.unwrap_or(styles::DEFAULT_DISTANCE),
-            scale: apply.scale.unwrap_or(styles::DEFAULT_SCALE),
+            scale: apply.scale.unwrap_or(style.default_scale()),
+            angle: apply.angle.unwrap_or(styles::DEFAULT_ANGLE),
+            blur: apply.blur.unwrap_or(styles::DEFAULT_BLUR),
         };
         let chain = crate::variables::mode_chain(&self.doc, self.palette, self.compositions[index].frame);
         let duration = apply.duration_ms.clone().unwrap_or(DurationValue::Ms(styles::DEFAULT_DURATION_MS));
@@ -35,24 +37,14 @@ impl Run<'_> {
             return Err("duration_ms must be more than 0".into());
         }
         let stagger_ms = check_time(apply.stagger_ms.unwrap_or(0.0), "stagger_ms")?;
-        let is_exit = styles.iter().all(|style| style.is_exit());
-        let start_ms = match apply.start_ms {
-            Some(start_ms) => check_time(start_ms, "start_ms")?,
-            None if is_exit => {
-                let last_stagger = stagger_ms * nodes.len().saturating_sub(1) as f32;
-                self.compositions[index].duration_ms - duration_ms - last_stagger
-            }
-            None => 0.0,
-        };
-        let default_easing = if is_exit { EasingPreset::EaseIn } else { EasingPreset::EaseOut };
-        let easing = apply.easing.clone().unwrap_or(EasingValue::Easing(Easing::Preset(default_easing)));
         let mut tracks: Vec<CopiedTrack> = Vec::new();
         for style in styles {
-            let change = style.change(reach);
-            let is_same_property = |other: &&AnimationStyle| other.change(reach).property == change.property;
+            let change = style.change(reach_of(style));
+            let is_same_property = |other: &&AnimationStyle| other.change(reach_of(other)).property == change.property;
             if let Some(other) = styles.iter().filter(|other| *other != style).find(is_same_property) {
                 return Err(format!("{} and {} both animate {}", style.name(), other.name(), change.property.name()));
             }
+            let easing = apply.easing.clone().unwrap_or(EasingValue::Easing(Easing::Preset(style.default_easing())));
             let key = |time_ms: f32, value: f32, easing: Option<EasingValue>, length_ms: Option<String>| KeyInput {
                 time_ms,
                 value: ValueInput::Number(value),
@@ -61,11 +53,43 @@ impl Run<'_> {
                 path_in: None,
                 path_out: None,
             };
-            let first = key(0.0, change.from, Some(easing.clone()), length_ms.clone());
+            let first = key(0.0, change.from, Some(easing), length_ms.clone());
             let keys = vec![first, key(duration_ms, change.to, None, None)];
             tracks.push(CopiedTrack { property: change.property, keys });
         }
-        self.write_keys(index, &nodes, start_ms, stagger_ms, &tracks)
+        let is_exit = styles.iter().all(|style| style.is_exit());
+        let default_start_ms = match apply.start_ms {
+            Some(start_ms) => check_time(start_ms, "start_ms")?,
+            None if is_exit => {
+                let last_stagger = stagger_ms * nodes.len().saturating_sub(1) as f32;
+                self.compositions[index].duration_ms - duration_ms - last_stagger
+            }
+            None => 0.0,
+        };
+        // Each node's own start: after its keys when chaining, else at its in point or ending at its out point,
+        // else the call's start; the stagger comes on top.
+        let composition = &self.compositions[index];
+        let starts: Vec<f32> = nodes
+            .iter()
+            .enumerate()
+            .map(|(position, node)| {
+                let layer = composition.layer(*node);
+                let chained = if apply.chain { layer.and_then(TimeLayer::key_span) } else { None };
+                let start_ms = match (chained, apply.anchor) {
+                    (Some((_, last_ms)), _) => last_ms,
+                    (None, Some(LayerPoint::InPoint)) => layer.and_then(|layer| layer.in_ms).unwrap_or(0.0),
+                    (None, Some(LayerPoint::OutPoint)) => {
+                        layer.and_then(|layer| layer.out_ms).unwrap_or(composition.duration_ms) - duration_ms
+                    }
+                    (None, None) => default_start_ms,
+                };
+                start_ms + stagger_ms * position as f32
+            })
+            .collect();
+        for (node, start_ms) in nodes.iter().zip(starts) {
+            self.write_keys(index, std::slice::from_ref(node), start_ms, 0.0, &tracks)?;
+        }
+        Ok(())
     }
 
     pub(super) fn keys_set(&mut self, set: &KeysSet) -> Result<()> {
@@ -165,8 +189,17 @@ impl Run<'_> {
     }
 
     pub(super) fn keys_remove(&mut self, remove: &KeysRemove) -> Result<()> {
-        let count = self.each_track(&remove.pick, |_, track, picked| {
-            take(track, picked);
+        let keep_at_ms = remove.keep_value_at_ms.map(|time_ms| check_time(time_ms, "keep_value_at_ms")).transpose()?;
+        // The tracks this call empties, each with the value its property keeps.
+        let mut held: Vec<(Id, Property, KeyValue)> = Vec::new();
+        let count = self.each_track(&remove.pick, |layer, track, picked| {
+            let value_at = keep_at_ms.and_then(|time_ms| track.sample(time_ms - layer.offset_ms));
+            let taken = take(track, picked);
+            if track.keys.is_empty()
+                && let Some(kept) = value_at.or_else(|| taken.last().map(|key| key.value))
+            {
+                held.push((layer.node, track.property, kept));
+            }
             Ok(())
         })?;
         if count == 0 {
@@ -178,6 +211,7 @@ impl Run<'_> {
             layer.tracks.retain(|track| !track.keys.is_empty());
         }
         composition.layers.retain(|layer| !is_plain(layer));
+        self.hold_values(index, held);
         Ok(())
     }
 
@@ -366,7 +400,7 @@ impl Run<'_> {
 
     /// Runs `edit` on every track `pick` names, with its layer's node and offset and the indexes of its picked keys
     /// (ascending); returns how many keys were picked.
-    fn each_track(
+    pub(super) fn each_track(
         &mut self,
         pick: &KeyPick,
         mut edit: impl FnMut(PickedLayer, &mut PropertyTrack, Vec<usize>) -> Result<()>,
@@ -400,9 +434,9 @@ impl Run<'_> {
 
 /// The layer a picked track belongs to.
 #[derive(Clone, Copy)]
-struct PickedLayer {
-    node: Id,
-    offset_ms: f32,
+pub(super) struct PickedLayer {
+    pub(super) node: Id,
+    pub(super) offset_ms: f32,
 }
 
 /// Most `keys_scale` stretches keys either way (a hundred times longer or shorter).
@@ -490,12 +524,9 @@ fn check_handle(handle: f32) -> Result<()> {
     Ok(())
 }
 
-/// One side of a segment as `keys_interpolation_set` takes it: a spring's bounce is checked.
+/// One side of a segment as `keys_interpolation_set` takes it: a spring's bounce and a handle's range are checked.
 fn check_side(side: Interpolation) -> Result<()> {
-    if let Interpolation::Spring(spring) = side {
-        spring.check()?;
-    }
-    Ok(())
+    side.check().map(|_| ())
 }
 
 /// Shapes the segment from the key at `time_ms` to the next one.
@@ -510,7 +541,7 @@ fn set_easing_from(track: &mut PropertyTrack, time_ms: f32, easing: Easing) -> R
 }
 
 /// Removes the keys at `picked` (ascending) from `track` and returns them.
-fn take(track: &mut PropertyTrack, picked: Vec<usize>) -> Vec<Key> {
+pub(super) fn take(track: &mut PropertyTrack, picked: Vec<usize>) -> Vec<Key> {
     let mut taken = Vec::new();
     for index in picked.into_iter().rev() {
         taken.push(track.keys.remove(index));
@@ -528,7 +559,7 @@ fn is_plain(layer: &TimeLayer) -> bool {
         && layer.component_duration_ms.is_none()
 }
 
-fn no_keys(pick: &KeyPick) -> String {
+pub(super) fn no_keys(pick: &KeyPick) -> String {
     let property = pick.property.map_or("any property", Property::name);
     format!("no keys of {property} on those nodes in that time range; timeline_read shows them")
 }

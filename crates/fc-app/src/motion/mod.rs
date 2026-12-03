@@ -22,9 +22,11 @@ pub mod blur_preview;
 pub mod blur_section;
 pub mod component;
 pub mod browser;
+pub mod curve_editor;
 pub mod edit;
 pub mod keys;
 pub mod layer_columns;
+pub mod layer_edit;
 pub mod layer_section;
 pub mod lightbox;
 pub mod matte_preview;
@@ -33,6 +35,7 @@ pub mod path;
 pub mod precompose;
 pub mod properties;
 pub mod render;
+pub mod style_menu;
 pub mod switch_chips;
 pub mod timeline;
 pub mod timing;
@@ -60,6 +63,7 @@ mod transition_tests;
 mod timing_tests;
 #[cfg(test)]
 mod timeline_tests;
+mod keys_layers_tests;
 
 use crate::app::FrankApp;
 use crate::{theme, topbar, widgets};
@@ -145,6 +149,10 @@ pub struct MotionState {
     pub frame_render_ms: f32,
     pub lightbox: lightbox::LightboxState,
     pub custom_easing: Option<edit::CustomEasing>,
+    /// The quick animation menu's choices and its options and stagger windows (MO15, MO8.5.2).
+    pub style_ui: style_menu::StyleUi,
+    /// Layer management: the copied layers and the name being edited (MO8.11).
+    pub layer_ui: layer_edit::LayerUi,
     /// The output section's compatibility notes (MO22.4.1).
     pub output_notes: properties::NotesCache,
     /// The browser's composition row being renamed in place, with the text typed so far (MO1.3).
@@ -411,5 +419,6 @@ pub fn shell(app: &mut FrankApp, ui: &mut egui::Ui) -> egui::Rect {
     });
     edit::show_custom_easing(app, &ctx);
     precompose::show(app, &ctx);
+    style_menu::show(app, &ctx);
     viewer_rect
 }

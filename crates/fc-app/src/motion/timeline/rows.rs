@@ -427,8 +427,7 @@ pub(super) enum RowEvent {
     /// Alt+click on solo: this layer alone.
     SoloAlone(Id),
     ToggleLock(Id),
-    /// Renaming from the Name column (MO8.2): start, the text typed so far, and the end (`None`: cancelled).
-    BeginRename(Id),
+    /// Renaming from the Name column (MO8.2): the text typed so far, and the end (`None`: cancelled).
     TypeRename { node: Id, text: String },
     EndRename { node: Id, text: Option<String> },
     ToggleKey { node: Id, property: Property },
@@ -450,7 +449,8 @@ pub(super) enum RowEvent {
     /// A drag starts on the key at `grab`; `wants_scale` when Alt was held (stretch instead of move).
     BeginKeyDrag { grab: KeyRef, wants_scale: bool },
     BeginBarDrag { node: Id, part: BarPart },
-    RemoveAnimation(Id),
+    /// A layer management action: rename, duplicate, lock, stacking order, delete, remove animation (MO8.11, MO9.5).
+    Action(super::super::layer_edit::RowAction),
     /// Open the composition a nested layer plays (its main's, by `Composition::id`), in a tab.
     OpenComposition(Id),
     Stagger,
@@ -612,10 +612,6 @@ fn layer_list(app: &FrankApp, ui: &mut Ui, list: Rect, layout: &Layout, node: Id
             events.push(RowEvent::OpenComposition(main));
             ui.close();
         }
-        if crate::widgets::menu_row(ui, crate::widgets::MenuRowKind::Default, None, "Rename", "Enter").clicked() {
-            events.push(RowEvent::BeginRename(node));
-            ui.close();
-        }
         if crate::widgets::menu_row(ui, crate::widgets::MenuRowKind::Default, None, "Precompose…", "Ctrl+Shift+C").clicked() {
             events.push(RowEvent::Precompose(node));
             ui.close();
@@ -628,10 +624,14 @@ fn layer_list(app: &FrankApp, ui: &mut Ui, list: Rect, layout: &Layout, node: Id
             events.push(RowEvent::Stagger);
             ui.close();
         }
+        let mut actions = Vec::new();
         if crate::widgets::menu_row(ui, crate::widgets::MenuRowKind::Danger, None, "Remove animation", "").clicked() {
-            events.push(RowEvent::RemoveAnimation(node));
+            actions.push(super::super::layer_edit::RowAction::RemoveAnimation { node, property: None });
             ui.close();
         }
+        crate::widgets::menu_separator(ui);
+        super::super::layer_edit::menu_rows(ui, node, item.is_locked, &mut actions);
+        events.extend(actions.into_iter().map(RowEvent::Action));
     });
 }
 
@@ -807,13 +807,19 @@ fn property_list(app: &FrankApp, ui: &mut Ui, list: Rect, composition: &Composit
         events.push(RowEvent::ToggleKey { node, property });
     }
     let x = list.left() + NAME_X + depth as f32 * INDENT + 20.0;
-    // The name selects the property's keys (MO10.3).
+    // The name selects the property's keys (MO10.3); its menu removes the animation or reverses the keys (MO8.11).
     let name_rect = Rect::from_min_max(pos2(x - 2.0, list.top()), pos2(x + PROPERTY_NAME_WIDTH, list.bottom()));
     let name = ui.interact(name_rect, ui.scope_id().with(("property-name", node, property)), Sense::click());
     if name.clicked() {
         let keys = select::keys_of(composition, node, &[property]);
         events.push(RowEvent::SelectKeys { keys, is_adding: is_adding(ui) });
     }
+    name.context_menu(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::ZERO;
+        let mut actions = Vec::new();
+        super::super::layer_edit::property_menu_rows(ui, node, property, &mut actions);
+        events.extend(actions.into_iter().map(RowEvent::Action));
+    });
     let painter = ui.painter();
     painter.text(pos2(x, center_y), Align2::LEFT_CENTER, label_of(property), theme::regular(theme::UI_SM), theme::text_primary());
     let value = edit::current_value(app, composition, node, property, time_ms);
@@ -836,6 +842,7 @@ pub fn label_of(property: Property) -> &'static str {
         Property::Height => "Height",
         Property::Radius => "Radius",
         Property::Fill => "Fill",
+        Property::Blur => "Blur",
     }
 }
 
@@ -844,7 +851,9 @@ fn value_text(property: Property, number: f32) -> String {
     match property {
         Property::Scale | Property::Opacity => format!("{:.0} %", number * 100.0),
         Property::Rotation => format!("{number:+.1}°"),
-        Property::X | Property::Y | Property::Width | Property::Height | Property::Radius => format!("{number:+.1}"),
+        Property::X | Property::Y | Property::Width | Property::Height | Property::Radius | Property::Blur => {
+            format!("{number:+.1}")
+        }
         Property::Fill => String::new(),
     }
 }
@@ -1126,7 +1135,6 @@ fn apply(app: &mut FrankApp, ui: &Ui, composition: &Composition, event: RowEvent
             }
         }
         RowEvent::SoloAlone(node) => super::super::layer_columns::solo_alone(app, node),
-        RowEvent::BeginRename(node) => super::super::layer_columns::begin_rename(app, node),
         RowEvent::TypeRename { node, text } => app.motion_ui.timeline.renaming = Some((node, text)),
         RowEvent::EndRename { node, text } => match text {
             Some(text) => super::super::layer_columns::finish_rename(app, node, &text),
@@ -1201,16 +1209,8 @@ fn apply(app: &mut FrankApp, ui: &Ui, composition: &Composition, event: RowEvent
             app.motion_ui.timeline.drag = Some(TimeDrag::Bar { nodes, part, delta_ms: 0.0 });
         }
         RowEvent::OpenComposition(composition) => super::super::open_tab(app, composition),
-        RowEvent::RemoveAnimation(node) => {
-            use fc_core::motion::apply::{KeyPick, KeysRemove};
-            let pick = KeyPick {
-                composition: Some(fc_core::design_tree::NodeRef::Id(composition.id())),
-                nodes: vec![fc_core::design_tree::NodeRef::Id(node)],
-                ..Default::default()
-            };
-            edit::run(app, vec![fc_core::motion::MotionOp::KeysRemove(KeysRemove { pick })]);
-        }
-        RowEvent::Stagger => edit::stagger(app, edit::DEFAULT_STAGGER_MS),
+        RowEvent::Action(action) => super::super::layer_edit::run(app, action),
+        RowEvent::Stagger => super::super::style_menu::open_stagger(app),
         RowEvent::Precompose(node) => {
             if !app.sel.items.contains(&node) {
                 app.sel.set(node);

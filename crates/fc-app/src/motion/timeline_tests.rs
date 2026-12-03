@@ -10,7 +10,6 @@ use super::timeline::{self, groups::PropertyGroup, snap};
 use eframe::egui::{self, Key, Modifiers, PointerButton, Pos2, Vec2, pos2, vec2};
 use fc_core::motion::composition::Property;
 use fc_core::motion::snap::TimeGrid;
-use fc_core::motion::styles::AnimationStyle;
 use fc_core::motion::{MotionApply, MotionCommand};
 use fc_core::{Command, Id};
 use serde_json::{Value, json};
@@ -22,7 +21,7 @@ const HEADER: f32 = 32.0;
 fn animated(name: &str) -> Harness {
     let mut harness = Harness::new(name);
     harness.app.sel.items = vec![harness.id("badge"), harness.id("title")];
-    edit::quick_animate(&mut harness.app, &[AnimationStyle::FadeIn], None);
+    edit::styles::apply(&mut harness.app, &edit::styles::QuickStyle::default());
     harness.app.commit_history();
     harness.frame(vec![]);
     harness

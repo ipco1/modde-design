@@ -259,7 +259,7 @@ fn animated(name: &str) -> Harness {
     let badge = harness.id("badge");
     let title = harness.id("title");
     harness.app.sel.items = vec![badge, title];
-    edit::quick_animate(&mut harness.app, &[fc_core::motion::styles::AnimationStyle::FadeIn], None);
+    edit::styles::apply(&mut harness.app, &edit::styles::QuickStyle::default());
     harness.app.commit_history();
     harness.frame(vec![]);
     harness
@@ -341,7 +341,7 @@ fn brackets_move_the_selected_layer_to_start_or_end_at_the_playhead() {
 #[test]
 fn stagger_puts_the_selected_layers_one_interval_apart() {
     let mut harness = animated("stagger");
-    edit::stagger(&mut harness.app, 100.0);
+    edit::styles::stagger_with(&mut harness.app, &edit::styles::StaggerDraft::default());
     assert_eq!(harness.key_times(harness.id("title"), Property::Opacity), vec![100.0, 500.0]);
 }
 

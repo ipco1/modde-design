@@ -17,7 +17,6 @@ use eframe::egui::{self, Align2, Popup, Rect, Sense, Ui, Vec2, pos2, vec2};
 use fc_core::motion::apply::CompositionUpdate;
 use fc_core::motion::composition::{Property, Repeat};
 use fc_core::motion::easing::EasingPreset;
-use fc_core::motion::styles::{AnimationStyle, Side};
 
 /// Gap between the toolbar and the viewer's top edge (points).
 const TOOLBAR_TOP: f32 = 12.0;
@@ -114,31 +113,7 @@ pub fn add_transform_keys(app: &mut FrankApp) {
 
 fn quick_animation_rows(app: &mut FrankApp, ui: &mut Ui) {
     ui.set_min_width(MENU_WIDTH);
-    ui.spacing_mut().item_spacing = Vec2::ZERO;
-    widgets::menu_header(ui, "In, from the playhead");
-    let entries: [(&str, &[AnimationStyle], Option<Side>); 6] = [
-        ("Fade in", &[AnimationStyle::FadeIn], None),
-        ("Slide in from below", &[AnimationStyle::FadeIn, AnimationStyle::SlideIn], Some(Side::Bottom)),
-        ("Slide in from the left", &[AnimationStyle::FadeIn, AnimationStyle::SlideIn], Some(Side::Left)),
-        ("Scale in", &[AnimationStyle::FadeIn, AnimationStyle::ScaleIn], None),
-        ("Fade out", &[AnimationStyle::FadeOut], None),
-        ("Slide out down", &[AnimationStyle::FadeOut, AnimationStyle::SlideOut], Some(Side::Bottom)),
-    ];
-    for (index, (label, styles, side)) in entries.iter().enumerate() {
-        if index == 4 {
-            widgets::menu_separator(ui);
-            widgets::menu_header(ui, "Out, ending at the playhead");
-        }
-        if widgets::menu_row(ui, MenuRowKind::Default, None, label, "").clicked() {
-            edit::quick_animate(app, styles, *side);
-            ui.close();
-        }
-    }
-    widgets::menu_separator(ui);
-    if widgets::menu_row(ui, MenuRowKind::Default, None, "Stagger selected layers", "").clicked() {
-        edit::stagger(app, edit::DEFAULT_STAGGER_MS);
-        ui.close();
-    }
+    super::style_menu::rows(app, ui);
 }
 
 /// The easing rows of a key's menu (pen X-07), with After Effects' keys. Returns whether a row was picked.
@@ -172,6 +147,12 @@ pub fn easing_rows(app: &mut FrankApp, ui: &mut Ui, keys: &[edit::KeyRef]) -> bo
     widgets::menu_separator(ui);
     if widgets::menu_row(ui, MenuRowKind::Default, None, "Custom…", "Ctrl+Alt+K").clicked() {
         open_custom_easing(app, keys);
+        ui.close();
+        return true;
+    }
+    if widgets::menu_row(ui, MenuRowKind::Default, None, "Reverse keys", "").clicked() {
+        let reversed = edit::keys::reverse_keys(app, keys);
+        app.motion_ui.timeline.selected_keys = reversed;
         ui.close();
         return true;
     }

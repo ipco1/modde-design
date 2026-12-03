@@ -75,6 +75,27 @@ impl Interpolation {
     pub fn is_linear(&self) -> bool {
         *self == Interpolation::Linear
     }
+
+    /// The side, or why it is refused: a handle's x stays in 0–1 (time only runs forward) and its y within the
+    /// overshoot a curve may have; a spring's bounce is checked.
+    pub fn check(self) -> Result<Interpolation, String> {
+        match self {
+            Interpolation::Spring(spring) => {
+                spring.check()?;
+            }
+            Interpolation::Bezier([x, y]) => {
+                // One more than a curve's overshoot: an in side's y is measured from 1, an out side's from 0.
+                let is_usable = x.is_finite() && y.is_finite() && (0.0..=1.0).contains(&x) && y.abs() <= MAX_OVERSHOOT + 1.0;
+                if !is_usable {
+                    return Err(format!(
+                        "a bezier handle's x goes from 0 to 1 and its y overshoots at most {MAX_OVERSHOOT}, not [{x}, {y}]"
+                    ));
+                }
+            }
+            Interpolation::Linear | Interpolation::Hold => {}
+        }
+        Ok(self)
+    }
 }
 
 /// A segment's easing: a preset name, a CSS curve `[x1, y1, x2, y2]` (x in 0–1, y may overshoot) or a spring
