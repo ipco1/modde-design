@@ -412,7 +412,12 @@ mod tests {
         use crate::kinds::comment::{CommentCommand, CommentStart};
         let (mut ws, project, cellar) = two_boards();
         let note = create(&mut ws, project, ItemKind::Note { text: "Bat".into() }, v2(100.0, 100.0), None);
-        let start = CommentCommand::Start(CommentStart { board: project, item: note, text: "Darker?".into() });
+        let start = CommentCommand::Start(CommentStart {
+            board: project,
+            item: note,
+            text: "Darker?".into(),
+            ..Default::default()
+        });
         let thread = run(&mut ws, Command::Comment(start)).items[0];
 
         let outcome = run(&mut ws, move_items(project, vec![note], cellar, Some(V2::ZERO)));
@@ -430,7 +435,12 @@ mod tests {
         use crate::kinds::comment::{CommentCommand, CommentStart};
         let (mut ws, project, cellar) = two_boards();
         let note = create(&mut ws, project, ItemKind::Note { text: "Bat".into() }, v2(100.0, 100.0), None);
-        let start = CommentCommand::Start(CommentStart { board: project, item: note, text: "Darker?".into() });
+        let start = CommentCommand::Start(CommentStart {
+            board: project,
+            item: note,
+            text: "Darker?".into(),
+            ..Default::default()
+        });
         let thread = run(&mut ws, Command::Comment(start)).items[0];
 
         let outcome = run(&mut ws, move_items(project, vec![thread], cellar, Some(V2::ZERO)));

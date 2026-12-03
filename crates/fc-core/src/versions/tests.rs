@@ -148,7 +148,12 @@ fn restoring_one_item_brings_its_comment_threads_along() {
     use crate::math::v2;
     let (mut ws, project) = setup();
     let target = note(&mut ws, project, "Bat");
-    let start = CommentCommand::Start(CommentStart { board: project, item: target, text: "Darker?".into() });
+    let start = CommentCommand::Start(CommentStart {
+        board: project,
+        item: target,
+        text: "Darker?".into(),
+        ..Default::default()
+    });
     let thread = run(&mut ws, Command::Comment(start)).items[0];
     let version = ws.clone();
     let moves = vec![ItemPos { item: target, pos: v2(600.0, 0.0) }];

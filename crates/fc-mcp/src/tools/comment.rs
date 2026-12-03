@@ -1,4 +1,5 @@
-//! Tools for comment cards (DR5.18) and comments anchored to items (DR10.5.1, DR16.5.12).
+//! Tools for comment cards (DR5.18) and comments anchored to items, to some of their words or to a place on them
+//! (DR10.5.1, DR16.5.12).
 
 use super::{Desc, Tool, kind_tool, parse, to_json};
 use fc_core::kinds::CommentCommand;
@@ -41,10 +42,11 @@ pub(super) fn tools() -> Vec<Tool> {
             name: "comment_list",
             desc: Desc::Hand(
                 "Lists the comment threads of a board, like the comments on the canvas: for each thread its card, the \
-                 item it is anchored to, whether it is resolved, how many messages it has, who started it (an agent's \
-                 review comment says so), the first message and the people it mentions. `item` keeps the threads \
-                 about one item, `open_only` skips resolved ones, and `open_counts` is the number of open threads on \
-                 each item.",
+                 item it is anchored to, the words of that item it quotes (and whether they are still in its text) or \
+                 the place on it that it points at, whether it is resolved, how many messages it has, who started it \
+                 (an agent's review comment says so), the first message and the people it mentions. `item` keeps the \
+                 threads about one item, `open_only` skips resolved ones, and `open_counts` is the number of open \
+                 threads on each item.",
             ),
             schema: || schemars::schema_for!(CommentListArgs),
             run: |server, args| {

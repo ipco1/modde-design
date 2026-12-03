@@ -851,7 +851,7 @@ mod tests {
         let agent = Author::Agent { client: "kiro".into() };
         let key = TransactionKey::AgentTurn { turn: 1 };
         let start = |text: &str| {
-            let start = fc_core::kinds::comment::CommentStart { board, item, text: text.into() };
+            let start = fc_core::kinds::comment::CommentStart { board, item, text: text.into(), ..Default::default() };
             Command::Comment(CommentCommand::Start(start))
         };
         app.dispatch_as(start("Too dark for the cover, @Me?"), agent.clone(), key).unwrap();

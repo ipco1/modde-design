@@ -18,6 +18,8 @@ pub(crate) mod camera;
 pub mod cards;
 mod connectors;
 #[cfg(test)]
+mod comment_tests;
+#[cfg(test)]
 mod create_select_tests;
 mod create;
 pub(crate) mod drag;
@@ -33,7 +35,9 @@ mod ink;
 pub(crate) mod keyboard;
 pub(crate) mod items;
 mod links;
+mod comment_marks;
 mod comment_pins;
+mod comment_quotes;
 mod lock_badge;
 mod media_controls;
 pub(crate) mod menu;
@@ -310,6 +314,8 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     app.canvas.rect = rect;
     // The words a search marks inside the cards, for the card painters below.
     crate::search::publish_words(app, ui.ctx());
+    // The words comment threads quote, for the same painters.
+    comment_quotes::publish(app, ui.ctx());
     let is_press_elsewhere = pointer::note_press(app, ui.ctx(), rect);
     app.canvas.was_board_clicked = response.clicked() && !is_press_elsewhere;
     let is_tool_dragging = !matches!(app.canvas.drag, Drag::None);

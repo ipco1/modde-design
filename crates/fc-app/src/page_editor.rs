@@ -737,6 +737,8 @@ fn format_bar(
         project: shown.ws.project_info(shown.open.board),
         board: shown.open.board,
         note_words: None,
+        // ponytail: a comment can't quote the words of a page yet; the page's card menu comments on the whole page.
+        can_comment: false,
     };
     let bar = canvas::show_format_bar(&ctx, &frame, &mut state.buffers.content);
     if bar.is_changed {

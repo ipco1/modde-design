@@ -5,9 +5,17 @@
 //! the user. Only a message's author can edit or delete it.
 //!
 //! An anchored thread sits next to its item: its top-left corner [`ANCHOR_GAP`] right of the item's top-right
-//! corner. `command::apply` calls [`follow_anchors`] after every command on a board, so the thread follows the item
-//! when it moves or resizes; detach it ([`CommentAnchor`] with no target) to place it freely. When the item goes
-//! to the trash the thread stays where it was, and follows again if the item is restored.
+//! corner. Several threads of one item stack down that side, oldest first, [`STACK_GAP`] apart, so each one can be
+//! read. `command::apply` calls [`follow_anchors`] after every command on a board, so the threads follow the item
+//! when it moves or resizes; detach one ([`CommentAnchor`] with no target) to place it freely. When the item goes
+//! to the trash its threads stay where they were, and follow again if the item is restored.
+//!
+//! An anchored thread is about the whole item, about some of the words of a note or a text card
+//! ([`TextQuote`], found again by its words, so editing the text needs no bookkeeping) or about a place on the
+//! item ([`Spot`], a fraction of its size, so it follows the item). It is never about both.
+
+mod quote;
+mod spot;
 
 use super::{error, kind_command, kind_mut, wrong_kind};
 use crate::author::{Author, Stamp};
@@ -19,7 +27,10 @@ use crate::project_info::Person;
 use crate::workspace::BoardId;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+pub use quote::{MAX_QUOTE_CHARS, QuoteMark, TextQuote, open_quote_marks, quotable_text, quote_range};
+pub use spot::{Spot, SpotMark, open_spots};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct CommentThread {
@@ -31,10 +42,20 @@ pub struct CommentThread {
     /// The item this thread is about, on the same board; `None` for a free comment card.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anchor: Option<Id>,
+    /// The words of the anchored item's text this thread is about (a note or a text card). `None`: the whole item or
+    /// a place on it. Means nothing without `anchor`, and is never set together with `spot`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quote: Option<TextQuote>,
+    /// The place on the anchored item this thread points at. `None`: the whole item or some of its words. Means
+    /// nothing without `anchor`, and is never set together with `quote`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spot: Option<Spot>,
 }
 
 /// Space between an anchored thread and its item (world units).
 pub const ANCHOR_GAP: f32 = 16.0;
+/// Space between two threads stacked beside the same item (world units).
+pub const STACK_GAP: f32 = 8.0;
 /// Size of a new thread (world units); its height then follows the messages.
 pub const NEW_THREAD_SIZE: V2 = V2 { x: 280.0, y: 120.0 };
 
@@ -54,13 +75,58 @@ pub struct Comment {
 }
 
 impl CommentThread {
-    /// Numbers the messages and signs them with `stamp`.
-    pub(super) fn prepare_new(&mut self, stamp: &Stamp) {
+    /// Numbers the messages and signs them with `stamp`, and checks the shape of what the thread is about. A thread
+    /// made with `item_create` arrives here; `comment_start` is the way to make one that is checked against its item.
+    pub(super) fn prepare_new(&mut self, stamp: &Stamp) -> Result<(), CommandError> {
         for (index, message) in self.messages.iter_mut().enumerate() {
             message.id = CommentId(u64::try_from(index).unwrap_or(u64::MAX - 1) + 1);
             message.posted = stamp.clone();
             message.edited_at_ms = None;
         }
+        self.check_focus_shape()
+    }
+
+    /// The item and the words this thread quotes, if it is anchored and quotes some.
+    pub fn anchored_quote(&self) -> Option<(Id, &TextQuote)> {
+        Some((self.anchor?, self.quote.as_ref()?))
+    }
+
+    /// The item and the place this thread points at, if it is anchored and points at one. A thread that also has a
+    /// quote (a hand-edited file) is about the words.
+    pub fn anchored_spot(&self) -> Option<(Id, Spot)> {
+        if self.quote.is_some() {
+            return None;
+        }
+        Some((self.anchor?, self.spot?))
+    }
+
+    /// Makes the thread what it should be after it is copied along with `new_ids` (an item's id and the id of its
+    /// copy): it follows the copy of its item. Without its item it is a free comment, and the words or the place it
+    /// was about go, since they were about that item.
+    pub(crate) fn follow_copy(&mut self, new_ids: &HashMap<Id, Id>) {
+        self.anchor = self.anchor.and_then(|target| new_ids.get(&target).copied());
+        if self.anchor.is_none() {
+            self.quote = None;
+            self.spot = None;
+        }
+    }
+
+    /// Refuses a quote or a spot that can't be right whatever the item is: both at once, one with no item, blank or
+    /// overlong words, a spot off the item.
+    fn check_focus_shape(&self) -> Result<(), CommandError> {
+        if self.quote.is_some() && self.spot.is_some() {
+            return error("a thread is about some words or about a place, not both");
+        }
+        if self.anchor.is_none() && (self.quote.is_some() || self.spot.is_some()) {
+            return error("a quote or a spot is about an item: set `anchor` to the item");
+        }
+        if let Some(quote) = &self.quote {
+            quote::check_words(&quote.text)?;
+        }
+        if let Some(spot) = self.spot {
+            spot.check()?;
+        }
+        Ok(())
     }
 
     fn index_of(&self, comment: CommentId) -> Result<usize, CommandError> {
@@ -105,6 +171,11 @@ kind_command!(
 /// Comments on an item: a new thread anchored to `item`, next to it, with `text` as its first message (select an
 /// item, then "Comment" in its menu). An agent's review comment is signed as the agent's. Returns the thread's card
 /// in `items` and the message in `parts`.
+///
+/// The thread is about the whole item unless it carries a `quote` (some of a note's or a text card's words, as when
+/// the user selects words while editing and clicks Comment) or a `spot` (a place on the item, as "Comment at this
+/// point" in its menu). Both are checked first: a quote that isn't in the item's text, or a spot off the item, is
+/// refused and nothing is created.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct CommentStart {
     pub board: BoardId,
@@ -113,9 +184,19 @@ pub struct CommentStart {
     /// The first message, rich text as Markdown; `@name` mentions a person. Empty starts an empty thread.
     #[serde(default)]
     pub text: String,
+    /// Some of the item's words the thread is about; the canvas marks them. Only a note or a text card has words to
+    /// quote. Leave out for the whole item. Not together with `spot`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quote: Option<TextQuote>,
+    /// A place on the item the thread points at; the canvas draws a pin there. Leave out for the whole item. Not
+    /// together with `quote`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spot: Option<Spot>,
 }
 
 /// Anchors a comment card to an item, so it sits next to it and follows it, or detaches it (`target` left out).
+/// `quote` and `spot` say which part of the item the thread is about, as in `comment_start`; they replace what the
+/// thread was about before, so leaving both out makes it about the whole item.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct CommentAnchor {
     pub board: BoardId,
@@ -124,6 +205,12 @@ pub struct CommentAnchor {
     /// The item to anchor to, on the same board; leave out to detach.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<Id>,
+    /// Some of the target's words the thread is about. Needs `target`; not together with `spot`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quote: Option<TextQuote>,
+    /// A place on the target the thread points at. Needs `target`; not together with `quote`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spot: Option<Spot>,
 }
 
 /// Posts a message in a comment thread (typing a reply). Returns its id in `parts`.
@@ -204,63 +291,131 @@ fn check_anchor_target(doc: &Document, target: Id) -> Result<(), CommandError> {
     }
 }
 
+/// What part of an item a thread is about, once checked: the words, or the place, or neither (the whole item).
+#[derive(Default)]
+struct Focus {
+    quote: Option<TextQuote>,
+    spot: Option<Spot>,
+}
+
+/// The `quote` or `spot` a command asks for, checked against `target`: refused when both are given, when the words
+/// aren't in the item's text, or when the spot isn't on the item.
+fn checked_focus(
+    doc: &Document,
+    target: Id,
+    quote: Option<&TextQuote>,
+    spot: Option<Spot>,
+) -> Result<Focus, CommandError> {
+    match (quote, spot) {
+        (Some(_), Some(_)) => error("a thread is about some words or about a place, not both: send `quote` or `spot`"),
+        (Some(quote), None) => Ok(Focus { quote: Some(quote::checked_quote(doc, target, quote)?), spot: None }),
+        (None, Some(spot)) => Ok(Focus { quote: None, spot: Some(spot.check()?) }),
+        (None, None) => Ok(Focus::default()),
+    }
+}
+
 fn start_thread(doc: &mut Document, start: &CommentStart, stamp: &Stamp) -> Result<Outcome, CommandError> {
     check_anchor_target(doc, start.item)?;
-    let mut thread = CommentThread { anchor: Some(start.item), ..Default::default() };
+    let focus = checked_focus(doc, start.item, start.quote.as_ref(), start.spot)?;
+    let mut thread = CommentThread {
+        anchor: Some(start.item),
+        quote: focus.quote,
+        spot: focus.spot,
+        ..Default::default()
+    };
     let mut parts = Vec::new();
     if !start.text.trim().is_empty() {
         let id = CommentId(1);
         thread.messages.push(Comment { id, text: start.text.clone(), posted: stamp.clone(), edited_at_ms: None });
         parts.push(id.0);
     }
+    // ponytail: the card's id comes from the document's counter, like every created item; with sync the issuer will
+    // choose it and put it in the command (code-style 8.3).
     let card = doc.add_item(ItemKind::Comment(thread), V2::ZERO, NEW_THREAD_SIZE);
     follow_anchors(doc);
     Ok(Outcome { items: vec![card], parts, ..Default::default() })
 }
 
 fn set_anchor(doc: &mut Document, anchor: &CommentAnchor) -> Result<Outcome, CommandError> {
-    if let Some(target) = anchor.target {
-        if target == anchor.item {
-            return error("a comment can't be anchored to itself");
+    let focus = match anchor.target {
+        Some(target) => {
+            if target == anchor.item {
+                return error("a comment can't be anchored to itself");
+            }
+            check_anchor_target(doc, target)?;
+            checked_focus(doc, target, anchor.quote.as_ref(), anchor.spot)?
         }
-        check_anchor_target(doc, target)?;
-    }
+        None if anchor.quote.is_some() || anchor.spot.is_some() => {
+            return error("a quote or a spot is about an item: send `target`, or leave them out to detach");
+        }
+        None => Focus::default(),
+    };
     match kind_mut(doc, anchor.item)? {
-        ItemKind::Comment(thread) => thread.anchor = anchor.target,
+        ItemKind::Comment(thread) => {
+            thread.anchor = anchor.target;
+            thread.quote = focus.quote;
+            thread.spot = focus.spot;
+        }
         other => return Err(wrong_kind(anchor.item, "comment card", other)),
     }
     follow_anchors(doc);
     Ok(Outcome::default())
 }
 
-/// Where an anchored thread of `size` sits next to an item with these bounds: right of it, tops aligned.
-fn anchored_center(target_min: V2, target_max: V2, size: V2) -> V2 {
-    v2(target_max.x + ANCHOR_GAP + size.x * 0.5, target_min.y + size.y * 0.5)
+/// Where a thread of `size` sits right of an item whose right edge is at `item_right`, with its top at `top`.
+fn anchored_center(item_right: f32, top: f32, size: V2) -> V2 {
+    v2(item_right + ANCHOR_GAP + size.x * 0.5, top + size.y * 0.5)
 }
 
-/// Moves every anchored thread next to its item. Threads whose item is gone stay where they are. An anchor on a
-/// thread (or on itself), which only a hand-edited file holds, is ignored: two threads would chase each other.
+/// Moves every anchored thread next to its item, the threads of one item stacked down its right side in board order.
+/// Threads whose item is gone stay where they are. An anchor on a thread (or on itself), which only a hand-edited
+/// file holds, is ignored: two threads would chase each other.
 pub(crate) fn follow_anchors(doc: &mut Document) {
-    let anchored: Vec<(Id, Id)> = doc
-        .items
-        .iter()
-        .filter_map(|item| match &item.kind {
-            ItemKind::Comment(CommentThread { anchor: Some(target), .. }) => Some((item.id, *target)),
-            _ => None,
-        })
-        .collect();
-    for (card, target) in anchored {
-        let is_comment = |item: &crate::model::Item| matches!(item.kind, ItemKind::Comment(_));
-        let Some(bounds) = doc.item(target).filter(|item| !is_comment(item)).map(|item| item.transform.aabb()) else {
-            continue;
-        };
-        let Some(item) = doc.item_mut(card) else { continue };
-        let size = item.transform.size * item.transform.scale;
-        let center = anchored_center(bounds.min, bounds.max, size);
-        if item.transform.pos != center {
-            item.transform.pos = center;
+    // The anchored threads of each item, as their places in `doc.items`, in board order.
+    let mut stacks: BTreeMap<Id, Stack> = BTreeMap::new();
+    for (index, item) in doc.items.iter().enumerate() {
+        if let ItemKind::Comment(CommentThread { anchor: Some(target), .. }) = &item.kind {
+            stacks.entry(*target).or_default().threads.push(index);
         }
     }
+    // Most boards have no thread: they stop here. This runs after every command, a drag's included.
+    if stacks.is_empty() {
+        return;
+    }
+    // The place of each item that has threads (the first one if a hand-edited file repeats an id). A lookup in the
+    // few stacks costs less than a map of the whole board.
+    for (index, item) in doc.items.iter().enumerate() {
+        if let Some(stack) = stacks.get_mut(&item.id) {
+            stack.item.get_or_insert(index);
+        }
+    }
+    for stack in stacks.into_values() {
+        let Some(item_place) = stack.item else { continue };
+        let item = &doc.items[item_place];
+        if matches!(item.kind, ItemKind::Comment(_)) {
+            continue;
+        }
+        let bounds = item.transform.aabb();
+        let mut top = bounds.min.y;
+        for thread in stack.threads {
+            let card = &mut doc.items[thread];
+            let size = card.transform.size * card.transform.scale;
+            let center = anchored_center(bounds.max.x, top, size);
+            if card.transform.pos != center {
+                card.transform.pos = center;
+            }
+            top += size.y + STACK_GAP;
+        }
+    }
+}
+
+/// The threads of one item, as places in `doc.items`.
+#[derive(Default)]
+struct Stack {
+    /// The item's own place; `None` when it is gone.
+    item: Option<usize>,
+    /// The threads, in board order.
+    threads: Vec<usize>,
 }
 
 /// The anchored threads of `target`, in board order.
@@ -281,7 +436,13 @@ pub fn open_counts(doc: &Document) -> BTreeMap<Id, usize> {
             *counts.entry(target).or_default() += 1;
         }
     }
-    counts.retain(|target, _| doc.item(*target).is_some());
+    // Most boards have no open thread: they stop here.
+    if counts.is_empty() {
+        return counts;
+    }
+    // The counted items that are on the board, found in one pass instead of a search for each of them.
+    let existing: BTreeSet<Id> = doc.items.iter().map(|item| item.id).filter(|id| counts.contains_key(id)).collect();
+    counts.retain(|target, _| existing.contains(target));
     counts
 }
 
@@ -296,6 +457,15 @@ pub struct ThreadSummary {
     /// The item it is about; `None` for a free comment card.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub anchor: Option<Id>,
+    /// The words of the item's text it is about, if it quotes some.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quote: Option<TextQuote>,
+    /// Whether the quoted words are still in the item's text (the canvas marks them only then); present with `quote`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is_quote_in_text: Option<bool>,
+    /// The place on the item it points at, if it points at one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spot: Option<Spot>,
     pub is_resolved: bool,
     pub message_count: usize,
     /// Who started the thread and when (an agent's review comment says so here).
@@ -326,9 +496,14 @@ pub fn list_threads(doc: &Document, anchor: Option<Id>, open_only: bool) -> Vec<
                 }
             }
         }
+        let quote = thread.anchored_quote().map(|(_, quote)| quote.clone());
+        let is_quote_in_text = thread.anchored_quote().map(|(target, quote)| is_quote_in_text(doc, target, quote));
         threads.push(ThreadSummary {
             thread: item.id,
             anchor: thread.anchor,
+            quote,
+            is_quote_in_text,
+            spot: thread.anchored_spot().map(|(_, spot)| spot),
             is_resolved: thread.is_resolved,
             message_count: thread.messages.len(),
             started: first.map(|message| message.posted.clone()),
@@ -339,11 +514,30 @@ pub fn list_threads(doc: &Document, anchor: Option<Id>, open_only: bool) -> Vec<
     threads
 }
 
+/// Whether `quote` is in the text of `target` now.
+fn is_quote_in_text(doc: &Document, target: Id, quote: &TextQuote) -> bool {
+    let text = doc.item(target).and_then(|item| quotable_text(&item.kind));
+    text.is_some_and(|text| quote_range(text, quote).is_some())
+}
+
+#[cfg(test)]
+mod focus_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::author::Author;
     use crate::math::{V2, v2};
+
+    /// `comment_start` on `item` of board 1 with `text` as its first message.
+    fn start_command(item: Id, text: &str) -> CommentCommand {
+        CommentCommand::Start(CommentStart { board: 1, item, text: text.to_owned(), ..Default::default() })
+    }
+
+    /// `comment_anchor` of comment card `item` of board 1 to `target`, about the whole item.
+    fn anchor_command(item: Id, target: Option<Id>) -> CommentCommand {
+        CommentCommand::Anchor(CommentAnchor { board: 1, item, target, ..Default::default() })
+    }
 
     #[test]
     fn messages_are_signed_by_the_command_and_only_their_author_edits_them() {
@@ -367,7 +561,7 @@ mod tests {
         let thread = CommentThread {
             messages: vec![Comment { text: "Darker?".into(), ..Default::default() }],
             is_resolved: false,
-            anchor: None,
+            ..Default::default()
         };
         let item = doc.add_item(ItemKind::Comment(thread), V2::ZERO, v2(240.0, 120.0));
         let user = Stamp::new(Author::User, 10);
@@ -409,7 +603,7 @@ mod tests {
         let mut doc = Document::default();
         let image = doc.add_item(ItemKind::Note { text: "Bat".into() }, v2(100.0, 100.0), v2(200.0, 100.0));
         let agent = Stamp::new(Author::Agent { client: "kiro".into() }, 5);
-        let start = CommentCommand::Start(CommentStart { board: 1, item: image, text: "Too dark?".into() });
+        let start = start_command(image, "Too dark?");
         let outcome = apply(&mut doc, &start, &agent).unwrap();
         let card = outcome.items[0];
         let item = doc.item(card).unwrap();
@@ -424,7 +618,7 @@ mod tests {
         follow_anchors(&mut doc);
         assert_eq!(doc.item(card).unwrap().transform.pos.x, 600.0 + ANCHOR_GAP + NEW_THREAD_SIZE.x * 0.5);
 
-        let detach = CommentCommand::Anchor(CommentAnchor { board: 1, item: card, target: None });
+        let detach = anchor_command(card, None);
         apply(&mut doc, &detach, &agent).unwrap();
         doc.item_mut(image).unwrap().transform.pos = v2(0.0, 0.0);
         follow_anchors(&mut doc);
@@ -449,21 +643,72 @@ mod tests {
     }
 
     #[test]
+    fn on_a_board_with_many_threads_each_one_follows_its_own_item() {
+        let mut doc = Document::default();
+        let user = Stamp::new(Author::User, 1);
+        let mut pairs = Vec::new();
+        for index in 0..300 {
+            let center = v2(index as f32 * 300.0, 0.0);
+            let note = doc.add_item(ItemKind::Note { text: "n".into() }, center, v2(100.0, 50.0));
+            let card = apply(&mut doc, &start_command(note, "Hm"), &user).unwrap().items[0];
+            pairs.push((note, card));
+        }
+        for &(note, _) in &pairs {
+            doc.item_mut(note).unwrap().transform.pos.y = 1_000.0;
+        }
+        follow_anchors(&mut doc);
+        for (note, card) in pairs {
+            let note_right = doc.item(note).unwrap().transform.aabb().max.x;
+            let thread = doc.item(card).unwrap();
+            let left = thread.transform.pos.x - thread.transform.size.x * 0.5;
+            assert_eq!(left, note_right + ANCHOR_GAP, "thread of note {note}");
+            assert_eq!(thread.transform.pos.y - thread.transform.size.y * 0.5, 975.0, "tops aligned at the new height");
+        }
+    }
+
+    #[test]
+    fn threads_of_one_item_stack_down_its_right_side_oldest_first_and_close_up_when_one_leaves() {
+        let mut doc = Document::default();
+        let note = doc.add_item(ItemKind::Note { text: "Bat".into() }, v2(100.0, 100.0), v2(200.0, 100.0));
+        let user = Stamp::new(Author::User, 1);
+        let mut thread = |text: &str| apply(&mut doc, &start_command(note, text), &user).unwrap().items[0];
+        let (first, second, third) = (thread("a"), thread("b"), thread("c"));
+        let top = |doc: &Document, card: Id| {
+            let thread = doc.item(card).unwrap();
+            thread.transform.pos.y - thread.transform.size.y * 0.5
+        };
+        let note_top = 50.0;
+        assert_eq!(top(&doc, first), note_top, "the first sits level with the item's top");
+        assert_eq!(top(&doc, second), note_top + NEW_THREAD_SIZE.y + STACK_GAP, "the next one below it");
+        assert_eq!(top(&doc, third), note_top + 2.0 * (NEW_THREAD_SIZE.y + STACK_GAP));
+        let left_of = |card: Id| doc.item(card).unwrap().transform.pos.x;
+        assert!(left_of(second) == left_of(first) && left_of(third) == left_of(first), "all on the same side");
+
+        doc.item_mut(first).unwrap().transform.size.y = 200.0;
+        follow_anchors(&mut doc);
+        assert_eq!(top(&doc, second), note_top + 200.0 + STACK_GAP, "a taller thread pushes the rest down");
+
+        apply(&mut doc, &anchor_command(first, None), &user).unwrap();
+        assert_eq!(top(&doc, second), note_top, "when one leaves the others close up");
+        assert_eq!(top(&doc, third), note_top + NEW_THREAD_SIZE.y + STACK_GAP);
+    }
+
+    #[test]
     fn threads_anchor_only_to_other_items_that_are_not_comments() {
         let mut doc = Document::default();
         let note = doc.add_item(ItemKind::Note { text: "Bat".into() }, V2::ZERO, v2(100.0, 100.0));
         let user = Stamp::new(Author::User, 1);
-        let start = CommentCommand::Start(CommentStart { board: 1, item: note, text: String::new() });
+        let start = start_command(note, "");
         let card = apply(&mut doc, &start, &user).unwrap().items[0];
         let ItemKind::Comment(thread) = &doc.item(card).unwrap().kind else { panic!() };
         assert!(thread.messages.is_empty(), "an empty start is an empty thread");
-        let on_comment = CommentCommand::Start(CommentStart { board: 1, item: card, text: "x".into() });
+        let on_comment = start_command(card, "x");
         assert!(apply(&mut doc, &on_comment, &user).is_err());
-        let on_itself = CommentCommand::Anchor(CommentAnchor { board: 1, item: card, target: Some(card) });
+        let on_itself = anchor_command(card, Some(card));
         assert!(apply(&mut doc, &on_itself, &user).is_err());
-        let on_missing = CommentCommand::Anchor(CommentAnchor { board: 1, item: card, target: Some(999) });
+        let on_missing = anchor_command(card, Some(999));
         assert!(apply(&mut doc, &on_missing, &user).is_err());
-        let not_a_comment = CommentCommand::Anchor(CommentAnchor { board: 1, item: note, target: Some(card) });
+        let not_a_comment = anchor_command(note, Some(card));
         assert!(apply(&mut doc, &not_a_comment, &user).is_err());
     }
 
@@ -473,7 +718,7 @@ mod tests {
         let note = doc.add_item(ItemKind::Note { text: "Bat".into() }, V2::ZERO, v2(100.0, 100.0));
         let other = doc.add_item(ItemKind::Note { text: "Cat".into() }, v2(500.0, 0.0), v2(100.0, 100.0));
         let user = Stamp::new(Author::User, 1);
-        let start = |item: Id| CommentCommand::Start(CommentStart { board: 1, item, text: "Hm".into() });
+        let start = |item: Id| start_command(item, "Hm");
         let first = apply(&mut doc, &start(note), &user).unwrap().items[0];
         apply(&mut doc, &start(note), &user).unwrap();
         apply(&mut doc, &start(other), &user).unwrap();
@@ -491,7 +736,7 @@ mod tests {
         let note = doc.add_item(ItemKind::Note { text: "Bat".into() }, V2::ZERO, v2(100.0, 100.0));
         let agent = Stamp::new(Author::Agent { client: "kiro".into() }, 7);
         let text = "**Too dark** for the cover, @Me?".to_owned();
-        let start = CommentCommand::Start(CommentStart { board: 1, item: note, text });
+        let start = start_command(note, &text);
         let thread = apply(&mut doc, &start, &agent).unwrap().items[0];
         let free = ItemKind::Comment(CommentThread::default());
         doc.add_item(free, v2(900.0, 0.0), NEW_THREAD_SIZE);
@@ -510,10 +755,10 @@ mod tests {
         let mut thread = CommentThread {
             messages: vec![Comment { text: "hi".into(), posted: Stamp::new(Author::User, 1), ..Default::default() }],
             is_resolved: false,
-            anchor: None,
+            ..Default::default()
         };
         let agent = Stamp::new(Author::Agent { client: "kiro".into() }, 5);
-        thread.prepare_new(&agent);
+        thread.prepare_new(&agent).unwrap();
         assert_eq!((thread.messages[0].id, &thread.messages[0].posted), (CommentId(1), &agent));
     }
 }

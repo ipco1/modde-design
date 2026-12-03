@@ -22,6 +22,7 @@ use crate::richtext::layout::LayoutParams;
 use crate::richtext::popup::{CompletionSource, LinkChoice};
 use crate::theme::{color, vec};
 use eframe::egui::{self, Rect, UiBuilder, Vec2, vec2};
+use fc_core::kinds::comment::quotable_text;
 use fc_core::richtext::complete::{board_link_source, item_link_source};
 use fc_core::{BoardId, BoardKind, Command, Document, Id, ItemKind, Workspace, command};
 
@@ -175,6 +176,7 @@ fn show_rich(app: &mut FrankApp, ui: &mut egui::Ui, rect: Rect, id: Id, field: F
         // Settings › Canvas › Helpers › Suggest a page for long notes: off, the bar never counts the words.
         note_words: (is_note && crate::prefs::helpers().suggests_page_for_long_notes)
             .then(|| buf.split_whitespace().count()),
+        can_comment: field == Field::Main && quotable_text(&item.kind).is_some(),
     };
     let bar = format_bar::show(&ctx, &bar_frame, &mut buf);
     let choices = ProjectChoices { ws: &app.ws, doc: &app.doc, board: app.current };
@@ -200,6 +202,12 @@ fn show_rich(app: &mut FrankApp, ui: &mut egui::Ui, rect: Rect, id: Id, field: F
         // After the text update above, so the page gets the latest text.
         stop_editing(app);
         super::arrange_menu::convert_note_to_page(app, id);
+        return true;
+    }
+    if let Some(quote) = bar.comment_quote {
+        // After the text update above, so the words are in the text the thread is checked against.
+        stop_editing(app);
+        cards::comment_on_words(app, id, quote);
         return true;
     }
     if app.canvas.focus_edit {
