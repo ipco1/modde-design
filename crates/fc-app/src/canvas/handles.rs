@@ -28,7 +28,8 @@ const PORT_PLUS: f32 = 3.5;
 const SELECTION_BOX_MARGIN: f32 = 4.0;
 /// Side of a corner handle (screen points): the pen's 8 pt squares.
 const CORNER_SIDE: f32 = 8.0;
-/// A side shorter than this on screen has no handle of its own: its middle would sit on its corners' handles.
+/// Edge handles need the item to be at least this big on screen both ways: a shorter side would put its handle on
+/// its corners' handles, and a thinner item would put the handle over the middle that a drag moves it by.
 const MIN_EDGE_HANDLE_SIDE: f32 = 28.0;
 /// What each corner handle resizes by, in [`Handles::corners`] order (the sign `Drag::Resize` reads: per axis -1 the
 /// left or top side, 1 the right or bottom, 0 an axis that stays).
@@ -84,11 +85,13 @@ pub fn is_resizable(item: &Item) -> bool {
 pub fn resize_handles(item: &Item, handles: Handles) -> impl Iterator<Item = (Pos2, V2)> {
     let rule = resize_rule(&item.kind);
     let corners = handles.corners.into_iter().zip(CORNER_SIGNS);
+    let width = handles.corners[0].distance(handles.corners[1]);
+    let height = handles.corners[1].distance(handles.corners[2]);
+    let is_big_enough = width >= MIN_EDGE_HANDLE_SIDE && height >= MIN_EDGE_HANDLE_SIDE;
     let edges = (0..4).filter_map(move |side| {
         let sign = EDGE_SIGNS[side];
-        let length = handles.corners[side].distance(handles.corners[(side + 1) % 4]);
         let is_height_free = !(rule == ResizeRule::WidthOnly && sign.x == 0.0);
-        (is_height_free && length >= MIN_EDGE_HANDLE_SIDE).then_some((handles.edges[side], sign))
+        (is_big_enough && is_height_free).then_some((handles.edges[side], sign))
     });
     corners.chain(edges)
 }

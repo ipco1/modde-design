@@ -128,7 +128,8 @@ fn notes_created_in_bulk_are_measured_a_few_per_frame_and_each_grows_to_fit_on_i
             let pos = v2((index % 3) as f32 * 260.0 - 260.0, (index / 3) as f32 * 300.0 - 150.0);
             let create = command::ItemCreate {
                 board: harness.app.current,
-                kind: ItemKind::Note { text: "one\ntwo\nthree\nfour\nfive\nsix".into() },
+                // A different first line each, so the notes do not share one cached layout.
+                kind: ItemKind::Note { text: format!("note {index}\ntwo\nthree\nfour\nfive\nsix") },
                 pos: Some(pos),
                 size: Some(v2(240.0, 80.0)),
                 name: None,

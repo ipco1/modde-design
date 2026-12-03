@@ -377,16 +377,22 @@ fn an_edge_handle_changes_one_side_only_and_a_note_has_no_top_or_bottom_one() {
     assert!((harness.size(note).x - 240.0).abs() < 1.5, "its right edge still sets the width: {:?}", harness.size(note));
 }
 
-#[test]
-fn a_short_side_has_no_edge_handle_because_it_would_sit_on_its_corners() {
-    let transform = fc_core::Transform::new(v2(0.0, 0.0), v2(20.0, 200.0));
+/// The signs of the resize handles of an ellipse of `size` world units, at zoom 1.
+fn resize_signs_of(size: V2) -> Vec<V2> {
+    let transform = fc_core::Transform::new(v2(0.0, 0.0), size);
     let cam = super::Camera { offset: vec2(0.0, 0.0), zoom: 1.0 };
     let rect = Rect::from_min_size(Pos2::ZERO, vec2(400.0, 400.0));
     let handles = super::handles::handles(&transform, &cam, rect);
     let item = fc_core::Item::new(1, "Shape".into(), ItemKind::Ellipse, transform);
-    let signs: Vec<V2> = super::handles::resize_handles(&item, handles).map(|(_, sign)| sign).collect();
-    assert_eq!(signs.len(), 6, "four corners and the two long sides: {signs:?}");
-    assert!(!signs.contains(&v2(0.0, -1.0)) && !signs.contains(&v2(0.0, 1.0)), "the 20 point sides have none");
+    super::handles::resize_handles(&item, handles).map(|(_, sign)| sign).collect()
+}
+
+#[test]
+fn an_item_too_small_on_screen_for_edge_handles_keeps_only_its_corners() {
+    assert_eq!(resize_signs_of(v2(100.0, 100.0)).len(), 8, "four corners and four sides");
+    for size in [v2(20.0, 200.0), v2(200.0, 20.0), v2(31.0, 7.0)] {
+        assert_eq!(resize_signs_of(size).len(), 4, "{size:?}: a side handle would sit on a corner or the middle");
+    }
 }
 
 #[test]

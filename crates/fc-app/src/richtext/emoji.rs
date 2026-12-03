@@ -10,7 +10,6 @@ use crate::theme;
 use eframe::egui::{self, FontId, Sense, Vec2, vec2};
 use emojis::{Emoji, Group, SkinTone};
 use std::sync::{Arc, OnceLock};
-use crate::widgets::TooltipExt;
 
 /// Search results the `:` popup lists.
 pub const MAX_RESULTS: usize = 8;
@@ -242,7 +241,7 @@ fn emoji_cell(ui: &mut egui::Ui, emoji: &'static Emoji) -> egui::Response {
         theme::text_primary(),
     );
     // egui's tooltip: the rich-text module only uses `theme` (the `richtext` example builds it alone).
-    response.tooltip(emoji.name())
+    response.on_hover_text(emoji.name())
 }
 
 #[cfg(test)]

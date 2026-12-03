@@ -297,7 +297,7 @@ fn limit_rows(ui: &mut egui::Ui, item: &Item, child: &ChildLayout, board: BoardI
             for (column, (label, value, hint)) in pair.iter().enumerate() {
                 let mut value = value.unwrap_or(0.0);
                 let field = egui::DragValue::new(&mut value).speed(1.0).range(0.0..=100_000.0).fixed_decimals(0);
-                if labelled(ui, label, field).tooltip(*hint).changed() {
+                if labelled(ui, label, field).tooltip(hint).changed() {
                     let mut update = LayoutChild { board, item: item.id, ..Default::default() };
                     let target = match (row, column) {
                         (0, 0) => &mut update.min_width,
