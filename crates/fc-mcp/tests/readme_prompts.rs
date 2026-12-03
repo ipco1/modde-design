@@ -8,10 +8,16 @@ const README: &str = include_str!("../README.md");
 
 /// The README's "Suggested prompts" section, from its heading to the next heading.
 fn prompts_section() -> &'static str {
-    let start = README.find("### Suggested prompts (DR17)").expect("the README has a suggested prompts section");
+    let start = README
+        .find("### Suggested prompts (DR17)")
+        .expect("the README has a suggested prompts section");
     // `start` is the position of an ASCII `#`, so one byte further is a character boundary.
     let rest = &README[start + 1..];
-    let end = [rest.find("\n## "), rest.find("\n### ")].into_iter().flatten().min().unwrap_or(rest.len());
+    let end = [rest.find("\n## "), rest.find("\n### ")]
+        .into_iter()
+        .flatten()
+        .min()
+        .unwrap_or(rest.len());
     &rest[..end]
 }
 
@@ -36,7 +42,11 @@ fn every_tool_in_the_suggested_prompts_table_is_a_tool_the_server_has() {
         let named: Vec<&str> = row[2].split('`').skip(1).step_by(2).collect();
         assert!(!named.is_empty(), "{} names no tool", row[0]);
         for name in named {
-            assert!(tools.contains(name), "the row `{}` names `{name}`, which is not a tool", row[0]);
+            assert!(
+                tools.contains(name),
+                "the row `{}` names `{name}`, which is not a tool",
+                row[0]
+            );
         }
     }
 }
@@ -57,9 +67,16 @@ fn there_is_a_prompt_for_each_thing_the_spec_lists_agents_doing() {
         "Rebuild from a screenshot",
         "Read sources",
     ] {
-        assert!(capabilities.contains(&wanted), "no suggested prompt for {wanted}: {capabilities:?}");
+        assert!(
+            capabilities.contains(&wanted),
+            "no suggested prompt for {wanted}: {capabilities:?}"
+        );
     }
     for row in rows() {
-        assert!(row[1].starts_with('"') && row[1].ends_with('"'), "a prompt is a quoted message: {}", row[1]);
+        assert!(
+            row[1].starts_with('"') && row[1].ends_with('"'),
+            "a prompt is a quoted message: {}",
+            row[1]
+        );
     }
 }

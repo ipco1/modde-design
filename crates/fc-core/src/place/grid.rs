@@ -35,7 +35,10 @@ fn grid_columns(count: usize) -> usize {
 
 /// The height of each row of the grid: the tallest card in it.
 fn row_heights(sizes: &[V2], columns: usize) -> Vec<f32> {
-    sizes.chunks(columns).map(|row| row.iter().fold(0.0_f32, |tallest, size| tallest.max(size.y))).collect()
+    sizes
+        .chunks(columns)
+        .map(|row| row.iter().fold(0.0_f32, |tallest, size| tallest.max(size.y)))
+        .collect()
 }
 
 /// Width and height of the grid [`grid_centers`] makes for cards of `sizes`.
@@ -80,15 +83,25 @@ mod tests {
 
     #[test]
     fn a_media_card_is_the_standard_width_and_follows_the_pictures_aspect() {
-        assert_eq!(media_card_size(Some(v2(200.0, 100.0)), MediaKind::Image), v2(280.0, 140.0));
-        assert_eq!(media_card_size(Some(v2(100.0, 400.0)), MediaKind::Gif), v2(280.0, 1120.0));
+        assert_eq!(
+            media_card_size(Some(v2(200.0, 100.0)), MediaKind::Image),
+            v2(280.0, 140.0)
+        );
+        assert_eq!(
+            media_card_size(Some(v2(100.0, 400.0)), MediaKind::Gif),
+            v2(280.0, 1120.0)
+        );
     }
 
     #[test]
     fn a_media_card_of_unknown_size_is_sixteen_nine_for_video_and_four_three_for_a_picture() {
         assert_eq!(media_card_size(None, MediaKind::Video), v2(280.0, 157.5));
         assert_eq!(media_card_size(None, MediaKind::Image), v2(280.0, 210.0));
-        assert_eq!(media_card_size(Some(v2(0.0, 50.0)), MediaKind::Image), v2(280.0, 210.0), "no zero divide");
+        assert_eq!(
+            media_card_size(Some(v2(0.0, 50.0)), MediaKind::Image),
+            v2(280.0, 210.0),
+            "no zero divide"
+        );
     }
 
     #[test]
@@ -100,7 +113,13 @@ mod tests {
     #[test]
     fn five_cards_make_three_columns_of_rows_as_tall_as_their_tallest_card() {
         // Row 0 is 200 tall (its tallest), row 1 is 100.
-        let sizes = [v2(280.0, 100.0), v2(280.0, 200.0), v2(280.0, 150.0), v2(280.0, 100.0), v2(280.0, 50.0)];
+        let sizes = [
+            v2(280.0, 100.0),
+            v2(280.0, 200.0),
+            v2(280.0, 150.0),
+            v2(280.0, 100.0),
+            v2(280.0, 50.0),
+        ];
         let centers = grid_centers(&sizes, V2::ZERO, MEDIA_CARD_WIDTH, DROP_GAP);
         assert_eq!(centers.len(), 5);
         // Three columns: 3 * 280 + 2 * 16 = 872 wide, so the left edge is at -436.

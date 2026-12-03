@@ -128,9 +128,10 @@ impl ItemRef {
     fn resolve(&self, names: &BTreeMap<String, Id>) -> Result<Id, String> {
         match self {
             ItemRef::Id(id) => Ok(*id),
-            ItemRef::Key(key) => {
-                names.get(key).copied().ok_or_else(|| format!("no item with key \"{key}\" before this one"))
-            }
+            ItemRef::Key(key) => names
+                .get(key)
+                .copied()
+                .ok_or_else(|| format!("no item with key \"{key}\" before this one")),
         }
     }
 }
@@ -159,20 +160,35 @@ pub(crate) fn apply(ws: &mut Workspace, create: &ItemsCreate, stamp: &Stamp) -> 
                     previous_placed = Some(id);
                 }
             }
-            Err(reason) => outcome.skipped.push(Skipped { part: SkippedPart::Item, index, key: entry.key.clone(), reason }),
+            Err(reason) => outcome.skipped.push(Skipped {
+                part: SkippedPart::Item,
+                index,
+                key: entry.key.clone(),
+                reason,
+            }),
         }
     }
     for (index, link) in create.links.iter().enumerate() {
         match create_link(ws, create.board, link, &outcome.names, stamp) {
             Ok(id) => outcome.links.push(id),
-            Err(reason) => outcome.skipped.push(Skipped { part: SkippedPart::Link, index, key: None, reason }),
+            Err(reason) => outcome.skipped.push(Skipped {
+                part: SkippedPart::Link,
+                index,
+                key: None,
+                reason,
+            }),
         }
     }
     if let Some(layout) = &create.layout
         && !outcome.items.is_empty()
         && let Err(reason) = lay_out(ws, create.board, layout, &outcome, stamp)
     {
-        outcome.skipped.push(Skipped { part: SkippedPart::Layout, index: 0, key: None, reason });
+        outcome.skipped.push(Skipped {
+            part: SkippedPart::Layout,
+            index: 0,
+            key: None,
+            reason,
+        });
     }
     if outcome.items.is_empty() && outcome.links.is_empty() {
         let reasons: Vec<String> = outcome.skipped.iter().map(describe).collect();
@@ -196,7 +212,12 @@ fn create_item(
     {
         return Err(format!("the key \"{key}\" is used by an earlier item"));
     }
-    let origin = entry.origin.as_ref().map(Origin::checked).transpose().map_err(|error| error.0)?;
+    let origin = entry
+        .origin
+        .as_ref()
+        .map(Origin::checked)
+        .transpose()
+        .map_err(|error| error.0)?;
     let wall = entry.wall.as_ref().map(|wall| wall.resolve(names)).transpose()?;
     let pos = match (entry.pos, wall) {
         (Some(pos), _) => Some(pos),
@@ -213,7 +234,11 @@ fn create_item(
         index: entry.index,
     };
     let created = command::apply(ws, &Command::ItemCreate(item_create), stamp).map_err(|error| error.0)?;
-    let item = created.items.first().copied().ok_or_else(|| "the item was not created".to_owned())?;
+    let item = created
+        .items
+        .first()
+        .copied()
+        .ok_or_else(|| "the item was not created".to_owned())?;
     if entry.caption.is_some() || origin.is_some() {
         let details = ItemUpdate {
             board,
@@ -243,9 +268,14 @@ fn automatic_spot(
             None => return Ok(None),
         },
     };
-    let doc = &ws.board(board).ok_or_else(|| format!("board {board} does not exist"))?.doc;
+    let doc = &ws
+        .board(board)
+        .ok_or_else(|| format!("board {board} does not exist"))?
+        .doc;
     let size = entry.size.unwrap_or_else(|| command::default_size(&entry.kind));
-    place::free_spot_beside_item(doc, anchor, size, entry.side).map(Some).map_err(|error| error.0)
+    place::free_spot_beside_item(doc, anchor, size, entry.side)
+        .map(Some)
+        .map_err(|error| error.0)
 }
 
 fn create_link(
@@ -257,9 +287,18 @@ fn create_link(
 ) -> Result<Id, String> {
     let from = link.from.resolve(names)?;
     let to = link.to.resolve(names)?;
-    let link_create = LinkCreate { board, from, to, label: link.label.clone() };
+    let link_create = LinkCreate {
+        board,
+        from,
+        to,
+        label: link.label.clone(),
+    };
     let created = command::apply(ws, &Command::LinkCreate(link_create), stamp).map_err(|error| error.0)?;
-    created.links.first().copied().ok_or_else(|| format!("items {from} and {to} are already linked"))
+    created
+        .links
+        .first()
+        .copied()
+        .ok_or_else(|| format!("items {from} and {to} are already linked"))
 }
 
 /// Arranges the call's items that aren't stacked in a wall, in the order the call made them, as `arrange_layout`.
@@ -270,10 +309,27 @@ fn lay_out(
     outcome: &Outcome,
     stamp: &Stamp,
 ) -> Result<(), String> {
-    let doc = &ws.board(board).ok_or_else(|| format!("board {board} does not exist"))?.doc;
-    let stacked: HashSet<Id> = doc.items.iter().filter(|item| item.parent.is_some()).map(|item| item.id).collect();
-    let items: Vec<Id> = outcome.items.iter().copied().filter(|id| !stacked.contains(id)).collect();
-    let center = layout.center.as_ref().map(|center| center.resolve(&outcome.names)).transpose()?;
+    let doc = &ws
+        .board(board)
+        .ok_or_else(|| format!("board {board} does not exist"))?
+        .doc;
+    let stacked: HashSet<Id> = doc
+        .items
+        .iter()
+        .filter(|item| item.parent.is_some())
+        .map(|item| item.id)
+        .collect();
+    let items: Vec<Id> = outcome
+        .items
+        .iter()
+        .copied()
+        .filter(|id| !stacked.contains(id))
+        .collect();
+    let center = layout
+        .center
+        .as_ref()
+        .map(|center| center.resolve(&outcome.names))
+        .transpose()?;
     let arrange = ItemsLayout {
         board,
         items,
@@ -284,7 +340,9 @@ fn lay_out(
         center,
         order: SequenceOrder::List,
     };
-    command::apply(ws, &Command::Arrange(ArrangeCommand::Layout(arrange)), stamp).map(drop).map_err(|error| error.0)
+    command::apply(ws, &Command::Arrange(ArrangeCommand::Layout(arrange)), stamp)
+        .map(drop)
+        .map_err(|error| error.0)
 }
 
 fn describe(skipped: &Skipped) -> String {
