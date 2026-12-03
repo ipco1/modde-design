@@ -15,6 +15,7 @@ use crate::theme;
 use crate::widgets::{self, IconButtonSize};
 use eframe::egui::{self, Align2, CursorIcon, Key, Rect, Sense, Stroke, Ui, pos2, vec2};
 use fc_core::command::ItemUpdate;
+use fc_core::design_pages::{self, CreatePage, DesignPage, MovePage, PagesCommand, RenamePage};
 use fc_core::items::{ItemsCommand, ItemsLock};
 use fc_core::design_tree::{DesignCommand, DesignMove};
 use fc_core::layers::{LayerCommand, LayerHide, LayerSlot};
@@ -56,6 +57,9 @@ pub struct LayersState {
     scroll_to: Option<Id>,
     /// Whether the last selection change came from a click on a row (no scrolling then).
     was_picked_here: bool,
+    pages_key: Option<(BoardId, u64)>,
+    pages: Vec<DesignPage>,
+    page_rename: Option<(BoardId, String)>,
 }
 
 impl LayersState {
@@ -113,6 +117,7 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
         super::assets::show(app, ui);
         return;
     }
+    pages_panel(app, ui);
     reveal_selection(app);
     refresh_rows(app);
     let mut actions = Vec::new();
@@ -151,7 +156,124 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     }
 }
 
-/// "Layers", the only tab for now, and the button that hides the panel, over a hairline.
+#[derive(Clone, Copy)]
+struct PageDrag {
+    space: BoardId,
+    board: BoardId,
+}
+
+enum PageAction {
+    Create,
+    Open(BoardId),
+    Rename(BoardId, String),
+    Move(MovePage),
+}
+
+fn pages_panel(app: &mut FrankApp, ui: &mut Ui) {
+    let Some(space) = design_pages::space_of(&app.ws, app.current) else { return };
+    let key = (app.current, app.doc_revision);
+    let state = &mut app.design_ui.layers;
+    if state.pages_key != Some(key) {
+        state.pages = design_pages::read(&app.ws, space).expect("validated design space");
+        state.pages_key = Some(key);
+        if state.page_rename.as_ref().is_some_and(|(id, _)| state.pages.iter().all(|page| page.board != *id)) {
+            state.page_rename = None;
+        }
+    }
+
+    let mut action = None;
+    ui.push_id(("design-pages", space), |ui| {
+        ui.horizontal(|ui| {
+            ui.add_space(PANEL_PADDING + ROW_INSET);
+            ui.label(egui::RichText::new("Pages").font(theme::regular(theme::UI_SM)).color(theme::text_secondary()));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_space(PANEL_PADDING);
+                if widgets::icon_button(ui, Icon::Plus, IconButtonSize::Small, false, "Add page").clicked() {
+                    action = Some(PageAction::Create);
+                }
+            });
+        });
+        // ponytail: cap the Pages list at four visible rows so Layers keeps room on short windows.
+        egui::ScrollArea::vertical().id_salt("pages").max_height(ROW_HEIGHT * 4.0).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for (index, page) in state.pages.iter().enumerate() {
+                if let Some((id, name)) = state.page_rename.as_mut().filter(|(id, _)| *id == page.board) {
+                    let response = ui.add(
+                        egui::TextEdit::singleline(name).id(ui.scope_id().with(("page-name", page.board)))
+                            .desired_width(ui.available_width())
+                    );
+                    if ui.input(|input| input.key_pressed(Key::Escape)) {
+                        state.page_rename = None;
+                    } else if response.lost_focus() {
+                        if *name != page.name {
+                            action = Some(PageAction::Rename(*id, name.clone()));
+                        }
+                        state.page_rename = None;
+                    }
+                    continue;
+                }
+                let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click_and_drag());
+                let is_current = app.current == page.board;
+                ui.painter().rect_filled(rect.shrink2(vec2(PANEL_PADDING, 0.0)), theme::RADIUS_SM, row_fill(is_current, response.hovered()));
+                let label = egui::WidgetText::from(page.name.as_str()).into_galley(
+                    ui, Some(egui::TextWrapMode::Truncate), (rect.width() - 2.0 * (PANEL_PADDING + ROW_INSET)).max(0.0),
+                    theme::regular(theme::UI_SM),
+                );
+                ui.painter().galley(
+                    pos2(rect.left() + PANEL_PADDING + ROW_INSET, rect.center().y - label.size().y / 2.0),
+                    label, theme::text_primary(),
+                );
+                response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, is_current, &page.name));
+                let mut wants_rename = false;
+                egui::Popup::context_menu(&response).frame(widgets::overlay::menu_frame()).show(|ui| {
+                    if widgets::menu_row(ui, widgets::MenuRowKind::Default, None, "Rename page", "").clicked() {
+                        wants_rename = true;
+                        ui.close();
+                    }
+                });
+                if response.double_clicked() || wants_rename {
+                    state.page_rename = Some((page.board, page.name.clone()));
+                    ui.memory_mut(|memory| memory.request_focus(ui.scope_id().with(("page-name", page.board))));
+                } else if response.clicked() {
+                    action = Some(PageAction::Open(page.board));
+                }
+
+                response.dnd_set_drag_payload(PageDrag { space, board: page.board });
+                if let Some(dragged) = response.dnd_hover_payload::<PageDrag>()
+                    && dragged.space == space && dragged.board != page.board
+                    && let Some(pointer) = ui.ctx().pointer_hover_pos()
+                {
+                    let is_before = pointer.y < rect.center().y;
+                    let y = if is_before { rect.top() } else { rect.bottom() };
+                    ui.painter().hline(rect.shrink(PANEL_PADDING).x_range(), y, Stroke::new(DROP_LINE_WIDTH, theme::selection_box()));
+                    if response.dnd_release_payload::<PageDrag>().is_some() {
+                        let before = state.pages.iter().skip(index + usize::from(!is_before))
+                            .find(|candidate| candidate.board != dragged.board).map(|target| target.board);
+                        action = Some(PageAction::Move(MovePage { board: dragged.board, before }));
+                    }
+                }
+            }
+        });
+    });
+    ui.separator();
+
+    match action {
+        Some(PageAction::Open(board)) => super::open_design_space(app, board),
+        Some(PageAction::Create) => {
+            let command = PagesCommand::Create(CreatePage { board: app.current, name: None });
+            if let Ok(outcome) = app.dispatch(Command::DesignPages(command))
+                && let Some(&board) = outcome.boards.first()
+            {
+                super::open_design_space(app, board);
+            }
+        }
+        Some(PageAction::Rename(board, name)) => canvas::emit(app, Command::DesignPages(PagesCommand::Rename(RenamePage { board, name }))),
+        Some(PageAction::Move(request)) => canvas::emit(app, Command::DesignPages(PagesCommand::Move(request))),
+        None => {}
+    }
+}
+
+/// The panel tabs and the button that hides the panel, over a hairline.
 fn tab_bar(app: &mut FrankApp, ui: &mut Ui) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), TAB_BAR_HEIGHT), Sense::hover());
     ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, theme::border_subtle()));
@@ -388,7 +510,7 @@ fn drop_zone(fraction: f32, is_container: bool) -> DropZone {
 
 /// Frames and groups take layers dropped on their row.
 fn is_container(kind: &fc_core::ItemKind) -> bool {
-    matches!(kind, fc_core::ItemKind::Frame(_) | fc_core::ItemKind::Group(_))
+    fc_core::kinds::frame::is_frame(kind) || matches!(kind, fc_core::ItemKind::Group(_))
 }
 
 /// The drop line between rows (indented to the depth it lands at), or the row outlined for a drop inside.

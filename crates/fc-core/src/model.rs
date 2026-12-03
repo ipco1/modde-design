@@ -225,7 +225,11 @@ impl ItemKind {
             ItemKind::Comment(_) => "Comment",
             ItemKind::Audio(_) => "Audio",
             ItemKind::GuideStep(_) => "Guide step",
-            ItemKind::Frame(_) => "Frame",
+            ItemKind::Frame(frame) => match frame.role {
+                crate::kinds::frame::FrameRole::Artboard => "Frame",
+                crate::kinds::frame::FrameRole::Section => "Section",
+                crate::kinds::frame::FrameRole::Slice => "Slice",
+            },
             ItemKind::FreeWall(_) => "Free wall",
             ItemKind::Zone(_) => "Zone",
             ItemKind::Polygon(polygon) if polygon.is_star() => "Star",

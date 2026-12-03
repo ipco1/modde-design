@@ -1,10 +1,11 @@
-//! The system templates that are boards of walls and cards. Help texts are structure; examples are sample content.
+//! The system templates that are boards of walls and cards. Each wall's help note says what goes in it and why
+//! (structure); the examples are sample content, which "without samples" drops.
 
-use super::build::{BoardBuilder, ROW_TOP, Role, colors, single, swatch, todo};
-use crate::ids::{ColorId, ColumnId};
-use crate::kinds::{Kanban, KanbanColumn, Page, Ticket};
+use super::build::{BoardBuilder, ROW_TOP, Role, bare, colors, no_extras, section, single, swatch, todo};
+use crate::ids::ColorId;
+use crate::kinds::Page;
 use crate::math::v2;
-use crate::model::ItemKind;
+use crate::model::{Id, ItemKind};
 use crate::templates::TemplateContent;
 
 use Role::{Sample, Structure};
@@ -17,20 +18,40 @@ pub fn mood_board() -> TemplateContent {
     let mut board = BoardBuilder::new(1, "Mood board");
     board.heading("Mood board", 0.0);
     let inspiration = board.wall("Inspiration", BoardBuilder::column(0), ROW_TOP);
-    board.note(inspiration, "Drop images, GIFs and videos here, or paste a link.", Structure);
+    board.note(
+        inspiration,
+        "Drop images, GIFs and videos here, or paste a link. Collect more than you need: you cut later.",
+        Structure,
+    );
     board.note(inspiration, "**Example:** fog over a lake at dawn, shot from low down.", Sample);
     let palette = board.wall("Palette", BoardBuilder::column(1), ROW_TOP);
-    board.note(palette, "Pick four or five colours. Click a swatch to change it.", Structure);
+    board.note(
+        palette,
+        "Pick four or five colours that repeat across your references: one dominant, one or two supporting, one \
+         accent. Click a swatch to change it.",
+        Structure,
+    );
     for color in 1..=4 {
         board.stack(palette, swatch(ColorId(color)), Sample);
     }
     let type_wall = board.wall("Type", BoardBuilder::column(2), ROW_TOP);
-    board.note(type_wall, "Add a font card for the titles and one for the text.", Structure);
+    board.note(
+        type_wall,
+        "Add a font card for the titles and one for the text. Two families are usually enough.",
+        Structure,
+    );
     let words = board.wall("Words", BoardBuilder::column(3), ROW_TOP);
-    board.note(words, "Words that describe the feel.", Structure);
+    board.note(words, "Three to five words for the feeling you want. Say them out loud: do they fit?", Structure);
     for word in ["Quiet", "Candlelit", "Overgrown"] {
         board.note(words, word, Sample);
     }
+    let avoid = board.wall("Not this", BoardBuilder::column(4), ROW_TOP);
+    board.note(
+        avoid,
+        "References that don't fit. Knowing what to avoid is half of a direction, and it ends arguments later.",
+        Structure,
+    );
+    board.note(avoid, "Neon, stock-photo smiles, jump scares.", Sample);
     let mut content = single(board);
     content.colors = colors(&[("Ink", "#18151F"), ("Wax", "#E9DFC8"), ("Rust", "#8A3B2A"), ("Moss", "#4E5B3A")]);
     content
@@ -40,20 +61,45 @@ pub fn creative_brief() -> TemplateContent {
     let mut board = BoardBuilder::new(1, "Creative brief");
     board.heading("Creative brief", 0.0);
     let sections = [
-        ("Project", "What are we making, and by when?", "A two-minute teaser for a haunted-house game, due Oct 31."),
-        ("Audience", "Who is it for? What do they already know?", "Players who like slow, quiet horror."),
-        ("Message", "The one thing they should remember.", "The house remembers everyone who lived in it."),
+        section(
+            "Project",
+            "What are we making, for whom, and by when? One short paragraph that anyone could read cold.",
+            "A two-minute teaser for a haunted-house game, due Oct 31.",
+        ),
+        section(
+            "Objectives",
+            "What must this achieve? Two or three goals you could check at the end.",
+            "Get 1,000 wishlists before launch.",
+        ),
+        section(
+            "Audience",
+            "Who is it for? What do they already know, like and expect?",
+            "Players who like slow, quiet horror.",
+        ),
+        section(
+            "Key message",
+            "The one thing they should remember. If it needs an \"and\", it is two messages.",
+            "The house remembers everyone who lived in it.",
+        ),
+        section(
+            "Tone and style",
+            "Three adjectives for how it should feel, and one for how it should not.",
+            "Hushed, candlelit, patient. Never jokey.",
+        ),
+        bare("Deliverables", "What gets delivered, in which formats and sizes, and who signs it off."),
+        section(
+            "Timeline and budget",
+            "Key dates, review rounds and the money available. Name who approves each round.",
+            "First cut Oct 10, final Oct 28. Two review rounds.",
+        ),
+        bare("References", "Drop references, links and files: what you love, and what you don't want."),
     ];
-    for (index, (title, help, example)) in sections.iter().enumerate() {
-        let column = board.wall(title, BoardBuilder::column(index), ROW_TOP);
-        board.note(column, help, Structure);
-        board.note(column, example, Sample);
-    }
-    let deliverables = board.wall("Deliverables", BoardBuilder::column(3), ROW_TOP);
-    board.note(deliverables, "What gets delivered, in which formats.", Structure);
-    board.stack(deliverables, todo("Deliverables", &["Teaser, 16:9 and 9:16", "Poster", "Three stills"]), Sample);
-    let references = board.wall("References", BoardBuilder::column(4), ROW_TOP);
-    board.note(references, "Drop references, links and files here.", Structure);
+    let mut extras = |board: &mut BoardBuilder, index: usize, wall: Id| {
+        if index == 5 {
+            board.stack(wall, todo("Deliverables", &["Teaser, 16:9 and 9:16", "Poster", "Three stills"]), Sample);
+        }
+    };
+    board.sections(4, &sections, &mut extras);
     single(board)
 }
 
@@ -61,12 +107,12 @@ pub fn storyboard() -> TemplateContent {
     let mut board = BoardBuilder::new(1, "Storyboard");
     board.heading("Storyboard", 0.0);
     let hints = [
-        "Wide: show where we are.",
-        "Medium: who is there.",
-        "Close-up: what they notice.",
-        "Reaction.",
-        "The turn: something changes.",
-        "Out: how the scene ends.",
+        "Establishing shot. Where are we? Show the place before the people.",
+        "Who is in the scene, and what do they want?",
+        "Detail. What do they notice that we should notice too?",
+        "Reaction. Show how it lands on them.",
+        "The turn. Something changes: a sound, an arrival, a decision.",
+        "Out. How does the scene end, and what does the next one pick up?",
     ];
     let mut previous = None;
     for (index, hint) in hints.iter().enumerate() {
@@ -80,7 +126,12 @@ pub fn storyboard() -> TemplateContent {
         previous = Some(id);
     }
     let notes = board.wall("Notes", 0.0, ROW_TOP + SHOT_SIZE.y + SHOT_GAP);
-    board.note(notes, "Sound, camera moves and timing for each shot.", Structure);
+    board.note(
+        notes,
+        "Camera moves, sound and timing for each shot: one note per shot. Drag a shot card to reorder; the arrows \
+         follow.",
+        Structure,
+    );
     board.note(notes, "Shot 3: the candle flickers before the door opens.", Sample);
     single(board)
 }
@@ -88,46 +139,63 @@ pub fn storyboard() -> TemplateContent {
 pub fn project_plan() -> TemplateContent {
     let mut board = BoardBuilder::new(1, "Project plan");
     board.heading("Project plan", 0.0);
-    let goals = board.wall("Goals", BoardBuilder::column(0), ROW_TOP);
-    board.note(goals, "What does done look like? Two or three goals.", Structure);
-    board.note(goals, "Ship a playable demo for the festival.", Sample);
-    let milestones = board.wall("Milestones", BoardBuilder::column(1), ROW_TOP);
-    board.stack(milestones, todo("Milestones", &["Script locked", "First playable", "Festival build"]), Sample);
-    let risks = board.wall("Risks", BoardBuilder::column(2), ROW_TOP);
-    board.note(risks, "What could go wrong, and what you'll do about it.", Structure);
-    board.note(risks, "Voice actors book up in October: ask in September.", Sample);
-    let column = |name: &str| KanbanColumn { id: Default::default(), name: name.into(), color: None };
-    let columns = ["To do", "Doing", "Done"].map(column);
-    let tickets = [("Write the opening scene", 0), ("Sketch the house", 1), ("Pick the palette", 2)]
-        .map(|(title, position)| Ticket { title: title.into(), column: ColumnId(position), ..Default::default() });
-    let kanban = Kanban { title: "Tasks".into(), columns: columns.to_vec(), tickets: tickets.to_vec() };
-    let size = crate::command::default_size(&ItemKind::Kanban(Kanban::default()));
-    let left = BoardBuilder::column(3);
-    board.loose(ItemKind::Kanban(kanban), v2(left, ROW_TOP) + size * 0.5, size, Sample);
+    let sections = [
+        section(
+            "Goals",
+            "What does done look like? Two or three goals, each one you could check.",
+            "Ship a playable demo for the festival.",
+        ),
+        bare("Scope", "What is in, and what is out. Writing the \"out\" list prevents most arguments later."),
+        bare("Milestones", "The dates that matter, in order. A milestone is something you can show."),
+        section(
+            "Risks",
+            "What could go wrong, how likely it is, and what you will do. Review it every week.",
+            "Voice actors book up in October: ask in September.",
+        ),
+    ];
+    let mut extras = |board: &mut BoardBuilder, index: usize, wall: Id| {
+        if index == 2 {
+            board.stack(wall, todo("Milestones", &["Script locked", "First playable", "Festival build"]), Sample);
+        }
+    };
+    board.sections(4, &sections, &mut extras);
+    let tasks = [("Write the opening scene", 0), ("Sketch the house", 1), ("Pick the palette", 2)];
+    board.kanban("Tasks", &["To do", "Doing", "Done"], &tasks, BoardBuilder::column(4), ROW_TOP, Sample);
     single(board)
 }
 
 pub fn character_profile() -> TemplateContent {
     let mut board = BoardBuilder::new(1, "Character profile");
     board.heading("Character profile", 0.0);
-    let basics = board.wall("Basics", BoardBuilder::column(0), ROW_TOP);
-    board.note(basics, "Name, age, where they live, what they do.", Structure);
-    board.note(basics, "**Elsie**, 19 forever. The ghost of the manor's last maid.", Sample);
-    let wants = board.wall("Wants and fears", BoardBuilder::column(1), ROW_TOP);
-    board.note(wants, "What they want, what stops them, what they fear most.", Structure);
-    board.note(wants, "Wants the house to be lived in again. Fears being forgotten.", Sample);
-    let look = board.wall("Look", BoardBuilder::column(2), ROW_TOP);
-    board.note(look, "Drop pictures of faces, clothes and places that fit them.", Structure);
-    let voice = board.wall("Voice", BoardBuilder::column(3), ROW_TOP);
-    board.note(voice, "A line they would say, the way they'd say it.", Structure);
-    board.note(voice, "> \"You left the door open. Again.\"", Sample);
+    let sections = [
+        section(
+            "Basics",
+            "Name, age, where they live, what they do. Add what a stranger would notice first.",
+            "**Elsie**, 19 forever. The ghost of the manor's last maid.",
+        ),
+        section(
+            "Wants and fears",
+            "What they want, what stops them, what they fear most. A story starts where the want meets the fear.",
+            "Wants the house to be lived in again. Fears being forgotten.",
+        ),
+        bare("Look", "Drop pictures of faces, clothes and places that fit them."),
+        section(
+            "Voice",
+            "A line they would say, the way they would say it. Add how they speak when they are afraid.",
+            "> \"You left the door open. Again.\"",
+        ),
+        bare("Relationships", "Who matters to them, and what each person wants from them."),
+    ];
+    board.sections(5, &sections, &mut no_extras);
     let page = Page {
         title: "Backstory".into(),
-        content: "Write their story before the story starts.\n\nElsie came to the manor in 1921...".into(),
+        content: "Write their story before the story starts: where they grew up, the event that made them who \
+                  they are, and the one thing they never talk about.\n\nElsie came to the manor in 1921..."
+            .into(),
         ..Default::default()
     };
     let size = crate::command::default_size(&ItemKind::Page(Page::default()));
-    let left = BoardBuilder::column(4);
+    let left = BoardBuilder::column(5);
     board.loose(ItemKind::Page(page), v2(left, ROW_TOP) + size * 0.5, size, Sample);
     single(board)
 }
@@ -135,15 +203,17 @@ pub fn character_profile() -> TemplateContent {
 pub fn weekly_plan() -> TemplateContent {
     let mut board = BoardBuilder::new(1, "Weekly plan");
     board.heading("This week", 0.0);
+    let focus = board.wall("Focus", BoardBuilder::column(0), ROW_TOP);
+    board.note(focus, "Up to three outcomes that would make this week a good one. Everything else is optional.", Structure);
     let days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Weekend"];
     for (index, day) in days.iter().enumerate() {
-        let column = board.wall(day, BoardBuilder::column(index), ROW_TOP);
+        let column = board.wall(day, BoardBuilder::column(index + 1), ROW_TOP);
         let tasks: &[&str] = if index == 0 { &["Plan the week", "Reply to the festival"] } else { &[] };
         let role = if tasks.is_empty() { Structure } else { Sample };
         board.stack(column, todo(day, tasks), role);
     }
-    let notes = board.wall("Notes", BoardBuilder::column(days.len()), ROW_TOP);
-    board.note(notes, "Anything that doesn't belong to a day.", Structure);
+    let notes = board.wall("Notes", BoardBuilder::column(days.len() + 1), ROW_TOP);
+    board.note(notes, "Anything that doesn't belong to a day. Move it to a day when you know when.", Structure);
     single(board)
 }
 

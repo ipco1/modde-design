@@ -127,6 +127,8 @@ pub enum Command {
     Vector(crate::vector::VectorCommand),
     Variables(crate::variables::VariablesCommand),
     Design(crate::design_tree::DesignCommand),
+    #[serde(rename = "design_page")]
+    DesignPages(crate::design_pages::PagesCommand),
     Motion(crate::motion::MotionCommand),
 }
 
@@ -635,6 +637,7 @@ impl Command {
             Vector(c) => c.board(),
             Variables(c) => c.board(),
             Design(c) => c.board(),
+            DesignPages(c) => c.board(),
             Motion(c) => c.board(),
         })
     }
@@ -692,7 +695,7 @@ impl Command {
             | LinkDelete(_) | Project(_) | Board(_) | LineCreate(_) | FrameCreate(_) | LinkStyle(_) | ImageStackCreate(_)
             | ImageStackSplit(_) | Link(_) => Vec::new(),
             SwatchCreate(_) | People(_) | Reaction(_) | Favourite(_) | Trash(_) | Template(_) => Vec::new(),
-            Variables(_) | Motion(_) => Vec::new(),
+            Variables(_) | Motion(_) | DesignPages(_) => Vec::new(),
         }
     }
 
@@ -735,6 +738,7 @@ pub(crate) fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) 
         }
         C::Project(project) => project_info::apply(ws, project, stamp),
         C::Board(board) => board::apply(ws, board, stamp),
+        C::DesignPages(pages) => crate::design_pages::apply(ws, pages),
         C::Items(items) => items::apply(ws, items, stamp),
         C::Place(place) => place::apply(ws, place, stamp),
         C::SwatchCreate(create) => kinds::swatch::create(ws, create),
@@ -854,6 +858,9 @@ pub(crate) fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) 
 /// How a board command's new and moved items find their frame: by where they land (gestures and the older tools),
 /// or only as the command says (explicit Design edits). See `kinds/frame.rs`.
 fn frame_adoption(cmd: &Command) -> kinds::frame::Adoption {
+    if matches!(cmd, Command::Arrange(ArrangeCommand::Tidy(_))) {
+        return kinds::frame::Adoption::Explicit;
+    }
     if matches!(cmd, Command::Design(_) | Command::Motion(_)) {
         return kinds::frame::Adoption::Explicit;
     }
@@ -1128,6 +1135,7 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
         | C::ItemUpdate(_)
         | C::Project(_)
         | C::Board(_)
+        | C::DesignPages(_)
         | C::Items(_)
         | C::Place(_)
         | C::SwatchCreate(_)

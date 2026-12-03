@@ -14,6 +14,7 @@
 //! (`design_check`), and [`apply`] runs the edits of `design_apply`. Text measurement is [`text`].
 
 pub mod apply;
+pub mod arrow;
 pub mod check;
 pub mod find;
 pub mod flip;
@@ -212,7 +213,11 @@ pub struct NodeText {
 /// The node type of an item.
 pub fn node_type(kind: &ItemKind) -> NodeType {
     match kind {
-        ItemKind::Frame(_) => NodeType::Frame,
+        ItemKind::Frame(frame) => match frame.role {
+            crate::kinds::frame::FrameRole::Artboard => NodeType::Frame,
+            crate::kinds::frame::FrameRole::Section => NodeType::Section,
+            crate::kinds::frame::FrameRole::Slice => NodeType::Slice,
+        },
         ItemKind::Text { .. } => NodeType::Text,
         ItemKind::Rect { .. } => NodeType::Rect,
         ItemKind::Ellipse => NodeType::Ellipse,

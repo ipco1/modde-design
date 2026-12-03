@@ -123,6 +123,53 @@ impl Harness {
 }
 
 #[test]
+fn design_arrow_and_pencil_shortcuts_draw_on_the_page() {
+    use crate::tool::Tool;
+    use egui::Key;
+
+    let mut harness = Harness::new("design-arrow-pencil");
+    harness.key(Key::L, Modifiers::SHIFT);
+    assert_eq!(harness.app.tool, Tool::Arrow);
+    harness.drag(v2(-120.0, -80.0), v2(20.0, -40.0));
+    assert!(harness.app.doc.items.iter().any(|item| item.name == "Arrow" &&
+        matches!(&item.kind, ItemKind::Path { points, closed: false, .. } if points.len() == 5)));
+
+    harness.key(Key::P, Modifiers::SHIFT);
+    assert_eq!(harness.app.tool, Tool::Draw);
+    harness.drag(v2(-120.0, 40.0), v2(20.0, 80.0));
+    assert!(harness.app.doc.items.iter().any(|item| matches!(item.kind, ItemKind::Drawing(_))));
+}
+
+#[test]
+fn design_scale_tool_drags_one_layer_uniformly_around_its_center() {
+    let mut harness = Harness::new("design-scale");
+    let center = v2(-60.0, -30.0);
+    let item = harness.create(ItemKind::Rect { radius: 0.0 }, center, v2(40.0, 20.0));
+    harness.click(center);
+    harness.key(egui::Key::K, Modifiers::NONE);
+    assert_eq!(harness.app.tool, crate::tool::Tool::Scale);
+    harness.drag(center + v2(24.0, 14.0), center + v2(48.0, 28.0));
+    let transform = harness.app.doc.item(item).unwrap().transform;
+    assert_eq!(transform.pos, center);
+    assert!((transform.size - v2(80.0, 40.0)).length() < 0.01, "{:?}", transform.size);
+}
+
+#[test]
+fn design_section_drag_wraps_only_fully_contained_layers() {
+    let mut harness = Harness::new("design-section");
+    let inside = harness.create(ItemKind::Frame(Frame::default()), v2(-60.0, 0.0), v2(40.0, 40.0));
+    let crossing = harness.create(ItemKind::Rect { radius: 0.0 }, v2(100.0, 50.0), v2(80.0, 40.0));
+    harness.frame(vec![]);
+    harness.key(egui::Key::S, Modifiers::SHIFT);
+    assert_eq!(harness.app.tool, crate::tool::Tool::Section);
+    harness.drag(v2(-160.0, -100.0), v2(105.0, 100.0));
+    let section = harness.app.sel.single().unwrap();
+    assert!(matches!(&harness.app.doc.item(section).unwrap().kind, ItemKind::Frame(frame) if frame.role == fc_core::kinds::frame::FrameRole::Section));
+    assert_eq!(harness.app.doc.item(inside).unwrap().frame, Some(section));
+    assert_eq!(harness.app.doc.item(crossing).unwrap().frame, None);
+}
+
+#[test]
 fn shapes_with_every_kind_of_paint_draw_and_a_group_member_click_picks_the_group() {
     let mut harness = Harness::new("paint");
     let star = harness.create(ItemKind::Polygon(Polygon::star()), v2(-200.0, 0.0), v2(150.0, 150.0));

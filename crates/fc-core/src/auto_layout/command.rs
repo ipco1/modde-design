@@ -165,7 +165,7 @@ fn frame_of(doc: &mut Document, id: Id) -> Result<&mut Frame, CommandError> {
     let Some(item) = doc.item_mut(id) else { return Err(CommandError(format!("item {id} does not exist"))) };
     let label = item.kind.label();
     match &mut item.kind {
-        ItemKind::Frame(data) => Ok(data),
+        ItemKind::Frame(data) if data.role.is_artboard() => Ok(data),
         _ => Err(CommandError(format!("item {id} is a {label}; auto layout is for frames"))),
     }
 }

@@ -274,6 +274,10 @@ fn arrange_menu(app: &mut FrankApp, ui: &mut egui::Ui, targets: &Targets) {
         let command = targets.distribute(board, distribute.value);
         command_entry(app, ui, distribute.label, targets.can_distribute(), command);
     }
+    if crate::design::is_design_board(app) && fc_core::arrange::tidy::can_tidy(&app.doc, &targets.all) {
+        let args = fc_core::arrange::ItemsTidy { board, items: targets.all.clone(), gap: None, reorder: None };
+        command_entry(app, ui, "Tidy up", true, ArrangeCommand::Tidy(args));
+    }
     submenu(ui, "Layout", can_line_up, |ui| {
         let settings = layout_fields(ui);
         for layout in &LAYOUT_CHOICES {

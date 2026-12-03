@@ -51,11 +51,14 @@ pub struct AssetsState {
     search: String,
     images_key: Option<(BoardId, u64)>,
     images: Vec<GalleryImage>,
+    library_key: Option<(BoardId, u64)>,
+    library_pages: Vec<(BoardId, String, usize)>,
 }
 
 /// The tab's content, under the panel's tab bar.
 pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     refresh_images(app);
+    refresh_library_pages(app);
     egui::Frame::new().inner_margin(egui::Margin::same(8)).show(ui, |ui| {
         let search = egui::TextEdit::singleline(&mut app.design_ui.assets.search)
             .hint_text("Search assets")
@@ -63,6 +66,7 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
         ui.add(search);
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             let query = app.design_ui.assets.search.trim().to_lowercase();
+            local_library(app, ui, &query);
             super::components::assets_section(app, ui, &query);
             super::styles::assets_section(app, ui, &query);
             colors(app, ui, &query);
@@ -70,6 +74,38 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
             images(app, ui, &query);
         });
     });
+}
+
+fn refresh_library_pages(app: &mut FrankApp) {
+    let key = (app.current, app.doc_revision);
+    if app.design_ui.assets.library_key == Some(key) {
+        return;
+    }
+    let pages = fc_core::design_pages::read(&app.ws, app.current).into_iter().flatten();
+    app.design_ui.assets.library_pages = pages
+        .filter(|page| page.board != app.current)
+        .filter_map(|page| {
+            let doc = &app.ws.board(page.board)?.doc;
+            let count = doc.items.iter().filter(|item| fc_core::components::is_main(item)).count();
+            (count > 0).then_some((page.board, page.name, count))
+        }).collect();
+    app.design_ui.assets.library_key = Some(key);
+}
+
+fn local_library(app: &mut FrankApp, ui: &mut Ui, query: &str) {
+    widgets::section_header(ui, "Libraries", None);
+    // ponytail: instances are board-local. The library links to their source page instead of implying cross-page insertion.
+    let mut open = None;
+    for (board, name, count) in &app.design_ui.assets.library_pages {
+        if (query.is_empty() || name.to_lowercase().contains(query))
+            && ui.button(format!("{name} · {count} local")).on_hover_text("Open source page").clicked()
+        {
+            open = Some(*board);
+        }
+    }
+    if let Some(board) = open {
+        super::open_design_space(app, board);
+    }
 }
 
 fn refresh_images(app: &mut FrankApp) {

@@ -58,7 +58,7 @@ use crate::{theme, topbar, widgets};
 use eframe::egui;
 use fc_core::motion::composition::{Composition, Repeat};
 use fc_core::motion::pose_cache::PosedBoard;
-use fc_core::{BoardId, Id, ItemKind};
+use fc_core::{BoardId, Id};
 use std::time::Instant;
 
 /// Height of the bottom panel when Motion opens (points); the user drags its edge.
@@ -208,19 +208,22 @@ fn frame_to_open(app: &FrankApp) -> Option<Id> {
 pub fn top_frame_of(app: &FrankApp, id: Id) -> Option<Id> {
     let mut current = app.doc.item(id)?;
     for _ in 0..=fc_core::kinds::frame::MAX_DEPTH {
+        if fc_core::kinds::frame::is_top_artboard(&app.doc, current) {
+            return Some(current.id);
+        }
         match fc_core::design_tree::tree_parent(current).and_then(|parent| app.doc.item(parent)) {
             Some(parent) => current = parent,
             None => break,
         }
     }
-    matches!(current.kind, ItemKind::Frame(_)).then_some(current.id)
+    None
 }
 
 /// The top-level frames of a board, in layer order: what can be a composition (MO1.2.1).
 pub fn top_frames(doc: &fc_core::Document) -> Vec<Id> {
     doc.items
         .iter()
-        .filter(|item| matches!(item.kind, ItemKind::Frame(_)) && fc_core::design_tree::tree_parent(item).is_none())
+        .filter(|item| fc_core::kinds::frame::is_top_artboard(doc, item))
         .map(|item| item.id)
         .collect()
 }

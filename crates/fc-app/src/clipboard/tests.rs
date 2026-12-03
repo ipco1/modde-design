@@ -171,6 +171,52 @@ fn a_synced_copy_follows_its_original_until_the_sync_is_broken() {
 }
 
 #[test]
+fn duplicating_offers_a_synced_copy_and_pressing_it_makes_the_duplicates_follow_their_originals() {
+    crate::prefs::update(|prefs| prefs.offers_synced_copy_on_duplicate = true);
+    let mut harness = Harness::new("offer-synced");
+    let original = harness.note("fog", v2(0.0, 0.0));
+    harness.app.sel.items = vec![original];
+    duplicate_selection(&mut harness.app);
+    let copy = harness.app.sel.single().unwrap();
+    assert!(harness.app.clipboard_ui.sync_offer.is_some(), "Ctrl+D leaves an offer");
+    assert!(!is_synced(&harness.app, copy), "the duplicate is a plain copy until the offer is taken");
+    harness.frame(vec![]);
+    assert!(harness.app.clipboard_ui.sync_offer.as_ref().is_some_and(|offer| offer.is_announced));
+
+    toast::press_for_test(&harness.ctx, SYNC_OFFER_KEY);
+    harness.frame(vec![]);
+    assert!(is_synced(&harness.app, copy) && is_synced(&harness.app, original));
+    let edit = command::ItemUpdate { board: harness.app.current, item: copy, text: Some("mist".into()), ..Default::default() };
+    harness.app.dispatch(Command::ItemUpdate(edit)).unwrap();
+    assert_eq!(harness.text_of(original), "mist");
+    assert!(harness.app.clipboard_ui.sync_offer.is_none());
+}
+
+#[test]
+fn the_offer_ends_when_the_board_changes_and_alt_drag_and_the_helper_switch_make_none() {
+    crate::prefs::update(|prefs| prefs.offers_synced_copy_on_duplicate = true);
+    let mut harness = Harness::new("offer-ends");
+    let original = harness.note("fog", v2(0.0, 0.0));
+    harness.app.sel.items = vec![original];
+    duplicate_selection(&mut harness.app);
+    harness.note("later", v2(500.0, 0.0));
+    toast::press_for_test(&harness.ctx, SYNC_OFFER_KEY);
+    harness.frame(vec![]);
+    assert!(harness.app.clipboard_ui.sync_offer.is_none(), "a change in between ends the offer");
+    assert!(!is_synced(&harness.app, original), "nothing was synced behind the user's back");
+
+    harness.app.sel.items = vec![original];
+    assert!(duplicate_in_place(&mut harness.app));
+    assert!(harness.app.clipboard_ui.sync_offer.is_none(), "Alt+drag makes no offer");
+
+    crate::prefs::update(|prefs| prefs.offers_synced_copy_on_duplicate = false);
+    harness.app.sel.items = vec![original];
+    duplicate_selection(&mut harness.app);
+    assert!(harness.app.clipboard_ui.sync_offer.is_none(), "the helper switch turns the offer off");
+    crate::prefs::update(|prefs| prefs.offers_synced_copy_on_duplicate = true);
+}
+
+#[test]
 fn duplicate_in_place_selects_copies_on_top_of_the_originals() {
     let mut harness = Harness::new("alt-drag");
     let original = harness.note("fog", v2(10.0, 20.0));

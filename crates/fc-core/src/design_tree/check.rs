@@ -144,7 +144,8 @@ fn overlaps(doc: &Document, hidden: &HashSet<Id>, scope: Option<&HashSet<Id>>) -
     let mut siblings: HashMap<Id, Vec<&Item>> = HashMap::new();
     for item in &doc.items {
         let Some(frame) = item.frame else { continue };
-        let is_skipped = item.group.is_some() || item.is_hidden || hidden.contains(&item.id) || item.parent.is_some();
+        let is_skipped = item.group.is_some() || item.is_hidden || hidden.contains(&item.id) || item.parent.is_some()
+            || matches!(&item.kind, ItemKind::Frame(frame) if !frame.role.is_artboard());
         if is_skipped || scope.is_some_and(|scope| !scope.contains(&item.id)) {
             continue;
         }

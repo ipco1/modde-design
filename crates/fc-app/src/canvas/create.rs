@@ -77,7 +77,7 @@ pub fn placed_size(tool: Tool) -> Option<V2> {
         Tool::Rect | Tool::Ellipse | Tool::Frame | Tool::Polygon | Tool::Star => {
             Some(v2(CLICKED_SHAPE_SIZE, CLICKED_SHAPE_SIZE))
         }
-        Tool::Select | Tool::Hand | Tool::Connect | Tool::Pen | Tool::Draw | Tool::Line => None,
+        Tool::Select | Tool::Hand | Tool::Scale | Tool::Connect | Tool::Pen | Tool::Draw | Tool::Line | Tool::Arrow | Tool::Section | Tool::Slice => None,
     }
 }
 
@@ -101,7 +101,7 @@ pub fn place_with_tool(app: &mut FrankApp, tool: Tool, point: V2) {
         Tool::Ellipse => add_shape(app, ItemKind::Ellipse, center, CLICKED_SHAPE_SIZE),
         Tool::Frame => add_shape(app, ItemKind::Frame(Default::default()), center, CLICKED_SHAPE_SIZE),
         Tool::Polygon | Tool::Star => add_shape(app, super::drag::shape_kind(tool), center, CLICKED_SHAPE_SIZE),
-        Tool::Select | Tool::Hand | Tool::Connect | Tool::Pen | Tool::Draw | Tool::Line => {}
+        Tool::Select | Tool::Hand | Tool::Scale | Tool::Connect | Tool::Pen | Tool::Draw | Tool::Line | Tool::Arrow | Tool::Section | Tool::Slice => {}
     }
 }
 
@@ -163,10 +163,14 @@ pub fn paint_ghost(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect,
         | Tool::Board
         | Tool::Select
         | Tool::Hand
+        | Tool::Scale
         | Tool::Connect
         | Tool::Pen
         | Tool::Draw
-        | Tool::Line => {
+        | Tool::Line
+        | Tool::Section
+        | Tool::Slice
+        | Tool::Arrow => {
             painter.rect(ghost, radius(CARD_RADIUS * cam.zoom), fill, stroke, StrokeKind::Inside);
         }
     }

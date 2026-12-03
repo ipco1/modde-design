@@ -35,6 +35,9 @@ const ALL_TOOLS: &[&str] = &[
     "board_duplicate", "board_info", "board_icon_suggest", "board_icon_upload",
     // Arranging: distribute, layouts, swap, make room, wrap, bulk connect, convert.
     "arrange_distribute", "arrange_layout", "arrange_swap", "arrange_make_room", "arrange_wrap", "arrange_connect",
+    "design_selection_find",
+    "arrange_tidy",
+    "arrange_smart_read",
     "arrange_disconnect", "arrange_convert",
     // Item kinds.
     "page_update", "bookmark_update", "map_update", "file_update", "image_stack_create", "image_stack_split",
@@ -98,6 +101,7 @@ const ALL_TOOLS: &[&str] = &[
     // Design v2: the node tree, checks, renders, icons and variables.
     "design_apply", "design_move", "design_read", "design_check", "design_render", "design_guide", "icon_search",
     "variables_set", "variables_mode_set", "variables_read", "moodboard_read",
+    "design_page_create", "design_page_rename", "design_page_move", "design_pages_read",
     // Design output: code hand-off.
     "design_export_code",
     // Motion: compositions, styles, keys, layer timing, reads and frame renders.
@@ -115,6 +119,8 @@ const ALL_TOOLS: &[&str] = &[
     "items_create", "place_find_space", "page_section_replace", "image_view", "board_render",
     // Navigation and documents outside boards (DR2.3.5, DR5.3.8): a document in the project tree, an fc:// link.
     "project_page_create", "link_open",
+    // Draft track F: templates, slides, synced copy, preferences, calendar.
+    "template_suggest", "items_sync",
 ];
 
 struct T {

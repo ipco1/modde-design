@@ -362,6 +362,58 @@ fn breaking_the_sync_frees_the_copy_and_a_lone_original_too() {
 }
 
 #[test]
+fn syncing_a_duplicate_with_its_original_makes_them_one_group_and_edits_travel() {
+    let (mut ws, project, _) = two_boards();
+    let original = create(&mut ws, project, note("first draft"), V2::ZERO, None);
+    let duplicate = create(&mut ws, project, note("first draft"), v2(40.0, 40.0), None);
+    let sync = ItemsSync { board: project, items: vec![duplicate], with: vec![original] };
+    run(&mut ws, Command::Items(ItemsCommand::Sync(sync)));
+    let group = item(&ws, project, original).synced;
+    assert!(group.is_some());
+    assert_eq!(item(&ws, project, duplicate).synced, group);
+    assert_eq!(item(&ws, project, duplicate).transform.pos, v2(40.0, 40.0), "the duplicate keeps its place");
+
+    let edit = ItemUpdate { board: project, item: duplicate, text: Some("final".into()), ..Default::default() };
+    run(&mut ws, Command::ItemUpdate(edit));
+    assert_eq!(note_text(&ws, project, original), "final");
+}
+
+#[test]
+fn syncing_takes_the_originals_content_and_leaves_an_old_group_without_stranding_its_member() {
+    let (mut ws, project, _) = two_boards();
+    let first = create(&mut ws, project, note("one"), V2::ZERO, None);
+    let second = create(&mut ws, project, note("two"), v2(300.0, 0.0), None);
+    let copy_of_first = synced_copy(&mut ws, project, vec![first], None).items[0];
+    let sync = ItemsSync { board: project, items: vec![copy_of_first], with: vec![second] };
+    run(&mut ws, Command::Items(ItemsCommand::Sync(sync)));
+    assert_eq!(note_text(&ws, project, copy_of_first), "two", "the original's content wins");
+    assert_eq!(item(&ws, project, copy_of_first).synced, item(&ws, project, second).synced);
+    assert!(item(&ws, project, first).synced.is_none(), "a group of one is no sync");
+}
+
+#[test]
+fn a_refused_sync_changes_nothing() {
+    let (mut ws, project, cellar) = two_boards();
+    let original = create(&mut ws, project, note("a"), V2::ZERO, None);
+    let other = create(&mut ws, project, note("b"), v2(300.0, 0.0), None);
+    let card = ws.board(project).unwrap().doc.items.iter().find(|i| i.kind == ItemKind::BoardRef { board: cellar });
+    let card = card.unwrap().id;
+    let before = ws.clone();
+    let refused = [
+        ItemsSync { board: project, items: vec![], with: vec![] },
+        ItemsSync { board: project, items: vec![other], with: vec![] },
+        ItemsSync { board: project, items: vec![other, other], with: vec![original, original] },
+        ItemsSync { board: project, items: vec![original], with: vec![original] },
+        ItemsSync { board: project, items: vec![other], with: vec![card] },
+        ItemsSync { board: project, items: vec![other], with: vec![9_999] },
+    ];
+    for sync in refused {
+        assert!(apply(&mut ws, &Command::Items(ItemsCommand::Sync(sync.clone())), &user()).is_err(), "{sync:?}");
+    }
+    assert_eq!(ws, before);
+}
+
+#[test]
 fn board_cards_and_drawings_cant_have_synced_copies() {
     let (mut ws, project, cellar) = two_boards();
     let card = ws.board(project).unwrap().doc.items.iter().find(|i| i.kind == ItemKind::BoardRef { board: cellar });

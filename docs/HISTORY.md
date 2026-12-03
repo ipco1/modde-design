@@ -158,6 +158,55 @@ Windows machine, the rest on the Linux build machine.
 - Left out: `space_previews.begin_frame` (the optional item; it needs `media/space_preview.rs` and `cards/board.rs`).
 
 
+## 2026-12-02 · Draft, track F: templates, slides, synced copy, preferences, calendar
+Finishes the interrupted run (WIP commit 1c859ef, merged with `draft/partials`; a conflict in `design/mod.rs`,
+`kinds/frame.rs` and `kinds/mod.rs` against Design's Scale and sections was resolved by keeping both sides: the cover
+frame rules now apply to artboard frames only). Rows of `docs/function-recount.md` (Draft recount).
+- **DR9.1 Template library.** 22 system templates (`fc-core/src/templates/system/`): the 8 old ones plus lean canvas,
+  SWOT, user persona, customer journey, brainstorm, mind map (`strategy.rs`) and project brief, shot list (a table),
+  character design sheet, style guide, pitch deck (eight zone frames, ready for "Present zones as slides"), story
+  outline, meeting notes, content calendar (a kanban) (`production.rs`). Every guide note says what goes in a box and
+  why; the examples (a haunted house) are marked sample content, so "without sample content" leaves clean boxes.
+  Tests: walls never overlap, every category is used, the deck is eight ordered slides, the list is a table.
+  `docs/research/milanote.md` is not in the main checkout of this machine, so the catalogue follows the public
+  Milanote gallery by memory and the standard shape of each method (lean canvas: Ash Maurya's nine boxes).
+- **DR9.1.4 Suggestions.** `template_suggest` (`templates/suggest.rs`, a read): scores the board's name against
+  template names, descriptions, categories and a keyword list (plurals and "-ing" match, compounds don't), puts the
+  user's own templates first on a tie and fills the bar with the user's two latest and four general starts. Settings
+  › Canvas › Suggest templates is the same command as "Don't suggest". Hostile names (empty, 10 000 characters,
+  emoji, NUL) tested.
+- **DR13.3 Slides.** The Slides panel (`present/slides.rs`, canvas menu Present ▸ "Arrange slides...") lists the zone
+  frames; dragging a row sends `zone_move`. Presenting moves between slides with the `slide_transition` preference
+  (`present/transition.rs`): glide, fade or cut; reduced motion and the first slide always cut. Recording a
+  presentation is not built.
+- **DR7.1.7 Free wall step by step.** `present` `{"mode": "wall", "item": <free wall>}` (`PresentMode::Wall`) and the
+  item menu's "Present wall step by step": the whole wall, then each card inside it in reading order, with only the
+  wall's content drawn. Reading order groups cards that are roughly in line into one row (a pure sort by the top edge
+  put a card 5 px higher first). Empty wall: one slide.
+- **DR18 Offer a synced copy.** After Ctrl+D or the menu's Duplicate, a toast offers "Make synced"
+  (`clipboard/mod.rs`); it sends `items_sync` (new `ItemsCommand::Sync`: `items[i]` joins `with[i]`'s sync group and
+  takes its content; refuses unequal lists, repeats, itself, board cards, drawings). The offer lasts while the board is
+  unchanged. Settings › Canvas › Helpers turns it off (`offers_synced_copy_on_duplicate`).
+- **DR18 Ink effect and magnet.** Settings › Canvas › Drawing: `draws_with_ink_effect`, `draws_with_magnet` set what
+  draw mode starts with (`canvas/draw_mode.rs`); the draw bar still changes them for one session.
+- **DR8.5 Calendar drag.** A pill in the month and week views drags to another day: `task_update` `due_date`, the same
+  command as the right-click menu; past days and its own day refuse; the day under the pointer gets an outline.
+- Fixed in the WIP: Settings › Canvas tests scroll to the row they use (`bring_into_view`, the page grew by three
+  sections); the pill drag payload is built when a drag starts, not for every pill every frame; the pill label is one
+  function; `system.rs` formatting; the module docs of `present/mod.rs` and over-long lines.
+- MCP parity: `items_sync`, `template_suggest`, `prefs_set` (`offers_synced_copy_on_duplicate`,
+  `draws_with_ink_effect`, `draws_with_magnet`, `slide_transition`), `present` (wall mode, `item`); `mcp-parity`
+  inventory updated. The Slides panel itself is view state (UI-only), its reorder is `zone_move`.
+- Invented, `// ponytail:` in code: the Slides panel, the Presenting and Drawing sections and the Helpers row in
+  Settings › Canvas (none is in the Pencil kit; they copy its panel, switch and select widgets), the drag ghost and
+  the drop outline in the calendar, the sample content and wall layouts of the new templates, the fade and glide
+  timings (0.45 s).
+- Verified (remote builders, Linux): `clippy --workspace --all-targets` 0 warnings; `test --workspace --no-fail-fast`
+  0 failed (fc-core 1 009, fc-app 791, fc-mcp all suites). New tests: free wall presenting (steps, only the wall
+  drawn, refusals, empty wall, reading order), `items_sync`, the new preference and present schemas.
+- Not verified: no person has used the Slides panel drag, the transitions, the Make synced toast or the calendar
+  drag in the running app (a UI-only check on a real window is still open); the calendar drag is tested through its
+  drop rule, not with simulated pointer events.
 ## 2026-12-02 · Draft partials, track E: space previews, image drawings, layout menu
 Rows of `docs/function-recount.md` (Draft). Every new ability is a core command or read, a core test, an fc-mcp
 tool and an MCP test (`fc-mcp/tests/space_preview_tools.rs`); the app emits the commands through `app.dispatch`.

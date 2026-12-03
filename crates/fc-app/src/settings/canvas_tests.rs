@@ -110,7 +110,7 @@ fn the_nudge_fields_set_the_steps_the_arrow_keys_move_by() {
     let _turn = PrefsTurn::take();
     let mut harness = canvas_page("nudge");
     // The nudge row sits under the fold since the Avoid overlaps row and the Helpers section.
-    scroll_to_the_end(&mut harness);
+    bring_into_view(&mut harness, "Nudge");
     let small = harness.find_nth("1 px", 0);
     harness.type_into(small, "3");
     assert_eq!(crate::prefs::get().nudge_small_px, 3.0);
@@ -343,12 +343,18 @@ fn the_settings_tests_take_turns_on_one_lock_for_the_shared_preferences() {
     assert!(lock.try_lock().is_err(), "the canvas tests' turn is the same lock the other sections' tests take");
 }
 
-/// Scrolls the Settings content down to its end, so the rows under the fold are painted on screen.
-fn scroll_to_the_end(harness: &mut SectionHarness) {
+/// Rows the content's header and the window's bottom edge hide: a row counts as on screen between these margins.
+const HEADER_MARGIN: f32 = 96.0;
+const FOOTER_MARGIN: f32 = 24.0;
+/// How far one wheel step scrolls the Settings content (points).
+const SCROLL_STEP: f32 = 160.0;
+
+/// Scrolls the Settings content by `delta` points (negative is down) and lets the smooth scrolling settle.
+fn scroll_by(harness: &mut SectionHarness, delta: f32) {
     let over_content = harness.window().center() + eframe::egui::vec2(100.0, 0.0);
     let wheel = eframe::egui::Event::MouseWheel {
         unit: eframe::egui::MouseWheelUnit::Point,
-        delta: eframe::egui::vec2(0.0, -2_000.0),
+        delta: eframe::egui::vec2(0.0, delta),
         phase: eframe::egui::TouchPhase::Move,
         source: eframe::egui::MouseWheelSource::Unknown,
         modifiers: Modifiers::NONE,
@@ -359,6 +365,31 @@ fn scroll_to_the_end(harness: &mut SectionHarness) {
     }
 }
 
+/// Scrolls the Settings content until the row titled `label` is painted inside the window, whatever sections come
+/// before it. Rows under the fold are not painted at all.
+fn bring_into_view(harness: &mut SectionHarness, label: &str) {
+    let window = harness.window();
+    let visible_top = window.top() + HEADER_MARGIN;
+    let visible_bottom = window.bottom() - FOOTER_MARGIN;
+    scroll_by(harness, 10_000.0);
+    for _ in 0..40 {
+        let painted = harness.frame(vec![]);
+        let row = painted.iter().find(|text| text.text == label);
+        let Some(row) = row else {
+            scroll_by(harness, -SCROLL_STEP);
+            continue;
+        };
+        if row.rect.top() >= visible_top && row.rect.bottom() <= visible_bottom {
+            return;
+        }
+        if row.rect.top() < visible_top {
+            scroll_by(harness, SCROLL_STEP);
+        } else {
+            scroll_by(harness, -SCROLL_STEP);
+        }
+    }
+    panic!("the row {label:?} never came into view");
+}
 #[test]
 fn the_helpers_avoid_overlaps_and_template_rows_read_as_written() {
     let mut harness = canvas_page("helpers-strings");
@@ -366,20 +397,27 @@ fn the_helpers_avoid_overlaps_and_template_rows_read_as_written() {
     for wanted in ["Suggest templates", "Empty boards offer a few templates to start from."] {
         assert!(names(&painted).contains(&wanted), "{wanted} in {:?}", names(&painted));
     }
-    scroll_to_the_end(&mut harness);
-    let painted = harness.frame(vec![]);
-    for wanted in [
-        "Avoid overlaps",
-        "Growing cards push the cards below them.",
-        "Helpers",
-        "Suggest a page for long notes",
-        "A note over 150 words offers to become a page.",
-        "Suggest to-do list titles",
-        "An untitled list offers a title made from its tasks.",
-        "Bin for done tasks",
-        "To-do lists show a bin that deletes their done tasks.",
-    ] {
-        assert!(names(&painted).contains(&wanted), "{wanted} in {:?}", names(&painted));
+    let rows: [(&str, &[&str]); 7] = [
+        ("Avoid overlaps", &["Growing cards push the cards below them."]),
+        ("Suggest a page for long notes", &["A note over 150 words offers to become a page."]),
+        ("Suggest to-do list titles", &["An untitled list offers a title made from its tasks."]),
+        ("Bin for done tasks", &["To-do lists show a bin that deletes their done tasks."]),
+        (
+            "Offer a synced copy when you duplicate",
+            &["Duplicating cards asks if you want synced copies, which change together."],
+        ),
+        ("Ink effect", &["The pencil thins as you draw faster. The draw bar can still turn it off."]),
+        ("Slide transition", &["How the view moves from one slide to the next. Reduce motion always cuts."]),
+    ];
+    for (label, descriptions) in rows {
+        bring_into_view(&mut harness, label);
+        let painted = harness.frame(vec![]);
+        for wanted in descriptions {
+            assert!(names(&painted).contains(wanted), "{wanted} in {:?}", names(&painted));
+        }
+    }
+    for section in ["Helpers", "Drawing", "Presenting"] {
+        bring_into_view(&mut harness, section);
     }
 }
 
@@ -387,15 +425,19 @@ fn the_helpers_avoid_overlaps_and_template_rows_read_as_written() {
 fn each_helper_and_avoid_overlaps_switch_flips_its_own_saved_preference() {
     let _turn = PrefsTurn::take();
     let mut harness = canvas_page("helpers-switches");
-    scroll_to_the_end(&mut harness);
     type Read = fn(&crate::prefs::Prefs) -> bool;
-    let switches: [(&str, Read); 4] = [
+    let switches: [(&str, Read); 8] = [
         ("Avoid overlaps", |prefs| prefs.avoids_overlaps),
         ("Suggest a page for long notes", |prefs| prefs.suggests_page_for_long_notes),
         ("Suggest to-do list titles", |prefs| prefs.suggests_todo_title),
         ("Bin for done tasks", |prefs| prefs.shows_done_tasks_bin),
+        ("Offer a synced copy when you duplicate", |prefs| prefs.offers_synced_copy_on_duplicate),
+        ("Ink effect", |prefs| prefs.draws_with_ink_effect),
+        ("Drawing magnet", |prefs| prefs.draws_with_magnet),
+        ("Snap to other items", |prefs| prefs.snaps_to_items),
     ];
     for (label, read) in switches {
+        bring_into_view(&mut harness, label);
         let before = crate::prefs::get();
         harness.click_switch_of(label);
         let after = crate::prefs::get();
@@ -416,11 +458,14 @@ fn each_helper_and_avoid_overlaps_switch_flips_its_own_saved_preference() {
         suggests_page_for_long_notes: Some(true),
         suggests_todo_title: Some(true),
         shows_done_tasks_bin: Some(true),
+        offers_synced_copy_on_duplicate: Some(true),
+        draws_with_ink_effect: Some(true),
+        draws_with_magnet: Some(true),
+        snaps_to_items: Some(true),
         ..Default::default()
     };
     crate::prefs::apply_set(&defaults).unwrap();
 }
-
 #[test]
 fn suggest_templates_is_the_same_command_as_dont_suggest() {
     let mut harness = canvas_page("suggest-templates");

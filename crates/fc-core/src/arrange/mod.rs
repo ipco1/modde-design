@@ -22,7 +22,11 @@ pub mod convert;
 mod graph;
 pub mod layout;
 pub mod room;
+pub mod selection;
+#[cfg(test)]
+mod selection_tests;
 pub mod swap;
+pub mod tidy;
 pub mod wrap;
 
 pub use align::{AlignEdge, Axis, ItemsAlign, ItemsDistribute};
@@ -31,6 +35,7 @@ pub use convert::{ConvertTarget, ItemsConvert};
 pub use layout::{ItemsLayout, LayoutShape};
 pub use room::{ItemsMakeRoom, RoomDirection};
 pub use swap::ItemsSwap;
+pub use tidy::ItemsTidy;
 pub use wrap::ItemsWrap;
 
 use crate::author::Stamp;
@@ -56,6 +61,7 @@ pub enum ArrangeCommand {
     Align(ItemsAlign),
     Distribute(ItemsDistribute),
     Layout(ItemsLayout),
+    Tidy(ItemsTidy),
     Swap(ItemsSwap),
     MakeRoom(ItemsMakeRoom),
     Wrap(ItemsWrap),
@@ -70,6 +76,7 @@ impl ArrangeCommand {
             ArrangeCommand::Align(align) => align.board,
             ArrangeCommand::Distribute(distribute) => distribute.board,
             ArrangeCommand::Layout(layout) => layout.board,
+            ArrangeCommand::Tidy(tidy) => tidy.board,
             ArrangeCommand::Swap(swap) => swap.board,
             ArrangeCommand::MakeRoom(room) => room.board,
             ArrangeCommand::Wrap(wrap) => wrap.board,
@@ -87,6 +94,7 @@ impl ArrangeCommand {
             ArrangeCommand::Align(align) => &align.items,
             ArrangeCommand::Distribute(distribute) => &distribute.items,
             ArrangeCommand::Layout(layout) => &layout.items,
+            ArrangeCommand::Tidy(tidy) => &tidy.items,
             ArrangeCommand::Swap(swap) => &swap.items,
             ArrangeCommand::Wrap(wrap) => &wrap.items,
             ArrangeCommand::Convert(convert) => &convert.items,
@@ -101,6 +109,7 @@ pub(crate) fn apply(doc: &mut Document, command: &ArrangeCommand, stamp: &Stamp)
         ArrangeCommand::Align(args) => align::align(doc, args),
         ArrangeCommand::Distribute(args) => align::distribute(doc, args),
         ArrangeCommand::Layout(args) => layout::apply(doc, args),
+        ArrangeCommand::Tidy(args) => tidy::apply(doc, args),
         ArrangeCommand::Swap(args) => swap::apply(doc, args),
         ArrangeCommand::MakeRoom(args) => room::apply(doc, args, stamp),
         ArrangeCommand::Wrap(args) => wrap::apply(doc, args),

@@ -297,6 +297,11 @@ fn sync_session(app: &mut FrankApp) {
 fn begin_session(app: &mut FrankApp, target: Option<Id>) {
     // Close what came before, so the session is an undo step of its own.
     app.commit_history();
+    // The ink effect and the magnet start as the preferences say (Settings › Canvas › Drawing); the bar's buttons
+    // change them for this session only.
+    let prefs = crate::prefs::get();
+    app.canvas.draw.has_ink_effect = prefs.draws_with_ink_effect;
+    app.canvas.draw.has_magnet = prefs.draws_with_magnet;
     let session = Session { board: app.current, target, has_changes: false, added_strokes: Vec::new() };
     app.canvas.draw.session = Some(session);
 }

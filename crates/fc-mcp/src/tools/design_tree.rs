@@ -224,7 +224,11 @@ fn design_render(server: &mut Server, args: Value) -> Result<Value, String> {
         None => doc
             .items
             .iter()
-            .filter(|item| item.parent.is_none() && design_tree::tree_parent(item).is_none())
+            .filter(|item| {
+                item.parent.is_none()
+                    && design_tree::tree_parent(item).is_none()
+                    && !matches!(&item.kind, fc_core::ItemKind::Frame(frame) if frame.role == fc_core::kinds::frame::FrameRole::Slice)
+            })
             .map(|item| item.id)
             .collect(),
     };
