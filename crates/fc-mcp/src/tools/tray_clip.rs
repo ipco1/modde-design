@@ -6,7 +6,6 @@
 
 use super::{Desc, Tool, parse, to_json};
 use crate::Server;
-use crate::media::card_size;
 use fc_core::command::Command;
 use fc_core::items::paste_text::kind_for_text;
 use fc_core::kinds::bookmark::{Bookmark, BookmarkUpdate, kind_for_url};
@@ -219,7 +218,7 @@ fn image_item(assets_dir: &Path, url: &str, page_url: Option<&str>) -> Result<Ma
     let item = TrayNewItem {
         kind: ItemKind::Media { asset: asset.id.clone(), media: asset.kind },
         name: Some(asset.original_name.clone()),
-        size: Some(card_size(&asset)),
+        size: Some(asset.card_size()),
         origin: Some(page_origin.unwrap_or(file_origin)),
     };
     Ok(Made { item, warning: None })

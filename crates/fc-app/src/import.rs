@@ -66,8 +66,8 @@ const DROP_OUTLINE_INSET: f32 = 12.0;
 const DROP_OUTLINE_RADIUS: f32 = 12.0;
 /// Most skeleton cards one import draws at its drop point. A bigger import draws these and counts the rest.
 const MAX_PLACEHOLDERS: usize = 24;
-/// A skeleton card is [`CARD_W`] wide and this share of it tall: the shape an image card takes before its size is
-/// known.
+/// A skeleton card is [`place::MEDIA_CARD_WIDTH`] wide and this share of it tall: the shape an image card takes
+/// before its size is known.
 const PLACEHOLDER_ASPECT: f32 = 0.75;
 /// The check mark on a skeleton card whose file is copied (world units), and the narrowest card (screen points) that
 /// has room for it.
@@ -909,8 +909,8 @@ fn paint_placeholders(app: &FrankApp, ui: &egui::Ui, canvas: Rect) {
 
 fn paint_import_placeholders(painter: &egui::Painter, cam: Camera, canvas: Rect, import: &PendingImport) {
     let (shown, left_out) = placeholder_counts(import.total);
-    let size = v2(CARD_W, CARD_W * PLACEHOLDER_ASPECT);
-    let centers = grid_centers(&vec![size; shown], import.target.at, CARD_W, GRID_GAP);
+    let size = v2(place::MEDIA_CARD_WIDTH, place::MEDIA_CARD_WIDTH * PLACEHOLDER_ASPECT);
+    let centers = place::grid_centers(&vec![size; shown], import.target.at, place::MEDIA_CARD_WIDTH, place::DROP_GAP);
     let copied = import.copied.load(Ordering::Relaxed);
     let corners = canvas_paint::radius(canvas_paint::CARD_RADIUS * cam.zoom);
     let outline = Stroke::new(1.0, theme::border_subtle());

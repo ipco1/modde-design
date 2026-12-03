@@ -13,10 +13,10 @@
 // ponytail: addresses dropped on a wall land beside it, not stacked in it, because the card is made before the wall
 // is looked at; files dropped on a wall do stack. Drag the card in, or drop on the empty board.
 
-use super::{CARD_W, GRID_GAP, grid_centers};
 use crate::app::FrankApp;
 use crate::i18n::{tr_count, trf};
 use fc_core::kinds::bookmark::{is_image_url, kind_for_url};
+use fc_core::place::{self, DROP_GAP, MEDIA_CARD_WIDTH};
 use fc_core::{V2, command, v2};
 use std::path::Path;
 
@@ -52,7 +52,7 @@ pub fn drop_addresses(app: &mut FrankApp, addresses: &[String], at: V2) {
     }
     let shown = &addresses[..addresses.len().min(MAX_DROPPED_ADDRESSES)];
     let sizes: Vec<V2> = shown.iter().map(|address| card_size(address)).collect();
-    let centers = grid_centers(&sizes, at, CARD_W, GRID_GAP);
+    let centers = place::grid_centers(&sizes, at, MEDIA_CARD_WIDTH, DROP_GAP);
     let mut new_cards = Vec::new();
     for (address, center) in shown.iter().zip(centers) {
         if let Some(card) = crate::web::add_url(app, address, center) {
@@ -69,11 +69,11 @@ pub fn drop_addresses(app: &mut FrankApp, addresses: &[String], at: V2) {
 /// The size a card for `address` takes before its preview or picture arrives, for the grid.
 fn card_size(address: &str) -> V2 {
     if is_image_url(address) {
-        return v2(CARD_W, CARD_W * IMAGE_ASPECT);
+        return v2(MEDIA_CARD_WIDTH, MEDIA_CARD_WIDTH * IMAGE_ASPECT);
     }
     match kind_for_url(address) {
         Ok(kind) => command::default_size(&kind),
-        Err(_) => v2(CARD_W, CARD_W * IMAGE_ASPECT),
+        Err(_) => v2(MEDIA_CARD_WIDTH, MEDIA_CARD_WIDTH * IMAGE_ASPECT),
     }
 }
 
