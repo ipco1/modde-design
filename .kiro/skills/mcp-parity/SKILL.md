@@ -197,6 +197,7 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Action (UI) | Tool | Status |
 |:--|:--|:--|
 | Create next (Shift/Ctrl+Enter), scale a selection, same size | `place_next`, `place_scale`, `place_match_size` | [x] |
+| Design Scale (K): scale from a chosen anchor by handle or factor | `place_scale` | [x] |
 | Select by kind or label | `items_find` (read) + `selection_set` | [x] |
 | Copy, cut, paste, paste style, paste outside text | `items_copy` (read), `items_paste`, `items_paste_style`, `items_paste_text`; a pasted URL in the app = `url_add` | [x] |
 | Synced copy, break the sync | `items_synced_copy`, `items_unsync` | [x] |

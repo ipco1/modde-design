@@ -48,6 +48,10 @@ const MAX_RADIUS: f32 = 10_000.0;
 const NEW_STROKE_COLOR: fc_core::Rgba = fc_core::Rgba::rgb(0, 0, 0);
 
 pub(super) fn panel(app: &mut FrankApp, ui: &mut egui::Ui) {
+    if app.tool == Tool::Scale {
+        section(ui, "Scale", |ui| design::scale::controls(app, ui));
+        return;
+    }
     if app.tool == Tool::Frame || app.sel.items.is_empty() {
         frame_sizes_panel(app, ui);
         return;

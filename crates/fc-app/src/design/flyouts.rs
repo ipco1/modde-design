@@ -32,8 +32,10 @@ pub struct ToolGroup {
     pub entries: &'static [GroupEntry],
 }
 
-pub const MOVE: ToolGroup =
-    ToolGroup { name: "Move", entries: &[GroupEntry::Tool(Tool::Select), GroupEntry::Tool(Tool::Hand)] };
+pub const MOVE: ToolGroup = ToolGroup {
+    name: "Move",
+    entries: &[GroupEntry::Tool(Tool::Select), GroupEntry::Tool(Tool::Hand), GroupEntry::Tool(Tool::Scale)],
+};
 pub const FRAME: ToolGroup = ToolGroup {
     name: "Frame",
     entries: &[GroupEntry::Tool(Tool::Frame), GroupEntry::Tool(Tool::Section), GroupEntry::Tool(Tool::Slice)],
@@ -130,13 +132,14 @@ pub fn group_button(app: &mut FrankApp, ui: &Ui, rect: Rect, id: Id, group: &'st
         .align(RectAlign::TOP_START)
         .gap(MENU_GAP)
         .close_behavior(PopupCloseBehavior::CloseOnClick)
-        .frame(widgets::menu_frame())
+        .style(widgets::overlay::menu_style())
+        .frame(widgets::overlay::menu_frame())
         .width(MENU_WIDTH)
         .show(|ui| menu(app, ui, group));
 }
 
 fn menu(app: &mut FrankApp, ui: &mut Ui, group: &ToolGroup) {
-    ui.set_min_width(MENU_WIDTH - 8.0);
+    ui.set_min_width(MENU_WIDTH - 16.0);
     for entry in group.entries {
         match entry {
             GroupEntry::Tool(tool) => {
@@ -164,7 +167,7 @@ mod tests {
     fn every_design_tool_is_in_exactly_one_group() {
         let groups = [&MOVE, &FRAME, &SHAPES, &PEN, &TEXT];
         let design_tools =
-            [Tool::Select, Tool::Hand, Tool::Frame, Tool::Section, Tool::Slice, Tool::Rect, Tool::Ellipse, Tool::Line, Tool::Arrow, Tool::Pen, Tool::Text];
+            [Tool::Select, Tool::Hand, Tool::Scale, Tool::Frame, Tool::Section, Tool::Slice, Tool::Rect, Tool::Ellipse, Tool::Line, Tool::Arrow, Tool::Pen, Tool::Text];
         for tool in design_tools {
             let count = groups.iter().filter(|group| group.holds(tool)).count();
             assert_eq!(count, 1, "{tool:?}");

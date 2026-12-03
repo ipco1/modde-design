@@ -141,6 +141,20 @@ fn design_arrow_and_pencil_shortcuts_draw_on_the_page() {
 }
 
 #[test]
+fn design_scale_tool_drags_one_layer_uniformly_around_its_center() {
+    let mut harness = Harness::new("design-scale");
+    let center = v2(-60.0, -30.0);
+    let item = harness.create(ItemKind::Rect { radius: 0.0 }, center, v2(40.0, 20.0));
+    harness.click(center);
+    harness.key(egui::Key::K, Modifiers::NONE);
+    assert_eq!(harness.app.tool, crate::tool::Tool::Scale);
+    harness.drag(center + v2(24.0, 14.0), center + v2(48.0, 28.0));
+    let transform = harness.app.doc.item(item).unwrap().transform;
+    assert_eq!(transform.pos, center);
+    assert!((transform.size - v2(80.0, 40.0)).length() < 0.01, "{:?}", transform.size);
+}
+
+#[test]
 fn design_section_drag_wraps_only_fully_contained_layers() {
     let mut harness = Harness::new("design-section");
     let inside = harness.create(ItemKind::Frame(Frame::default()), v2(-60.0, 0.0), v2(40.0, 40.0));

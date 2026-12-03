@@ -117,6 +117,7 @@ pub fn tool_id_and_name(tool: Tool) -> (&'static str, &'static str) {
     match tool {
         Tool::Select => ("tool.select", "Select"),
         Tool::Hand => ("tool.hand", "Hand"),
+        Tool::Scale => ("tool.scale", "Scale"),
         Tool::Note => ("tool.note", "Note"),
         Tool::Wall => ("tool.wall", "Wall"),
         Tool::Board => ("tool.board", "Board"),

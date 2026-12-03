@@ -13,7 +13,7 @@
 use super::cards;
 use super::create::{CLICKED_SHAPE_SIZE, create_item, pen_add_point, place_with_tool};
 use super::handles::{
-    HANDLE_GRAB_SLOP, HANDLE_RADIUS, angle, handles, is_resizable, is_rotatable, selection_box, selection_corners,
+    HANDLE_GRAB_SLOP, HANDLE_RADIUS, angle, handles, is_resizable, is_rotatable, scale_corners, selection_box, selection_corners,
     world_corners,
 };
 use super::hit::hit;
@@ -92,6 +92,7 @@ pub fn begin(app: &mut FrankApp, start: V2, screen_start: Pos2, rect: Rect, held
         Tool::Hand => Drag::Pan,
         // Draw mode's own pens took the pointer before; what reaches here is its Select tool.
         Tool::Select | Tool::Draw => begin_select(app, start, screen_start, rect, held),
+        Tool::Scale => design_scale_drag(app, screen_start, rect),
         Tool::Line | Tool::Arrow => Drag::Line { start, end: start, is_arrow: app.tool == Tool::Arrow },
         Tool::Rect | Tool::Ellipse | Tool::Frame | Tool::Polygon | Tool::Star => {
             let kind = shape_kind(app.tool);
@@ -324,6 +325,18 @@ fn scale_drag(app: &FrankApp, bounds: Aabb, rect: Rect, screen: Pos2) -> Option<
         return None;
     }
     Some(Drag::Scale { items, anchor, grabbed, applied: 1.0 })
+}
+
+fn design_scale_drag(app: &FrankApp, screen: Pos2, rect: Rect) -> Drag {
+    let Some(selection) = crate::design::scale::selection(app) else { return Drag::None };
+    let anchor = app.design_ui.scale.pivot(selection.bounds);
+    if !scale_corners(app, selection.bounds, anchor, rect)
+        .any(|corner| corner.distance(screen) <= HANDLE_RADIUS + HANDLE_GRAB_SLOP)
+    {
+        return Drag::None;
+    }
+    let grabbed = app.canvas.cam.to_world(rect, screen);
+    Drag::Scale { items: selection.items, anchor, grabbed, applied: 1.0 }
 }
 
 /// Applies the drag with the pointer at world point `point` and the keys `held` now.

@@ -30,6 +30,7 @@ pub mod layout_guides;
 pub mod overlay;
 pub mod pick;
 pub mod rulers;
+pub(crate) mod scale;
 pub mod styles;
 pub mod text_tool;
 pub mod tree;
@@ -160,6 +161,7 @@ pub struct DesignState {
     pub rename: keys::RenameState,
     /// The actions menu (Ctrl+/).
     pub actions: actions::ActionsState,
+    pub scale: scale::ScaleState,
 }
 
 /// The tabs of a design space's left panel (kit G-02).
@@ -235,6 +237,7 @@ pub fn offers_tool(app: &FrankApp, tool: Tool) -> bool {
         tool,
         Tool::Select
             | Tool::Hand
+        | Tool::Scale
             | Tool::Frame
             | Tool::Section
             | Tool::Slice

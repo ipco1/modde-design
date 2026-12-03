@@ -18,6 +18,8 @@ use eframe::egui::{self, Key};
 pub enum Tool {
     Select,
     Hand,
+    /// Design: scales the selected layers uniformly around an anchor.
+    Scale,
     Note,
     Wall,
     Board,
@@ -74,6 +76,13 @@ pub const TOOLS: &[ToolInfo] = &[
         name: "Hand",
         key: Key::H,
         hint: "Drag to pan. Scroll pans, Ctrl+scroll zooms.",
+    },
+    ToolInfo {
+        tool: Tool::Scale,
+        icon: Icon::ArrowsOut,
+        name: "Scale",
+        key: Key::K,
+        hint: "Drag a corner to scale uniformly, or enter a factor and choose an anchor.",
     },
     ToolInfo {
         tool: Tool::Note,
@@ -211,6 +220,7 @@ impl Tool {
             Tool::Note | Tool::Wall | Tool::Board | Tool::Text | Tool::Scene => true,
             Tool::Select
             | Tool::Hand
+            | Tool::Scale
             | Tool::Connect
             | Tool::Rect
             | Tool::Ellipse
@@ -228,7 +238,7 @@ impl Tool {
 
     /// Whether the tool belongs to Design mode only (it is on the Design toolbar and not in Draft's).
     pub fn is_design_only(self) -> bool {
-        matches!(self, Tool::Frame | Tool::Section | Tool::Slice | Tool::Line | Tool::Arrow | Tool::Polygon | Tool::Star)
+        matches!(self, Tool::Scale | Tool::Frame | Tool::Section | Tool::Slice | Tool::Line | Tool::Arrow | Tool::Polygon | Tool::Star)
     }
 }
 

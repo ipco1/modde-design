@@ -134,13 +134,13 @@ fn cursor(tool: Tool) -> Option<CursorIcon> {
         | Tool::Polygon
         | Tool::Star => Some(CursorIcon::Crosshair),
         Tool::Hand => Some(CursorIcon::Grab),
-        Tool::Select | Tool::Connect | Tool::Draw => None,
+        Tool::Select | Tool::Scale | Tool::Connect | Tool::Draw => None,
     }
 }
 
 fn click(app: &mut FrankApp, point: V2, screen: Pos2, rect: Rect, held: Held) {
     match app.tool {
-        Tool::Select | Tool::Connect | Tool::Draw => click_select(app, point, screen, rect, held),
+        Tool::Select | Tool::Scale | Tool::Connect | Tool::Draw => click_select(app, point, screen, rect, held),
         Tool::Note
         | Tool::Scene
         | Tool::Text
