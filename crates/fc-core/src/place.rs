@@ -6,6 +6,12 @@
 //! MCP tool of an op is `place_<op>` (`place_next`). To add one: a variant here, its arms in [`apply`],
 //! [`PlaceCommand::board`] and [`PlaceCommand::items`], and its tool in `fc-mcp/src/tools/place.rs`.
 //! Scaling and matching sizes move or resize items, so locked items refuse them (`items::check_unlocked`).
+//!
+//! [`grid`] holds where a group of new cards lands (a drop, an import): the media card size and the grid of centres.
+
+mod grid;
+
+pub use grid::{DROP_GAP, MEDIA_CARD_WIDTH, grid_centers, grid_extent, media_card_size};
 
 use crate::author::Stamp;
 use crate::command::{CommandError, Outcome};
@@ -21,8 +27,6 @@ use std::collections::HashSet;
 
 /// Space between an item and the next one created beside it (world units, on the 4 px grid).
 pub const NEXT_GAP: f32 = 24.0;
-/// How many places further the next item tries when the spot beside its source is taken.
-const MAX_NEXT_TRIES: usize = 50;
 /// Scale factors `place_scale` accepts in one call. Outside this, a typo would make items vanish or explode.
 const MIN_SCALE: f32 = 0.01;
 const MAX_SCALE: f32 = 100.0;
@@ -273,26 +277,48 @@ fn free_spot_beside(doc: &Document, source: &Item, direction: Direction) -> V2 {
 
 /// Center of the first spot for an item of `size` beside `reference` on `side`, [`NEXT_GAP`] away, that overlaps no
 /// item outside a wall. Right and left line up top edges, below and above line up left edges. When the spot is
-/// taken the item tries further along the same side, up to [`MAX_NEXT_TRIES`] places; past that it takes the last
-/// one tried.
+/// taken the item slides along the same side past whatever is in the way, [`NEXT_GAP`] beyond it, until it is free:
+/// however many items there are, the answer overlaps none of them.
 pub fn free_spot_near(doc: &Document, reference: Aabb, size: V2, side: Side) -> V2 {
-    let (first_top_left, step) = match side {
-        Side::Right => (v2(reference.max.x + NEXT_GAP, reference.min.y), v2(size.x + NEXT_GAP, 0.0)),
-        Side::Below => (v2(reference.min.x, reference.max.y + NEXT_GAP), v2(0.0, size.y + NEXT_GAP)),
-        Side::Left => (v2(reference.min.x - NEXT_GAP - size.x, reference.min.y), v2(-(size.x + NEXT_GAP), 0.0)),
-        Side::Above => (v2(reference.min.x, reference.min.y - NEXT_GAP - size.y), v2(0.0, -(size.y + NEXT_GAP))),
+    let mut top_left = match side {
+        Side::Right => v2(reference.max.x + NEXT_GAP, reference.min.y),
+        Side::Below => v2(reference.min.x, reference.max.y + NEXT_GAP),
+        Side::Left => v2(reference.min.x - NEXT_GAP - size.x, reference.min.y),
+        Side::Above => v2(reference.min.x, reference.min.y - NEXT_GAP - size.y),
     };
     let taken: Vec<Aabb> =
         doc.items.iter().filter(|item| item.parent.is_none()).map(|item| item.transform.aabb()).collect();
-    let mut top_left = first_top_left;
-    for _ in 0..MAX_NEXT_TRIES {
+    // Each pass moves past one box that was in the way and never back, so a box is passed at most once.
+    for _ in 0..=taken.len() {
         let candidate = Aabb { min: top_left, max: top_left + size };
-        if !taken.iter().any(|other| overlaps(other, &candidate)) {
-            break;
-        }
-        top_left = top_left + step;
+        let Some(blocker) = taken.iter().find(|other| overlaps(other, &candidate)) else { break };
+        top_left = past(blocker, top_left, size, side);
     }
     top_left + size * 0.5
+}
+
+/// `top_left` slid along `side` until a box of `size` clears `blocker` by [`NEXT_GAP`].
+fn past(blocker: &Aabb, top_left: V2, size: V2, side: Side) -> V2 {
+    match side {
+        Side::Right => v2(blocker.max.x + NEXT_GAP, top_left.y),
+        Side::Below => v2(top_left.x, blocker.max.y + NEXT_GAP),
+        Side::Left => v2(blocker.min.x - NEXT_GAP - size.x, top_left.y),
+        Side::Above => v2(top_left.x, blocker.min.y - NEXT_GAP - size.y),
+    }
+}
+
+/// [`free_spot_near`] for the item `near` on `doc`, which is where agents ask for a spot (`items_create`,
+/// `item_create` with `near`, `place_find_space`). Refuses an item that isn't on the board and a size that isn't
+/// positive and finite, so a bad request is an error and not a spot nobody can use.
+pub fn free_spot_beside_item(doc: &Document, near: Id, size: V2, side: Side) -> Result<V2, CommandError> {
+    let is_usable = |side_length: f32| side_length.is_finite() && side_length > 0.0;
+    if !is_usable(size.x) || !is_usable(size.y) {
+        return Err(CommandError("size must be positive".to_owned()));
+    }
+    let Some(reference) = doc.item(near) else {
+        return Err(CommandError(format!("item {near} does not exist on this board")));
+    };
+    Ok(free_spot_near(doc, doc.transform_at(reference, 0.0).aabb(), size, side))
 }
 
 /// Which side of an item a new one goes on (`items_create`, `place_find_space`).

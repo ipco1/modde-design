@@ -192,7 +192,7 @@ this local server.
 | `item_create` | Add a note, text, wall, scene, rectangle, ellipse, icon, or a media card for an imported asset (`"Ellipse"`, `{"Ellipse": {}}` and a kind sent as a JSON string all work; new shapes have no stroke). `near` (an item id) with `side` (`right` default, `below`, `left`, `above`) puts it beside that item in the first free spot, like Create next; not with `pos` or `wall` |
 | `path_create` | Draw with the Pen tool |
 | `item_update` | Edit note text, wall/scene title, scene body, caption, name, font size, radius, closed |
-| `item_transform` | Move, resize, rotate, scale or fade one item |
+| `item_transform` | Move, resize, rotate, scale or fade one item; `x` or `y` alone moves one coordinate (the inspector's X and Y fields), and an animated item gets a key only for that one |
 | `items_move` | Drag a selection |
 | `item_style` | Inspector Style: fill, stroke, stroke width, text colour |
 | `items_duplicate` | Ctrl+D |
@@ -218,7 +218,7 @@ this local server.
 | `board_duplicate` | "Duplicate" in the project tree or a board card's menu: the board and every board inside it |
 | `board_info` | Look at a board card or crumb: icon shown, colour, summary by sort, stable link `fc://board/<id>/<slug>` |
 | `board_icon_suggest`, `board_icon_upload` | The icon picker's lists (by name, per word, initials, search); "Upload image" as the icon |
-| `items_create` | Agent only (no single gesture makes many cards): many items and their links in one call and one undo step. Items name each other by `key` (a card into a wall made in the same call, links between new items); an item without `pos` or `wall` goes beside `near` (or the previous one) on `side` without overlaps. Refused items come back in `skipped` with their reason; the rest is made |
+| `items_create` | Agent only (no single gesture makes many cards): many items and their links in one call and one undo step. Items name each other by `key` (a card into a wall made in the same call, links between new items); an item without `pos` or `wall` goes beside `near` (or the previous one) on `side` without overlaps. An entry can also be a credited picture from the image bank (`FromImageBank`) or an address (`FromUrl`: a picture, web video, map or link card with its preview), and `layout` arranges the result (`tree`, `flow`, `masonry`…). Refused items come back in `skipped` with their reason, counted in your own list; the rest is made. See "Building a board in few calls" |
 | `place_find_space` | Read: a free spot of a given size beside an item (`side`), or right of the content, like Pencil's `find_empty_space_on_canvas` |
 | `items_lock` | Lock / unlock items (a locked item can't be moved, resized, rotated or deleted) |
 | `items_sync` | The "Make synced" button on the toast after Ctrl+D on a Draft board: each `items[i]` becomes a synced copy of `with[i]` (it takes that item's content and joins its group). Items of different kinds, frames, groups, zones, free walls, board cards and drawings are refused, and a refusal changes nothing |
@@ -524,6 +524,84 @@ the cards in a wall instead. The result is `{"items": [ids], "skipped": [{"name"
 imported, the call is an error.
 
 Paths are read with the permissions of the user running `fc-mcp`. Only images, GIFs and videos are accepted.
+
+## Building a board in few calls (Draft agents)
+
+`items_create` is the call that builds (DR16.5.2, DR16.5.8). One call is one command, so the whole board it makes is
+one undo step, and a repeat with the same `idempotency_key` makes nothing twice.
+
+**What an entry is.** Each of `items` takes the fields `item_create` takes (`kind`, `pos`, `size`, `name`, `wall`,
+`index`, `near`, `side`) plus a `key`, a `caption` and an `origin` (the credit of something you were given). `kind` is
+any item kind (`{"Note": …}`, `{"Wall": …}`, `{"Todo": …}`, `{"Kanban": …}`), or:
+
+| `kind` | What it makes |
+|:--|:--|
+| `{"Media": {"asset": "<id>", "media": "Image"}}` | A picture already in the project (`media_import` made it; `project_images` lists them). The file must be there; the card takes the file's proportions |
+| `{"FromImageBank": {"image": "<id>"}}` | The image `image_bank_search` gave, downloaded and credited to its author, source and licence. The credit is read again from Openverse, so it can't be made up |
+| `{"FromUrl": {"url": "https://…"}}` | What `url_add` makes: a picture address (png, jpg, gif, webp) becomes an image card that says where it came from, a YouTube or Vimeo address a web video, a Google Maps address a map (without its map picture: `map_preview_fetch` adds it), any other page a link card with its title, description and picture |
+
+An item without `pos` or `wall` goes in the first free spot beside the previous one (or beside `near`, on `side`), and
+slides past whatever is in the way, so nothing overlaps. `links` draw arrows between keys of the call or ids on the
+board. `layout` arranges what the call made once its links exist: `{"shape": "tree", "center": "<root key>"}` for a
+mind map, `flow` for a flow chart, `masonry` (with `columns`, `column_width`), `grid`, `row`, `stack` or `orbit`. It
+takes the items that aren't stacked in a wall, in the order the call lists them; the cards of a wall follow their wall.
+
+**Web entries are bounded.** At most 40 a call, six at a time, 32 MB and 30 s for each picture, and about 40 s in all
+for starting fetches; an entry not started in time is skipped and says so, and the rest is made. A picture that can't
+be downloaded keeps a link card with its address (as `url_add` does), and `notes` says why. An address that is on this
+computer or the local network, or isn't `http` or `https`, is refused and no card is made. An entry from the web takes
+its credit from the web: passing `origin` with it is refused.
+
+**What comes back** is the command's outcome: `items` (the ids made, in order), `links`, `names` (each `key` and its
+new id), `skipped` (each with `part` `item`, `link` or `layout`, `index` in the call's own list, `key` and `reason`)
+and `notes`. A link to an entry that was skipped is skipped too. When nothing at all can be made the call is an error
+that lists why, and nothing changes.
+
+```json
+{ "board": 1,
+  "items": [
+    { "key": "fog", "kind": { "Wall": { "title": "Fog" } } },
+    { "kind": { "FromImageBank": { "image": "0f3c…" } }, "wall": "fog" },
+    { "kind": { "FromUrl": { "url": "https://example.com/lighthouse-history" } }, "wall": "fog" },
+    { "kind": { "Note": { "text": "Fog rolls in at dusk." } }, "wall": "fog" } ],
+  "layout": { "shape": "masonry", "columns": 3 } }
+```
+
+```json
+{ "board": 1,
+  "items": [ { "key": "hub", "kind": { "Note": { "text": "Lighthouse" } } },
+             { "key": "mood", "kind": { "Note": { "text": "Mood" } } },
+             { "key": "fog", "kind": { "Note": { "text": "Fog" } } } ],
+  "links": [ { "from": "hub", "to": "mood" }, { "from": "mood", "to": "fog", "label": "has" } ],
+  "layout": { "shape": "tree", "center": "hub" } }
+```
+
+### Suggested prompts (DR17)
+
+What a user can send to an agent for each thing Draft's agents do, the tools the agent chains (`draft_guide` has the
+same recipes), and the calls it takes without the questions it asks first. They are written to be pasted; text in
+curly braces is the user's.
+
+| Capability | Prompt | Tools | Calls |
+|:--|:--|:--|--:|
+| Board from an idea | "Build a board from this idea: {the idea}. Ask me up to two short rounds of questions first if it is big. Use a wall for each theme, notes for the details and a to-do for what has to be done, put your assumptions in a note, and look at the board before you answer." | `workspace_tree`, `items_create`, `board_render`, `history_checkpoint` | 5 |
+| Mood board | "Make a mood board for {the project}: at least 12 free images with their credits, in walls by theme, laid out in masonry, plus a palette. Only use images the image bank gave you." | `image_bank_search`, `items_create`, `swatch_palette_from_image`, `board_render` | 10 |
+| Colour palette | "Take the main colours of the images on this board and keep them as named project colours." | `project_images`, `swatch_palette_from_image`, `project_color_create` | 3 |
+| Mind map | "Turn the ideas on this board into a mind map around {the centre idea}. Connect them and lay them out as a tree." | `board_read`, `items_create`, `arrange_connect`, `arrange_layout`, `board_render` | 3 |
+| Flow chart | "Draw {the process} as a flow chart, one box per step, arrows with a label, laid out top to bottom." | `items_create`, `board_render` | 3 |
+| Work plan | "Turn these ideas into a plan: phases, tasks with a due date and who does them, as a kanban." | `board_read`, `items_create`, `task_update` | 4 |
+| Tidy a messy board | "Group the cards on this board by theme into walls, line them up, and move exact duplicates to the trash. Don't delete anything else." | `board_read`, `items_create`, `wall_insert`, `arrange_align`, `arrange_layout`, `items_delete`, `board_render` | 7 |
+| Summarise or draft | "Write one page that summarises the notes of this board, or split the page {title} into one card per heading." | `board_read`, `page_update`, `arrange_convert`, `page_section_replace` | 3 |
+| Review | "Review this board: leave a comment on each card that has a gap, a contradiction or a next step." | `board_read`, `comment_start`, `board_render` | 3 |
+| Guide with a framework | "Help me with the step I am on in the guide {name}." | `guide_read` | 2 |
+| Rebuild from a screenshot | "Recreate the board in this screenshot with real cards: {the picture}." | `image_view`, `items_create`, `board_render` | 4 |
+| Read sources | "Read {the files or pages} and make one note per key point, each saying where it comes from." | `file_read_text`, `items_create` | 2 per source |
+
+The behaviours the spec asks of an agent (at most two rounds of questions before a big board, a card with its
+assumptions, next steps at the end, no invented URLs or numbers, say what it could not read) are in the server's
+`instructions`, in `draft_guide`, and at the end of the description of the tools that put content on a board
+(`items_create`, `item_create`, `url_add`, `image_bank_add`, `media_import`, `file_read_text`, `document_import`),
+so a host that shows only the tool list still hands them to the agent.
 
 ## Reading sources, limits and retries (Draft agents)
 

@@ -9,7 +9,6 @@
 
 use super::{Desc, Tool, parse};
 use crate::Server;
-use crate::media::card_size;
 use fc_core::command::{Command, ItemCreate, ItemUpdate};
 use fc_core::{BoardId, Id, ItemKind, V2, project};
 use fc_net::image_bank::{self, BankFilters, BankImage, Orientation};
@@ -130,7 +129,7 @@ fn place(server: &mut Server, args: &ImageBankAdd, image: &BankImage) -> Result<
         board: args.board,
         kind: ItemKind::Media { asset: asset.id.clone(), media: asset.kind },
         pos: if args.wall.is_some() { None } else { args.at },
-        size: Some(card_size(&asset)),
+        size: Some(asset.card_size()),
         name: Some(name),
         wall: args.wall,
         index: args.index,

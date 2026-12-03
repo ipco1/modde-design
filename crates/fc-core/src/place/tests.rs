@@ -182,3 +182,51 @@ fn next_stamps_the_new_item_as_created_and_leaves_the_source_unedited() {
     assert_eq!(doc.item(outcome.items[0]).unwrap().created, Some(later));
     assert_eq!(doc.item(source).unwrap().edited, Some(user()));
 }
+
+// ------------------------------------------------------------------ free spots
+
+/// Whether any two of the board's top-level items share area.
+fn has_overlap(ws: &Workspace, board: BoardId) -> bool {
+    let doc = &ws.board(board).unwrap().doc;
+    let boxes: Vec<Aabb> = doc.items.iter().filter(|item| item.parent.is_none()).map(|item| item.transform.aabb()).collect();
+    boxes.iter().enumerate().any(|(at, first)| boxes[at + 1..].iter().any(|second| overlaps(first, second)))
+}
+
+#[test]
+fn a_spot_slides_past_a_box_wider_than_any_number_of_steps_would_cover() {
+    let (mut ws, board) = project();
+    let anchor = note(&mut ws, board, V2::ZERO);
+    // A strip right of the anchor, 40 000 wide: far more than 50 steps of a 100-wide item and its gap.
+    create(&mut ws, board, ItemKind::Rect { radius: 0.0 }, v2(20_100.0, 0.0), v2(40_000.0, 100.0), None);
+    let doc = &ws.board(board).unwrap().doc;
+    let size = v2(100.0, 40.0);
+    let spot = free_spot_beside_item(doc, anchor, size, Side::Right).unwrap();
+    assert_eq!(spot.x - size.x / 2.0, 40_100.0 + NEXT_GAP, "snug to the far end of the strip");
+}
+
+#[test]
+fn a_spot_overlaps_nothing_whatever_side_and_however_many_items_are_in_the_way() {
+    for side in [Side::Right, Side::Below, Side::Left, Side::Above] {
+        let (mut ws, board) = project();
+        let anchor = note(&mut ws, board, V2::ZERO);
+        let size = v2(200.0, 100.0);
+        for _ in 0..60 {
+            let spot = free_spot_beside_item(&ws.board(board).unwrap().doc, anchor, size, side).unwrap();
+            create(&mut ws, board, ItemKind::Note { text: String::new() }, spot, size, None);
+        }
+        assert!(!has_overlap(&ws, board), "{side:?}: sixty cards beside one anchor");
+    }
+}
+
+#[test]
+fn a_spot_beside_an_item_refuses_an_unknown_item_and_a_size_that_is_not_positive() {
+    let (mut ws, board) = project();
+    let anchor = note(&mut ws, board, V2::ZERO);
+    let doc = &ws.board(board).unwrap().doc;
+    let unknown = free_spot_beside_item(doc, 999, v2(10.0, 10.0), Side::Right).unwrap_err();
+    assert!(unknown.0.contains("item 999 does not exist"), "{}", unknown.0);
+    for size in [v2(0.0, 10.0), v2(10.0, -1.0), v2(f32::NAN, 10.0), v2(10.0, f32::INFINITY)] {
+        let error = free_spot_beside_item(doc, anchor, size, Side::Right).unwrap_err();
+        assert!(error.0.contains("size must be positive"), "{size:?}: {}", error.0);
+    }
+}

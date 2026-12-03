@@ -217,7 +217,18 @@ pub fn thumbnail(image: &BankImage) -> Result<Vec<u8>, FetchError> {
 
 /// Downloads the full picture into `assets/` and returns it with its credit ([`BankImage::origin`]).
 pub fn download(assets_dir: &Path, image: &BankImage) -> Result<(ImportedAsset, Origin), CardFetchError> {
-    let (asset, _url_origin) = cards::download_media(assets_dir, &image.url)?;
+    let limits = Limits { timeout: cards::MEDIA_TIMEOUT, max_bytes: cards::MEDIA_MAX_BYTES, ..Limits::default() };
+    download_with(assets_dir, image, limits)
+}
+
+/// [`download`] within `limits`: for a call that adds many images, holds each in memory and answers within a time
+/// budget.
+pub fn download_with(
+    assets_dir: &Path,
+    image: &BankImage,
+    limits: Limits,
+) -> Result<(ImportedAsset, Origin), CardFetchError> {
+    let (asset, _url_origin) = cards::download_media_with(assets_dir, &image.url, limits)?;
     Ok((asset, image.origin()))
 }
 

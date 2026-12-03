@@ -21,7 +21,7 @@ pub mod sync;
 mod tests;
 
 pub use clip::Clip;
-pub use create::{ItemRef, ItemsCreate, NewItem, NewLink};
+pub use create::{ItemRef, ItemsCreate, NewItem, NewLayout, NewLink};
 
 use crate::author::Stamp;
 use crate::board::BoardCommand;
@@ -373,6 +373,8 @@ fn placed_items(cmd: &Command) -> Option<(BoardId, Vec<Id>)> {
     match cmd {
         C::ItemTransform(transform) => {
             let changes_place = transform.pos.is_some()
+                || transform.x.is_some()
+                || transform.y.is_some()
                 || transform.size.is_some()
                 || transform.rotation.is_some()
                 || transform.scale.is_some();

@@ -27,7 +27,7 @@ const OEMBED_MAX_BYTES: u64 = 256 * 1024;
 /// Largest image, GIF or video added from a URL, and how long its download may take.
 // ponytail: 200 MB / 2 min is a guess at "a long GIF or a short clip"; DR5.7.2 makes size limits a setting.
 pub const MEDIA_MAX_BYTES: u64 = 200 * 1024 * 1024;
-const MEDIA_TIMEOUT: Duration = Duration::from_secs(120);
+pub const MEDIA_TIMEOUT: Duration = Duration::from_secs(120);
 /// Width asked of Vimeo for a video's cover picture (pixels): sharp on a card, a few hundred KB.
 const VIMEO_FRAME_WIDTH: u32 = 1280;
 
@@ -76,6 +76,13 @@ pub fn link_preview(
     item: Id,
     bookmark: &Bookmark,
 ) -> Result<BookmarkUpdate, CardFetchError> {
+    let preview = fetch_link_preview(assets_dir, bookmark)?;
+    Ok(BookmarkUpdate::from_preview(board, item, preview))
+}
+
+/// What [`link_preview`] finds, before it becomes an update of one card: for a card that doesn't exist yet, whose
+/// bookmark takes the preview as it is made.
+pub fn fetch_link_preview(assets_dir: &Path, bookmark: &Bookmark) -> Result<FetchedPreview, CardFetchError> {
     let found = match &bookmark.embed {
         Some(embed) => match fetch_oembed(&embed.oembed_url()) {
             Ok(oembed) => video_preview(oembed, embed.thumbnail_url()),
@@ -86,8 +93,7 @@ pub fn link_preview(
     };
     let image = found.image.as_ref().and_then(|download| store_picture(assets_dir, download));
     let favicon = found.favicon_url.as_deref().and_then(|url| download_picture(assets_dir, url));
-    let preview = FetchedPreview { title: found.title, description: found.description, image, favicon };
-    Ok(BookmarkUpdate::from_preview(board, item, preview))
+    Ok(FetchedPreview { title: found.title, description: found.description, image, favicon })
 }
 
 /// The map card's place, filled in: a short link is followed and read, and the map around the coordinates is
@@ -126,6 +132,16 @@ fn fill_empty(current: &str, found: String) -> Option<String> {
 /// "From <site>").
 pub fn download_media(assets_dir: &Path, url: &str) -> Result<(ImportedAsset, Origin), CardFetchError> {
     let limits = Limits { timeout: MEDIA_TIMEOUT, max_bytes: MEDIA_MAX_BYTES, ..Limits::default() };
+    download_media_with(assets_dir, url, limits)
+}
+
+/// [`download_media`] within `limits` instead of [`MEDIA_MAX_BYTES`] and [`MEDIA_TIMEOUT`]: for a call that
+/// downloads many pictures at once, which holds each one in memory and answers within a time budget.
+pub fn download_media_with(
+    assets_dir: &Path,
+    url: &str,
+    limits: Limits,
+) -> Result<(ImportedAsset, Origin), CardFetchError> {
     let fetched = fetch(url, limits)?;
     let name = file_name(url);
     let hint = extension_hint(&fetched, url);

@@ -214,6 +214,14 @@ impl BookmarkUpdate {
 }
 
 impl Bookmark {
+    /// This link card with a fetched preview written into it, for a card made with its preview already fetched.
+    /// What the fetch didn't find keeps its value, as for `bookmark_preview_fetch`.
+    pub fn with_preview(mut self, preview: FetchedPreview) -> Bookmark {
+        // The ids only say which card a command edits; this one has no card yet.
+        BookmarkUpdate::from_preview(0, 0, preview).set_fields(&mut self);
+        self
+    }
+
     /// The title to show: the fetched or edited title, or the URL when there is none.
     pub fn shown_title(&self) -> &str {
         if self.title.is_empty() { &self.url } else { &self.title }
@@ -294,6 +302,20 @@ pub struct BookmarkUpdate {
     pub aspect_ratio: Option<Option<f32>>,
 }
 
+impl BookmarkUpdate {
+    /// Writes what this update sets, apart from the URL, into `bookmark`: the preview and what the card shows. A
+    /// field the update leaves out keeps its value.
+    fn set_fields(&self, bookmark: &mut Bookmark) {
+        patch::set(&mut bookmark.title, &self.title);
+        patch::set(&mut bookmark.description, &self.description);
+        patch::set(&mut bookmark.image, &self.image);
+        patch::set(&mut bookmark.favicon, &self.favicon);
+        patch::set(&mut bookmark.shows_image, &self.shows_image);
+        patch::set(&mut bookmark.shows_text, &self.shows_text);
+        patch::set(&mut bookmark.aspect_ratio, &self.aspect_ratio);
+    }
+}
+
 pub(crate) fn apply(doc: &mut Document, cmd: &BookmarkCommand) -> Result<Outcome, CommandError> {
     let item = cmd.item();
     let bookmark = match kind_mut(doc, item)? {
@@ -310,13 +332,7 @@ pub(crate) fn apply(doc: &mut Document, cmd: &BookmarkCommand) -> Result<Outcome
                 bookmark.url = url.trim().to_owned();
                 bookmark.url_changed();
             }
-            patch::set(&mut bookmark.title, &update.title);
-            patch::set(&mut bookmark.description, &update.description);
-            patch::set(&mut bookmark.image, &update.image);
-            patch::set(&mut bookmark.favicon, &update.favicon);
-            patch::set(&mut bookmark.shows_image, &update.shows_image);
-            patch::set(&mut bookmark.shows_text, &update.shows_text);
-            patch::set(&mut bookmark.aspect_ratio, &update.aspect_ratio);
+            update.set_fields(bookmark);
         }
     }
     Ok(Outcome::default())
@@ -403,6 +419,17 @@ mod tests {
         assert_eq!(update.description, None, "an empty description keeps the current one");
         assert_eq!(update.image, Some(Some("a.png".into())));
         assert_eq!(update.favicon, None);
+    }
+
+    #[test]
+    fn a_fetched_preview_is_written_into_a_bookmark_that_has_no_card_yet() {
+        let mut bookmark = Bookmark::of_url("https://example.com/a");
+        bookmark.description = "kept".into();
+        let found = FetchedPreview { title: "Manor".into(), image: Some("a.png".into()), ..Default::default() };
+        let bookmark = bookmark.with_preview(found);
+        assert_eq!((bookmark.title.as_str(), bookmark.description.as_str()), ("Manor", "kept"));
+        assert_eq!(bookmark.image.as_deref(), Some("a.png"));
+        assert_eq!(bookmark.favicon, None);
     }
 
     #[test]

@@ -8,12 +8,12 @@
 //! menu's Convert.
 
 use crate::Server;
-use crate::media::{self, MediaFile, expand_tilde};
+use crate::media::{MediaFile, expand_tilde};
 use fc_core::arrange::{ArrangeCommand, ConvertTarget, ItemsConvert};
 use fc_core::assets;
 use fc_core::command::{self, Command, ItemCreate};
 use fc_core::items::paste_text::document::{self, DocumentFormat, MAX_PDF_IMAGE_PAGES, PDF_IMAGE_SIDE};
-use fc_core::{Aabb, BoardId, Document, Id, ItemKind, MediaKind, V2, project, wall};
+use fc_core::{Aabb, BoardId, Document, Id, ItemKind, MediaKind, V2, place, project, wall};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -200,7 +200,7 @@ fn position(doc: &Document, args: &DocumentImport, source: &Source, sizes: &[V2]
         return vec![None; sizes.len()];
     }
     let centers = match (args.at, source.card) {
-        (Some(at), _) => media::grid_centers(sizes, at),
+        (Some(at), _) => place::grid_centers(sizes, at, place::MEDIA_CARD_WIDTH, place::DROP_GAP),
         (None, Some(card)) => document::beside(card, sizes),
         (None, None) => {
             // The free spot is the top-left corner of free space: place as if beside a card ending there.
@@ -239,7 +239,7 @@ fn import_pages_as_images(
         let reason = format!("pages {}-{page_count} not added: only the first {MAX_PDF_IMAGE_PAGES} become images", MAX_PDF_IMAGE_PAGES + 1);
         skipped.push(SkippedPage { page: MAX_PDF_IMAGE_PAGES + 1, reason });
     }
-    let sizes: Vec<V2> = pages.iter().map(|(_, asset)| media::card_size(asset)).collect();
+    let sizes: Vec<V2> = pages.iter().map(|(_, asset)| asset.card_size()).collect();
     let centers = position(doc, args, source, &sizes);
     let mut items = Vec::new();
     for (offset, (((page, asset), size), pos)) in pages.into_iter().zip(sizes).zip(centers).enumerate() {
