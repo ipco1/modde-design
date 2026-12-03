@@ -48,7 +48,8 @@ pub fn looks_like_markdown(text: &str) -> bool {
         | BlockKind::Code { .. }
         | BlockKind::Divider
         | BlockKind::Toggle { .. }
-        | BlockKind::Table(_) => true,
+        | BlockKind::Table(_)
+        | BlockKind::Video { .. } => true,
     })
 }
 

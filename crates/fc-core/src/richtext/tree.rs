@@ -62,6 +62,42 @@ pub enum BlockKind {
     Toggle { is_open: bool, summary: Vec<Span>, children: Vec<Block> },
     /// A GitHub-style pipe table. Documents only (DR6.2).
     Table(Table),
+    /// A video shown inside the text (DR5.3.3), alone on its line: `![caption](asset:<file>)` for an uploaded
+    /// video, `![caption](fc://item/<board>/<item>)` for a video card of the project. Documents only.
+    Video { caption: String, source: VideoSource },
+}
+
+/// Which video a [`BlockKind::Video`] shows.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum VideoSource {
+    /// A file in the project's `assets/` folder (`asset:<hash>.<ext>`).
+    Asset { asset: crate::assets::AssetId },
+    /// A video card of the project (`fc://item/<board>/<item>`): the page shows that card's video.
+    Item { board: BoardId, item: Id },
+}
+
+impl VideoSource {
+    const ASSET_PREFIX: &'static str = "asset:";
+
+    /// Reads a video destination. Anything else (a web address, a board) is not a video.
+    pub fn from_url(url: &str) -> Option<Self> {
+        if let Some(asset) = url.strip_prefix(Self::ASSET_PREFIX) {
+            return crate::assets::is_asset_id(asset).then(|| VideoSource::Asset { asset: asset.to_owned() });
+        }
+        match LinkTarget::from_url(url) {
+            LinkTarget::Item { board, item } => Some(VideoSource::Item { board, item }),
+            LinkTarget::Url { .. } | LinkTarget::Board { .. } => None,
+        }
+    }
+
+    /// The destination as written in the source.
+    pub fn to_url(&self) -> String {
+        match self {
+            VideoSource::Asset { asset } => format!("{}{asset}", Self::ASSET_PREFIX),
+            VideoSource::Item { board, item } => LinkTarget::Item { board: *board, item: *item }.to_url(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
@@ -273,7 +309,11 @@ impl Block {
             | BlockKind::Bullet { content, .. }
             | BlockKind::Numbered { content, .. }
             | BlockKind::Check { content, .. } => Some(content),
-            BlockKind::Code { .. } | BlockKind::Divider | BlockKind::Toggle { .. } | BlockKind::Table(_) => None,
+            BlockKind::Code { .. }
+            | BlockKind::Divider
+            | BlockKind::Toggle { .. }
+            | BlockKind::Table(_)
+            | BlockKind::Video { .. } => None,
         }
     }
 
@@ -286,7 +326,11 @@ impl Block {
             | BlockKind::Bullet { content, .. }
             | BlockKind::Numbered { content, .. }
             | BlockKind::Check { content, .. } => Some(content),
-            BlockKind::Code { .. } | BlockKind::Divider | BlockKind::Toggle { .. } | BlockKind::Table(_) => None,
+            BlockKind::Code { .. }
+            | BlockKind::Divider
+            | BlockKind::Toggle { .. }
+            | BlockKind::Table(_)
+            | BlockKind::Video { .. } => None,
         }
     }
 
@@ -305,6 +349,8 @@ impl Block {
                 *children = children.iter().map(Block::normalized).collect();
             }
             BlockKind::Table(table) => normalize_table(table),
+            // One line in the source: a caption can't hold a line break.
+            BlockKind::Video { caption, .. } => *caption = caption.replace('\n', " ").trim().to_owned(),
             _ => {}
         }
         block

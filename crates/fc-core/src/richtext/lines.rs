@@ -4,7 +4,7 @@
 //! where its marker ends and its content starts. The tree builder (`parse.rs`) and the editor's live styling both
 //! read the same [`LineInfo`]s, so what the editor shows and what the card shows can't disagree.
 
-use super::tree::{Align, BulletMarker, CalloutTone, ColumnAlign, HeadingLevel, MAX_INDENT, TextSize};
+use super::tree::{Align, BulletMarker, CalloutTone, ColumnAlign, HeadingLevel, MAX_INDENT, TextSize, VideoSource};
 use std::ops::Range;
 
 /// Spaces per indent level in the source.
@@ -59,6 +59,8 @@ pub enum LineKind {
     TableHeader,
     TableDelimiter,
     TableRow,
+    /// `![caption](asset:…)` or `![caption](fc://item/…)` alone on a line: a video. `content` is the caption.
+    Video,
 }
 
 impl LineKind {
@@ -78,7 +80,8 @@ impl LineKind {
             | LineKind::ToggleEnd
             | LineKind::TableHeader
             | LineKind::TableDelimiter
-            | LineKind::TableRow => false,
+            | LineKind::TableRow
+            | LineKind::Video => false,
         }
     }
 
@@ -179,6 +182,8 @@ pub fn lines(source: &str) -> Vec<LineInfo> {
             continue;
         } else if text == "---" {
             infos.push(LineInfo { kind: LineKind::Divider, content: rest.end..rest.end, ..base });
+        } else if let Some(video) = video_line(source, rest.clone()) {
+            infos.push(LineInfo { kind: LineKind::Video, content: video.caption, ..base });
         } else {
             let (kind, marker_len) = text_marker(text);
             let content = rest.start + marker_len..rest.end;
@@ -188,6 +193,60 @@ pub fn lines(source: &str) -> Vec<LineInfo> {
         index += 1;
     }
     infos
+}
+
+/// The parts of a video line (`![caption](target)`, see [`LineKind::Video`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VideoLine {
+    /// The caption as written: `\]` and `\\` are escapes (see [`video_caption`]).
+    pub caption: Range<usize>,
+    pub source: VideoSource,
+}
+
+/// Reads `source[rest]` (a line after its indent) as a video line: `![`, a caption where `]` and `\` are escaped
+/// with `\`, `](`, a video address with no spaces, `)` at the end of the line.
+pub fn video_line(source: &str, rest: Range<usize>) -> Option<VideoLine> {
+    let text = &source[rest.clone()];
+    let after_open = text.strip_prefix("![")?;
+    let inner = after_open.strip_suffix(')')?;
+    let bytes = inner.as_bytes();
+    let mut index = 0;
+    let caption_end = loop {
+        match bytes.get(index)? {
+            b'\\' => index += 2,
+            b']' => break index,
+            _ => index += 1,
+        }
+    };
+    let target = inner.get(caption_end..)?.strip_prefix("](")?;
+    if target.is_empty() || target.contains(char::is_whitespace) {
+        return None;
+    }
+    let source_ref = VideoSource::from_url(target)?;
+    let caption_start = rest.start + 2;
+    Some(VideoLine { caption: caption_start..caption_start + caption_end, source: source_ref })
+}
+
+/// A video caption as written in the source, with its escapes removed: `\` before ASCII punctuation (so a caption
+/// written with inline escapes, `\*`, reads the same).
+pub fn video_caption(written: &str) -> String {
+    let mut caption = String::with_capacity(written.len());
+    let mut chars = written.chars();
+    while let Some(character) = chars.next() {
+        match (character, chars.clone().next()) {
+            ('\\', Some(next)) if next.is_ascii_punctuation() => {
+                caption.push(next);
+                chars.next();
+            }
+            _ => caption.push(character),
+        }
+    }
+    caption
+}
+
+/// A caption written for a video line: `\` and `]` escaped.
+pub fn write_video_caption(caption: &str) -> String {
+    caption.replace('\\', "\\\\").replace(']', "\\]")
 }
 
 /// Indent level and the rest of the line. Only whole pairs of spaces count, up to [`MAX_INDENT`].
