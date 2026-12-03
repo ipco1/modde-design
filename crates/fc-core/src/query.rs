@@ -9,6 +9,9 @@ use crate::workspace::{BoardId, BoardKind, Workspace};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+mod page;
+pub use page::{MAX_PAGE_ITEMS, board_read_answer};
+
 /// Arguments of `workspace_tree` (none).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct TreeArgs {}
@@ -30,9 +33,19 @@ pub struct BoardReadArgs {
     /// Only items whose box meets this world-space box.
     #[serde(default)]
     pub within: Option<crate::design_tree::WorldBox>,
+    /// At most this many items (1 to `MAX_PAGE_ITEMS`; more is lowered to it), taken in id order, which is the
+    /// order they were made in. Without it the answer is cut to what fits in `AUTO_COMPACT_CHARS` and says so.
+    #[serde(default)]
+    pub limit: Option<usize>,
+    /// Only the items with an id above this one: the previous answer's `next_after`, to read the next page of a
+    /// board too big for one answer. Leave it out for the first page.
+    #[serde(default)]
+    pub after: Option<Id>,
 }
 
-/// A full `board_read` answer longer than this (characters) comes back compact: an agent's tool result has a limit.
+/// The longest `board_read` answer (characters) when the agent doesn't pick a `limit`. A full answer over it comes
+/// back compact, and a compact one over it comes back as a page: an agent's tool result has a limit, and the
+/// 3 MB of 1 500 cards fits in none.
 pub const AUTO_COMPACT_CHARS: usize = 60_000;
 
 /// One item of a compact `board_read`.
@@ -64,8 +77,16 @@ pub struct CompactBoardView {
     pub kind: BoardKind,
     pub path: Vec<Crumb>,
     pub is_compact: bool,
+    /// Items on the board that match the filters, on every page together.
     pub item_count: usize,
+    /// Links of those items, on every page together (a compact answer lists none).
     pub link_count: usize,
+    /// More items follow this page: ask again with `after` set to `next_after`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_more: bool,
+    /// The id of this page's last item, for `after`, when `has_more`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_after: Option<Id>,
     pub items: Vec<CompactItem>,
 }
 
@@ -92,24 +113,24 @@ pub fn filter_view(view: &mut BoardView, args: &BoardReadArgs) {
     view.walls.retain(|wall| kept.contains(&wall.wall));
 }
 
+/// One line of a compact `board_read`.
+pub fn compact_item(item: &Item) -> CompactItem {
+    CompactItem {
+        id: item.id,
+        name: item.name.clone(),
+        kind: item.kind.label().to_owned(),
+        wall: item.parent,
+        frame: item.frame,
+        group: item.group,
+        x: item.transform.pos.x,
+        y: item.transform.pos.y,
+        width: item.transform.size.x,
+        height: item.transform.size.y,
+    }
+}
+
 /// The compact form of a board view.
 pub fn compact_view(view: &BoardView) -> CompactBoardView {
-    let items = view
-        .items
-        .iter()
-        .map(|item| CompactItem {
-            id: item.id,
-            name: item.name.clone(),
-            kind: item.kind.label().to_owned(),
-            wall: item.parent,
-            frame: item.frame,
-            group: item.group,
-            x: item.transform.pos.x,
-            y: item.transform.pos.y,
-            width: item.transform.size.x,
-            height: item.transform.size.y,
-        })
-        .collect();
     CompactBoardView {
         id: view.id,
         name: view.name.clone(),
@@ -118,7 +139,9 @@ pub fn compact_view(view: &BoardView) -> CompactBoardView {
         is_compact: true,
         item_count: view.items.len(),
         link_count: view.links.len(),
-        items,
+        has_more: false,
+        next_after: None,
+        items: view.items.iter().map(compact_item).collect(),
     }
 }
 

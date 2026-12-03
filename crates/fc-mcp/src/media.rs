@@ -192,21 +192,10 @@ pub fn run(server: &mut Server, args: MediaImport) -> Result<Value, String> {
     }
 
     let cmds = commands(&doc, &args, &imported);
-    // The card made for each imported file, when it was made.
-    let mut cards: Vec<(Id, &Imported)> = Vec::new();
-    if live {
-        // One Apply per card, like the app's own import.
-        for (cmd, file) in cmds.into_iter().zip(&imported) {
-            match server.apply_live(cmd) {
-                Ok(out) => cards.extend(out.items.into_iter().map(|id| (id, file))),
-                Err(reason) => skipped.push(Skipped { name: file.name.clone(), reason }),
-            }
-        }
-    } else {
-        // All the cards or none, in the agent's turn.
-        let outcomes = server.apply_all_offline(&cmds)?;
-        cards = outcomes.into_iter().flat_map(|out| out.items).zip(&imported).collect();
-    }
+    // All the cards or none, in the agent's turn. Live, that is one request, so they land in the app together.
+    let outcomes = if live { server.apply_all_live(&cmds)? } else { server.apply_all_offline(&cmds)? };
+    // The card made for each imported file.
+    let cards: Vec<(Id, &Imported)> = outcomes.into_iter().flat_map(|out| out.items).zip(&imported).collect();
     set_origins(server, args.board, &cards, live)?;
     let items: Vec<Id> = cards.iter().map(|(id, _)| *id).collect();
     Ok(json!({ "items": items, "skipped": skipped }))
@@ -226,10 +215,7 @@ fn set_origins(server: &mut Server, board: BoardId, cards: &[(Id, &Imported)], l
         return Ok(());
     }
     if live {
-        for update in updates {
-            server.apply_live(update)?;
-        }
-        return Ok(());
+        return server.apply_all_live(&updates).map(drop);
     }
     server.apply_all_offline(&updates).map(drop)
 }

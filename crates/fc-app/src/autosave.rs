@@ -12,12 +12,17 @@
 //! - The operation record (`fc_core::journal::record`) goes through the same thread: [`Autosave::append_record`]
 //!   queues the transactions the journal closed, and the thread appends them to `.history/journal.jsonl`. A record
 //!   that fails to write is logged, not reported: it is the project's history, and the project itself is saved.
+//! - Every write holds the project lock (`<project>/.lock`, `fc_core::project::ProjectLock`), the one an offline
+//!   `fc-mcp` takes around its own save, so the two never write `workspace.json.tmp` or the record at once. When
+//!   the lock stays taken for [`fc_core::project`]'s wait, the snapshot's write fails like any other (reported, and
+//!   retried by the next save) and the record's transactions wait for the next write.
 //! - A failed write is reported by [`Autosave::take_failure`]; the app marks itself unsaved again, so the next
 //!   frame past the interval retries.
 //! - A project the app couldn't open (a newer build's file, a broken one) is never written over:
 //!   [`Autosave::refuse_writes`] turns automatic saves into nothing and Ctrl+S into an error that says why.
 
 use fc_core::journal::record::{self, RecordEntry};
+use fc_core::project::ProjectLock;
 use fc_core::{Workspace, project};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -26,6 +31,9 @@ use std::time::{Duration, Instant};
 
 /// Least time between two automatic saves: the longest a change waits to reach the disk.
 pub const SAVE_INTERVAL: Duration = Duration::from_secs(1);
+
+/// What the project lock's file says holds it while this window writes.
+pub const LOCK_HOLDER: &str = "modde";
 
 /// What the save thread is asked to write.
 enum Job {
@@ -90,13 +98,13 @@ impl Autosave {
         }
         let generation = self.sent;
         let Some(jobs) = &self.jobs else {
-            self.record(Written { generation, result: project::save(&self.root, &ws) });
+            self.record(Written { generation, result: write_locked(&self.root, &mut Vec::new(), Some(&ws)) });
             return generation;
         };
         if let Err(mpsc::SendError(Job::Snapshot { ws, .. })) = jobs.send(Job::Snapshot { generation, ws }) {
             // The save thread is gone (it panicked): write here rather than lose the change.
             self.jobs = None;
-            self.record(Written { generation, result: project::save(&self.root, &ws) });
+            self.record(Written { generation, result: write_locked(&self.root, &mut Vec::new(), Some(&ws)) });
         }
         generation
     }
@@ -108,12 +116,12 @@ impl Autosave {
             return;
         }
         let Some(jobs) = &self.jobs else {
-            append_logged(&self.root, &entries);
+            append_now(&self.root, entries);
             return;
         };
         if let Err(mpsc::SendError(Job::Record(entries))) = jobs.send(Job::Record(entries)) {
             self.jobs = None;
-            append_logged(&self.root, &entries);
+            append_now(&self.root, entries);
         }
     }
 
@@ -172,26 +180,51 @@ impl Drop for Autosave {
 
 /// The save thread: waits for a snapshot, skips to the newest one queued, writes it, and reports.
 fn save_loop(root: &Path, inbox: &Receiver<Job>, report: &Sender<Written>) {
+    // Transactions the record couldn't take because another process held the project lock: the next write retries.
+    let mut waiting_for_record: Vec<RecordEntry> = Vec::new();
     while let Ok(first) = inbox.recv() {
         let mut newest_snapshot = None;
-        let mut closed = Vec::new();
         for job in std::iter::once(first).chain(std::iter::from_fn(|| inbox.try_recv().ok())) {
             match job {
                 Job::Snapshot { generation, ws } => newest_snapshot = Some((generation, ws)),
-                Job::Record(entries) => closed.extend(entries),
+                Job::Record(entries) => waiting_for_record.extend(entries),
             }
         }
-        append_logged(root, &closed);
-        let Some((generation, ws)) = newest_snapshot else { continue };
-        let result = project::save(root, &ws);
+        let result = write_locked(root, &mut waiting_for_record, newest_snapshot.as_ref().map(|(_, ws)| ws));
+        let Some((generation, _)) = newest_snapshot else { continue };
         if report.send(Written { generation, result }).is_err() {
             return;
         }
     }
+    // The window is closing: one last try for the transactions that were waiting for the lock.
+    if !waiting_for_record.is_empty() {
+        append_now(root, waiting_for_record);
+    }
 }
 
-/// Appends to the operation record; a failure goes to the log, since the record is history and the project is
-/// saved on its own.
+/// One write under the project lock: the transactions waiting for the record, then `snapshot` when there is one.
+/// When the lock stays taken the error says so and nothing is written: the transactions stay in `waiting` for the
+/// next try.
+fn write_locked(root: &Path, waiting: &mut Vec<RecordEntry>, snapshot: Option<&Workspace>) -> Result<(), String> {
+    let _lock = ProjectLock::take(root, LOCK_HOLDER)?;
+    append_logged(root, &std::mem::take(waiting));
+    match snapshot {
+        Some(ws) => project::save(root, ws),
+        None => Ok(()),
+    }
+}
+
+/// Appends `entries` to the record right away, once, logging what goes wrong (a busy lock included): the record is
+/// history, and a window that is closing has no later write to wait for.
+fn append_now(root: &Path, entries: Vec<RecordEntry>) {
+    let mut entries = entries;
+    if let Err(error) = write_locked(root, &mut entries, None) {
+        eprintln!("modde: could not save the operation record: {error}");
+    }
+}
+
+/// Appends to the operation record, with the project lock held; a failure goes to the log, since the record is
+/// history and the project is saved on its own.
 fn append_logged(root: &Path, entries: &[RecordEntry]) {
     if let Err(error) = record::append(root, entries) {
         eprintln!("modde: could not save the operation record: {error}");
@@ -288,6 +321,65 @@ mod tests {
         autosave.append_record(vec![entry(1)]);
         autosave.finish();
         assert!(!refused.exists(), "nothing is written for a refused folder");
+    }
+
+    #[test]
+    fn a_save_waits_for_a_lock_held_by_an_offline_agent_and_goes_through_when_it_lets_go() {
+        let root = temp_root("lock-wait");
+        std::fs::create_dir_all(&root).expect("temp folder");
+        let agent = ProjectLock::take(&root, "fc-mcp").expect("the agent's lock");
+        let mut autosave = Autosave::start(root.clone());
+        let releaser = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            drop(agent);
+        });
+        autosave.flush(workspace_with_boards(2)).expect("saved once the agent let go");
+        releaser.join().expect("releaser");
+        let saved = project::load(&root).expect("readable").expect("written");
+        assert_eq!(saved.boards.len(), workspace_with_boards(2).boards.len());
+        autosave.finish();
+        assert!(!root.join(fc_core::project::LOCK_FILE).exists(), "the window gives the lock back");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_lock_that_stays_taken_fails_the_save_without_writing_and_the_next_save_goes_through() {
+        let root = temp_root("lock-busy");
+        std::fs::create_dir_all(&root).expect("temp folder");
+        let agent = ProjectLock::take(&root, "fc-mcp").expect("the agent's lock");
+        let mut autosave = Autosave::start(root.clone());
+        let error = autosave.flush(workspace_with_boards(1)).expect_err("the project is busy");
+        assert!(error.contains("busy"), "{error}");
+        assert!(!project::workspace_path(&root).exists(), "nothing was written while the agent held the project");
+        drop(agent);
+        autosave.flush(workspace_with_boards(1)).expect("saved when the lock is free");
+        assert!(project::workspace_path(&root).exists());
+        assert_eq!(autosave.take_failure(), None, "a save that went through clears the failure");
+        autosave.finish();
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn transactions_that_find_the_lock_taken_wait_for_the_next_write_and_are_not_lost() {
+        use fc_core::journal::TransactionInfo;
+        let entry = RecordEntry {
+            info: TransactionInfo { transaction: fc_core::ids::TransactionId(7), ..Default::default() },
+            operations: Vec::new(),
+            are_operations_dropped: false,
+        };
+        let root = temp_root("record-waits");
+        std::fs::create_dir_all(&root).expect("temp folder");
+        let agent = ProjectLock::take(&root, "fc-mcp").expect("the agent's lock");
+        let mut waiting = vec![entry];
+        let error = write_locked(&root, &mut waiting, None).expect_err("the project is busy");
+        assert!(error.contains("busy"), "{error}");
+        assert_eq!(waiting.len(), 1, "the transaction waits");
+        assert!(record::read(&root).expect("readable").is_empty());
+        drop(agent);
+        write_locked(&root, &mut waiting, None).expect("the lock is free");
+        assert!(waiting.is_empty());
+        assert_eq!(record::read(&root).expect("readable").len(), 1);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

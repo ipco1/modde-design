@@ -27,7 +27,7 @@ pub(super) fn serve(stream: impl Read + Write, tx: &Sender<Pending>, ctx: &egui:
         let response = if is_complete {
             match serde_json::from_slice::<Request>(&buf) {
                 Ok(req) => answer(req, &buf, tx, ctx, shared),
-                Err(error) => Response::err(format!("invalid request: {error}")),
+                Err(error) => Response::err(format!("{}: {error}", fc_core::remote::INVALID_REQUEST)),
             }
         } else {
             Response::err("incomplete or oversized request")
@@ -57,8 +57,7 @@ fn answer(req: Request, line: &[u8], tx: &Sender<Pending>, ctx: &egui::Context, 
         return Response::err(SERVER_STOPPED);
     }
     // A named agent deletion can wait for confirmation; anonymous callers use the ordinary timeout.
-    let is_deletion = matches!(&req, Request::Apply { command, .. } if fc_core::remote::deletion(command).is_some());
-    let timeout = if is_deletion && from.is_some() { ASK_TIMEOUT } else { REPLY_TIMEOUT };
+    let timeout = if req.deletion().is_some() && from.is_some() { ASK_TIMEOUT } else { REPLY_TIMEOUT };
     ask_ui(req, key, tx, ctx, timeout)
 }
 

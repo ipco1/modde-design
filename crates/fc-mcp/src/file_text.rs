@@ -19,6 +19,7 @@ use crate::Server;
 use crate::documents::{self, Source};
 use crate::html_text::html_to_text;
 use crate::media::{MediaFile, expand_tilde};
+use crate::text_encoding;
 use fc_core::items::paste_text::document::{self, MAX_DOCUMENT_FILE_BYTES};
 use fc_core::{BoardId, Id};
 use schemars::JsonSchema;
@@ -304,8 +305,23 @@ fn download_name(url: &str, content_type: Option<&str>) -> String {
     }
 }
 
+/// What an office file this reader can't open is called, by its extension.
+fn unreadable_office_file(name: &str) -> Option<&'static str> {
+    let extension = Path::new(name).extension()?.to_str()?.to_ascii_lowercase();
+    match extension.as_str() {
+        "doc" => Some("an old Word file (.doc)"),
+        "odt" | "rtf" | "pages" => Some("a word processor file"),
+        "ppt" | "pptx" | "odp" | "key" => Some("a presentation"),
+        "epub" | "mobi" => Some("an e-book"),
+        _ => None,
+    }
+}
+
 fn extract(source: &Source, format: Format, args: &FileReadText) -> Result<Extracted, String> {
     let named = |reason: String| format!("{}: {reason}", source.name);
+    if let Some(kind) = unreadable_office_file(&source.name) {
+        return Err(named(format!("{kind} can't be read here: save it as .docx, a PDF or a plain text file first")));
+    }
     match format {
         Format::Pdf => read_pdf(&source.path, args.pages).map_err(named),
         Format::Word => read_word(&source.path).map_err(named),
@@ -507,18 +523,24 @@ fn check_unpacked_size(bytes: &[u8], max_bytes: u64) -> Result<(), String> {
 // ------------------------------------------------------------------------------------------------ text
 
 /// A text file as it is (CSV, Markdown, JSON, source), or an HTML page as readable text. A file with a zero byte
-/// near its start is not text.
+/// near its start is not text, unless it is UTF-16 (which has them in every other byte). UTF-16 and Windows-1252
+/// files are converted (`text_encoding.rs`) and the answer says so.
 fn read_text_file(path: &Path, is_html: bool) -> Result<Extracted, String> {
     let (bytes, is_long) = read_capped(path, MAX_TEXT_BYTES)?;
-    if bytes.iter().take(BINARY_SNIFF_BYTES).any(|byte| *byte == 0) {
+    let is_utf16 = text_encoding::utf16_byte_order(&bytes).is_some();
+    if !is_utf16 && bytes.iter().take(BINARY_SNIFF_BYTES).any(|byte| *byte == 0) {
         return Err("it is not a text file (a picture, video or other binary). PDF, Word, Excel, CSV, HTML and plain \
                     text files can be read"
             .into());
     }
-    let decoded = String::from_utf8_lossy(&bytes);
-    let decoded = decoded.strip_prefix('\u{feff}').unwrap_or(&decoded);
-    let text = if is_html { html_to_text(decoded) } else { decoded.replace("\r\n", "\n").replace('\r', "\n") };
-    Ok(Extracted { text, is_cut: is_long, ..Default::default() })
+    let decoded = text_encoding::decode(&bytes, is_long);
+    let text = if is_html {
+        html_to_text(&decoded.text)
+    } else {
+        decoded.text.replace("\r\n", "\n").replace('\r', "\n")
+    };
+    let notes = decoded.note.map(str::to_owned).into_iter().collect();
+    Ok(Extracted { text, is_cut: is_long, notes, ..Default::default() })
 }
 
 // ------------------------------------------------------------------------------------------------ helpers

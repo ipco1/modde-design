@@ -147,7 +147,7 @@ pub fn import(server: &mut Server, args: FileImport) -> Result<Value, String> {
             })
         })
         .collect();
-    let items = apply_creates(server, live, &commands, &mut skipped)?;
+    let items = apply_creates(server, live, &commands)?;
     Ok(json!({ "items": items, "skipped": skipped }))
 }
 
@@ -237,31 +237,11 @@ fn group_half_size(sizes: &[V2]) -> V2 {
     fc_core::v2(right, bottom)
 }
 
-/// Applies the `ItemCreate`s: one by one in the live app (like its own import), or all or none offline.
-fn apply_creates(
-    server: &mut Server,
-    live: bool,
-    commands: &[Command],
-    skipped: &mut Vec<Skipped>,
-) -> Result<Vec<Id>, String> {
-    if !live {
-        let outcomes = server.apply_all_offline(commands)?;
-        return Ok(outcomes.into_iter().flat_map(|outcome| outcome.items).collect());
-    }
-    let mut items = Vec::new();
-    for create in commands {
-        match server.apply_live(create.clone()) {
-            Ok(outcome) => items.extend(outcome.items),
-            Err(reason) => {
-                let name = match create {
-                    Command::ItemCreate(create) => create.name.clone().unwrap_or_default(),
-                    _ => String::new(),
-                };
-                skipped.push(Skipped { name, reason });
-            }
-        }
-    }
-    Ok(items)
+/// Applies the `ItemCreate`s together, in the agent's turn: all or none. In the live app that is one request, so the
+/// cards land together; offline it is one save.
+fn apply_creates(server: &mut Server, live: bool, commands: &[Command]) -> Result<Vec<Id>, String> {
+    let outcomes = if live { server.apply_all_live(commands)? } else { server.apply_all_offline(commands)? };
+    Ok(outcomes.into_iter().flat_map(|outcome| outcome.items).collect())
 }
 
 /// Copies `source` to `target`, refusing to replace a file that is already there.

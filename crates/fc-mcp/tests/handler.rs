@@ -500,7 +500,7 @@ fn live_mode_forwards_requests_to_the_app() {
     let r = call("history_undo", json!({}));
     assert_eq!((r["isError"].clone(), r["content"][0]["text"].clone()), (json!(true), json!("nothing to undo")));
     assert_eq!(call("workspace_tree", json!({}))["structuredContent"], json!({ "result": [] }));
-    assert_eq!(call("history_redo", json!({}))["structuredContent"], json!({}));
+    assert_eq!(call("history_redo", json!({}))["structuredContent"], json!({ "changed": false, "reverted": 0 }));
 
     let seen = app.join().unwrap();
     assert!(matches!(&seen[0], Request::Apply { command: fc_core::Command::BoardCreate(c), .. } if c.name == "Live" && c.parent == 1));

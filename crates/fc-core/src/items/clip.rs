@@ -21,7 +21,7 @@ use std::collections::{HashMap, HashSet};
 pub mod design;
 
 /// Items copied off a board, as `items_copy` returns them and `items_paste` takes them.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Clip {
     /// Back to front, as they were on their board. Positions are centers on that board (world units). A card
     /// whose `parent` wall is in the clip is stacked in that wall's copy; otherwise it lands loose.
@@ -31,8 +31,30 @@ pub struct Clip {
     pub links: Vec<Link>,
     /// Animation tracks of clip items (kept so a duplicate stays animated).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[schemars(skip)]
     pub tracks: Vec<Track>,
+}
+
+/// A clip is whatever `items_copy` answered, passed on as it came. The schema says so in a few lines instead of
+/// listing every kind of card: spelled out, it was 90 KB in each of the two paste tools, a tenth of everything a
+/// host loads into the model's context. Nobody writes a clip by hand: `items_create` makes new cards.
+impl JsonSchema for Clip {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "Clip".into()
+    }
+
+    fn json_schema(_generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "type": "object",
+            "description": "The clip `items_copy` answered, exactly as it came: its `items` (back to front), the \
+                `links` between them and their `tracks`. Don't build one by hand; `items_create` makes new cards.",
+            "properties": {
+                "items": { "type": "array", "items": { "type": "object" } },
+                "links": { "type": "array", "items": { "type": "object" } },
+                "tracks": { "type": "array", "items": { "type": "object" } }
+            },
+            "required": ["items"]
+        })
+    }
 }
 
 /// Whether a clip takes board cards.
