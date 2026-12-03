@@ -1,4 +1,4 @@
-# Design-fidelity review: `ui/integrate` against `kiroween thing.pen`
+# Design-fidelity review: `ui/integrate` against `modde ui.pen`
 
 Reviewer: design-fidelity reviewer, 2026-11-26. Build: `ui/integrate` at `e0f0217`
 (`/home/longrun/.t3/worktrees/kiroween1/ui-integrate`), `cargo build -p fc-app -p fc-mcp`, debug.

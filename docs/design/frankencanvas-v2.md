@@ -1,6 +1,6 @@
 # Frankencanvas v2: design direction
 
-Pencil file: `kiroween thing.pen`
+Pencil file: `modde ui.pen`
 - `qRWlK`: Design mode, a frame is selected (x 1540, y 0)
 - `gdhY3`: panels collapsed (x 1540, y 1000)
 - `x2tmo`: icon components, Phosphor duotone (x 1540, y -260)

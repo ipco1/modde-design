@@ -16,7 +16,7 @@ on one infinite canvas, written in Rust.
   attention first; all three modes ship.
 - Research (read before designing a feature; local only, gitignored): `docs/research/milanote.md`, `storyflow.md` (StoryFlow Editor),
   `storyflow-so/storyflow-so.md` (storyflow.so, includes video frames), `pen.md`.
-- Visual direction: Pencil file `kiroween thing.pen` (the interface kit, light and dark). Foundations `kyKL4`, icons
+- Visual direction: Pencil file `modde ui.pen` (the interface kit, light and dark). Foundations `kyKL4`, icons
   `VxxJu`, base components `EtTVv`, Draft components `hqWmw`, Design components `KELfE`, bars and panels `WEDZ9`,
   screens Inicio `brMHZ`/`ftQbq`, Draft `zZiQ3`/`XDzPi`, Design `b3W41`/`VWmoM`, extra states `B0kVK`/`F0fk3`
   (light/dark). The page is laid out in labelled rows, top to bottom: kit (cover, foundations, icons), components
@@ -154,7 +154,9 @@ cargo clippy --workspace --all-targets
 
 - **2026-12-02 (Modde brand in the Pencil kit)**
   - "Implementa el logotipo y la paleta de marca en el archivo de diseño de Pen": the Modde logos
-    (`assets/` next to the repo) and the brand palette go into `kiroween thing.pen`.
+    (`assets/` next to the repo) and the brand palette go into `modde ui.pen`.
+  - "Cambia el nombre del .pen como yo lo tengo, modde ui": the kit file is `modde ui.pen` (was
+    `kiroween thing.pen`; older HISTORY entries and backups keep the old name).
   - Name: every "App name" and "Frankencanvas" string in the kit says **Modde**. Small places (bars, Sign in,
     Settings · About) use the isotipo `brand/logo` (the gradient D, redrawn as a vector); the full logotipo
     `brand/lockup` goes on the cover (black letters in light, white in dark, D in the gradient).

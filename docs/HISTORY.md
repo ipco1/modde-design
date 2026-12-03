@@ -3,7 +3,9 @@
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
 ## 2026-12-02 — Modde logo and brand palette in the Pencil kit (Windows)
-- `kiroween thing.pen` (replaced by the owner's updated copy):
+- `modde ui.pen` (was `kiroween thing.pen`; replaced by the owner's updated copy and renamed to the owner's file
+  name; references in AGENTS.md, README, design docs and the `theme.rs` / `widgets.rs` comments follow, older
+  HISTORY entries keep the old name):
   - Name: "App name" and "Frankencanvas" say **Modde** (30 texts).
   - `brand/logo` is the isotipo (the gradient D as a vector) in every bar, Sign in and Settings · About;
     `brand/lockup` is the full MODDE logotipo (`brand/ink` letters: black in light, white in dark). `00 · Cover`

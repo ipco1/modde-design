@@ -1,7 +1,7 @@
 //! Design tokens for light and dark, the egui style built from them, fonts, and small conversions between core and
 //! egui types.
 //!
-//! Token names and values come from the variables of `kiroween thing.pen` (frame `01 · Fundamentos`, light `XG72E`,
+//! Token names and values come from the variables of `modde ui.pen` (frame `01 · Fundamentos`, light `XG72E`,
 //! dark `J0MIuW`). A pen variable `bg/canvas` is the function `bg_canvas()` here. Chrome is grey; colour only means
 //! something (content, people, state) plus the one accent.
 //!

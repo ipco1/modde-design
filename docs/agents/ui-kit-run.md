@@ -1,7 +1,7 @@
-# Run brief: apply the interface kit (`kiroween thing.pen`) to the app
+# Run brief: apply the interface kit (`modde ui.pen`) to the app
 
 The owner asked to restyle the app and its behaviour after the interface kit Sebastian built in
-`kiroween thing.pen` (light and dark), using parallel agents, then two reviewers. This file is the shared brief.
+`modde ui.pen` (light and dark), using parallel agents, then two reviewers. This file is the shared brief.
 Every agent reads all of it, then its own section.
 
 ## Setup (every agent)
@@ -33,7 +33,7 @@ Every agent reads all of it, then its own section.
      `pantallas/estados/{P6y6y,G2q1lk,u7Qcl,Ll6f6,oEHPg}.png` = E-01..E-05.
    - Foundations and icons: `01-fundamentos-claro.png`, `01-fundamentos-oscuro.png`, `02-iconos-claro.png`.
    - Dark screens are not exported; the dark palette is in `theme.rs` (`DARK`). Check your UI in both modes.
-   - You may read the pen with the Pencil MCP **read-only** if you have it (`file:///home/longrun/.t3/projects/kiroween1/kiroween thing.pen`).
+   - You may read the pen with the Pencil MCP **read-only** if you have it (`file:///home/longrun/.t3/projects/kiroween1/modde ui.pen`).
      Never edit the pen. It is slow (8 MB) and calls can time out; the PNGs are enough.
 4. The code: `crates/fc-app/src/canvas/README.md`, `app.rs` module docs, the files you own.
 
