@@ -457,4 +457,12 @@ Call `history_checkpoint` when the request is done: everything since the last on
   true}, {"name": "icon", "kind": "instance_swap", "target": "icon", "default": <main id>}]`; an instance sets
   `properties: {"label": "Save", "has_icon": false}`.
 - `copy` takes `overrides` too, for its descendants.
+- After the component exists: `component_properties` `{"node": <main or set>, "add": […], "update": [{"name":
+  "label", "rename": "text", "default": "Go"}], "delete": ["has_icon"]}`; `variant_set` `{"node": <main>, "values":
+  {"state": "hover"}}`, `variant_add` `{"node": <variant or set>, "key": "new"}` (a copy with the next free
+  `Variant2`), `variant_rename` `{"node": <set>, "property": "state", "to": "status", "values": {"hover": "on"}}`.
+  `component_combine` gives plain frames `Property 1=Default`, `Variant2`… itself.
+- A component on another page of the space: `{"op": "component_link", "page": <board>, "node": <main or set id>,
+  "key": "btn"}`, then an instance of `"@btn"`. The copy is hidden and read-only; it follows the source, and so do its
+  instances. `instance_set` `component` swaps an instance to another main (a linked copy too).
 "##;

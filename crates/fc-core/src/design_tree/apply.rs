@@ -36,8 +36,10 @@ mod text_replace;
 pub use frame_geometry::{FitFrameOp, FrameSelectionOp, UngroupFrameOp};
 pub use text_replace::{ReplaceTextOp, replaceable_text};
 pub(crate) use components::{place_parts as place_component_parts, sync as sync_components};
+pub(crate) use components::{prepare_links, propagate_links};
 pub use components::{
-    ComponentCombineOp, ComponentCreateOp, ComponentSpec, DetachOp, InstanceSetOp, ResetOverridesOp, variant_name,
+    ComponentCombineOp, ComponentCreateOp, ComponentLinkOp, ComponentPropertiesOp, ComponentSpec, DetachOp,
+    InstanceSetOp, PropertyUpdate, ResetOverridesOp, VariantAddOp, VariantRenameOp, VariantSetOp, variant_name,
 };
 
 /// Most operations one call takes, and most nodes one call creates, so a bad call can't stall the board.
@@ -102,7 +104,12 @@ impl DesignCommand {
                 DesignOp::ComponentCreate(create) => named(&create.node),
                 DesignOp::FitFrame(fit) => named(&fit.node),
                 DesignOp::UngroupFrame(frame) => named(&frame.node),
+                DesignOp::VariantSet(variant) => named(&variant.node),
+                DesignOp::VariantAdd(variant) => named(&variant.node),
+                DesignOp::VariantRename(variant) => named(&variant.node),
+                DesignOp::ComponentProperties(properties) => named(&properties.node),
                 DesignOp::Insert(_)
+                | DesignOp::ComponentLink(_)
                 | DesignOp::Arrow(_)
                 | DesignOp::Delete(_)
                 | DesignOp::Copy(_)
@@ -144,6 +151,16 @@ pub enum DesignOp {
     ComponentCreate(ComponentCreateOp),
     /// Puts main components into a component set (variants).
     ComponentCombine(ComponentCombineOp),
+    /// Sets a main's variant values.
+    VariantSet(VariantSetOp),
+    /// Adds a variant to a set by copying one.
+    VariantAdd(VariantAddOp),
+    /// Renames a variant property or its values across a set.
+    VariantRename(VariantRenameOp),
+    /// Adds, renames, changes the default of or deletes component properties on an existing main or set.
+    ComponentProperties(ComponentPropertiesOp),
+    /// Makes a component of another page of the space usable here, under a key.
+    ComponentLink(ComponentLinkOp),
     /// Changes an instance: swap, variant, property values, overrides.
     InstanceSet(InstanceSetOp),
     /// Turns an instance into plain frames.
@@ -334,6 +351,11 @@ fn describe(op: &DesignOp) -> String {
         DesignOp::Replace(replace) => format!("replace {}", node(&replace.node)),
         DesignOp::ComponentCreate(create) => format!("component_create {}", node(&create.node)),
         DesignOp::ComponentCombine(combine) => format!("component_combine {}", combine.nodes.len()),
+        DesignOp::VariantSet(variant) => format!("variant_set {}", node(&variant.node)),
+        DesignOp::VariantAdd(variant) => format!("variant_add {}", node(&variant.node)),
+        DesignOp::VariantRename(variant) => format!("variant_rename {}", node(&variant.node)),
+        DesignOp::ComponentProperties(properties) => format!("component_properties {}", node(&properties.node)),
+        DesignOp::ComponentLink(link) => format!("component_link {}", link.node),
         DesignOp::InstanceSet(set) => format!("instance_set {}", node(&set.node)),
         DesignOp::Detach(detach) => format!("detach {}", node(&detach.node)),
         DesignOp::ResetOverrides(reset) => format!("reset_overrides {}", node(&reset.node)),
@@ -449,6 +471,11 @@ impl Run<'_> {
             DesignOp::ComponentCombine(combine) => {
                 self.component_combine(combine)?;
             }
+            DesignOp::VariantSet(variant) => self.variant_set(variant)?,
+            DesignOp::VariantAdd(variant) => self.variant_add(variant)?,
+            DesignOp::VariantRename(variant) => self.variant_rename(variant)?,
+            DesignOp::ComponentProperties(properties) => self.component_properties(properties)?,
+            DesignOp::ComponentLink(link) => self.component_link(link)?,
             DesignOp::InstanceSet(set) => self.instance_set(set)?,
             DesignOp::Detach(detach) => self.detach(detach)?,
             DesignOp::ResetOverrides(reset) => self.reset_overrides(reset)?,

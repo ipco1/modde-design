@@ -21,6 +21,7 @@
 use crate::design_tree::spec::{BoolValue, ColorValue, NodeProps, NodeRef, NumberValue};
 use crate::math::V2;
 use crate::model::{Document, Id, Item, ItemKind, Rgba};
+use crate::workspace::BoardId;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -56,6 +57,9 @@ pub struct MainComponent {
     /// Properties instances can set. Inside a set, the set's are used when the main has none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub properties: Vec<ComponentProperty>,
+    /// Set on a copy of a main that lives on another page (see [`Linked`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked: Option<Linked>,
 }
 
 /// A component set: the properties its variants share.
@@ -63,6 +67,24 @@ pub struct MainComponent {
 pub struct ComponentSet {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub properties: Vec<ComponentProperty>,
+    /// Set on a copy of a set that lives on another page (see [`Linked`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked: Option<Linked>,
+}
+
+/// A main or set that mirrors one of another page of the same Design space (insert a component from another page).
+/// The copy is hidden and read-only: it is rebuilt from its source after every command on the source's page, and the
+/// instances on this page follow the copy like any main. Its source's nested instances are copied the same way.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Linked {
+    /// The page the component lives on.
+    pub page: BoardId,
+    /// The main or set it mirrors, on that page.
+    pub source: Id,
+    /// Which node here mirrors which node on the page (node there → node here), so a rebuild keeps ids and the
+    /// instances' parts keep their selection.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub ids: BTreeMap<Id, Id>,
 }
 
 /// What an instance follows and what it changes.
@@ -207,6 +229,15 @@ pub fn role(item: &Item) -> Option<&ComponentRole> {
 
 pub fn is_main(item: &Item) -> bool {
     matches!(item.component, Some(ComponentRole::Main(_)))
+}
+
+/// Where a main or set copied from another page comes from.
+pub fn linked(item: &Item) -> Option<&Linked> {
+    match item.component.as_ref()? {
+        ComponentRole::Main(main) => main.linked.as_ref(),
+        ComponentRole::Set(set) => set.linked.as_ref(),
+        ComponentRole::Instance(_) | ComponentRole::Part(_) => None,
+    }
 }
 
 pub fn instance(item: &Item) -> Option<&Instance> {
@@ -527,6 +558,16 @@ pub struct NodeComponent {
     /// An instance's override paths.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub overrides: Vec<String>,
+    /// A hidden copy of a component from another page: the page and the main or set it mirrors.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked: Option<NodeLink>,
+}
+
+/// Where a main or set copied from another page comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct NodeLink {
+    pub page: BoardId,
+    pub source: Id,
 }
 
 /// The node type of a main, set or instance; `None` for other items (their kind says).
@@ -551,6 +592,7 @@ pub fn summary(doc: &Document, item: &Item) -> Option<NodeComponent> {
         definitions: Vec::new(),
         properties: BTreeMap::new(),
         overrides: Vec::new(),
+        linked: linked(item).map(|link| NodeLink { page: link.page, source: link.source }),
     };
     match item.component.as_ref()? {
         ComponentRole::Main(main) => {

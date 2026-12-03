@@ -368,6 +368,11 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Create component (Ctrl+Alt+K; a selection that isn't one frame is wrapped first), component sets, variants | `design_apply` `component_create`, `component_combine`, nodes `component` / `component_set` | [x] |
 | Place an instance (Assets tab: click or drag a component) | `design_apply` insert `{"type": "instance", "component": …, "overrides": …}` | [x] |
 | Instance section: variant selects, component properties, Go to main component, Reset all changes, Detach (Ctrl+Alt+B) | `design_apply` `instance_set`, `reset_overrides`, `detach`; go to main = `design_read`'s `component.main` + `selection_set` | [x] |
+| Combine as variants (Ctrl+Alt+Shift+V, the multi-selection panel; plain frames get `Property 1=Default`, `Variant2`…) | `design_apply` `component_combine` | [x] |
+| Main component panel: set a variant's values, rename a variant property or value, "Add variant" (copies a variant into its set) | `design_apply` `variant_set`, `variant_rename`, `variant_add` | [x] |
+| Main component and set panels: Properties section (add a boolean or text property after the component exists, rename, change the default, delete) | `design_apply` `component_properties` | [x] |
+| Instance section: swap the instance's own main (this page or another) | `design_apply` `instance_set` `component` (+ `component_link` for another page) | [x] |
+| Assets tab: insert a component that lives on another page of the space; the instance follows its main | `design_apply` `component_link` + an `instance` node | [x] |
 | Edit a node inside an instance (any panel or tool) | the edit's own command; kept as an override (`components::Before`) | [x] |
 | Variables window: collections, add and rename modes, boolean variables, aliases (colour picker's "Alias of") | `variables_set` (`collections`, `modes`, `mode_renames`, `"$alias"` values) | [x] |
 | Properties panel Variables section: bind radius, gap, padding, font size, visibility, text style | `design_apply` `update` with `"$name"` / `text_style` | [x] |

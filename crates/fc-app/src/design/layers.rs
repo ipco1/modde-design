@@ -375,7 +375,7 @@ fn refresh_rows(app: &mut FrankApp) {
         return;
     }
     super::pick::tree(app);
-    let rows = build_rows(&app.design_ui.tree, &app.design_ui.layers.collapsed);
+    let rows = build_rows(&app.doc, &app.design_ui.tree, &app.design_ui.layers.collapsed);
     let state = &mut app.design_ui.layers;
     state.rows = rows;
     state.rows_key = Some(key);
@@ -383,12 +383,16 @@ fn refresh_rows(app: &mut FrankApp) {
 
 /// The rows front to back: every top-level layer, each followed by what it holds (a frame's children, a group's
 /// members, a wall's cards) unless it is folded.
-fn build_rows(tree: &DesignTree, collapsed: &HashSet<Id>) -> Vec<Row> {
+fn build_rows(doc: &fc_core::Document, tree: &DesignTree, collapsed: &HashSet<Id>) -> Vec<Row> {
     let mut rows = Vec::new();
     // Depth-first, front to back: a stack of (id, depth), pushed back to front so the front pops first.
     let mut stack: Vec<(Id, usize)> = tree.roots().iter().map(|id| (*id, 0)).collect();
     while let Some((id, depth)) = stack.pop() {
         let Some(index) = tree.index_of(id) else { continue };
+        // A copy of a component of another page is hidden and read-only: its page is where it is edited.
+        if doc.items.get(index).is_some_and(|item| fc_core::components::linked(item).is_some()) {
+            continue;
+        }
         let children = tree.children(id);
         rows.push(Row { id, index, depth, has_children: !children.is_empty() });
         if !collapsed.contains(&id) {
@@ -679,7 +683,21 @@ mod tests {
         frames.refresh(doc, 1, 1);
         let mut tree = DesignTree::default();
         tree.refresh(doc, &frames, 1, 1);
-        build_rows(&tree, collapsed).iter().map(|row| (row.id, row.depth)).collect()
+        build_rows(doc, &tree, collapsed).iter().map(|row| (row.id, row.depth)).collect()
+    }
+
+    #[test]
+    fn a_copy_of_a_component_from_another_page_has_no_row() {
+        use fc_core::components::{ComponentRole, Linked, MainComponent};
+        let mut doc = Document::default();
+        let own = doc.add_item(ItemKind::Frame(Frame::default()), v2(0.0, 0.0), v2(40.0, 40.0));
+        let copy = doc.add_item(ItemKind::Frame(Frame::default()), v2(100.0, 0.0), v2(40.0, 40.0));
+        let inside = doc.add_item(ItemKind::Ellipse, v2(100.0, 0.0), v2(10.0, 10.0));
+        doc.item_mut(inside).unwrap().frame = Some(copy);
+        let link = Linked { page: 9, source: 1, ids: Default::default() };
+        let main = MainComponent { linked: Some(link), ..MainComponent::default() };
+        doc.item_mut(copy).unwrap().component = Some(ComponentRole::Main(main));
+        assert_eq!(rows_of(&doc, &HashSet::new()), [(own, 0)]);
     }
 
     #[test]

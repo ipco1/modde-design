@@ -52,7 +52,7 @@ pub struct AssetsState {
     images_key: Option<(BoardId, u64)>,
     images: Vec<GalleryImage>,
     library_key: Option<(BoardId, u64)>,
-    library_pages: Vec<(BoardId, String, usize)>,
+    library_pages: Vec<super::components::LibraryPage>,
 }
 
 /// The tab's content, under the panel's tab bar.
@@ -77,35 +77,27 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     });
 }
 
-fn refresh_library_pages(app: &mut FrankApp) {
+/// Rebuilds the other pages' component list when the board changes.
+pub fn refresh_library_pages(app: &mut FrankApp) {
     let key = (app.current, app.doc_revision);
     if app.design_ui.assets.library_key == Some(key) {
         return;
     }
-    let pages = fc_core::design_pages::read(&app.ws, app.current).into_iter().flatten();
-    app.design_ui.assets.library_pages = pages
-        .filter(|page| page.board != app.current)
-        .filter_map(|page| {
-            let doc = &app.ws.board(page.board)?.doc;
-            let count = doc.items.iter().filter(|item| fc_core::components::is_main(item)).count();
-            (count > 0).then_some((page.board, page.name, count))
-        }).collect();
+    app.design_ui.assets.library_pages = super::components::library_pages(app);
     app.design_ui.assets.library_key = Some(key);
 }
 
+/// The other pages' components, from the cache [`refresh_library_pages`] keeps.
+pub fn library_pages(app: &FrankApp) -> &[super::components::LibraryPage] {
+    &app.design_ui.assets.library_pages
+}
+
 fn local_library(app: &mut FrankApp, ui: &mut Ui, query: &str) {
-    widgets::section_header(ui, "Libraries", None);
-    // ponytail: instances are board-local. The library links to their source page instead of implying cross-page insertion.
-    let mut open = None;
-    for (board, name, count) in &app.design_ui.assets.library_pages {
-        if (query.is_empty() || name.to_lowercase().contains(query))
-            && ui.button(format!("{name} · {count} local")).on_hover_text("Open source page").clicked()
-        {
-            open = Some(*board);
-        }
-    }
-    if let Some(board) = open {
-        super::open_design_space(app, board);
+    let pages = std::mem::take(&mut app.design_ui.assets.library_pages);
+    super::components::library_section(app, ui, query, &pages);
+    // The click may have opened another page, which refreshes the cache by itself.
+    if app.design_ui.assets.library_pages.is_empty() {
+        app.design_ui.assets.library_pages = pages;
     }
 }
 

@@ -189,7 +189,7 @@ impl Run<'_> {
 
 /// The nodes of a main an instance mirrors, in tree order: everything below it, but not below a nested instance
 /// (that one is rebuilt from its own main).
-fn sources(doc: &Document, tree: &Tree, main: Id) -> Vec<Id> {
+pub(super) fn sources(doc: &Document, tree: &Tree, main: Id) -> Vec<Id> {
     let mut found = Vec::new();
     let mut stack: Vec<Id> = tree.children_of(main).iter().rev().copied().collect();
     while let Some(id) = stack.pop() {
@@ -217,7 +217,7 @@ fn is_laid_out(doc: &Document, tree: &Tree, item: &Item) -> bool {
 }
 
 /// A frame's per-child layout settings, keyed by the mirrors' ids instead of the main's.
-fn remap_children(kind: &mut ItemKind, mirror_of: &HashMap<Id, Id>, main: Id, instance: Id) {
+pub(super) fn remap_children(kind: &mut ItemKind, mirror_of: &HashMap<Id, Id>, main: Id, instance: Id) {
     let ItemKind::Frame(data) = kind else { return };
     data.children = std::mem::take(&mut data.children)
         .into_iter()
