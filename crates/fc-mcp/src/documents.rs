@@ -3,8 +3,9 @@
 //! Markdown file is a page, and a PDF card's menu has "Import text as a page" and "Add pages as images".
 //!
 //! The page comes from fc-core (`items::paste_text::document`), so an agent and a drop give the same text. A
-//! PDF's text is read by poppler's `pdftotext` and its pages drawn by `pdftoppm`, found on `PATH` like the app's
-//! PDF previews. Cards are the page converted with `ItemsConvert` to `notes`, like the canvas menu's Convert.
+//! PDF's text is read by poppler's `pdftotext` and its pages drawn by `pdftoppm` (`fc_render::poppler`, the same
+//! calls the app's PDF previews make). Cards are the page converted with `ItemsConvert` to `notes`, like the canvas
+//! menu's Convert.
 
 use crate::Server;
 use crate::media::{self, MediaFile, expand_tilde};
@@ -16,9 +17,7 @@ use fc_core::{Aabb, BoardId, Document, Id, ItemKind, MediaKind, V2, project, wal
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command as Process, Stdio};
 
 /// Imports a PDF, Word (`.docx`) or Markdown document as a formatted page (`into: page`, the default), as cards
 /// split by its headings (`cards`), or, for a PDF, as one image card per page (`images`, at most 30 pages).
@@ -72,9 +71,9 @@ struct SkippedPage {
 }
 
 /// Where the document's file is, and what it is called.
-struct Source {
-    name: String,
-    path: PathBuf,
+pub(crate) struct Source {
+    pub(crate) name: String,
+    pub(crate) path: PathBuf,
     /// A copy written for a base64 document, held only so it is removed when the import ends.
     _copy: Option<TempFile>,
     /// The card the document came from, for placing the new cards right of it.
@@ -120,25 +119,35 @@ fn source(server: &Server, doc: &Document, args: &DocumentImport) -> Result<Sour
     }
 }
 
-fn file_source(file: &MediaFile) -> Result<Source, String> {
+pub(crate) fn file_source(file: &MediaFile) -> Result<Source, String> {
     let name = file.name();
     match file {
         MediaFile::Path { path } => Ok(Source { name, path: expand_tilde(path), _copy: None, card: None }),
         MediaFile::Bytes { base64, .. } => {
             let bytes = crate::base64::decode(base64)?;
-            document::check_file_size(bytes.len() as u64).map_err(|error| format!("{name}: {error}"))?;
-            // pdftotext and pdftoppm read files, so the bytes get a short-lived copy on disk.
-            let extension = Path::new(&name).extension().map(|ext| ext.to_string_lossy().into_owned());
-            let unique = format!("fc-document-{}-{}", std::process::id(), fc_core::author::unix_ms_now());
-            let path = std::env::temp_dir().join(unique).with_extension(extension.unwrap_or_default());
-            std::fs::write(&path, &bytes).map_err(|error| format!("can't write a copy of {name}: {error}"))?;
-            Ok(Source { name, path: path.clone(), _copy: Some(TempFile(path)), card: None })
+            source_from_bytes(name, &bytes)
         }
         MediaFile::Url { .. } => Err("a document is imported from a file: download it first, or use url_add".into()),
     }
 }
 
-fn card_source(server: &Server, doc: &Document, item: Id) -> Result<Source, String> {
+/// A document that arrived as bytes (base64 or a download). poppler reads files, so the bytes get a short-lived
+/// copy on disk, removed when the [`Source`] is dropped.
+pub(crate) fn source_from_bytes(name: String, bytes: &[u8]) -> Result<Source, String> {
+    document::check_file_size(bytes.len() as u64).map_err(|error| format!("{name}: {error}"))?;
+    let extension = Path::new(&name).extension().map(|ext| ext.to_string_lossy().into_owned());
+    // The counter keeps two documents of one call, made in the same millisecond, from sharing a name.
+    let number = NEXT_COPY.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let unique = format!("fc-document-{}-{}-{number}", std::process::id(), fc_core::author::unix_ms_now());
+    let path = std::env::temp_dir().join(unique).with_extension(extension.unwrap_or_default());
+    std::fs::write(&path, bytes).map_err(|error| format!("can't write a copy of {name}: {error}"))?;
+    Ok(Source { name, path: path.clone(), _copy: Some(TempFile(path)), card: None })
+}
+
+/// Numbers the copies written by [`source_from_bytes`].
+static NEXT_COPY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub(crate) fn card_source(server: &Server, doc: &Document, item: Id) -> Result<Source, String> {
     let Some(card) = doc.item(item) else { return Err(format!("item {item} does not exist")) };
     let ItemKind::File(attachment) = &card.kind else {
         return Err(format!("item {item} is a {}, not a file card", card.kind.label()));
@@ -175,7 +184,7 @@ fn import_page(
 
 fn read_page(source: &Source, format: DocumentFormat) -> Result<fc_core::kinds::Page, String> {
     if format == DocumentFormat::Pdf {
-        let text = pdf_text(&source.path)?;
+        let text = fc_render::poppler::text(&source.path, None, document::MAX_PAGE_TEXT_BYTES)?;
         return document::page_from_pdf_text(&source.name, &text).map_err(|error| error.to_string());
     }
     let size = std::fs::metadata(&source.path).map_err(|error| format!("can't read it: {error}"))?.len();
@@ -210,12 +219,12 @@ fn import_pages_as_images(
     args: &DocumentImport,
     source: &Source,
 ) -> Result<Value, String> {
-    let page_count = pdf_page_count(&source.path)?;
+    let page_count = fc_render::poppler::page_count(&source.path)?;
     let assets_dir = project::assets_dir(server.root());
     let mut pages = Vec::new();
     let mut skipped = Vec::new();
     for page in 1..=page_count.min(MAX_PDF_IMAGE_PAGES) {
-        let stored = pdf_page_png(&source.path, page, PDF_IMAGE_SIDE)
+        let stored = fc_render::poppler::page_png(&source.path, page, PDF_IMAGE_SIDE)
             .and_then(|png| assets::import_bytes(&assets_dir, &png, "png", "page.png").map_err(|e| e.to_string()));
         match stored {
             Ok(asset) => pages.push((page, asset)),
@@ -250,67 +259,4 @@ fn import_pages_as_images(
 
 fn first_reason(skipped: &[SkippedPage]) -> &str {
     skipped.first().map_or("the PDF has no pages", |page| page.reason.as_str())
-}
-
-// ---------------------------------------------------------------------------------------------
-// Poppler
-// ponytail: the app has the same three calls in `fc-app/src/media/pdf.rs`; they belong in a crate both use
-// (fc-render) once its owner takes them.
-
-/// The text of the PDF at `path`, read by `pdftotext` (UTF-8, pages ended by form feeds), capped so a huge PDF
-/// is refused instead of filling memory.
-fn pdf_text(path: &Path) -> Result<String, String> {
-    let mut child = Process::new("pdftotext")
-        .args(["-enc", "UTF-8", "-q"])
-        .arg(path)
-        .arg("-")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|error| format!("can't run pdftotext (install poppler to import a PDF's text): {error}"))?;
-    let mut bytes = Vec::new();
-    let cap = document::MAX_PAGE_TEXT_BYTES as u64 + 1;
-    if let Some(stdout) = child.stdout.take() {
-        stdout.take(cap).read_to_end(&mut bytes).map_err(|error| format!("pdftotext: {error}"))?;
-    }
-    // Past the cap the rest of the output is not read: stop the process instead of waiting for it.
-    if bytes.len() as u64 >= cap {
-        // A process that already ended can't be killed; either way it stops.
-        let _ = child.kill();
-    }
-    let status = child.wait().map_err(|error| format!("pdftotext: {error}"))?;
-    if !status.success() && bytes.is_empty() {
-        return Err("pdftotext couldn't read it (a damaged or password-protected PDF?)".into());
-    }
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
-}
-
-/// How many pages `pdfinfo` counts.
-fn pdf_page_count(path: &Path) -> Result<u32, String> {
-    let output = Process::new("pdfinfo")
-        .arg(path)
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .map_err(|error| format!("can't run pdfinfo (install poppler to add a PDF's pages): {error}"))?;
-    let info = String::from_utf8_lossy(&output.stdout);
-    let pages = info.lines().find_map(|line| line.strip_prefix("Pages:")).and_then(|count| count.trim().parse().ok());
-    pages.filter(|count| *count > 0).ok_or_else(|| "pdfinfo couldn't read it (a damaged PDF?)".to_owned())
-}
-
-/// Page `page` (from 1) as PNG bytes, its longest side `side` pixels, drawn by `pdftoppm`.
-fn pdf_page_png(path: &Path, page: u32, side: u32) -> Result<Vec<u8>, String> {
-    let page_number = page.to_string();
-    let output = Process::new("pdftoppm")
-        .args(["-f", &page_number, "-l", &page_number, "-png", "-scale-to", &side.to_string()])
-        .arg(path)
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .map_err(|error| format!("can't run pdftoppm (install poppler to add a PDF's pages): {error}"))?;
-    if output.stdout.is_empty() {
-        return Err(format!("pdftoppm drew nothing for page {page}"));
-    }
-    Ok(output.stdout)
 }

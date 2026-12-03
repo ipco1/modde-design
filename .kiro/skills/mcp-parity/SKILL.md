@@ -128,7 +128,7 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Settings › Canvas › Suggest templates on new boards | `template_suggestions_set` | [x] |
 | Templates suggested on an empty board, chosen from its name and your own templates | `template_suggest` (read) | [x] |
 | Settings › Canvas › Drawing: ink effect and magnet on when draw mode starts | `prefs_set` `draws_with_ink_effect`, `draws_with_magnet` (live) | [x] |
-| Agent-only (no UI yet): many items and their links in one call, find free space near an item, replace one page section, look at an image or a board | `items_create`, `place_find_space`, `page_section_replace`, `image_view`, `board_render` | [x] (UI: no section replace in the page editor) |
+| Agent-only (no UI yet): many items and their links in one call, find free space near an item, replace one page section, look at an image or a board, read a file's text in chunks (PDF, Word, Excel, CSV, HTML, web page), how to work on a Draft board | `items_create`, `place_find_space`, `page_section_replace`, `image_view`, `board_render`, `file_read_text`, `draft_guide` | [x] (UI: Layout menu lacks Tree/Flow; no section replace in the page editor) |
 | Layout menu: Mind map from the first selected, Flow chart | `arrange_layout` `tree`, `flow` | [x] |
 | Frame menu "Set as cover" / "Remove as cover"; the Design space card's picture | `frame_update` `is_cover`; `space_preview_read` (read, MCP image) | [x] |
 | Image viewer "Download original" on an image with drawings (PNG with the strokes baked in) | `image_export` | [x] |

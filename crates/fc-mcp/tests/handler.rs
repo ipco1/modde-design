@@ -121,6 +121,8 @@ const ALL_TOOLS: &[&str] = &[
     "project_page_create", "link_open",
     // Draft track F: templates, slides, synced copy, preferences, calendar.
     "template_suggest", "items_sync",
+    // Agent tools for Draft: read a file's text, how to work on a Draft board.
+    "file_read_text", "draft_guide",
 ];
 
 struct T {

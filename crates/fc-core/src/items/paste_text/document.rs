@@ -3,19 +3,20 @@
 //! that page converted afterwards (`ItemsConvert` to `notes`), so a split undoes like any other conversion.
 //!
 //! This module only turns bytes and text into a [`Page`] and its `ItemCreate`: reading the file and running
-//! `pdftotext` or `pdftoppm` live in the app (`import.rs`, `media/pdf.rs`) and in fc-mcp (`document_import`), which
-//! both end here, so a dropped file and an agent's import give the same page.
+//! `pdftotext` or `pdftoppm` (`fc_render::poppler`) happen in the app (`import.rs`) and in fc-mcp (`document_import`),
+//! which both end here, so a dropped file and an agent's import give the same page.
 //!
 //! The page's title is the document's first-line heading when it starts with one, else the file name without its
 //! extension. Every input is capped ([`MAX_DOCUMENT_FILE_BYTES`], [`MAX_PAGE_TEXT_BYTES`]); going over is a
 //! [`DocumentError`], and the caller keeps the file as a file card.
 
 use super::docx;
+use crate::arrange::convert::split_title;
 use crate::command::ItemCreate;
 use crate::kinds::Page;
 use crate::math::{Aabb, V2, v2};
 use crate::model::{Id, ItemKind};
-use crate::richtext::{self, Block, BlockKind, RichText, Span, TextSize, lines::LineKind};
+use crate::richtext::{self, Block, BlockKind, RichText, Span, TextSize};
 use crate::workspace::BoardId;
 use std::path::Path;
 
@@ -131,6 +132,14 @@ pub fn page_from_word(file_name: &str, bytes: &[u8]) -> Result<Page, DocumentErr
     titled_page(file_name, spaced_markdown(text.blocks))
 }
 
+/// The text of a Word file as Markdown, headings included (a title is a `#` line, not cut out as a page's title
+/// is). For reading a document without making a page of it.
+pub fn markdown_from_word(bytes: &[u8]) -> Result<String, DocumentError> {
+    check_file_size(bytes.len() as u64)?;
+    let text = docx::read(bytes)?;
+    Ok(spaced_markdown(text.blocks))
+}
+
 /// The text `pdftotext` printed for a PDF as a page: one paragraph per block of lines, lines of a paragraph joined
 /// (a word hyphenated across lines joined back), markup characters escaped.
 pub fn page_from_pdf_text(file_name: &str, text: &str) -> Result<Page, DocumentError> {
@@ -185,20 +194,9 @@ fn titled_page(file_name: &str, text: String) -> Result<Page, DocumentError> {
     if richtext::plain_text(&text).trim().is_empty() {
         return Err(DocumentError::Empty);
     }
-    let (heading, content) = split_heading(&text);
-    let title = heading.unwrap_or_else(|| title_from_file_name(file_name));
+    let (heading, content) = split_title(&text);
+    let title = if heading.is_empty() { title_from_file_name(file_name) } else { heading };
     Ok(Page { title, content, ..Default::default() })
-}
-
-/// The first line's heading as plain text, and the rest; `None` and the whole text when it starts otherwise.
-fn split_heading(text: &str) -> (Option<String>, String) {
-    let Some(first) = richtext::lines::lines(text).into_iter().next() else { return (None, text.to_owned()) };
-    if !matches!(first.kind, LineKind::Heading(_)) {
-        return (None, text.to_owned());
-    }
-    let Some(heading) = text.get(first.content.clone()) else { return (None, text.to_owned()) };
-    let rest = text.get(first.range.end..).unwrap_or("").trim_start_matches('\n');
-    (Some(richtext::plain_text(heading)), rest.to_owned())
 }
 
 /// Markdown for `blocks` with a blank line between blocks, except between the items of one list.
@@ -299,6 +297,15 @@ mod tests {
         let page = page_from_file(DocumentFormat::Word, "pitch.docx", &bytes).unwrap();
         assert_eq!(page.title, "Pitch");
         assert_eq!(page.content, "First idea.\n\n# Look\n\nDark.");
+    }
+
+    #[test]
+    fn a_word_file_reads_as_markdown_with_its_title_as_a_heading() {
+        let body = r#"<w:p><w:pPr><w:pStyle w:val="Title"/></w:pPr><w:r><w:t>Pitch</w:t></w:r></w:p>
+            <w:p><w:r><w:t>First idea.</w:t></w:r></w:p>"#;
+        let bytes = super::super::docx::tests::docx(body, None, None, None);
+        assert_eq!(markdown_from_word(&bytes).unwrap(), "# Pitch\n\nFirst idea.");
+        assert!(matches!(markdown_from_word(b"not a zip"), Err(DocumentError::NotWord(_))));
     }
 
     #[test]

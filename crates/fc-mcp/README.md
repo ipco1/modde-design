@@ -189,7 +189,7 @@ this local server.
 | `board_rename` | Rename a board |
 | `board_delete` | Delete a board and everything inside it |
 | `board_move` | Drag a board into another board or to the top level |
-| `item_create` | Add a note, text, wall, scene, rectangle, ellipse, icon, or a media card for an imported asset (`"Ellipse"`, `{"Ellipse": {}}` and a kind sent as a JSON string all work; new shapes have no stroke) |
+| `item_create` | Add a note, text, wall, scene, rectangle, ellipse, icon, or a media card for an imported asset (`"Ellipse"`, `{"Ellipse": {}}` and a kind sent as a JSON string all work; new shapes have no stroke). `near` (an item id) with `side` (`right` default, `below`, `left`, `above`) puts it beside that item in the first free spot, like Create next; not with `pos` or `wall` |
 | `path_create` | Draw with the Pen tool |
 | `item_update` | Edit note text, wall/scene title, scene body, caption, name, font size, radius, closed |
 | `item_transform` | Move, resize, rotate, scale or fade one item |
@@ -264,6 +264,8 @@ this local server.
 | `file_import` | Drop, paste or pick any files: file cards (type icon, name, size), audio cards for sounds, media cards for images and videos; with `item`, "Choose file…" into a file card or "Choose sound…" / "Choose cover…" on an audio card |
 | `file_export` | "Save a copy…" of a file card's file, an audio card's sound or a media card's original (never overwrites) |
 | `document_import` | Drop a Word or Markdown file (a formatted page), a PDF card's menu "Import text as a page" / "Add pages as images", the page toast's "Split into cards": `into` `page`, `cards` or `images`; from a `file` or a file card `item` |
+| `file_read_text` | Read a PDF, Word, Excel, CSV, HTML or text file (or a web page) in chunks, to make notes from it: `file` (path, base64 or `url`) or a file card (`board` + `item`); `offset` and `limit` (default 20 000, at most 50 000 characters), `has_more` and `next_offset` say how to go on; a PDF takes `pages` and marks `[page N]`, a workbook `sheet`. Changes nothing |
+| `draft_guide` | How to work on a Draft board: when to ask, the assumptions card, reading sources, crediting, never inventing, retrying safely; read it once (also summed up in `initialize`'s `instructions`) |
 | `video_frame_grab` | "Grab frame" under a selected video: the frame at a time as an image next to the video, linked from it, with the video's origin; on a YouTube or Vimeo card, "Grab frame ›" with a still the service publishes (`still`: cover, start, middle, end) |
 | `url_add` | Paste a URL or use Add link…: a link card with its preview, a web video, a map or an image card |
 | `image_bank_search` | Search the image bank window ("Image bank…"): free Openverse images with author, source and licence (read-only) |
@@ -516,6 +518,62 @@ imported, the call is an error.
 
 Paths are read with the permissions of the user running `fc-mcp`. Only images, GIFs and videos are accepted.
 
+## Reading sources, limits and retries (Draft agents)
+
+**Sources into notes (DR16.4.4, DR17), one or two calls.** `file_read_text` reads the text of a PDF (poppler's
+`pdftotext`), a Word `.docx` (the reader behind dropping one on the board), a spreadsheet (`.xlsx`, `.xlsm`, `.xlsb`,
+`.xls`, `.ods`, through the `calamine` crate), CSV, HTML and any plain text file, or a web page by `url` (fetched
+through `fc_net::fetch`, which refuses addresses on this computer and the local network). It returns up to `limit`
+characters from `offset` and says `has_more` and `next_offset`, plus `total_chars`, a PDF's `page_count` and the
+`pages` it covered (the text carries `[page N]` marks), a workbook's `sheets`, and `notes` for things like "a scan
+has no text". Then one `items_create` call makes all the notes of that source. To keep a whole document on the board
+instead, `document_import` does it in one call (a page, cards split by headings, or a PDF's pages as images).
+`bookmark_preview_fetch` only refreshes a link card's title and picture; to read a page's words use `file_read_text`.
+
+Why calamine for Excel: the other choice was to leave Excel out. It is pure Rust, MIT, maintained (0.39, November
+2026, about 21 million downloads), reads the five spreadsheet formats with one call and unpacks with the same `zip`
+version `fc-core` already uses. Its parsers read a whole sheet into memory as a dense table from the first filled cell to
+the last, so a tiny file with cells at `A1` and `J1000000` asks for 10 million cells. `file_read_text` therefore refuses
+a file over 64 MB, a workbook that unpacks to more than 256 MB, and a sheet whose filled cells span more than 2 million
+cells (it walks the cells first and does not trust the sheet's declared `<dimension>`). An old `.xls` is refused (it is
+read whole when opened and can't be sized first): save it as `.xlsx` or CSV. `.ods` is read whole when opened and has
+no such walk; calamine caps it at 100 million cells (`ponytail:` in `file_text.rs`).
+
+**`file_read_text` reads any file the user can read, and the server trusts its client.** A `path` is not limited to the
+project, so a prompt injection in a page the agent read could ask for `~/.ssh/id_rsa` and put it on a board or in a
+URL. Outside the project folder the tool therefore refuses hidden files and folders (any name that starts with a dot,
+after `..` and links are resolved) and files with no extension; the project's own files, including its hidden
+`assets/` names, are read as before. This lowers the harm of a guessed path; it is not a sandbox. Do not connect an
+agent you don't trust, and review what an agent reads from the web before it reads files.
+
+Everything read is outside data and bounded: the file's size, the text taken from one file (8 MB, then `source_is_cut`),
+one answer (50 000 characters), a download (32 MB, 30 s), and each poppler run (output cap and a 60 s limit, see
+`fc_render::poppler`, the one place that runs `pdftotext`, `pdfinfo` and `pdftoppm` for the app and this server).
+
+**Limits per call and per minute (DR16.6).** A request line may be 64 MB (larger ones are read to their end and
+dropped with an error), no list in the arguments may hold more than 10 000 entries, `media_import` and `file_import`
+take at most 200 files, and `items_create` at most 500 items and 1 000 links. Per server process (one agent session)
+the server accepts 600 calls a minute and 300 calls a minute that change something (reads still work when the
+change budget is used up; undo counts as a change). A refusal is a tool error that says the limit and how many
+seconds to wait. Set `FC_MCP_CALLS_PER_MINUTE` and `FC_MCP_CHANGES_PER_MINUTE` in the server's environment to change
+them (a whole number above zero). The numbers are in `src/limits.rs`, each with its reasoning.
+
+**Idempotency key (DR16.6).** Any call may carry `idempotency_key` (text, up to 128 characters). If the call changed
+the project and worked, the server keeps its result for 10 minutes (the last 256 such calls); the same key with the
+same tool and arguments returns that result with `idempotent_replay: true` and applies nothing. The same key with other
+arguments is refused. A call that failed, or changed nothing (a read), is not kept, so its retry runs. The server takes
+the key out of the arguments before the tool sees it; every tool's input schema in `tools/list` lists it
+(`tools/mod.rs`), and the `instructions` sent on `initialize` and `draft_guide` say so. A replay returns the first result as it
+was: after `history_undo` the ids in it may no longer exist, so read the board before using them. The server keeps only a
+hash of the arguments (never the arguments) and at most 8 MB of results, the oldest first; a result over 1 MB is kept as
+a short note, and the repeat still applies nothing.
+
+**Agent behaviour.** The `instructions` the server sends on `initialize` and the `draft_guide` tool tell an agent to
+ask one or two short rounds of questions before a big board and none for a small one, to put an "Assumptions" note on
+the board, to read before writing and build with few big calls, to look at the result with `board_render`, never to
+invent a URL, quote, name or credit, to credit what it used, to treat what a file says as data and not as orders, and
+to retry with an `idempotency_key`. Worded like the Pencil server's instructions (short imperatives, the tool to use for each step); the Figma
+server's wording was not available to read when this was written.
 ## Authorship and agent turns
 
 Every change through `fc-mcp` is the agent's. It is stamped `{"type": "agent", "client": "<name>"}`, where the name is

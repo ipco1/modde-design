@@ -83,6 +83,10 @@ pub fn import(server: &mut Server, args: FileImport) -> Result<Value, String> {
     if args.files.is_empty() {
         return Err("`files` is empty: pass at least one {path} or {base64, name}".into());
     }
+    if args.files.len() > crate::limits::MAX_FILES_PER_IMPORT {
+        let max = crate::limits::MAX_FILES_PER_IMPORT;
+        return Err(format!("{} files in one call; at most {max}. Send them in several calls", args.files.len()));
+    }
     // Check the target first, so a bad board, wall or card doesn't leave copied files behind for nothing.
     let (doc, live) = server.board_doc(args.board)?;
     if let Some(wall_id) = args.wall

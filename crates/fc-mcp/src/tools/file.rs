@@ -2,6 +2,7 @@
 
 use super::{Desc, Tool, kind_tool, parse};
 use crate::documents::DocumentImport;
+use crate::file_text::FileReadText;
 use crate::files::{FileExport, FileImport};
 use fc_core::kinds::file::FileUpdate;
 use fc_core::kinds::FileCommand;
@@ -20,6 +21,12 @@ pub(super) fn tools() -> Vec<Tool> {
             desc: Desc::Schema("Imports a PDF, Word or Markdown document as a page, cards or page images."),
             schema: || schemars::schema_for!(DocumentImport),
             run: |server, args| crate::documents::import(server, parse::<DocumentImport>(args)?),
+        },
+        Tool {
+            name: "file_read_text",
+            desc: Desc::Schema("Reads the text of a PDF, Word, Excel, CSV, HTML or text file, or a web page."),
+            schema: || schemars::schema_for!(FileReadText),
+            run: |server, args| crate::file_text::read(server, parse::<FileReadText>(args)?),
         },
         Tool {
             name: "file_export",
