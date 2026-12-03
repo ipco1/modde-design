@@ -257,6 +257,7 @@ fn paint_text(paint: &mut CardPaint<'_>, geo: &Geo, bookmark: &Bookmark, top: f3
         TITLE_ROWS,
     );
     let title_height = web::height_of(&title, geo);
+    crate::search::paint_card_words(painter, geo, &title, geo.at(vec2(PAD, y)));
     web::paint_galley(painter, geo, title, vec2(PAD, y));
     y += title_height;
     if !bookmark.description.is_empty() {
@@ -265,6 +266,7 @@ fn paint_text(paint: &mut CardPaint<'_>, geo: &Geo, bookmark: &Bookmark, top: f3
         let description = web::wrapped(painter, geo, &bookmark.description, font, secondary, width, DESCRIPTION_ROWS);
         y += TEXT_GAP;
         let description_height = web::height_of(&description, geo);
+        crate::search::paint_card_words(painter, geo, &description, geo.at(vec2(PAD, y)));
         web::paint_galley(painter, geo, description, vec2(PAD, y));
         y += description_height;
     }

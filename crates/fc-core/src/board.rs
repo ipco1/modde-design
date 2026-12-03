@@ -135,7 +135,8 @@ fn duplicate(ws: &mut Workspace, request: &BoardDuplicate, stamp: &Stamp) -> Res
         copy.created = None;
         copy.changed = None;
         copy.project = None;
-        for item in &mut copy.doc.items {
+        // Items waiting in the board's Unsorted tray are copied with it, so they get the copy's groups too.
+        for item in copy.doc.items.iter_mut().chain(&mut copy.doc.tray.items) {
             if let ItemKind::BoardRef { board } | ItemKind::BoardShortcut { board } = &mut item.kind
                 && let Some(new_board) = new_ids.get(board)
             {

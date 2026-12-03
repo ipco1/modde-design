@@ -42,7 +42,7 @@ pub struct OrganiseState {
     pub(crate) manager: labels::ManagerState,
     /// Label usage and filter matches, worked out once per change.
     pub(crate) cache: labels::LabelCache,
-    pub(crate) favourites: favourites::FavouritesCache,
+    pub(crate) favourites: favourites::FavouritesState,
 }
 
 /// Queues a command for [`show`] to dispatch (for widgets drawn without the app).

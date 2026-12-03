@@ -21,6 +21,7 @@ mod fields;
 mod hints;
 pub mod overlay;
 pub(crate) mod number_entry;
+pub mod reorder;
 mod surfaces;
 
 pub use choices::*;

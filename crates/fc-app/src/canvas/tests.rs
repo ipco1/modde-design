@@ -323,3 +323,49 @@ fn editing_a_part_the_card_does_not_have_ends_editing() {
     harness.frame(vec![]);
     assert_eq!(harness.app.canvas.editing, None, "a note has no parts, so its card's edit_part says None");
 }
+
+/// Every string painted in one frame, in paint order.
+fn painted_texts(harness: &mut Harness) -> Vec<String> {
+    fn collect(shape: &egui::Shape, out: &mut Vec<String>) {
+        match shape {
+            egui::Shape::Text(text) => out.push(text.galley.text().to_owned()),
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|inner| collect(inner, out)),
+            _ => {}
+        }
+    }
+    harness.time_secs += 1.0 / 60.0;
+    let screen = Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 800.0));
+    let input = egui::RawInput { screen_rect: Some(screen), time: Some(harness.time_secs), ..Default::default() };
+    let app = &mut harness.app;
+    let output = harness.ctx.run_ui(input, |ui| show(app, ui));
+    let mut texts = Vec::new();
+    output.shapes.iter().for_each(|clipped| collect(&clipped.shape, &mut texts));
+    texts
+}
+
+#[test]
+fn a_to_do_task_shared_with_a_kanban_shows_the_name_of_its_column_as_a_chip() {
+    use fc_core::tasks::{TaskCommand, TaskLink, TodoTaskAt};
+    let mut harness = Harness::new("state-chip");
+    let board = harness.app.current;
+    let tasks = serde_json::json!({ "Todo": { "tasks": [{ "text": "Fog" }] } });
+    let todo: ItemKind = serde_json::from_value(tasks).unwrap();
+    let list = harness.create(todo, v2(0.0, 0.0), v2(320.0, 160.0));
+    let columns = serde_json::json!([{ "name": "Backlog" }, { "name": "Haunting" }]);
+    let kanban: ItemKind = serde_json::from_value(serde_json::json!({ "Kanban": { "columns": columns } })).unwrap();
+    // Far outside the view, so the only "Backlog" on screen is the chip.
+    let kanban = harness.create(kanban, v2(9_000.0, 0.0), v2(900.0, 500.0));
+    harness.frame(vec![]);
+    let ItemKind::Todo(list_data) = &harness.app.doc.item(list).unwrap().kind else { panic!("a to-do list") };
+    let task = TodoTaskAt { board, item: list, task: list_data.tasks[0].id };
+    let before = painted_texts(&mut harness);
+    assert!(!before.iter().any(|text| text == "Backlog"), "an unshared task has no state chip: {before:?}");
+
+    let link = TaskLink { task, kanban_board: None, kanban, column: None };
+    harness.app.dispatch(Command::Task(TaskCommand::Link(link))).unwrap();
+    harness.frame(vec![]);
+    let after = painted_texts(&mut harness);
+
+    assert!(after.iter().any(|text| text == "Backlog"), "the first column is its state: {after:?}");
+}
+

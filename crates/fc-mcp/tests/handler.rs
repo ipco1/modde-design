@@ -78,6 +78,8 @@ const ALL_TOOLS: &[&str] = &[
     "label_create", "label_update", "label_delete", "label_assign", "label_unassign", "label_pack_add",
     "label_usage", "label_items", "tray_send", "tray_place", "tray_read", "reaction_set", "favourite_add",
     "favourite_remove", "favourite_list",
+    // Draft local, track K: delete from the tray, reorder favourites.
+    "tray_delete", "favourite_move",
     // Trash.
     "trash_list", "trash_restore", "trash_delete", "trash_empty",
     // Undo per author and the version history.

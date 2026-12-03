@@ -256,7 +256,7 @@ fn paint_row(paint: &CardPaint<'_>, geo: &Geo, attachment: &Attachment, top: f32
     let text_width = geo.size.x - text_left - PAD;
     let name = shown_name(attachment);
     let name_line = Line { text: name, font: paint.fonts.strong(NAME_FONT), color: theme::text_primary() };
-    geo.line_mid(painter, name_line, vec2(text_left, middle - LINE_SPACING * 0.5), text_width, Anchor::Start);
+    geo.content_line_mid(painter, name_line, vec2(text_left, middle - LINE_SPACING * 0.5), text_width, Anchor::Start);
     let meta = meta_line(attachment);
     let meta_line = Line { text: &meta, font: paint.fonts.regular(META_FONT), color: theme::text_secondary() };
     geo.line_mid(painter, meta_line, vec2(text_left, middle + LINE_SPACING * 0.5), text_width, Anchor::Start);

@@ -214,7 +214,7 @@ impl Card for FreeWallCard {
             let title_x = title_x(wall.header);
             let max_width = geo.size.x - title_x - CHEVRON_INSET - CHEVRON_SIZE;
             let line = Line { text, font: paint.fonts.strong(TITLE_FONT), color };
-            geo.line_mid(painter, line, vec2(title_x, header_height * 0.5), max_width, Anchor::Start);
+            geo.content_line_mid(painter, line, vec2(title_x, header_height * 0.5), max_width, Anchor::Start);
         }
         None
     }
@@ -317,7 +317,7 @@ impl Card for ZoneCard {
         let color = theme::text_secondary();
         let line = Line { text: &text, font: paint.fonts.strong(ZONE_TITLE_FONT), color };
         let at = vec2(ZONE_TITLE_X, ZONE_TITLE_ROW * 0.5);
-        geo.line_mid(painter, line, at, geo.size.x - 2.0 * ZONE_TITLE_X, Anchor::Start);
+        geo.content_line_mid(painter, line, at, geo.size.x - 2.0 * ZONE_TITLE_X, Anchor::Start);
         None
     }
 

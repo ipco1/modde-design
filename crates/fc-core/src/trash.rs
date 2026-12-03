@@ -10,7 +10,7 @@
 //!   frame: if the frame is gone, restore is refused until the frame is back.
 //! - [`TrashCommand::Restore`] puts an entry back with the same ids, at the same place. If the board it was on is
 //!   gone, it lands on the project's root board instead (DR11.4.4). A project comes back at its place in the
-//!   sidebar.
+//!   sidebar. Items deleted from a board's Unsorted tray (`tray_delete`, DR7.3) come back to that tray.
 //! - Entries stay for the project's retention (`ProjectInfo::trash_retention_days`, 30 days by default) and
 //!   [`expire`] drops older ones when a project folder is loaded. Emptying is explicit (`trash_empty`).
 //! - Undo still works as before: undoing a delete takes the entry back out of the trash.
@@ -110,11 +110,19 @@ pub struct TrashedItems {
     /// The boards of deleted board cards and every board inside them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub boards: Vec<Board>,
+    /// The items were waiting in the board's Unsorted tray (`tray_delete`), so a restore puts them back there and
+    /// `TrashedItem::index` is their place in the tray.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub from_tray: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TrashedItem {
-    /// Place in the board's draw order (back to front) before the delete.
+    /// Place in the board's draw order (back to front) before the delete, or in its tray for `from_tray`.
     pub index: usize,
     pub item: Item,
 }
@@ -297,6 +305,16 @@ fn delete_items_and(
     let project = ws.project_of(board);
     push(ws, project, Trashed::Items(trashed), stamp);
     Ok(Outcome::default())
+}
+
+/// Adds the entry for items deleted from `board`'s Unsorted tray (`tray_delete`): `trashed` holds the items with
+/// their places in the tray and the links that waited for them. A restore puts them back in the tray.
+pub(crate) fn trash_tray_items(ws: &mut Workspace, board: BoardId, mut trashed: TrashedItems, stamp: &Stamp) {
+    trashed.board = board;
+    trashed.board_name = ws.board(board).map(|found| found.name.clone()).unwrap_or_default();
+    trashed.from_tray = true;
+    let project = ws.project_of(board);
+    push(ws, project, Trashed::Items(trashed), stamp);
 }
 
 /// Moves compositions that `composition_delete` took off `board` to the trash, one entry each.
@@ -593,9 +611,55 @@ fn insert_compositions(doc: &mut Document, mut placed: Vec<PlacedComposition>) {
 
 fn restore_items(ws: &mut Workspace, project: BoardId, trashed: TrashedItems) -> Restored {
     if ws.board(trashed.board).is_some() {
-        return restore_in_place(ws, trashed);
+        return if trashed.from_tray { restore_in_tray(ws, trashed) } else { restore_in_place(ws, trashed) };
     }
     restore_elsewhere(ws, trashed, project)
+}
+
+/// Puts items deleted from the Unsorted tray back in it with the same ids, at their old places, with the links whose
+/// ends are still there (an end can be on the canvas). Ids that came back some other way wait in the tray as copies.
+fn restore_in_tray(ws: &mut Workspace, trashed: TrashedItems) -> Restored {
+    let board = trashed.board;
+    let doc = &mut ws.boards.get_mut(&board).expect("checked by the caller").doc;
+    let is_taken = |doc: &Document, id: Id| doc.item(id).is_some() || doc.tray.items.iter().any(|item| item.id == id);
+    let items = if trashed.items.iter().any(|restored| is_taken(doc, restored.item.id)) {
+        crate::tray::add_clip(doc, &clip_of(&trashed))
+    } else {
+        insert_in_tray_at_old_places(doc, &trashed)
+    };
+    Restored { board: Some(board), items, boards: Vec::new() }
+}
+
+fn insert_in_tray_at_old_places(doc: &mut Document, trashed: &TrashedItems) -> Vec<Id> {
+    let mut by_index: Vec<&TrashedItem> = trashed.items.iter().collect();
+    by_index.sort_by_key(|restored| restored.index);
+    let mut ids = Vec::with_capacity(by_index.len());
+    for restored in by_index {
+        let index = restored.index.min(doc.tray.items.len());
+        doc.tray.items.insert(index, restored.item.clone());
+        ids.push(restored.item.id);
+    }
+    let in_tray: HashSet<Id> = doc.tray.items.iter().map(|item| item.id).collect();
+    let existing: HashSet<Id> = in_tray.iter().copied().chain(doc.items.iter().map(|item| item.id)).collect();
+    let is_restored: HashSet<Id> = ids.iter().copied().collect();
+    for item in doc.tray.items.iter_mut().filter(|item| is_restored.contains(&item.id)) {
+        // A wall or an item that was deleted on its own stays gone: its cards and drawings stop following it.
+        item.parent = item.parent.filter(|wall| in_tray.contains(wall));
+        if let ItemKind::Drawing(drawing) = &mut item.kind {
+            drawing.attached_to = drawing.attached_to.filter(|target| existing.contains(target));
+        }
+    }
+    let is_end_there = |end: &crate::link::Endpoint| end.item_id().is_none_or(|id| existing.contains(&id));
+    for link in trashed.links.iter().filter(|link| is_end_there(&link.from) && is_end_there(&link.to)) {
+        let mut link = link.clone();
+        if doc.tray.links.iter().chain(&doc.links).any(|other| other.id == link.id) {
+            link.id = doc.alloc_id();
+        }
+        doc.tray.links.push(link);
+    }
+    let max_id = ids.iter().chain(doc.tray.links.iter().map(|link| &link.id)).copied().max().unwrap_or(0);
+    doc.next_id = doc.next_id.max(max_id + 1);
+    ids
 }
 
 /// Puts the items back on their board with the same ids, at their place in the draw order and in their walls.
@@ -764,6 +828,9 @@ pub struct TrashRow {
     pub board: Option<BoardId>,
     pub board_name: String,
     pub restores_to: RestoreTarget,
+    /// The items were deleted from the board's Unsorted tray (`tray_delete`), so a restore puts them back in it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub from_tray: bool,
     /// Items in the entry, counting the items on its boards.
     pub item_count: usize,
     /// When it goes for good (ms since the Unix epoch).
@@ -811,6 +878,7 @@ fn row(ws: &Workspace, entry: &TrashEntry) -> TrashRow {
         board,
         board_name,
         restores_to,
+        from_tray: matches!(&entry.content, Trashed::Items(items) if items.from_tray),
         item_count: item_count(entry),
         expires_at_ms: expires_at_ms(ws, entry),
     }

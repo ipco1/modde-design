@@ -329,6 +329,9 @@ fn detail(row: &TrashRow, now_ms: u64) -> String {
     let goes = if days_left <= 1 { "goes within a day".to_owned() } else { format!("goes in {days_left} days") };
     match row.kind {
         TrashKind::Project => format!("{who} · {when} · {goes}"),
+        TrashKind::Items | TrashKind::Board | TrashKind::Composition if row.from_tray => {
+            format!("From the Unsorted tray of “{}” · {who} · {when} · {goes}", row.board_name)
+        }
         TrashKind::Items | TrashKind::Board | TrashKind::Composition => {
             format!("From “{}” · {who} · {when} · {goes}", row.board_name)
         }
@@ -337,6 +340,7 @@ fn detail(row: &TrashRow, now_ms: u64) -> String {
 
 fn restore_hint(row: &TrashRow) -> String {
     match row.restores_to {
+        RestoreTarget::OriginalPlace if row.from_tray => "Put it back in the Unsorted tray".to_owned(),
         RestoreTarget::OriginalPlace => "Put it back where it was".to_owned(),
         RestoreTarget::ProjectRoot => {
             format!("“{}” is gone: it goes to the root of “{}”", row.board_name, row.project_name)

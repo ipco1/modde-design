@@ -2,6 +2,8 @@ use super::*;
 use crate::author::{Author, Stamp};
 use crate::board::{BoardCommand, BoardMoveItems};
 use crate::command::{self, Command, ItemCreate, LinkCreate};
+use crate::kinds::Drawing;
+use crate::trash::{self, TrashListArgs, TrashRestore};
 use crate::workspace::BoardKind;
 
 fn user() -> Stamp {
@@ -27,6 +29,10 @@ fn send(board: BoardId, items: Vec<Id>) -> Command {
 
 fn place(board: BoardId, items: Vec<Id>, at: Option<V2>) -> Command {
     Command::Tray(TrayCommand::Place(TrayPlace { board, items, at }))
+}
+
+fn delete(board: BoardId, items: Vec<Id>) -> Command {
+    Command::Tray(TrayCommand::Delete(TrayDelete { board, items }))
 }
 
 fn doc(ws: &Workspace, board: BoardId) -> &Document {
@@ -176,4 +182,138 @@ fn old_board_files_load_with_an_empty_tray_and_an_empty_tray_is_not_written() {
     let json = doc.to_json();
     assert!(!json.contains("tray"));
     assert!(Document::from_json(&json).unwrap().tray.is_empty());
+}
+
+#[test]
+fn a_tray_entry_is_deleted_straight_from_the_tray_with_the_links_that_waited_for_it() {
+    let mut ws = Workspace::default();
+    let board = ws.add_project("Manor");
+    let sent = note(&mut ws, board, V2::ZERO);
+    let stays = note(&mut ws, board, v2(400.0, 0.0));
+    run(&mut ws, Command::LinkCreate(LinkCreate { board, from: sent, to: stays, label: None })).unwrap();
+    run(&mut ws, send(board, vec![sent])).unwrap();
+
+    let deleted = run(&mut ws, delete(board, vec![sent])).unwrap().items;
+
+    assert_eq!(deleted, vec![sent]);
+    assert!(doc(&ws, board).tray.is_empty(), "the entry and its waiting link left the tray");
+    assert!(doc(&ws, board).item(sent).is_none(), "it was not placed on the way");
+    assert!(doc(&ws, board).links.is_empty());
+    let rows = trash::list(&ws, &TrashListArgs::default());
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].label, "Note “fog”");
+    assert!(rows[0].from_tray);
+    assert_eq!(rows[0].board, Some(board));
+}
+
+#[test]
+fn deleting_a_tray_wall_takes_its_cards_and_the_drawings_stuck_to_them() {
+    let mut ws = Workspace::default();
+    let board = ws.add_project("Manor");
+    let wall = create(&mut ws, board, ItemKind::Wall { title: "Fog".into() }, V2::ZERO, None);
+    let card = create(&mut ws, board, ItemKind::Note { text: "a".into() }, V2::ZERO, Some(wall));
+    let stuck = Drawing { attached_to: Some(card), ..Default::default() };
+    let drawing = create(&mut ws, board, ItemKind::Drawing(stuck), V2::ZERO, None);
+    let other = note(&mut ws, board, v2(900.0, 0.0));
+    run(&mut ws, send(board, vec![wall, other])).unwrap();
+    assert_eq!(doc(&ws, board).tray.count(), 2, "the wall and the other note are the entries");
+
+    let mut deleted = run(&mut ws, delete(board, vec![wall])).unwrap().items;
+
+    deleted.sort_unstable();
+    let mut expected = vec![wall, card, drawing];
+    expected.sort_unstable();
+    assert_eq!(deleted, expected);
+    let kept: Vec<Id> = doc(&ws, board).tray.items.iter().map(|item| item.id).collect();
+    assert_eq!(kept, vec![other], "only the note that was not asked for is left");
+    let rows = trash::list(&ws, &TrashListArgs::default());
+    assert_eq!(rows.len(), 1, "one delete is one trash entry");
+    assert_eq!(rows[0].label, "Wall “Fog”");
+}
+
+#[test]
+fn deleting_a_card_from_a_tray_wall_leaves_the_wall_and_its_other_cards() {
+    let mut ws = Workspace::default();
+    let board = ws.add_project("Manor");
+    let wall = create(&mut ws, board, ItemKind::Wall { title: "Fog".into() }, V2::ZERO, None);
+    let first = create(&mut ws, board, ItemKind::Note { text: "a".into() }, V2::ZERO, Some(wall));
+    let second = create(&mut ws, board, ItemKind::Note { text: "b".into() }, V2::ZERO, Some(wall));
+    run(&mut ws, send(board, vec![wall])).unwrap();
+
+    run(&mut ws, delete(board, vec![first])).unwrap();
+
+    let kept: Vec<Id> = doc(&ws, board).tray.items.iter().map(|item| item.id).collect();
+    assert_eq!(kept, vec![wall, second]);
+    assert_eq!(doc(&ws, board).tray.count(), 1);
+}
+
+#[test]
+fn deleting_many_tray_entries_at_once_makes_one_trash_entry() {
+    let mut ws = Workspace::default();
+    let board = ws.add_project("Manor");
+    let items: Vec<Id> = (0..5).map(|index| note(&mut ws, board, v2(index as f32 * 300.0, 0.0))).collect();
+    run(&mut ws, send(board, items.clone())).unwrap();
+
+    run(&mut ws, delete(board, items[1..4].to_vec())).unwrap();
+
+    assert_eq!(doc(&ws, board).tray.count(), 2);
+    let rows = trash::list(&ws, &TrashListArgs::default());
+    assert_eq!((rows.len(), rows[0].item_count), (1, 3));
+    assert_eq!(rows[0].label, "3 cards");
+}
+
+#[test]
+fn deleting_from_the_tray_what_is_not_in_it_is_refused_and_changes_nothing() {
+    let mut ws = Workspace::default();
+    let board = ws.add_project("Manor");
+    let waiting = note(&mut ws, board, V2::ZERO);
+    let on_canvas = note(&mut ws, board, v2(400.0, 0.0));
+    run(&mut ws, send(board, vec![waiting])).unwrap();
+    let before = ws.clone();
+
+    assert!(run(&mut ws, delete(board, vec![])).is_err(), "an empty list");
+    assert!(run(&mut ws, delete(board, vec![on_canvas])).is_err(), "an item on the canvas");
+    assert!(run(&mut ws, delete(board, vec![waiting, 999])).is_err(), "one stranger spoils the call");
+    assert!(run(&mut ws, delete(999, vec![waiting])).is_err(), "a board that does not exist");
+
+    assert_eq!(ws.boards, before.boards);
+    assert!(ws.trash.is_empty());
+}
+
+#[test]
+fn undoing_a_tray_delete_brings_the_entry_back_and_takes_it_out_of_the_trash() {
+    let mut ws = Workspace::default();
+    let board = ws.add_project("Manor");
+    let item = note(&mut ws, board, V2::ZERO);
+    run(&mut ws, send(board, vec![item])).unwrap();
+    let mut journal = crate::journal::Journal::new(&ws);
+    let key = crate::journal::TransactionKey::Gesture;
+    journal.apply(&mut ws, &delete(board, vec![item]), &user(), key).unwrap();
+    journal.settle(&ws);
+    assert_eq!(doc(&ws, board).tray.count(), 0);
+    assert_eq!(ws.trash.len(), 1);
+
+    journal.undo(&mut ws);
+
+    assert_eq!(doc(&ws, board).tray.count(), 1);
+    assert!(ws.trash.is_empty());
+}
+
+#[test]
+fn restoring_a_tray_delete_from_the_trash_puts_the_entries_back_in_the_tray_where_they_were() {
+    let mut ws = Workspace::default();
+    let board = ws.add_project("Manor");
+    let items: Vec<Id> = (0..3).map(|index| note(&mut ws, board, v2(index as f32 * 300.0, 0.0))).collect();
+    let stays = note(&mut ws, board, v2(0.0, 600.0));
+    run(&mut ws, Command::LinkCreate(LinkCreate { board, from: items[1], to: stays, label: None })).unwrap();
+    run(&mut ws, send(board, items.clone())).unwrap();
+    let before = doc(&ws, board).tray.clone();
+    run(&mut ws, delete(board, vec![items[1]])).unwrap();
+    let entry = ws.trash[0].id;
+
+    let restored = run(&mut ws, Command::Trash(trash::TrashCommand::Restore(TrashRestore { entries: vec![entry] })));
+
+    assert_eq!(restored.unwrap().items, vec![items[1]]);
+    assert_eq!(doc(&ws, board).tray, before, "same ids, same places in the tray, the link waits again");
+    assert!(doc(&ws, board).item(items[1]).is_none(), "it comes back to the tray, not the canvas");
 }

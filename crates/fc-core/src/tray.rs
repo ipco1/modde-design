@@ -14,17 +14,21 @@
 //! Canvas code never sees tray items: they aren't in `Document::items`. Commands that edit an item address items on
 //! the canvas, so a tray item is placed before it is edited.
 //!
+//! Deleting an entry ([`TrayDelete`], DR7.3) needs no placing first: it goes to the project's trash like any delete,
+//! and a restore puts it back in the tray. A synced copy in the tray keeps following its group (`items/sync.rs`
+//! writes the group's content on tray items too), so placing it never brings stale content.
+//!
 //! [`TrayCommand`] is wrapped by `Command::Tray` and serialized as `{"type": "tray", "op": "send", ...}`; the MCP
-//! tool of an op is `tray_<op>` (`tray_send`, `tray_place`). `tray_read` lists the tray.
-// ponytail: synced copies in a tray don't follow edits to their group until placed (`items::propagate_synced`
-// reads the canvas only); fix when the tray gets inline editing.
+//! tool of an op is `tray_<op>` (`tray_send`, `tray_place`, `tray_delete`). `tray_read` lists the tray.
 
+use crate::author::Stamp;
 use crate::command::{CommandError, Outcome, free_spot};
 use crate::items::Clip;
 use crate::items::clip::{self, BoardCards, OutsideWall};
 use crate::link::Link;
 use crate::math::{V2, v2};
 use crate::model::{Document, Id, Item, ItemKind};
+use crate::trash::{TrashedItem, TrashedItems};
 use crate::wall;
 use crate::workspace::{BoardId, Workspace};
 use schemars::JsonSchema;
@@ -78,6 +82,7 @@ fn is_follower(item: &Item, in_tray: &HashSet<Id>) -> bool {
 pub enum TrayCommand {
     Send(TraySend),
     Place(TrayPlace),
+    Delete(TrayDelete),
 }
 
 impl TrayCommand {
@@ -85,6 +90,7 @@ impl TrayCommand {
         match self {
             TrayCommand::Send(send) => send.board,
             TrayCommand::Place(place) => place.board,
+            TrayCommand::Delete(delete) => delete.board,
         }
     }
 
@@ -93,6 +99,7 @@ impl TrayCommand {
         match self {
             TrayCommand::Send(send) => &send.items,
             TrayCommand::Place(place) => &place.items,
+            TrayCommand::Delete(delete) => &delete.items,
         }
     }
 }
@@ -119,17 +126,28 @@ pub struct TrayPlace {
     pub at: Option<V2>,
 }
 
+/// Deletes tray items without placing them first (an entry's "Delete" in the tray panel). They go to the project's
+/// trash like any delete, with the cards stacked in a deleted wall, the drawings stuck to them and the links that
+/// waited for them; `trash_restore` puts them back in this tray, and undo works. Returns the deleted items in `items`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct TrayDelete {
+    pub board: BoardId,
+    /// Ids from `tray_read`.
+    pub items: Vec<Id>,
+}
+
 /// Reads a board's Unsorted tray (`tray_read`, the tray panel).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct TrayRead {
     pub board: BoardId,
 }
 
-/// Applies a tray command. On error nothing is changed.
-pub(crate) fn apply(ws: &mut Workspace, command: &TrayCommand) -> Result<Outcome, CommandError> {
+/// Applies a tray command made at `stamp`. On error nothing is changed.
+pub(crate) fn apply(ws: &mut Workspace, command: &TrayCommand, stamp: &Stamp) -> Result<Outcome, CommandError> {
     match command {
         TrayCommand::Send(request) => send(ws, request),
         TrayCommand::Place(request) => place(ws, request),
+        TrayCommand::Delete(request) => delete(ws, request, stamp),
     }
 }
 
@@ -215,7 +233,7 @@ fn place(ws: &mut Workspace, request: &TrayPlace) -> Result<Outcome, CommandErro
         if !doc.tray.items.iter().any(|item| item.id == *id) {
             continue;
         }
-        let group = with_tray_followers(&doc.tray, *id);
+        let group = with_tray_followers(&doc.tray, [*id]);
         let leader = doc.tray.items.iter().find(|item| item.id == *id).expect("checked above").transform;
         let size = leader.size;
         let center = place_center(request.at, start, next_left, size);
@@ -229,6 +247,40 @@ fn place(ws: &mut Workspace, request: &TrayPlace) -> Result<Outcome, CommandErro
     Ok(Outcome { items: placed, ..Default::default() })
 }
 
+/// Takes the requested entries, with their followers and the links that waited for them, out of the tray and puts
+/// them in the project's trash as one entry.
+fn delete(ws: &mut Workspace, request: &TrayDelete, stamp: &Stamp) -> Result<Outcome, CommandError> {
+    let doc = doc_mut(ws, request.board)?;
+    if request.items.is_empty() {
+        return error("no tray items to delete");
+    }
+    let in_tray: HashSet<Id> = doc.tray.items.iter().map(|item| item.id).collect();
+    if let Some(missing) = request.items.iter().find(|id| !in_tray.contains(id)) {
+        return error(format!("item {missing} is not in the tray of board {}", request.board));
+    }
+    let doomed = with_tray_followers(&doc.tray, request.items.iter().copied());
+    let mut items = Vec::with_capacity(doomed.len());
+    let mut kept = Vec::with_capacity(doc.tray.items.len() - doomed.len());
+    for (index, item) in std::mem::take(&mut doc.tray.items).into_iter().enumerate() {
+        if doomed.contains(&item.id) {
+            items.push(TrashedItem { index, item });
+        } else {
+            kept.push(item);
+        }
+    }
+    doc.tray.items = kept;
+    // A link that waited for a deleted item goes with it; the trash keeps it for a restore.
+    let is_doomed_end = |end: &crate::link::Endpoint| end.item_id().is_some_and(|id| doomed.contains(&id));
+    let touches_doomed = |link: &Link| is_doomed_end(&link.from) || is_doomed_end(&link.to);
+    let all_links = std::mem::take(&mut doc.tray.links);
+    let (links, waiting): (Vec<Link>, Vec<Link>) = all_links.into_iter().partition(touches_doomed);
+    doc.tray.links = waiting;
+    let deleted: Vec<Id> = items.iter().map(|trashed| trashed.item.id).collect();
+    let trashed = TrashedItems { items, links, ..TrashedItems::default() };
+    crate::trash::trash_tray_items(ws, request.board, trashed, stamp);
+    Ok(Outcome { items: deleted, ..Default::default() })
+}
+
 /// Center of the next placed item of `size`: at `at` (or top-aligned at the free spot `start`) for the first one,
 /// then each one to the right of the last, from `next_left` on, on the same row.
 fn place_center(at: Option<V2>, start: V2, next_left: Option<f32>, size: V2) -> V2 {
@@ -240,11 +292,13 @@ fn place_center(at: Option<V2>, start: V2, next_left: Option<f32>, size: V2) -> 
     v2(left + size.x * 0.5, row_y)
 }
 
-/// `id` and the tray items that go with it: the cards stacked in it and the drawings stuck to any of them.
-fn with_tray_followers(tray: &Tray, id: Id) -> HashSet<Id> {
-    let mut group = HashSet::from([id]);
+/// `leaders` and the tray items that go with them: the cards stacked in them and the drawings stuck to any of them.
+/// One pass over the tray, however many leaders.
+fn with_tray_followers(tray: &Tray, leaders: impl IntoIterator<Item = Id>) -> HashSet<Id> {
+    let mut group: HashSet<Id> = leaders.into_iter().collect();
+    let walls = group.clone();
     for item in &tray.items {
-        if item.parent == Some(id) {
+        if item.parent.is_some_and(|wall| walls.contains(&wall)) {
             group.insert(item.id);
         }
     }

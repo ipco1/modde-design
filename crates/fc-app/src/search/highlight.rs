@@ -87,10 +87,23 @@ impl FrameWords {
     }
 }
 
+/// What this frame's search marks, or `None` when nothing is being marked. The canvas asks once per frame, not once
+/// per card.
+pub fn words_this_frame(ctx: &egui::Context) -> Option<Arc<FrameWords>> {
+    ctx.data(|data| data.get_temp(memory_id()))
+}
+
+impl FrameWords {
+    /// Whether the search marks the words of `item`.
+    pub fn includes(&self, item: Id) -> bool {
+        self.items.contains(&item)
+    }
+}
+
 /// The words to mark in `item`'s text, if a search is marking it.
 pub fn words_in(ctx: &egui::Context, item: Id) -> Option<Arc<FrameWords>> {
-    let words: Arc<FrameWords> = ctx.data(|data| data.get_temp(memory_id()))?;
-    words.items.contains(&item).then_some(words)
+    let words = words_this_frame(ctx)?;
+    words.includes(item).then_some(words)
 }
 
 /// Paints the marks behind `galley` (the text of card `item`), whose top-left corner is at `origin`. Call before the
@@ -111,6 +124,18 @@ pub fn paint_words(
     for rect in range_rects(galley, &ranges) {
         painter.rect_filled(rect.translate(origin.to_vec2()), MARK_RADIUS, color);
     }
+}
+
+/// Marks the words of a search in `galley`, a text of the card `geo` draws, painted with its top-left corner at
+/// `origin` (the card's own words: a title, a page's preview, a task). Call before the text itself. Nothing unless a
+/// search marks this card (`Geo::marked_item`), and nothing on a rotated card, whose text isn't laid out upright.
+pub fn paint_card_words(painter: &Painter, geo: &crate::canvas::paint::Geo, galley: &Galley, origin: Pos2) {
+    let Some(item) = geo.marked_item else { return };
+    if geo.rotation != 0.0 {
+        return;
+    }
+    let Some(words) = words_in(painter.ctx(), item) else { return };
+    paint_words(painter, item, galley, origin, &words, geo.opacity);
 }
 
 /// What a card's ranges were found for. The text is part of the key, so an edit finds its ranges again.

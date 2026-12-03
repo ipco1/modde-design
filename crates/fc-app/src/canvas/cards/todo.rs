@@ -285,6 +285,7 @@ fn paint_task_text(paint: &CardPaint<'_>, geo: &Geo, task: &Task, row: &TaskRow,
         paint.painter.add(shape.with_opacity_factor(geo.opacity).with_angle(geo.rotation));
         return;
     }
+    crate::search::paint_card_words(paint.painter, geo, &layout.galley, origin);
     layout.paint(paint.painter, origin, geo.opacity);
 }
 
