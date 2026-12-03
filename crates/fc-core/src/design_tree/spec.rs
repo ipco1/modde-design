@@ -259,6 +259,14 @@ pub struct NodeProps {
     pub fill: Option<ColorValue>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stroke: Option<ColorValue>,
+    /// Fills over `fill`, bottom to top, as `paint_update` takes them: solid, linear, radial and angular gradients
+    /// (a stop's `variable` follows a colour variable) and images. The whole list is replaced; `[]` removes them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fills: Option<Vec<crate::paint::Fill>>,
+    /// Shadows and blurs, as `paint_update` takes them (a shadow's `variable` follows a colour variable). The whole
+    /// list is replaced; `[]` removes them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effects: Option<Vec<crate::paint::Effect>>,
     /// Default 1 when a stroke is given.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stroke_width: Option<NumberValue>,

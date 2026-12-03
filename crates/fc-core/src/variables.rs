@@ -35,7 +35,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+mod paint_bindings;
 mod text_styles;
+#[cfg(test)]
+mod paint_tests;
 #[cfg(test)]
 mod system_tests;
 pub use text_styles::{TextStyle, TextStyleSpec};
@@ -316,6 +319,7 @@ pub fn mode_of(doc: &Document, palette: &Palette, item: Id) -> String {
 /// with bindings; nothing when the project has no variables or text styles.
 pub fn resolve(doc: &mut Document, palette: &Palette) {
     crate::motion::variables::resolve_keys(doc, palette);
+    paint_bindings::resolve(doc, palette);
     if palette.is_empty() || !doc.items.iter().any(|item| item.tokens.is_some()) {
         return;
     }
@@ -719,6 +723,9 @@ fn rename_bindings(ws: &mut Workspace, board: BoardId, renames: &[(String, Strin
     };
     for id in boards {
         let Some(board) = ws.board_mut(id) else { continue };
+        for paint in board.doc.items.iter_mut().filter_map(|item| item.paint.as_mut()) {
+            paint_bindings::rename(paint, renames);
+        }
         for tokens in board.doc.items.iter_mut().filter_map(|item| item.tokens.as_mut()) {
             for binding in [
                 &mut tokens.fill,

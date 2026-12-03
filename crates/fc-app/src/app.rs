@@ -680,6 +680,7 @@ impl FrankApp {
         // Shell (pen `Barras y paneles`): a 44 px top bar across the window, docked 240 px side panels, the canvas
         // in the middle with the floating toolbar and zoom. Home (the dashboard) replaces the whole Draft shell.
         self.media.frame_previews.begin_frame(self.doc_revision);
+        self.media.glasses.begin_frame(self.doc_revision);
         let toast_area = if dashboard::covers_window(self) {
             egui::CentralPanel::no_frame().show(ui, |ui| dashboard::show_home(self, ui));
             ctx.content_rect()

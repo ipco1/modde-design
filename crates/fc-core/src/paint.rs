@@ -1,5 +1,5 @@
 //! Design paint (D1, D7, D8, D9): what a shape has beyond its one fill colour and one stroke colour. Stacked fills
-//! (solid, linear and radial gradients, images), the stroke's position, dashes, caps and joins, effects (drop and
+//! (solid, linear, radial and angular gradients, images), the stroke's position, dashes, caps and joins, effects (drop and
 //! inner shadows, layer and background blur) and a blend mode.
 //!
 //! It lives in `Item::paint`, `None` for every item nobody styled this way, so Draft boards and old files carry
@@ -8,6 +8,10 @@
 //!
 //! [`PaintCommand`] is wrapped by `Command::Paint` (`paint_update`). Each list is replaced whole, so two edits of
 //! different lists never mix.
+//!
+//! **Variables in paint.** A gradient stop and a shadow can name a colour variable (`variable`). The colour next to
+//! it is the value the variable had when last resolved: `variables::resolve` rewrites it after every board command
+//! and every mode switch, so readers (canvas, SVG, checks) never look a variable up.
 
 use crate::assets::AssetId;
 use crate::command::{CommandError, Outcome};
@@ -61,6 +65,26 @@ impl Paint {
     pub fn visible_effects(&self) -> impl Iterator<Item = &EffectKind> {
         self.effects.iter().filter(|effect| effect.is_visible).map(|effect| &effect.kind)
     }
+
+    /// Every variable name a gradient stop or a shadow follows, in order (a name can repeat).
+    pub fn variables(&self) -> impl Iterator<Item = &String> {
+        let stops = self.fills.iter().filter_map(|fill| fill.kind.stops()).flatten();
+        let shadows = self.effects.iter().filter_map(|effect| match &effect.kind {
+            EffectKind::DropShadow(shadow) | EffectKind::InnerShadow(shadow) => Some(shadow),
+            EffectKind::LayerBlur { .. } | EffectKind::BackgroundBlur { .. } => None,
+        });
+        stops.filter_map(|stop| stop.variable.as_ref()).chain(shadows.filter_map(|shadow| shadow.variable.as_ref()))
+    }
+
+    /// Every variable binding, to rename or resolve.
+    pub fn variables_mut(&mut self) -> impl Iterator<Item = &mut Option<String>> {
+        let stops = self.fills.iter_mut().filter_map(|fill| fill.kind.stops_mut()).flatten();
+        let shadows = self.effects.iter_mut().filter_map(|effect| match &mut effect.kind {
+            EffectKind::DropShadow(shadow) | EffectKind::InnerShadow(shadow) => Some(shadow),
+            EffectKind::LayerBlur { .. } | EffectKind::BackgroundBlur { .. } => None,
+        });
+        stops.map(|stop| &mut stop.variable).chain(shadows.map(|shadow| &mut shadow.variable))
+    }
 }
 
 /// One fill layer.
@@ -106,6 +130,14 @@ pub enum FillKind {
     Radial {
         stops: Vec<GradientStop>,
     },
+    /// Colour changes turning clockwise round the centre, from the direction `angle_degrees` (0 points right, 90
+    /// down, as `Linear`'s; -90 is straight up, where CSS starts). The angle is true on screen, so a wide box does
+    /// not stretch it. CSS `conic-gradient(from {angle_degrees + 90}deg, ...)`.
+    Angular {
+        #[serde(default)]
+        angle_degrees: f32,
+        stops: Vec<GradientStop>,
+    },
     /// A picture from the project's assets.
     Image {
         asset: AssetId,
@@ -115,11 +147,42 @@ pub enum FillKind {
     },
 }
 
+impl FillKind {
+    /// The stops of a gradient; `None` for solid colours and images.
+    pub fn stops(&self) -> Option<&[GradientStop]> {
+        match self {
+            FillKind::Linear { stops, .. } | FillKind::Radial { stops } | FillKind::Angular { stops, .. } => {
+                Some(stops)
+            }
+            FillKind::Solid { .. } | FillKind::Image { .. } => None,
+        }
+    }
+
+    pub fn stops_mut(&mut self) -> Option<&mut Vec<GradientStop>> {
+        match self {
+            FillKind::Linear { stops, .. } | FillKind::Radial { stops } | FillKind::Angular { stops, .. } => {
+                Some(stops)
+            }
+            FillKind::Solid { .. } | FillKind::Image { .. } => None,
+        }
+    }
+}
+
 /// A colour at a place along a gradient, 0 to 1.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct GradientStop {
     pub at: f32,
     pub color: Rgba,
+    /// A colour variable this stop follows (without the `$`). `color` is kept in step with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variable: Option<String>,
+}
+
+impl GradientStop {
+    /// A stop that follows no variable.
+    pub const fn new(at: f32, color: Rgba) -> GradientStop {
+        GradientStop { at, color, variable: None }
+    }
 }
 
 /// How an image fill sits in the shape.
@@ -304,19 +367,22 @@ pub enum EffectKind {
 }
 
 /// A shadow: offset, blur and spread in world units.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Shadow {
     pub offset: V2,
     pub blur: f32,
     #[serde(default)]
     pub spread: f32,
     pub color: Rgba,
+    /// A colour variable the shadow's colour follows (without the `$`). `color` is kept in step with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variable: Option<String>,
 }
 
 impl Shadow {
     /// The properties panel's new drop shadow: Figma's 0, 4, blur 4, black 25 %.
     pub const fn new_drop() -> Shadow {
-        Shadow { offset: v2(0.0, 4.0), blur: 4.0, spread: 0.0, color: Rgba([0, 0, 0, 64]) }
+        Shadow { offset: v2(0.0, 4.0), blur: 4.0, spread: 0.0, color: Rgba([0, 0, 0, 64]), variable: None }
     }
 }
 
@@ -398,6 +464,12 @@ pub fn takes_fills(kind: &ItemKind) -> bool {
     )
 }
 
+/// The kinds that take a list of fills: those that take fills and stroke styles, and text labels, whose glyphs are
+/// painted with the fills (CSS `background-clip: text`; an image fill is left out there). A text has no stroke style.
+pub fn takes_fill_layers(kind: &ItemKind) -> bool {
+    takes_fills(kind) || matches!(kind, ItemKind::Text { .. })
+}
+
 /// The kinds that take effects and blend modes: the shapes plus text, images and groups.
 pub fn takes_effects(kind: &ItemKind) -> bool {
     takes_fills(kind) || matches!(kind, ItemKind::Text { .. } | ItemKind::Media { .. } | ItemKind::Group(_))
@@ -410,8 +482,10 @@ kind_command!(
 
 /// Sets an item's extra fills, stroke style, effects or blend mode (Design properties panel: Fill, Stroke and
 /// Effects sections). Each list given replaces the old one whole; leave a field out to keep it. Fills and stroke
-/// styles are for rectangles, ellipses, polygons, paths and frames; effects and blend modes also for text labels,
-/// images and groups. The first fill and the stroke colour and width stay `item_style`'s.
+/// styles are for rectangles, ellipses, polygons, paths and frames (a text label takes fills too, painted over its
+/// glyphs: CSS `background-clip: text`, so a gradient fill makes a gradient headline; image fills are left out
+/// there); effects and blend modes also for text labels, images and groups. The first fill and the stroke colour
+/// and width stay `item_style`'s. A background blur is drawn on the canvas, the SVG export and `design_render`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct PaintUpdate {
     pub board: BoardId,
@@ -433,29 +507,27 @@ pub(crate) fn apply(doc: &mut Document, cmd: &PaintCommand) -> Result<Outcome, C
     let Some(item) = doc.item_mut(update.item) else {
         return Err(CommandError(format!("item {} does not exist on this board", update.item)));
     };
-    let wants_fills = update.fills.is_some() || update.stroke.is_some();
-    if wants_fills && !takes_fills(&item.kind) {
+    if update.fills.is_some() && !takes_fill_layers(&item.kind) {
+        return Err(wrong_kind(update.item, "shape, path, frame or text", &item.kind));
+    }
+    if update.stroke.is_some() && !takes_fills(&item.kind) {
         return Err(wrong_kind(update.item, "shape, path or frame", &item.kind));
     }
     let wants_effects = update.effects.is_some() || update.blend.is_some();
     if wants_effects && !takes_effects(&item.kind) {
         return Err(wrong_kind(update.item, "shape, text, image or group", &item.kind));
     }
-    if let Some(fills) = &update.fills {
-        check_fills(fills)?;
-    }
+    let fills = update.fills.as_deref().map(checked_fills).transpose()?;
     if let Some(stroke) = &update.stroke {
         check_stroke(stroke)?;
         if let Some(sides) = stroke.sides {
             check_sides(sides, &item.kind)?;
         }
     }
-    if let Some(effects) = &update.effects {
-        check_effects(effects)?;
-    }
+    let effects = update.effects.as_deref().map(checked_effects).transpose()?;
     let mut paint = item.paint.clone().unwrap_or_default();
-    if let Some(fills) = &update.fills {
-        paint.fills = fills.clone();
+    if let Some(fills) = fills {
+        paint.fills = fills;
     }
     if let Some(stroke) = &update.stroke {
         paint.stroke = stroke.clone();
@@ -463,8 +535,8 @@ pub(crate) fn apply(doc: &mut Document, cmd: &PaintCommand) -> Result<Outcome, C
             item.style.stroke_width = sides.largest();
         }
     }
-    if let Some(effects) = &update.effects {
-        paint.effects = effects.clone();
+    if let Some(effects) = effects {
+        paint.effects = effects;
     }
     if let Some(blend) = update.blend {
         paint.blend = blend;
@@ -473,8 +545,63 @@ pub(crate) fn apply(doc: &mut Document, cmd: &PaintCommand) -> Result<Outcome, C
     Ok(Outcome::default())
 }
 
+/// Replaces an item's fills (`design_apply`'s `fills`), with the same checks as `paint_update`.
+pub(crate) fn set_fills(item: &mut crate::model::Item, fills: &[Fill]) -> Result<(), CommandError> {
+    if !takes_fill_layers(&item.kind) {
+        return Err(wrong_kind(item.id, "shape, path, frame or text", &item.kind));
+    }
+    let mut paint = item.paint.take().unwrap_or_default();
+    let result = checked_fills(fills).map(|fills| paint.fills = fills);
+    item.paint = if paint.is_empty() { None } else { Some(paint) };
+    result
+}
+
+/// Replaces an item's effects (`design_apply`'s `effects`), with the same checks as `paint_update`.
+pub(crate) fn set_effects(item: &mut crate::model::Item, effects: &[Effect]) -> Result<(), CommandError> {
+    if !takes_effects(&item.kind) {
+        return Err(wrong_kind(item.id, "shape, text, image or group", &item.kind));
+    }
+    let mut paint = item.paint.take().unwrap_or_default();
+    let result = checked_effects(effects).map(|effects| paint.effects = effects);
+    item.paint = if paint.is_empty() { None } else { Some(paint) };
+    result
+}
+
 fn refuse<T>(message: impl Into<String>) -> Result<T, CommandError> {
     Err(CommandError(message.into()))
+}
+
+/// The fills as they are stored: checked, with their variable names cleaned.
+fn checked_fills(fills: &[Fill]) -> Result<Vec<Fill>, CommandError> {
+    check_fills(fills)?;
+    let mut fills = fills.to_vec();
+    for stop in fills.iter_mut().filter_map(|fill| fill.kind.stops_mut()).flatten() {
+        clean_variable(&mut stop.variable)?;
+    }
+    Ok(fills)
+}
+
+/// The effects as they are stored: checked, with their variable names cleaned.
+fn checked_effects(effects: &[Effect]) -> Result<Vec<Effect>, CommandError> {
+    check_effects(effects)?;
+    let mut effects = effects.to_vec();
+    for effect in &mut effects {
+        if let EffectKind::DropShadow(shadow) | EffectKind::InnerShadow(shadow) = &mut effect.kind {
+            clean_variable(&mut shadow.variable)?;
+        }
+    }
+    Ok(effects)
+}
+
+/// A variable name without the `$` or spaces around it; an empty one means unbound.
+fn clean_variable(variable: &mut Option<String>) -> Result<(), CommandError> {
+    let Some(name) = variable.as_deref() else { return Ok(()) };
+    let clean = name.trim().trim_start_matches('$').trim();
+    if clean.chars().count() > crate::variables::MAX_NAME_CHARS {
+        return refuse(format!("a variable name has at most {} characters", crate::variables::MAX_NAME_CHARS));
+    }
+    *variable = if clean.is_empty() { None } else { Some(clean.to_owned()) };
+    Ok(())
 }
 
 fn check_fills(fills: &[Fill]) -> Result<(), CommandError> {
@@ -494,6 +621,12 @@ fn check_fills(fills: &[Fill]) -> Result<(), CommandError> {
                 check_stops(stops)?;
             }
             FillKind::Radial { stops } => check_stops(stops)?,
+            FillKind::Angular { angle_degrees, stops } => {
+                if !angle_degrees.is_finite() {
+                    return refuse("a gradient's angle must be a number");
+                }
+                check_stops(stops)?;
+            }
             FillKind::Image { asset, scale, .. } => {
                 if !crate::assets::is_asset_id(asset) {
                     return refuse(format!("{asset:?} is not an asset id; import the image with media_import first"));
@@ -567,20 +700,43 @@ fn check_effects(effects: &[Effect]) -> Result<(), CommandError> {
 
 /// The colour of a gradient at `at` (0 to 1): the stops sorted, the ends held.
 pub fn gradient_color(stops: &[GradientStop], at: f32) -> Rgba {
+    // The canvas asks once per vertex, so the usual sorted list is read in place.
+    if stops.windows(2).all(|pair| pair[0].at <= pair[1].at) {
+        return color_in_order(stops, at);
+    }
     let mut sorted: Vec<GradientStop> = stops.to_vec();
     sorted.sort_by(|a, b| a.at.total_cmp(&b.at));
+    color_in_order(&sorted, at)
+}
+
+fn color_in_order(sorted: &[GradientStop], at: f32) -> Rgba {
     let Some(first) = sorted.first() else { return Rgba::TRANSPARENT };
     if at <= first.at {
         return first.color;
     }
     for pair in sorted.windows(2) {
-        let (from, to) = (pair[0], pair[1]);
+        let (from, to) = (&pair[0], &pair[1]);
         if at <= to.at {
             let span = (to.at - from.at).max(1e-6);
             return mix(from.color, to.color, (at - from.at) / span);
         }
     }
     sorted.last().map_or(Rgba::TRANSPARENT, |last| last.color)
+}
+
+/// Flat-coloured wedges an angular gradient is drawn with, on the canvas and in SVG (2° each): neither can paint a
+/// conic gradient directly, and 180 steps look smooth at any size on screen.
+pub const ANGULAR_WEDGES: usize = 180;
+
+/// The colour of angular wedge `index` (0 to [`ANGULAR_WEDGES`]): the gradient at the wedge's middle.
+pub fn angular_wedge_color(stops: &[GradientStop], index: usize) -> Rgba {
+    gradient_color(stops, (index as f32 + 0.5) / ANGULAR_WEDGES as f32)
+}
+
+/// The direction, in degrees, of the `edge`-th wedge edge (0 to [`ANGULAR_WEDGES`]) of a gradient that starts at
+/// `start_degrees`. Wedge `index` runs from edge `index` to edge `index + 1`.
+pub fn angular_edge_degrees(start_degrees: f32, edge: usize) -> f32 {
+    start_degrees + 360.0 * edge as f32 / ANGULAR_WEDGES as f32
 }
 
 fn mix(a: Rgba, b: Rgba, amount: f32) -> Rgba {
@@ -594,7 +750,8 @@ fn mix(a: Rgba, b: Rgba, amount: f32) -> Rgba {
 
 /// Where a point of the box (local, centred) sits along a gradient, 0 to 1 unclamped. Linear: along the line
 /// through the centre at `angle_degrees`, the box's extent along it mapped to 0..1. Radial: the distance from the
-/// centre with the box's half size as 1.
+/// centre with the box's half size as 1. Angular: the turn clockwise from the start direction, 0 to 1 (the box's
+/// shape doesn't stretch it).
 pub fn gradient_position(kind: &FillKind, size: V2, local: V2) -> f32 {
     let half = size * 0.5;
     match kind {
@@ -608,6 +765,10 @@ pub fn gradient_position(kind: &FillKind, size: V2, local: V2) -> f32 {
         FillKind::Radial { .. } => {
             let scaled = v2(local.x / half.x.max(1e-3), local.y / half.y.max(1e-3));
             scaled.length()
+        }
+        FillKind::Angular { angle_degrees, .. } => {
+            let turn = local.y.atan2(local.x).to_degrees() - angle_degrees;
+            (turn / 360.0).rem_euclid(1.0)
         }
         FillKind::Solid { .. } | FillKind::Image { .. } => 0.0,
     }
@@ -635,8 +796,8 @@ mod tests {
 
     fn stops() -> Vec<GradientStop> {
         vec![
-            GradientStop { at: 0.0, color: Rgba::rgb(0, 0, 0) },
-            GradientStop { at: 1.0, color: Rgba::rgb(255, 255, 255) },
+            GradientStop::new(0.0, Rgba::rgb(0, 0, 0)),
+            GradientStop::new(1.0, Rgba::rgb(255, 255, 255)),
         ]
     }
 
@@ -674,7 +835,7 @@ mod tests {
     #[test]
     fn paint_update_refuses_bad_gradients_paths_and_fills_on_a_note() {
         let (mut workspace, board, item) = rect_board();
-        let one_stop = vec![GradientStop { at: 0.0, color: Rgba::rgb(0, 0, 0) }];
+        let one_stop = vec![GradientStop::new(0.0, Rgba::rgb(0, 0, 0))];
         let bad = Fill { kind: FillKind::Radial { stops: one_stop }, opacity: 1.0, is_visible: true };
         let update = PaintUpdate { board, item, fills: Some(vec![bad]), ..Default::default() };
         assert!(command::apply(&mut workspace, &Command::Paint(PaintCommand::Update(update)), &stamp()).is_err());
@@ -706,5 +867,37 @@ mod tests {
         assert!((gradient_position(&linear, v2(100.0, 50.0), v2(50.0, 0.0)) - 1.0).abs() < 1e-4);
         let radial = FillKind::Radial { stops: stops() };
         assert!((gradient_position(&radial, v2(100.0, 50.0), v2(0.0, 25.0)) - 1.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn an_angular_gradient_turns_clockwise_from_its_start_and_wedges_follow_the_stops() {
+        let angular = FillKind::Angular { angle_degrees: -90.0, stops: stops() };
+        let at = |local: V2| gradient_position(&angular, v2(100.0, 50.0), local);
+        assert!(at(v2(0.0, -10.0)).abs() < 1e-4, "starts straight up");
+        assert!((at(v2(10.0, 0.0)) - 0.25).abs() < 1e-4, "a quarter turn clockwise is to the right");
+        assert!((at(v2(0.0, 10.0)) - 0.5).abs() < 1e-4);
+        assert!((at(v2(-10.0, 0.0)) - 0.75).abs() < 1e-4);
+        assert!(angular_wedge_color(&stops(), 0).0[0] < 4, "black at the start");
+        assert!(angular_wedge_color(&stops(), ANGULAR_WEDGES - 1).0[0] > 251, "white at the end");
+        assert!((angular_edge_degrees(-90.0, ANGULAR_WEDGES) - 270.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn reordering_fills_is_one_paint_update_that_keeps_every_stop_and_its_variable() {
+        let (mut workspace, board, item) = rect_board();
+        let mut bound = stops();
+        bound[0].variable = Some("brand".into());
+        let kind = FillKind::Angular { angle_degrees: 0.0, stops: bound };
+        let angular = Fill { kind, opacity: 1.0, is_visible: true };
+        let solid = Fill::solid(Rgba::rgb(9, 9, 9));
+        let set_fills = |workspace: &mut Workspace, fills: Vec<Fill>| {
+            let update = PaintUpdate { board, item, fills: Some(fills), ..Default::default() };
+            command::apply(workspace, &Command::Paint(PaintCommand::Update(update)), &stamp()).unwrap();
+        };
+        set_fills(&mut workspace, vec![angular.clone(), solid.clone()]);
+        set_fills(&mut workspace, vec![solid.clone(), angular.clone()]);
+        let paint = workspace.board(board).unwrap().doc.item(item).unwrap().paint.clone().unwrap();
+        assert_eq!(paint.fills, vec![solid, angular]);
+        assert_eq!(paint.variables().collect::<Vec<_>>(), ["brand"]);
     }
 }

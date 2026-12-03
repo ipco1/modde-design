@@ -394,7 +394,7 @@ fn needs_chip_edge(color: Color32, surface: Color32) -> bool {
 }
 
 /// The light and dark squares behind a translucent chip, from the theme's greys.
-fn paint_checkerboard(painter: &egui::Painter, rect: Rect) {
+pub fn paint_checkerboard(painter: &egui::Painter, rect: Rect) {
     let palette = theme::palette();
     painter.rect_filled(rect, theme::RADIUS_SM, palette.bg_panel);
     let columns = (rect.width() / CHECKER_SIDE).ceil() as usize;

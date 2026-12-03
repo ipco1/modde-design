@@ -272,7 +272,10 @@ impl Context<'_, '_> {
             let mut layered: Vec<ShapeItem> = solid_fills
                 .filter_map(|fill| match fill.kind {
                     FillKind::Solid { color } => Some(still_fill(color, fill.opacity)),
-                    FillKind::Linear { .. } | FillKind::Radial { .. } | FillKind::Image { .. } => None,
+                    FillKind::Linear { .. }
+                    | FillKind::Radial { .. }
+                    | FillKind::Angular { .. }
+                    | FillKind::Image { .. } => None,
                 })
                 .collect();
             layered.reverse();

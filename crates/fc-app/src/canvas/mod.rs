@@ -24,6 +24,7 @@ pub(crate) mod drag;
 mod draw_mode;
 mod editor;
 mod format_bar;
+mod gradient_text;
 mod grid;
 pub(crate) mod handles;
 pub(crate) mod hit;

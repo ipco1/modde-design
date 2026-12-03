@@ -180,6 +180,13 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
             }
         });
     }
+    if matches!(item.kind, ItemKind::Text { .. }) {
+        // A text's colour is in the Text section; fills here are painted over its glyphs (gradient headlines).
+        let add_fill = (Icon::Plus, "Add a fill over the text: solid or gradient");
+        section_with_action(ui, "Fill", add_fill, |ui, add| {
+            super::design_paint::extra_fills(app, ui, &item, add, &mut commands);
+        });
+    }
     if !matches!(item.kind, ItemKind::Text { .. } | ItemKind::Group(_) | ItemKind::Icon(_)) {
         stroke_section(ui, &item, &tokens, &mut commands);
     }
@@ -476,10 +483,12 @@ fn number(
     }
     let response = labelled(ui, label, field);
     let error = response.id.with("number_error");
+    // Read before `data_mut`: asking the response inside it takes a second lock on the context and hangs.
+    let has_new_input = response.gained_focus() || response.changed();
     ui.data_mut(|data| {
         if let Some(Err(message)) = parse_result.get() {
             data.insert_temp(error, message);
-        } else if response.gained_focus() || response.changed() || parse_result.get().is_some() {
+        } else if has_new_input || parse_result.get().is_some() {
             data.remove::<&'static str>(error);
         }
     });

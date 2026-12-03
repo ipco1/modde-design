@@ -20,12 +20,16 @@
 //! lowest one with a `<clipPath>`), and an item's design paint (stacked fills, gradients, image fills, stroke
 //! position, dashes, caps and joins, shadows, layer blur, blend mode) through `svg/paint.rs`.
 //!
+//! Background blur (D7.5) has no SVG filter, so a frosted shape gets a blurred copy of what is behind it, clipped to
+//! its outline, written right before it (`svg/glass.rs`).
+//!
 //! Motion's track mattes (MO8.9) come in through [`Framing::mattes`]: a matted node is drawn inside a `<mask>` made
 //! from its source's picture, and the source isn't drawn itself (`svg/matte.rs`). Design exports pass none.
 //!
 //! Writing into a `String` can't fail, so the `fmt::Result` of each `write!` is dropped with `let _`.
 
 mod corners;
+pub mod glass;
 mod matte;
 mod paint;
 
@@ -117,7 +121,7 @@ pub fn export_framed(
     if !crate::projection::Scopes::new(doc).selected_roots(doc, items).is_empty() {
         return Err(CommandError("SVG cannot represent Design 3D projection; export a PNG instead".into()));
     }
-    export_inner(doc, items, read_asset, framing, &HashMap::new())
+    export_inner(doc, items, read_asset, framing, &HashMap::new(), true)
 }
 
 /// Wrap projected pictures and unaffected 2D layers in the same draw tree, for rasterization only.
@@ -127,7 +131,7 @@ pub fn export_raster(
     read_asset: &dyn Fn(&str) -> Option<Vec<u8>>,
     pictures: &HashMap<Id, ProjectionPicture>,
 ) -> Result<SvgExport, CommandError> {
-    export_inner(doc, items, read_asset, Framing::default(), pictures)
+    export_inner(doc, items, read_asset, Framing::default(), pictures, true)
 }
 
 fn export_inner(
@@ -136,6 +140,7 @@ fn export_inner(
     read_asset: &dyn Fn(&str) -> Option<Vec<u8>>,
     framing: Framing,
     pictures: &HashMap<Id, ProjectionPicture>,
+    with_glass: bool,
 ) -> Result<SvgExport, CommandError> {
     if items.is_empty() {
         return Err(CommandError("pick at least one item to export".into()));
@@ -204,7 +209,12 @@ fn export_inner(
             color_attribute("fill", background),
         );
     }
-    let tree = Tree::new(&shapes, &holders, &framing.mattes, bounds);
+    let glass = if with_glass {
+        glass_layers(doc, &parents, &shapes, &exported, read_asset, &mut skipped)
+    } else {
+        HashMap::new()
+    };
+    let tree = Tree::new(&shapes, &holders, &framing.mattes, bounds, glass);
     for root in &tree.roots {
         tree.write(&mut svg, *root);
     }
@@ -215,6 +225,36 @@ fn export_inner(
     Ok(SvgExport { svg, size, skipped })
 }
 
+/// Most bytes of glass layers one export writes: each copies the items behind a frosted shape, images included.
+const MAX_GLASS_BYTES: usize = MAX_SVG_BYTES / 4;
+
+/// The glass layer of every frosted shape in the export, by item (`svg/glass.rs`). A layer that would take the
+/// export past [`MAX_GLASS_BYTES`] is left out and reported.
+fn glass_layers(
+    doc: &Document,
+    parents: &HashMap<Id, Id>,
+    shapes: &[Shape<'_>],
+    exported: &HashSet<Id>,
+    read_asset: &dyn Fn(&str) -> Option<Vec<u8>>,
+    skipped: &mut Vec<SkippedItem>,
+) -> HashMap<Id, String> {
+    let is_exported = |item: &Item| exported.contains(&item.id);
+    let mut layers = HashMap::new();
+    let mut bytes = 0;
+    for shape in shapes.iter().filter(|shape| shape.projection.is_none()) {
+        let Some(glass) = glass::behind(doc, parents, shape.item, &is_exported) else { continue };
+        let Some(layer) = glass.layer(read_asset) else { continue };
+        if bytes + layer.len() > MAX_GLASS_BYTES {
+            let reason = "its background blur was left out: the pictures behind it make the SVG too big".to_owned();
+            skipped.push(SkippedItem { item: shape.item.id, kind: shape.item.kind.label().to_owned(), reason });
+            continue;
+        }
+        bytes += layer.len();
+        layers.insert(shape.item.id, layer);
+    }
+    layers
+}
+
 fn ancestor_has_picture(parents: &HashMap<Id, Id>, pictures: &HashMap<Id, ProjectionPicture>, id: Id) -> bool {
     std::iter::successors(parents.get(&id).copied(), |id| parents.get(id).copied())
         .take(parents.len())
@@ -222,7 +262,7 @@ fn ancestor_has_picture(parents: &HashMap<Id, Id>, pictures: &HashMap<Id, Projec
 }
 
 /// The frame or group each item is drawn inside, as the export nests them (Lottie's export follows the same tree).
-pub(crate) fn drawing_parents(doc: &Document) -> HashMap<Id, Id> {
+pub fn drawing_parents(doc: &Document) -> HashMap<Id, Id> {
     with_groups(doc, frame::parents(doc))
 }
 
@@ -513,7 +553,13 @@ impl<'a> Shape<'a> {
                 let paint = if *closed { paint } else { stroke_only_attributes(item) };
                 let _ = write!(out, r#"<path d="{d}"{paint}/>"#);
             }
-            Body::Text { lines, font_size } => write_text(out, item, lines, *font_size),
+            Body::Text { lines, font_size } => {
+                write_text(out, item, lines, *font_size, &color_attribute("fill", item.style.text_color));
+                if let Some(design_paint) = &item.paint {
+                    let write = |out: &mut String, fill: &str| write_text(out, item, lines, *font_size, fill);
+                    paint::write_text_fills(out, item, design_paint, &write);
+                }
+            }
             Body::Image { href } => {
                 let clip = self.rounded_clip(out);
                 let _ = write!(
@@ -613,7 +659,8 @@ fn path_data(points: &[PathPoint], closed: bool) -> String {
     d
 }
 
-fn write_text(out: &mut String, item: &Item, lines: &[String], font_size: f32) {
+/// A text label as `<text>`, painted with `fill` (a ` fill="…"` attribute, or nothing for a clip path).
+fn write_text(out: &mut String, item: &Item, lines: &[String], font_size: f32, fill: &str) {
     let typeface = item.typeface.clone().unwrap_or_default();
     let typography = &typeface.typography;
     let family = typeface.family.map(|family| escape(&family)).unwrap_or_else(|| DEFAULT_FAMILY.to_owned());
@@ -644,10 +691,9 @@ fn write_text(out: &mut String, item: &Item, lines: &[String], font_size: f32) {
     }
     let _ = write!(
         out,
-        r#"<text font-family="{family}" font-size="{}" font-weight="{}"{}{extra}>"#,
+        r#"<text font-family="{family}" font-size="{}" font-weight="{}"{fill}{extra}>"#,
         num(font_size),
         typeface.weight,
-        color_attribute("fill", item.style.text_color),
     );
     let first_baseline = font_size * FIRST_BASELINE + (line_height - font_size * LINE_HEIGHT).max(0.0) * 0.5;
     for (index, line) in shown.iter().enumerate() {
@@ -689,6 +735,8 @@ struct Tree<'s, 'a> {
     children: HashMap<Id, Vec<Id>>,
     roots: Vec<Id>,
     mattes: matte::Mattes<'s>,
+    /// Each frosted shape's blurred copy of what is behind it, written before the shape (`svg/glass.rs`).
+    glass: HashMap<Id, String>,
 }
 
 impl<'s, 'a> Tree<'s, 'a> {
@@ -697,6 +745,7 @@ impl<'s, 'a> Tree<'s, 'a> {
         holders: &HashMap<Id, Id>,
         mattes: &'s std::collections::BTreeMap<Id, crate::motion::composition::Matte>,
         area: Aabb,
+        glass: HashMap<Id, String>,
     ) -> Self {
         let mut children: HashMap<Id, Vec<Id>> = HashMap::new();
         let mut roots = Vec::new();
@@ -707,7 +756,7 @@ impl<'s, 'a> Tree<'s, 'a> {
             }
         }
         let shapes = shapes.iter().map(|shape| (shape.item.id, shape)).collect();
-        Tree { shapes, children, roots, mattes: matte::Mattes::new(mattes, area) }
+        Tree { shapes, children, roots, mattes: matte::Mattes::new(mattes, area), glass }
     }
 
     /// Writes an item and what is inside it; a matte source only inside its mattes' masks.
@@ -740,6 +789,9 @@ impl<'s, 'a> Tree<'s, 'a> {
                 base64(&picture.png),
             );
             return;
+        }
+        if let Some(glass) = self.glass.get(&id) {
+            out.push_str(glass);
         }
         let transform = transform_attribute(&shape.item.transform);
         let opacity = opacity_attribute(shape.item.transform.opacity);

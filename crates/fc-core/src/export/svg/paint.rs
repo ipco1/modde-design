@@ -3,6 +3,9 @@
 //! off the shape), dashes, caps and joins, inner shadows as a filtered copy, and drop shadows and layer blur as one
 //! filter on the item's group, with `mix-blend-mode` for the blend.
 //!
+//! An angular gradient has no SVG form either: it is [`crate::paint::ANGULAR_WEDGES`] flat wedges, clipped to the
+//! shape (the canvas draws the same wedges).
+//!
 //! Background blur has no SVG form (it needs CSS `backdrop-filter`), so it is left out.
 //! ponytail: shadow spread is left out too (SVG has no spread; Figma's export grows the shape with a morphology
 //! filter); add `feMorphology` if exported shadows look too tight.
@@ -10,7 +13,10 @@
 use super::{color_attribute, escape, num, transform_attribute};
 use crate::math::{Aabb, V2};
 use crate::model::{Item, Rgba};
-use crate::paint::{EffectKind, Fill, FillKind, GradientStop, ImageFit, Paint, StrokeAlign, StrokeCap, StrokeJoin};
+use crate::paint::{
+    ANGULAR_WEDGES, EffectKind, Fill, FillKind, GradientStop, ImageFit, Paint, StrokeAlign, StrokeCap, StrokeJoin,
+    angular_edge_degrees, angular_wedge_color,
+};
 use std::fmt::Write;
 
 /// The `<defs>` an item's paint needs, its fill elements, its inner shadows and its stroke, in the item's local
@@ -32,9 +38,17 @@ pub(super) fn write_painted(
         }
         for (index, fill) in paint.fills.iter().enumerate().filter(|(_, fill)| fill.is_visible) {
             let name = format!("fc-fill-{id}-{index}");
+            if let FillKind::Angular { angle_degrees, stops } = &fill.kind {
+                let wedges = angular_wedges(item.transform.size, *angle_degrees, stops);
+                let opacity =
+                    if fill.opacity < 1.0 { format!(r#" opacity="{}""#, num(fill.opacity)) } else { String::new() };
+                let _ = write!(defs, r#"<clipPath id="{name}">{geometry}/></clipPath>"#);
+                let group = format!(r#"<g clip-path="url(#{name})"{opacity} shape-rendering="crispEdges">"#);
+                let _ = write!(body, "{group}{wedges}</g>");
+                continue;
+            }
             let Some(fill_value) = fill_definition(&mut defs, &name, item, fill, read_asset) else { continue };
-            let opacity =
-                if fill.opacity < 1.0 { format!(r#" fill-opacity="{}""#, num(fill.opacity)) } else { String::new() };
+            let opacity = fill_opacity_attribute(fill);
             let _ = write!(body, r#"{geometry} fill="{fill_value}"{opacity} stroke="none"/>"#);
         }
         for (index, effect) in paint.visible_effects().enumerate() {
@@ -68,6 +82,49 @@ pub(super) fn write_painted(
         let _ = write!(out, "<defs>{defs}</defs>");
     }
     out.push_str(&body);
+}
+
+/// ` fill-opacity="…"` for a fill: its own opacity times a solid colour's alpha; nothing when that is 1.
+fn fill_opacity_attribute(fill: &Fill) -> String {
+    let alpha = match &fill.kind {
+        FillKind::Solid { color } => f32::from(color.0[3]) / 255.0,
+        FillKind::Linear { .. } | FillKind::Radial { .. } | FillKind::Angular { .. } | FillKind::Image { .. } => 1.0,
+    };
+    let opacity = fill.opacity * alpha;
+    if opacity < 1.0 { format!(r#" fill-opacity="{}""#, num(opacity)) } else { String::new() }
+}
+
+/// A text's extra fills (E1.5), each as the text drawn again over the label's own colour: a solid colour or a
+/// gradient as the text's `fill`, an angular gradient as wedges clipped to the glyphs (SVG's `<text>` can't be
+/// filled with one). `write_text` writes the text element with the `fill` attribute it is given. An image fill has
+/// no text form and is left out.
+pub(super) fn write_text_fills(out: &mut String, item: &Item, paint: &Paint, write_text: &dyn Fn(&mut String, &str)) {
+    for (index, fill) in paint.fills.iter().enumerate().filter(|(_, fill)| fill.is_visible) {
+        let name = format!("fc-fill-{}-{index}", item.id);
+        let opacity = fill_opacity_attribute(fill);
+        match &fill.kind {
+            FillKind::Solid { color } => {
+                let [red, green, blue, _] = color.0;
+                write_text(out, &format!(r##" fill="#{red:02x}{green:02x}{blue:02x}"{opacity}"##));
+            }
+            FillKind::Linear { .. } | FillKind::Radial { .. } => {
+                let mut defs = String::new();
+                let Some(value) = fill_definition(&mut defs, &name, item, fill, &|_| None) else { continue };
+                let _ = write!(out, "<defs>{defs}</defs>");
+                write_text(out, &format!(r#" fill="{value}"{opacity}"#));
+            }
+            FillKind::Angular { angle_degrees, stops } => {
+                let wedges = angular_wedges(item.transform.size, *angle_degrees, stops);
+                let group_opacity =
+                    if fill.opacity < 1.0 { format!(r#" opacity="{}""#, num(fill.opacity)) } else { String::new() };
+                let _ = write!(out, r#"<clipPath id="{name}">"#);
+                write_text(out, "");
+                let group = format!(r#"<g clip-path="url(#{name})"{group_opacity} shape-rendering="crispEdges">"#);
+                let _ = write!(out, "</clipPath>{group}{wedges}</g>");
+            }
+            FillKind::Image { .. } => {}
+        }
+    }
 }
 
 /// The value of a fill's `fill` attribute, writing its gradient or pattern into `defs`. `None` when its image is
@@ -106,6 +163,8 @@ fn fill_definition(
             );
             Some(format!("url(#{name})"))
         }
+        // Written by `write_painted` as wedges: an SVG fill can't be a conic gradient.
+        FillKind::Angular { .. } => None,
         FillKind::Radial { stops } => {
             let _ = write!(
                 defs,
@@ -159,6 +218,28 @@ fn fill_definition(
             Some(format!("url(#{name})"))
         }
     }
+}
+
+/// The wedges of an angular gradient, from the shape's centre, long enough to cover its box.
+fn angular_wedges(size: V2, start_degrees: f32, stops: &[GradientStop]) -> String {
+    let half_step = std::f32::consts::PI / ANGULAR_WEDGES as f32;
+    // The wedge's outer edge is a chord, so its radius is grown to keep the chord's middle outside the box.
+    let reach = (size * 0.5).length().max(1.0) / half_step.cos();
+    let point = |edge: usize| {
+        let angle = angular_edge_degrees(start_degrees, edge).to_radians();
+        format!("{} {}", num(reach * angle.cos()), num(reach * angle.sin()))
+    };
+    let mut wedges = String::new();
+    for index in 0..ANGULAR_WEDGES {
+        let [red, green, blue, alpha] = angular_wedge_color(stops, index).0;
+        let (from, to) = (point(index), point(index + 1));
+        let _ = write!(wedges, r##"<path d="M0 0L{from}L{to}Z" fill="#{red:02x}{green:02x}{blue:02x}""##);
+        if alpha < 255 {
+            let _ = write!(wedges, r#" fill-opacity="{}""#, num(f32::from(alpha) / 255.0));
+        }
+        wedges.push_str("/>");
+    }
+    wedges
 }
 
 /// The pattern tile and the image inside it, in the item's local space. Fill and fit fill the box (the image's
@@ -348,8 +429,8 @@ mod tests {
         style.stroke = Rgba::rgb(24, 20, 32);
         style.stroke_width = 2.0;
         let stops = vec![
-            GradientStop { at: 0.0, color: Rgba::rgb(255, 0, 0) },
-            GradientStop { at: 1.0, color: Rgba::rgb(0, 0, 255) },
+            GradientStop::new(0.0, Rgba::rgb(255, 0, 0)),
+            GradientStop::new(1.0, Rgba::rgb(0, 0, 255)),
         ];
         let paint = Paint {
             fills: vec![Fill { kind: FillKind::Radial { stops }, opacity: 0.5, is_visible: true }],
@@ -374,6 +455,41 @@ mod tests {
         ] {
             assert!(svg.contains(expected), "{expected} in {svg}");
         }
+    }
+
+    #[test]
+    fn an_angular_gradient_exports_as_clipped_wedges_that_follow_its_stops() {
+        let mut doc = Document::default();
+        let rect = doc.add_item(ItemKind::Rect { radius: 0.0 }, v2(0.0, 0.0), v2(100.0, 40.0));
+        let stops = vec![GradientStop::new(0.0, Rgba::rgb(255, 0, 0)), GradientStop::new(1.0, Rgba::rgb(0, 0, 255))];
+        let fill = Fill { kind: FillKind::Angular { angle_degrees: 0.0, stops }, opacity: 0.5, is_visible: true };
+        doc.item_mut(rect).unwrap().paint = Some(Paint { fills: vec![fill], ..Default::default() });
+        let svg = crate::export::svg::export(&doc, &[rect], &no_assets).unwrap().svg;
+        assert!(svg.contains(&format!(r#"<clipPath id="fc-fill-{rect}-0"><rect"#)), "{svg}");
+        assert!(svg.contains(r#"opacity="0.5" shape-rendering="crispEdges""#), "{svg}");
+        assert_eq!(svg.matches(r#"<path d="M0 0L"#).count(), crate::paint::ANGULAR_WEDGES);
+        assert!(svg.contains(r##"fill="#fe0001""##), "red at the start: {svg}");
+        assert!(svg.contains(r##"fill="#0100fe""##), "blue at the end: {svg}");
+    }
+
+    #[test]
+    fn a_text_with_gradient_fills_is_drawn_again_over_its_colour_and_an_angular_one_is_clipped_to_the_glyphs() {
+        let mut doc = Document::default();
+        let text = doc.add_item(ItemKind::Text { text: "Hi".into(), font_size: 40.0 }, v2(0.0, 0.0), v2(80.0, 50.0));
+        let stops = vec![GradientStop::new(0.0, Rgba::rgb(255, 0, 0)), GradientStop::new(1.0, Rgba::rgb(0, 0, 255))];
+        let fill = |kind| Fill { kind, opacity: 1.0, is_visible: true };
+        let fills = vec![
+            fill(FillKind::Linear { angle_degrees: 0.0, stops: stops.clone() }),
+            fill(FillKind::Angular { angle_degrees: 0.0, stops }),
+            fill(FillKind::Image { asset: "a".repeat(64), fit: crate::paint::ImageFit::Fill, scale: 1.0 }),
+        ];
+        doc.item_mut(text).unwrap().paint = Some(Paint { fills, ..Default::default() });
+        let svg = crate::export::svg::export(&doc, &[text], &no_assets).unwrap().svg;
+        assert_eq!(svg.matches("<text ").count(), 3, "its colour, the linear fill, and the angular fill's clip: {svg}");
+        assert!(svg.contains(&format!(r#"<linearGradient id="fc-fill-{text}-0""#)), "{svg}");
+        assert!(svg.contains(&format!(r##" fill="url(#fc-fill-{text}-0)""##)), "{svg}");
+        assert!(svg.contains(&format!(r#"<clipPath id="fc-fill-{text}-1"><text "#)), "{svg}");
+        assert_eq!(svg.matches(r#"<path d="M0 0L"#).count(), crate::paint::ANGULAR_WEDGES);
     }
 
     #[test]
