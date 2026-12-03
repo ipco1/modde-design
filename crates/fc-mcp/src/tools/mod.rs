@@ -88,6 +88,11 @@ impl Tool {
             Desc::Hand(d) => d.to_owned(),
             Desc::Schema(fallback) => from_schema.unwrap_or_else(|| fallback.to_owned()),
         };
+        let description = if draft_guide::carries_manners(self.name) {
+            format!("{description} {}", draft_guide::MANNERS)
+        } else {
+            description
+        };
         if let Some(obj) = schema.as_object_mut() {
             // Keep `$defs`; drop the metadata that duplicates the tool's own fields.
             for k in ["$schema", "title", "description"] {
