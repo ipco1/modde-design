@@ -254,6 +254,12 @@ pub fn caret_byte(ctx: &egui::Context, id: egui::Id, text: &str) -> usize {
     range.map_or(text.len(), |range| byte_at_char(text, range.primary.index.0))
 }
 
+/// The selection of editor `id` in `source`, in byte offsets: a caret at the end when the editor has none yet.
+pub fn selection(ctx: &egui::Context, id: egui::Id, source: &str) -> Selection {
+    let range = TextEditState::load(ctx, id).and_then(|state| state.cursor.char_range());
+    range.map_or(Selection::caret(source.len()), |range| to_selection(source, range))
+}
+
 /// Applies `edit` to the selection of editor `id` in `source`, as a toolbar button does. Returns true when the text
 /// changed.
 pub fn edit_source(
@@ -262,9 +268,7 @@ pub fn edit_source(
     source: &mut String,
     edit: impl FnOnce(&str, Selection) -> Edited,
 ) -> bool {
-    let range = TextEditState::load(ctx, id).and_then(|state| state.cursor.char_range());
-    let selection = range.map_or(Selection::caret(source.len()), |range| to_selection(source, range));
-    let edited = edit(source, selection);
+    let edited = edit(source, selection(ctx, id, source));
     store_selection(ctx, id, &edited.text, edited.selection);
     let is_changed = edited.text != *source;
     *source = edited.text;

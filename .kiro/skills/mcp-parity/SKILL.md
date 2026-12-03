@@ -261,7 +261,10 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Drawing: strokes, erase, hide, sketch card | `drawing_stroke_add`, `drawing_strokes_erase`, `drawing_erase`, `drawing_update` | [x] |
 | Comment: add, edit, delete, resolve | `comment_add`, `comment_edit`, `comment_delete`, `comment_resolve` | [x] |
 | Comment on an item (item menu or inspector "Comment"): a thread anchored next to it, following it; detach; the open-comment count on each item; the thread's colour (inspector) | `comment_start`, `comment_anchor`, `comment_list` (read; `open_counts`), `item_style` `fill` | [x] |
-| Mentions in comments (`@name`): a notice when an agent mentions the user | notices are UI-only (Settings > Notifications); the text is `comment_start` / `comment_add` | UI-only |
+| Comment on some words of a note or a heading (the text bar's Comment button with a selection; the canvas marks the words, the card quotes them) | `comment_start` / `comment_anchor` `quote`; `comment_list` shows `quote` and `is_quote_in_text` | [x] |
+| Comment on a place of an item (item menu "Comment at this point"; a pin on the item) | `comment_start` / `comment_anchor` `spot` (fractions of the item's width and height); `comment_list` shows `spot` | [x] |
+| Mentions in comments (`@name`): a notice when an agent mentions the user; `@` in a reply offers the people list | notices are UI-only (Settings > Notifications); the text is `comment_start` / `comment_add` | UI-only |
+| Agent review comments on a board: anchored, marked as the agent's | `comment_start` (`quote`, `spot`), `comment_list`; `draft_guide` §7 says how | [x] |
 
 ### Rich text (DR6)
 | Action (UI) | Tool | Status |

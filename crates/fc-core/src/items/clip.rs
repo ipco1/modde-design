@@ -150,7 +150,7 @@ impl Clip {
             // A thread follows the copy of its item; pasted without it, it is a free comment, since an id on
             // another board (or the old item) would point at something it is not about.
             if let ItemKind::Comment(thread) = &mut item.kind {
-                thread.anchor = thread.anchor.and_then(|target| new_ids.get(&target).copied());
+                thread.follow_copy(&new_ids);
             }
             // A board has one cover frame (`frame_update` keeps it so); a copy of the cover is a plain frame.
             if let ItemKind::Frame(frame) = &mut item.kind {

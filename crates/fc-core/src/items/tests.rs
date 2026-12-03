@@ -489,7 +489,12 @@ fn a_synced_wall_syncs_each_of_its_cards() {
 
 /// A thread started on `target`.
 fn thread_on(ws: &mut Workspace, board: BoardId, target: Id) -> Id {
-    let start = crate::kinds::comment::CommentStart { board, item: target, text: "Darker?".into() };
+    let start = crate::kinds::comment::CommentStart {
+        board,
+        item: target,
+        text: "Darker?".into(),
+        ..Default::default()
+    };
     run(ws, Command::Comment(crate::kinds::CommentCommand::Start(start))).items[0]
 }
 
@@ -524,6 +529,61 @@ fn duplicating_a_thread_alone_makes_a_free_comment() {
     let copy = run(&mut ws, Command::ItemsDuplicate(duplicate)).items[0];
     assert_eq!(anchor_of(&ws, board, copy), None, "a copy must not claim the old item");
     assert_eq!(anchor_of(&ws, board, thread), Some(target));
+}
+
+/// A thread about the words `words` (or the place `spot`) of `target`.
+fn focused_thread_on(
+    ws: &mut Workspace,
+    board: BoardId,
+    target: Id,
+    words: Option<&str>,
+    spot: Option<crate::kinds::comment::Spot>,
+) -> Id {
+    let quote = words.map(|text| crate::kinds::comment::TextQuote { text: text.into(), start: 0 });
+    let start = crate::kinds::comment::CommentStart { board, item: target, quote, spot, ..Default::default() };
+    run(ws, Command::Comment(crate::kinds::CommentCommand::Start(start))).items[0]
+}
+
+fn thread_data(ws: &Workspace, board: BoardId, thread: Id) -> crate::kinds::comment::CommentThread {
+    match &item(ws, board, thread).kind {
+        ItemKind::Comment(thread) => thread.clone(),
+        other => panic!("not a thread: {other:?}"),
+    }
+}
+
+#[test]
+fn a_copied_item_takes_its_threads_with_the_words_and_the_place_they_are_about() {
+    use crate::kinds::comment::Spot;
+    let (mut ws, board, _) = two_boards();
+    let target = create(&mut ws, board, note("too dark"), v2(100.0, 100.0), None);
+    let about_words = focused_thread_on(&mut ws, board, target, Some("dark"), None);
+    let about_place = focused_thread_on(&mut ws, board, target, None, Some(Spot { x: 0.2, y: 0.8 }));
+    let duplicate = ItemsDuplicate { board, items: vec![target], offset: Some(v2(0.0, 300.0)) };
+    let copies = run(&mut ws, Command::ItemsDuplicate(duplicate)).items;
+    assert_eq!(copies.len(), 3, "the note and its two threads");
+    let copied_words = thread_data(&ws, board, copies[1]);
+    assert_eq!(copied_words.anchor, Some(copies[0]));
+    assert_eq!(copied_words.quote.map(|quote| quote.text), Some("dark".to_owned()), "about the same words");
+    assert_eq!(thread_data(&ws, board, copies[2]).spot, Some(Spot { x: 0.2, y: 0.8 }), "about the same place");
+    let original = thread_data(&ws, board, about_words);
+    assert_eq!((original.anchor, original.quote.is_some()), (Some(target), true), "the original is untouched");
+    assert!(thread_data(&ws, board, about_place).spot.is_some());
+}
+
+#[test]
+fn a_thread_pasted_without_its_item_forgets_the_words_and_the_place() {
+    use crate::kinds::comment::Spot;
+    let (mut ws, project, cellar) = two_boards();
+    let target = create(&mut ws, project, note("too dark"), v2(100.0, 100.0), None);
+    let about_words = focused_thread_on(&mut ws, project, target, Some("dark"), None);
+    let about_place = focused_thread_on(&mut ws, project, target, None, Some(Spot { x: 0.5, y: 0.5 }));
+    let clip = Clip::copy(&ws.board(project).unwrap().doc, &[about_words, about_place]);
+    let paste = ItemsPaste { board: cellar, clip, at: Some(V2::ZERO) };
+    let pasted = run(&mut ws, Command::Items(ItemsCommand::Paste(paste))).items;
+    for thread in pasted {
+        let data = thread_data(&ws, cellar, thread);
+        assert_eq!((data.anchor, data.quote, data.spot), (None, None, None), "a free comment is about no item");
+    }
 }
 
 #[test]

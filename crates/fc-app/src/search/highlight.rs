@@ -188,7 +188,7 @@ fn chars_before(text: &str, at: usize) -> usize {
 }
 
 /// The boxes (from the galley's top-left corner) that cover `ranges` of characters, one per row they touch.
-fn range_rects(galley: &Galley, ranges: &[Range<usize>]) -> Vec<Rect> {
+pub fn range_rects(galley: &Galley, ranges: &[Range<usize>]) -> Vec<Rect> {
     let mut rects = Vec::new();
     let mut row_start = 0;
     for placed in &galley.rows {
