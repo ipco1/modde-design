@@ -5,6 +5,7 @@
 //! [`space`] pictures a design space for its Draft cards and agents, and [`drawn_image`] bakes the drawings on an
 //! image card into its picture. [`poppler`] reads a PDF's text and draws its pages.
 
+pub mod blur;
 pub mod drawn_image;
 pub mod lottie;
 pub mod poppler;

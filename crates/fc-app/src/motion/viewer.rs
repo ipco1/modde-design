@@ -224,6 +224,8 @@ fn paint_frame(app: &mut FrankApp, ui: &egui::Ui, painter: &egui::Painter, rect:
     let cam = app.motion_ui.viewer.cam;
     let matted = matted(app);
     let matte_picture = matte_picture(app, ui, &matted, rect);
+    let blurred = blurred(app);
+    let blur_picture = blur_picture(app, ui, &blurred, rect);
     let FrankApp { motion_ui, media, canvas, ws, sel, web, design_ui, current, doc, doc_revision, .. } = app;
     let posed = &motion_ui.posed.doc;
     let Some(frame_item) = posed.item(frame) else { return };
@@ -255,6 +257,7 @@ fn paint_frame(app: &mut FrankApp, ui: &egui::Ui, painter: &egui::Painter, rect:
         helpers: crate::prefs::helpers(),
     };
     let mut is_picture_drawn = false;
+    let mut is_blur_drawn = false;
     for index in order {
         let Some(item) = posed.items.get(index) else { continue };
         if item.is_hidden || frames.is_hidden_by_frame(item.id) || matted.hidden.contains(&item.id) {
@@ -269,6 +272,15 @@ fn paint_frame(app: &mut FrankApp, ui: &egui::Ui, painter: &egui::Painter, rect:
             continue;
         }
         if !solo.is_empty() && item.id != frame && !is_soloed(posed, item.id, solo) {
+            continue;
+        }
+        // Layers with motion blur come from their picture once it is ready (sharp until then).
+        if blurred.in_picture.contains(&item.id) && !matted.in_picture.contains(&item.id) && blur_picture.is_some() {
+            if let Some(texture) = blur_picture.filter(|_| !is_blur_drawn) {
+                let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+                clipped.image(texture, frame_screen, uv, Color32::WHITE);
+            }
+            is_blur_drawn = true;
             continue;
         }
         let clip = frames.clipping_frame(item.id).and_then(|clipper| clip_painters.get(&clipper));
@@ -325,6 +337,57 @@ fn matte_picture(
     };
     let super::MotionState { posed, matte_preview, .. } = &mut app.motion_ui;
     matte_preview.picture(ui.ctx(), &posed.doc, matted, &request)
+}
+
+/// The open composition's layers with motion blur on and what is inside them, read again when the board changes.
+fn blurred(app: &mut FrankApp) -> super::blur_preview::Blurred {
+    let Some(frame) = app.motion_ui.active else { return Default::default() };
+    let revision = app.doc_revision;
+    let is_fresh = app.motion_ui.blurred.as_ref().is_some_and(|(at, at_frame, _)| *at == revision && *at_frame == frame);
+    if !is_fresh {
+        let blurred = match app.doc.timeline.composition_by_id(frame) {
+            Some(composition) => super::blur_preview::Blurred::of(&app.doc, composition),
+            None => Default::default(),
+        };
+        app.motion_ui.blurred = Some((revision, frame, blurred));
+    }
+    app.motion_ui.blurred.as_ref().map(|(_, _, blurred)| blurred.clone()).unwrap_or_default()
+}
+
+/// The picture of the blurred layers at the playhead, over the frame's box on screen (`blur_preview.rs`).
+fn blur_picture(
+    app: &mut FrankApp,
+    ui: &egui::Ui,
+    blurred: &super::blur_preview::Blurred,
+    rect: Rect,
+) -> Option<egui::TextureId> {
+    if blurred.is_empty() {
+        app.motion_ui.blur_preview.clear();
+        return None;
+    }
+    let active = app.motion_ui.active?;
+    let composition = app.doc.timeline.composition_by_id(active)?;
+    let cam = app.motion_ui.viewer.cam;
+    let area = app.doc.item(composition.frame)?.transform.aabb();
+    let screen = Rect::from_min_max(cam.to_screen(rect, area.min), cam.to_screen(rect, area.max));
+    let frame = composition.frame;
+    let doc = &app.doc;
+    let inside = move || inside_frame(doc, frame);
+    let request = super::blur_preview::PictureRequest {
+        revision: app.doc_revision,
+        doc: &app.doc,
+        composition,
+        time_ms: app.motion_ui.playhead_ms,
+        area,
+        screen_px: screen.size() * ui.ctx().pixels_per_point(),
+        assets: fc_core::project::assets_dir(&app.root),
+        inside_frame: &inside,
+    };
+    // `request` borrows the board and `blur_preview` is another field, so take it out for the call.
+    let mut preview = std::mem::take(&mut app.motion_ui.blur_preview);
+    let texture = preview.picture(ui.ctx(), &request);
+    app.motion_ui.blur_preview = preview;
+    texture
 }
 
 /// For the selected layers: the matte source of a matted one (or a selected source itself) as a dashed outline,

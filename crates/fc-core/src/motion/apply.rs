@@ -248,6 +248,23 @@ pub struct CompositionUpdate {
     /// `{"start_ms": 600, "end_ms": 1800}`. Queue items and exports start from it.
     #[serde(default)]
     pub range: Option<super::markers::RangeInput>,
+    /// The composition's motion blur switch (MO18.1; the timeline's switch above the layers): `true` blurs the
+    /// layers whose own `has_motion_blur` is on (`layer_update`), in the viewer and in renders; `false` draws
+    /// everything sharp.
+    #[serde(default)]
+    pub has_motion_blur: Option<bool>,
+    /// Motion blur's shutter angle in degrees, 0–720 (default 180: the shutter is open half a frame; 0 blurs
+    /// nothing).
+    #[serde(default)]
+    pub shutter_angle: Option<f32>,
+    /// Where the shutter opens, in degrees from the frame's instant, -360 to 360 (default -90, which centres a
+    /// 180° shutter on the frame).
+    #[serde(default)]
+    pub shutter_phase: Option<f32>,
+    /// Instants a render draws per blurred frame, 2–64 (default 16). More is smoother and slower; the viewer
+    /// previews with fewer.
+    #[serde(default)]
+    pub blur_samples: Option<u32>,
 }
 
 /// Puts other compositions inside this one, as AE's precomps (Motion: drag a composition from the browser onto
@@ -664,6 +681,9 @@ pub struct LayerTimingUpdate {
 /// - `parent: "@moon"` makes each node follow that node's move, turn and scale (Parent & Link) instead of the
 ///   frame that holds it in Design; nothing moves at rest, only the parent's animation carries it. `null` unlinks.
 ///   Not the node itself, a node it holds, or a loop.
+/// - `has_motion_blur: true` turns the layer's motion blur switch on (MO8.3.2): while the composition's switch is
+///   on too (`composition_update` `has_motion_blur`), the layer is drawn as the average of several instants inside
+///   the shutter, so what moves fast smears along its path. Layers with the switch off stay sharp.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LayerUpdate {
@@ -672,6 +692,8 @@ pub struct LayerUpdate {
     pub nodes: Vec<NodeRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub orient_along_path: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub has_motion_blur: Option<bool>,
     #[serde(default, deserialize_with = "crate::patch::clearable", skip_serializing_if = "Option::is_none")]
     pub matte: Option<Option<MatteInput>>,
     #[serde(default, deserialize_with = "crate::patch::clearable", skip_serializing_if = "Option::is_none")]

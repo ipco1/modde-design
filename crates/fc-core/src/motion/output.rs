@@ -177,6 +177,8 @@ pub enum NoteTopic {
     PlaysOnce,
     /// A track matte whose source Lottie can't use as one (it holds other layers or isn't drawn as one shape).
     MatteLeftOut,
+    /// Motion blur is drawn into video and picture files, not into a Lottie file.
+    MotionBlurLeftOut,
 }
 
 impl CompatibilityNote {
@@ -215,7 +217,16 @@ pub fn compatibility(
                 "Safari doesn't show a WebM's transparency; Chrome, Edge and Firefox do. For Safari, use Lottie.",
             ));
         }
-        ExportFormat::Lottie => notes.extend(crate::export::lottie::check(doc, composition)),
+        ExportFormat::Lottie => {
+            notes.extend(crate::export::lottie::check(doc, composition));
+            if composition.is_blurred(None) {
+                notes.push(CompatibilityNote::whole(
+                    NoteTopic::MotionBlurLeftOut,
+                    "Motion blur isn't in a Lottie file: layers keep their motion and play sharp. MP4, GIF, WebM and \
+                     PNG sequence draw it.",
+                ));
+            }
+        }
         ExportFormat::Mp4 | ExportFormat::Gif | ExportFormat::PngSequence | ExportFormat::WebM => {}
     }
     notes

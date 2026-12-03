@@ -50,6 +50,10 @@ pub struct RenderQueueUpdate {
     /// `skip`.
     #[serde(default)]
     pub overwrite: Option<Overwrite>,
+    /// Motion blur for this item only (MO23.2): `true` or `false` replaces the composition's switch for this
+    /// render; `null` goes back to following it. Layers still need their own switch on.
+    #[serde(default, deserialize_with = "crate::patch::clearable", skip_serializing_if = "Option::is_none")]
+    pub has_motion_blur: Option<Option<bool>>,
 }
 
 /// Moves a render queue item (Motion: drag a row, or the row menu's Move up and Move down): to just before
@@ -120,6 +124,9 @@ impl Run<'_> {
         }
         if let Some(overwrite) = update.overwrite {
             item.overwrite = overwrite;
+        }
+        if let Some(has_motion_blur) = update.has_motion_blur {
+            item.has_motion_blur = has_motion_blur;
         }
         // The first module's format is not also an extra one.
         let first = item.format;

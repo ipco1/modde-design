@@ -13,6 +13,7 @@
 //! sets the frame grid keys can snap to and the render.
 
 pub mod apply;
+pub mod blur;
 pub mod composition;
 pub mod easing;
 pub mod evaluate;
@@ -27,6 +28,8 @@ pub mod styles;
 pub mod target;
 pub mod timing;
 pub mod variables;
+#[cfg(test)]
+mod blur_tests;
 #[cfg(test)]
 mod spring_path_tests;
 #[cfg(test)]

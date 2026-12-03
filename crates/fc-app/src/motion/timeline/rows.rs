@@ -11,6 +11,7 @@
 
 use super::super::edit::{self, KeyRef, LayerEnd};
 use super::TimelineState;
+use super::columns::{Column, Layout};
 use super::switches;
 use crate::app::FrankApp;
 use crate::icons::{self, Icon};
@@ -31,12 +32,7 @@ const SOLO_X: f32 = 40.0;
 const LOCK_X: f32 = 62.0;
 const LABEL_X: f32 = 86.0;
 const NUMBER_X: f32 = 108.0;
-const NAME_X: f32 = 128.0;
-const MODE_X: f32 = 320.0;
-const MATTE_X: f32 = 400.0;
-const PARENT_X: f32 = 496.0;
-/// The Orient switch's centre (the switches column after Parent & Link).
-const ORIENT_X: f32 = 618.0;
+const NAME_X: f32 = super::columns::NAME_X;
 /// Half the side of a key's diamond, and how far from a bar's end a press trims instead of moving (points).
 const KEY_HALF: f32 = 5.0;
 const BAR_EDGE: f32 = 6.0;
@@ -185,20 +181,52 @@ pub fn animated_properties(layer: Option<&TimeLayer>) -> Vec<Property> {
     Property::ALL.into_iter().filter(|property| layer.track(*property).is_some_and(|track| !track.keys.is_empty())).collect()
 }
 
-/// The header: the time code over the list's column names, and the ruler over the time area.
+/// The header: the time code over the list's column names, and the ruler over the time area. A right-click on the
+/// list's header shows or hides columns (MO8.2.1); the wind icon is the composition's motion blur switch (MO18.1).
 pub fn header(app: &mut FrankApp, ui: &mut Ui, rect: Rect, composition: &Composition) {
+    let layout = app.motion_ui.timeline.columns.layout();
+    let list = Rect::from_min_max(rect.min, pos2(rect.left() + layout.width, rect.max.y));
+    let columns_menu = ui.interact(list, ui.scope_id().with("motion-columns-header"), Sense::click());
+    columns_menu.context_menu(|ui| super::columns::menu(ui, &mut app.motion_ui.timeline.columns));
     let painter = ui.painter();
     let code = super::super::bars::timecode(app.motion_ui.playhead_ms, composition.fps);
     painter.text(pos2(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, code, theme::mono(theme::UI_MD), theme::accent_text());
-    let names = [(NAME_X, "Source name"), (MODE_X, "Mode"), (MATTE_X, "Matte"), (PARENT_X, "Parent & Link")];
-    for (x, name) in names {
-        painter.text(pos2(rect.left() + x, rect.center().y), Align2::LEFT_CENTER, name, theme::regular(theme::UI_XS), theme::text_secondary());
+    let label = |text: &str, x: f32| {
+        painter.text(pos2(rect.left() + x, rect.center().y), Align2::LEFT_CENTER, text, theme::regular(theme::UI_XS), theme::text_secondary());
+    };
+    label("Source name", NAME_X);
+    label("#", NUMBER_X);
+    for column in [Column::Mode, Column::Matte, Column::Parent] {
+        if let Some(x) = layout.x(column) {
+            label(column.label(), x);
+        }
     }
-    let orient = Rect::from_center_size(pos2(rect.left() + ORIENT_X, rect.center().y), Vec2::splat(12.0));
-    icons::paint(painter, orient, Icon::Compass, theme::icon_secondary());
-    painter.text(pos2(rect.left() + NUMBER_X, rect.center().y), Align2::LEFT_CENTER, "#", theme::regular(theme::UI_XS), theme::text_secondary());
-    let ruler = Rect::from_min_max(pos2(rect.left() + super::LIST_WIDTH, rect.top()), rect.max);
+    if let Some(x) = layout.center(Column::Orient) {
+        let orient = Rect::from_center_size(pos2(rect.left() + x, rect.center().y), Vec2::splat(12.0));
+        icons::paint(painter, orient, Icon::Compass, theme::icon_secondary());
+    }
+    if let Some(x) = layout.center(Column::MotionBlur) {
+        composition_blur_switch(app, ui, pos2(rect.left() + x, rect.center().y), composition);
+    }
+    let ruler = Rect::from_min_max(pos2(rect.left() + layout.width, rect.top()), rect.max);
     paint_ruler(app, ui, ruler, composition);
+}
+
+/// The wind icon in the header's switches column: the composition's motion blur switch (accent while on).
+fn composition_blur_switch(app: &mut FrankApp, ui: &mut Ui, center: egui::Pos2, composition: &Composition) {
+    let is_on = composition.motion_blur.is_on;
+    let tooltip = if is_on {
+        "Motion blur is on for the layers that have it (click to turn off)"
+    } else {
+        "Motion blur is off for the whole composition (click to turn on)"
+    };
+    let rect = Rect::from_center_size(center, Vec2::splat(18.0));
+    let response = ui.interact(rect, ui.scope_id().with("motion-composition-blur"), Sense::click()).on_hover_text(tooltip);
+    let color = if is_on { theme::accent() } else { theme::icon_secondary() };
+    icons::paint(ui.painter(), Rect::from_center_size(center, Vec2::splat(12.0)), Icon::Wind, color);
+    if response.clicked() {
+        super::super::layer_columns::toggle_composition_blur(app);
+    }
 }
 
 fn paint_ruler(app: &mut FrankApp, ui: &mut Ui, ruler: Rect, composition: &Composition) {
@@ -299,7 +327,13 @@ enum RowEvent {
     ToggleOpen(Id),
     ToggleHidden(Id),
     ToggleSolo(Id),
+    /// Alt+click on solo: this layer alone.
+    SoloAlone(Id),
     ToggleLock(Id),
+    /// Renaming from the Name column (MO8.2): start, the text typed so far, and the end (`None`: cancelled).
+    BeginRename(Id),
+    TypeRename { node: Id, text: String },
+    EndRename { node: Id, text: Option<String> },
     ToggleKey { node: Id, property: Property },
     SelectKey { key: KeyRef, is_adding: bool },
     ClearKeys,
@@ -326,7 +360,8 @@ enum RowEvent {
 }
 
 fn paint_row(app: &FrankApp, ui: &mut Ui, row: &Row, rect: Rect, composition: &Composition, part: Part, events: &mut Vec<RowEvent>) {
-    let list = Rect::from_min_max(rect.min, pos2(rect.left() + super::LIST_WIDTH, rect.bottom()));
+    let layout = app.motion_ui.timeline.columns.layout();
+    let list = Rect::from_min_max(rect.min, pos2(rect.left() + layout.width, rect.bottom()));
     let time = Rect::from_min_max(pos2(list.right(), rect.top()), rect.max);
     let node = match row {
         Row::Layer { node, .. } | Row::Property { node, .. } => *node,
@@ -339,7 +374,7 @@ fn paint_row(app: &FrankApp, ui: &mut Ui, row: &Row, rect: Rect, composition: &C
     painter.hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, theme::border_subtle()));
     match row {
         Row::Layer { node, depth, number, has_children } => {
-            layer_list(app, ui, list, *node, *depth, *number, *has_children, events);
+            layer_list(app, ui, list, &layout, *node, *depth, *number, *has_children, events);
             if part == Part::Both {
                 layer_time(app, ui, time, composition, *node, *number, events);
             }
@@ -354,7 +389,7 @@ fn paint_row(app: &FrankApp, ui: &mut Ui, row: &Row, rect: Rect, composition: &C
 }
 
 #[expect(clippy::too_many_arguments, reason = "one row's cells; a struct would only rename the same values")]
-fn layer_list(app: &FrankApp, ui: &mut Ui, list: Rect, node: Id, depth: usize, number: usize, has_children: bool, events: &mut Vec<RowEvent>) {
+fn layer_list(app: &FrankApp, ui: &mut Ui, list: Rect, layout: &Layout, node: Id, depth: usize, number: usize, has_children: bool, events: &mut Vec<RowEvent>) {
     let Some(item) = app.doc.item(node) else { return };
     let center_y = list.center().y;
     let switch = |ui: &mut Ui, x: f32, icon: Icon, is_on: bool, tooltip: &str, salt: &str| {
@@ -369,8 +404,9 @@ fn layer_list(app: &FrankApp, ui: &mut Ui, list: Rect, node: Id, depth: usize, n
         events.push(RowEvent::ToggleHidden(node));
     }
     let is_solo = app.motion_ui.timeline.solo.contains(&node);
-    if switch(ui, SOLO_X, Icon::Headphones, is_solo, "Solo: show only the soloed layers in the viewer", "solo") {
-        events.push(RowEvent::ToggleSolo(node));
+    if switch(ui, SOLO_X, Icon::Headphones, is_solo, "Solo: show only the soloed layers in the viewer (Alt+click: this one alone)", "solo") {
+        let is_alone = ui.input(|input| input.modifiers.alt);
+        events.push(if is_alone { RowEvent::SoloAlone(node) } else { RowEvent::ToggleSolo(node) });
     }
     if switch(ui, LOCK_X, Icon::Lock, item.is_locked, "Lock the layer", "lock") {
         events.push(RowEvent::ToggleLock(node));
@@ -391,7 +427,8 @@ fn layer_list(app: &FrankApp, ui: &mut Ui, list: Rect, node: Id, depth: usize, n
             events.push(RowEvent::ToggleOpen(node));
         }
     }
-    let name_rect = Rect::from_min_max(pos2(list.left() + indent, list.top()), pos2(list.left() + MODE_X - 8.0, list.bottom()));
+    let name_rect = Rect::from_min_max(pos2(list.left() + indent, list.top()), pos2(list.left() + layout.name_right() - 8.0, list.bottom()));
+    let is_renaming = app.motion_ui.timeline.renaming.as_ref().is_some_and(|(renaming, _)| *renaming == node);
     let name_response = ui.interact(name_rect, ui.scope_id().with(("name", node)), Sense::click());
     let icon = match item.kind {
         ItemKind::Frame(_) => Icon::FrameCorners,
@@ -403,25 +440,38 @@ fn layer_list(app: &FrankApp, ui: &mut Ui, list: Rect, node: Id, depth: usize, n
     };
     let painter = ui.painter();
     icons::paint(painter, Rect::from_center_size(pos2(name_rect.left() + 7.0, center_y), Vec2::splat(14.0)), icon, theme::icon_secondary());
-    painter.with_clip_rect(name_rect).text(pos2(name_rect.left() + 20.0, center_y), Align2::LEFT_CENTER, &item.name, theme::regular(theme::UI_SM), theme::text_primary());
+    if is_renaming {
+        rename_field(app, ui, name_rect, node, events);
+    } else {
+        painter.with_clip_rect(name_rect).text(pos2(name_rect.left() + 20.0, center_y), Align2::LEFT_CENTER, &item.name, theme::regular(theme::UI_SM), theme::text_primary());
+    }
     if let Some(composition) = super::super::composition(app)
         && let Some(inherited) = super::super::component::inherited(&app.doc, composition, node)
     {
-        let mark = pos2(list.left() + MODE_X - 18.0, center_y);
+        let mark = pos2(list.left() + layout.name_right() - 18.0, center_y);
         super::super::component::paint_mark(ui, mark, &inherited.animation.name, node);
     }
-    let mode = item.paint.as_ref().map_or("normal", |paint| paint.blend.css_name());
-    painter.text(pos2(list.left() + MODE_X, center_y), Align2::LEFT_CENTER, capitalised(mode), theme::regular(theme::UI_SM), theme::text_primary());
     if let Some(composition) = super::super::composition(app) {
-        let cells = [
-            switches::matte_cell(app, ui, composition, node, list.left() + MATTE_X, center_y),
-            switches::parent_cell(app, ui, composition, node, list.left() + PARENT_X, center_y),
-            switches::orient_switch(ui, composition, node, pos2(list.left() + ORIENT_X, center_y)).into_iter().collect(),
-        ];
+        let mut cells: Vec<Vec<switches::CellEvent>> = Vec::new();
+        if let Some(x) = layout.x(Column::Mode) {
+            cells.push(switches::mode_cell(app, ui, node, list.left() + x, center_y).into_iter().collect());
+        }
+        if let Some(x) = layout.x(Column::Matte) {
+            cells.push(switches::matte_cell(app, ui, composition, node, list.left() + x, center_y));
+        }
+        if let Some(x) = layout.x(Column::Parent) {
+            cells.push(switches::parent_cell(app, ui, composition, node, list.left() + x, center_y));
+        }
+        if let Some(x) = layout.center(Column::Orient) {
+            cells.push(switches::orient_switch(ui, composition, node, pos2(list.left() + x, center_y)).into_iter().collect());
+        }
+        if let Some(x) = layout.center(Column::MotionBlur) {
+            cells.push(switches::blur_switch(ui, composition, node, pos2(list.left() + x, center_y)).into_iter().collect());
+        }
         events.extend(cells.into_iter().flatten().map(RowEvent::Cell));
         paint_whip_target(app, ui, list, node, events);
     }
-    if name_response.clicked() {
+    if name_response.clicked() && !is_renaming {
         let is_adding = ui.input(|input| input.modifiers.shift || input.modifiers.command);
         events.push(RowEvent::SelectLayer { node, is_adding });
     }
@@ -430,7 +480,7 @@ fn layer_list(app: &FrankApp, ui: &mut Ui, list: Rect, node: Id, depth: usize, n
     let nested = super::super::composition(app)
         .and_then(|composition| super::super::component::inherited(&app.doc, composition, node))
         .map(|inherited| inherited.animation.id());
-    if name_response.double_clicked() {
+    if name_response.double_clicked() && !is_renaming {
         events.push(nested.map_or(RowEvent::ToggleOpen(node), RowEvent::OpenComposition));
     }
     name_response.context_menu(|ui| {
@@ -442,6 +492,10 @@ fn layer_list(app: &FrankApp, ui: &mut Ui, list: Rect, node: Id, depth: usize, n
             && open_row(ui).clicked()
         {
             events.push(RowEvent::OpenComposition(main));
+            ui.close();
+        }
+        if crate::widgets::menu_row(ui, crate::widgets::MenuRowKind::Default, None, "Rename", "Enter").clicked() {
+            events.push(RowEvent::BeginRename(node));
             ui.close();
         }
         if crate::widgets::menu_row(ui, crate::widgets::MenuRowKind::Default, None, "Precompose…", "Ctrl+Shift+C").clicked() {
@@ -463,6 +517,27 @@ fn layer_list(app: &FrankApp, ui: &mut Ui, list: Rect, node: Id, depth: usize, n
     });
 }
 
+/// The name column's text field while the layer is renamed: Enter or a click away keeps the name, Esc drops it.
+fn rename_field(app: &FrankApp, ui: &mut Ui, name_rect: Rect, node: Id, events: &mut Vec<RowEvent>) {
+    let Some((_, typed)) = &app.motion_ui.timeline.renaming else { return };
+    let mut text = typed.clone();
+    let field_rect = Rect::from_min_max(pos2(name_rect.left() + 20.0, name_rect.top() + 2.0), pos2(name_rect.right(), name_rect.bottom() - 2.0));
+    let edit_id = ui.scope_id().with(("motion-layer-rename", node));
+    let field = egui::TextEdit::singleline(&mut text).id(edit_id).desired_width(field_rect.width()).font(theme::regular(theme::UI_SM));
+    let response = ui.put(field_rect, field);
+    if !response.has_focus() && !response.lost_focus() {
+        response.request_focus();
+    }
+    let is_cancelled = ui.input(|input| input.key_pressed(egui::Key::Escape));
+    if is_cancelled {
+        events.push(RowEvent::EndRename { node, text: None });
+    } else if response.lost_focus() {
+        events.push(RowEvent::EndRename { node, text: Some(text) });
+    } else if text != *typed {
+        events.push(RowEvent::TypeRename { node, text });
+    }
+}
+
 /// While a pick whip is dragged: the row under the pointer is its target (an accent outline, or nothing when the
 /// core would refuse the link, whose reason a drop shows), and the whip's line follows the pointer.
 fn paint_whip_target(app: &FrankApp, ui: &Ui, list: Rect, node: Id, events: &mut Vec<RowEvent>) {
@@ -479,14 +554,6 @@ fn paint_whip_target(app: &FrankApp, ui: &Ui, list: Rect, node: Id, events: &mut
     let outline = list.shrink(1.0);
     ui.painter().rect_stroke(outline, 0.0, Stroke::new(1.5, theme::accent()), egui::StrokeKind::Inside);
     events.push(RowEvent::WhipOver(node));
-}
-
-fn capitalised(text: &str) -> String {
-    let mut characters = text.chars();
-    match characters.next() {
-        Some(first) => first.to_uppercase().chain(characters).collect(),
-        None => String::new(),
-    }
 }
 
 /// Where a layer's bar starts and ends: its in and out points, else the composition's start and end (AE).
@@ -842,6 +909,13 @@ fn apply(app: &mut FrankApp, ui: &Ui, composition: &Composition, event: RowEvent
                 solo.insert(node);
             }
         }
+        RowEvent::SoloAlone(node) => super::super::layer_columns::solo_alone(app, node),
+        RowEvent::BeginRename(node) => super::super::layer_columns::begin_rename(app, node),
+        RowEvent::TypeRename { node, text } => app.motion_ui.timeline.renaming = Some((node, text)),
+        RowEvent::EndRename { node, text } => match text {
+            Some(text) => super::super::layer_columns::finish_rename(app, node, &text),
+            None => app.motion_ui.timeline.renaming = None,
+        },
         RowEvent::ToggleLock(node) => {
             let is_locked = app.doc.item(node).is_some_and(|item| !item.is_locked);
             let lock = fc_core::items::ItemsLock { board, items: vec![node], is_locked };
@@ -918,6 +992,12 @@ fn apply(app: &mut FrankApp, ui: &Ui, composition: &Composition, event: RowEvent
                 vec![node]
             };
             edit::update_layers(app, &nodes, switch);
+        }
+        RowEvent::Cell(switches::CellEvent::Blend { node, mode }) => {
+            // The Mode of a selected row changes every selected layer, as the other cells do.
+            let selected = edit::selected_nodes(app);
+            let nodes = if selected.contains(&node) { selected } else { vec![node] };
+            super::super::layer_columns::set_blend(app, &nodes, mode);
         }
         RowEvent::Cell(switches::CellEvent::BeginWhip { node, from }) => {
             app.motion_ui.timeline.drag = Some(TimeDrag::PickWhip { child: node, from });

@@ -18,10 +18,13 @@
 //! revision, the composition or the expanded rows change, and drawn through a virtualised scroll area.
 
 pub mod bars;
+pub mod blur_preview;
+pub mod blur_section;
 pub mod component;
 pub mod browser;
 pub mod edit;
 pub mod keys;
+pub mod layer_columns;
 pub mod layer_section;
 pub mod lightbox;
 pub mod matte_preview;
@@ -41,6 +44,8 @@ mod tests;
 mod component_tests;
 #[cfg(test)]
 mod path_tests;
+#[cfg(test)]
+mod layer_columns_tests;
 #[cfg(test)]
 mod switches_tests;
 #[cfg(test)]
@@ -147,6 +152,10 @@ pub struct MotionState {
     pub matte_preview: matte_preview::MattePreview,
     /// The open composition's mattes, for the board revision and frame they were read at.
     pub matted: Option<(u64, Id, matte_preview::Matted)>,
+    /// The viewer's picture of the layers with motion blur on (MO18.1).
+    pub blur_preview: blur_preview::BlurPreview,
+    /// The open composition's blurred layers, for the board revision and frame they were read at.
+    pub blurred: Option<(u64, Id, blur_preview::Blurred)>,
 }
 
 /// Whether Motion is on: the open board is the design space Motion was opened on.

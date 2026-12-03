@@ -14,7 +14,9 @@
 
 mod plan;
 
+use crate::blur::Accumulator;
 use crate::raster;
+use fc_core::motion::blur::BlurSample;
 use fc_core::motion::composition::{Composition, Repeat};
 use fc_core::motion::markers::{self, TimeSpan};
 use fc_core::motion::output::{self, CompatibilityNote, ExportFormat, FixedSize, Overwrite, Quality, RenderItem};
@@ -80,9 +82,11 @@ impl Default for Options {
 
 impl Job {
     /// The render a queue item asks for on `doc` (a copy of the board): its modules, range, frame rate, size,
-    /// quality, folder (inside `project_root`), name and overwrite rule. Fails when its composition is gone or its
+    /// quality, folder (inside `project_root`), name, overwrite rule and motion blur choice. Fails when its composition is gone or its
     /// range doesn't resolve (a deleted marker, no work area).
     pub fn for_item(mut doc: Document, item: &RenderItem, project_root: &Path, assets: PathBuf) -> Result<Job, String> {
+        // The item's own motion blur choice goes onto this copy of the board only (MO23.2).
+        item.apply_motion_blur_choice(&mut doc);
         let composition = doc.timeline.composition_by_id(item.composition).ok_or("the composition is missing")?;
         let span = item.range.span(composition)?;
         if let Some(fps) = item.fps {
@@ -288,26 +292,24 @@ fn draw_frames(
         bytes.clone()
     };
     let total = u32::try_from(times.len()).unwrap_or(u32::MAX);
+    let blur_offsets = crate::blur::offsets(&job.doc, composition);
     for (index, &time_ms) in times.iter().enumerate() {
-        posed.pose_at(&job.doc, 0, composition, time_ms);
-        let export = fc_core::export::svg::export_framed(&posed.doc, &[composition.frame], &read_asset, framing.clone())
-            .map_err(|error| error.to_string())?;
-        // Modules of the same size share one picture of the frame.
-        let mut drawn: Vec<((u32, u32), tiny_skia::Pixmap)> = Vec::new();
-        for output in outputs.iter_mut() {
-            let pixels = (output.written.width, output.written.height);
-            let at = match drawn.iter().position(|(size, _)| *size == pixels) {
-                Some(at) => at,
-                None => {
-                    let pixmap = match job.options.fixed_size {
-                        Some(fixed) => raster::pixels_fixed(&export.svg, export.size, pixels, fixed.mode)?,
-                        None => raster::pixels(&export.svg, export.size, pixels.0, pixels.1)?,
-                    };
-                    drawn.push((pixels, pixmap));
-                    drawn.len() - 1
-                }
-            };
-            output.write(&drawn[at].1, index)?;
+        let samples = match &blur_offsets {
+            Some(offsets) => posed.blur_samples(&job.doc, 0, composition, time_ms, offsets),
+            None => Vec::new(),
+        };
+        if samples.len() > 1 {
+            draw_blurred_frame(job, composition, &mut posed, &framing, &read_asset, &samples, time_ms, outputs, index)?;
+        } else {
+            // One sample: nothing moved in the shutter (or blur is off), so the frame is drawn once at that instant.
+            let offset_ms = samples.first().map_or(0.0, |sample| sample.offset_ms);
+            posed.pose_sampled_at(&job.doc, 0, composition, time_ms, offset_ms);
+            let export = fc_core::export::svg::export_framed(&posed.doc, &[composition.frame], &read_asset, framing.clone())
+                .map_err(|error| error.to_string())?;
+            let pictures = draw_pictures(&export, job.options.fixed_size, outputs)?;
+            for output in outputs.iter_mut() {
+                output.write(picture_of(&pictures, output), index)?;
+            }
         }
         let done = u32::try_from(index + 1).unwrap_or(u32::MAX);
         if on_frame(done, total) == Flow::Stop {
@@ -315,6 +317,64 @@ fn draw_frames(
         }
     }
     Ok(Flow::Continue)
+}
+
+/// One frame drawn at each of `samples` and averaged (`blur.rs`), written to every output.
+#[expect(clippy::too_many_arguments, reason = "one frame's inputs; a struct would only rename the same values")]
+fn draw_blurred_frame(
+    job: &Job,
+    composition: &Composition,
+    posed: &mut PosedBoard,
+    framing: &fc_core::export::svg::Framing,
+    read_asset: &dyn Fn(&str) -> Option<Vec<u8>>,
+    samples: &[BlurSample],
+    time_ms: f32,
+    outputs: &mut [Output],
+    index: usize,
+) -> Result<(), String> {
+    let mut sums: Vec<Accumulator> =
+        outputs.iter().map(|output| Accumulator::new(output.written.width, output.written.height)).collect();
+    for sample in samples {
+        posed.pose_sampled_at(&job.doc, 0, composition, time_ms, sample.offset_ms);
+        let export = fc_core::export::svg::export_framed(&posed.doc, &[composition.frame], read_asset, framing.clone())
+            .map_err(|error| error.to_string())?;
+        let pictures = draw_pictures(&export, job.options.fixed_size, outputs)?;
+        for (output, sum) in outputs.iter().zip(&mut sums) {
+            sum.add(picture_of(&pictures, output), sample.weight)?;
+        }
+    }
+    for (output, sum) in outputs.iter_mut().zip(sums) {
+        output.write(&sum.finish(), index)?;
+    }
+    Ok(())
+}
+
+/// A picture of `export` for each distinct output size, at that size, as a fixed size asks (`None`: the frame
+/// stretched). Modules of the same size share one drawing; find it with [`picture_of`].
+fn draw_pictures(
+    export: &fc_core::export::svg::SvgExport,
+    fixed_size: Option<FixedSize>,
+    outputs: &[Output],
+) -> Result<Vec<((u32, u32), tiny_skia::Pixmap)>, String> {
+    let mut drawn: Vec<((u32, u32), tiny_skia::Pixmap)> = Vec::new();
+    for output in outputs {
+        let pixels = (output.written.width, output.written.height);
+        if drawn.iter().any(|(size, _)| *size == pixels) {
+            continue;
+        }
+        let pixmap = match fixed_size {
+            Some(fixed) => raster::pixels_fixed(&export.svg, export.size, pixels, fixed.mode)?,
+            None => raster::pixels(&export.svg, export.size, pixels.0, pixels.1)?,
+        };
+        drawn.push((pixels, pixmap));
+    }
+    Ok(drawn)
+}
+
+/// The picture [`draw_pictures`] made for `output`'s size.
+fn picture_of<'a>(pictures: &'a [((u32, u32), tiny_skia::Pixmap)], output: &Output) -> &'a tiny_skia::Pixmap {
+    let pixels = (output.written.width, output.written.height);
+    pictures.iter().find(|(size, _)| *size == pixels).map(|(_, pixmap)| pixmap).expect("drawn for every output size")
 }
 
 /// One file being written.

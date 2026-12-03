@@ -5,6 +5,7 @@
 //!
 //! Time maps to x through `TimelineState::{scroll_ms, px_per_ms}`; the first frame a composition shows fits it.
 
+pub mod columns;
 pub mod graph;
 pub mod markers;
 pub mod rows;
@@ -24,11 +25,15 @@ use std::collections::{HashMap, HashSet};
 const TABS_HEIGHT: f32 = 32.0;
 const HEADER_HEIGHT: f32 = 32.0;
 pub const FOOTER_HEIGHT: f32 = 28.0;
-/// Width of the layer list (points); the time area takes the rest.
-pub const LIST_WIDTH: f32 = 640.0;
+/// Width of the layer list with every column shown (points); the headless tests find the list's left edge with it.
+/// The list's real width is `columns::Columns::layout`'s: narrower with columns hidden.
+#[cfg(test)]
+pub const LIST_WIDTH: f32 = 664.0;
 /// How far the time zoom goes in past fitting the composition.
 const MAX_ZOOM_IN: f32 = 40.0;
 const ZOOM_SLIDER_WIDTH: f32 = 200.0;
+/// The switches/modes toggle's centre in the footer (points from its left edge), after the render time text.
+const FOOTER_TOGGLE_X: f32 = 232.0;
 const TAB_MAX_WIDTH: f32 = 200.0;
 
 /// The timeline's view state.
@@ -63,6 +68,10 @@ pub struct TimelineState {
     pub is_easing_menu_new: bool,
     /// Markers and the work area: the selected marker, a drag, the open popover.
     pub markers: markers::MarkerUiState,
+    /// Which columns the layer list shows (MO8.2.1, MO7.5.2).
+    pub columns: columns::Columns,
+    /// The layer whose name is being typed in its row (MO8.2), with the text so far.
+    pub renaming: Option<(Id, String)>,
 }
 
 impl TimelineState {
@@ -194,7 +203,8 @@ fn timeline_body(app: &mut FrankApp, ui: &mut Ui) {
         ui.painter().text(rect.center(), Align2::CENTER_CENTER, "Open a composition from the browser", theme::regular(theme::UI_MD), theme::text_secondary());
         return;
     };
-    let area_left = rect.left() + LIST_WIDTH;
+    let list_width = app.motion_ui.timeline.columns.layout().width;
+    let area_left = rect.left() + list_width;
     let header = Rect::from_min_max(rect.min, pos2(rect.right(), rect.top() + HEADER_HEIGHT));
     let footer = Rect::from_min_max(pos2(rect.left(), rect.bottom() - FOOTER_HEIGHT), rect.max);
     let middle = Rect::from_min_max(pos2(rect.left(), header.bottom()), pos2(rect.right(), footer.top()));
@@ -272,10 +282,23 @@ pub fn show_playhead(app: &mut FrankApp) {
     timeline.scroll_ms = (playhead_ms - visible_ms * 0.5).max(0.0);
 }
 
+/// The footer's switches/modes toggle (MO7.5.2, F4): which group of columns the layer list shows.
+fn columns_toggle(app: &mut FrankApp, ui: &mut Ui, footer: Rect) {
+    let center = pos2(footer.left() + FOOTER_TOGGLE_X, footer.center().y);
+    let mut toggle_ui = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_center_size(center, Vec2::splat(theme::ICON_BUTTON_SIZE))));
+    let view = app.motion_ui.timeline.columns.view;
+    let is_filtered = view != columns::ColumnView::All;
+    let tooltip = format!("Columns: {} (F4)", view.label());
+    if widgets::icon_button(&mut toggle_ui, Icon::Columns, IconButtonSize::Small, is_filtered, &tooltip).clicked() {
+        app.motion_ui.timeline.columns.cycle_view();
+    }
+}
+
 fn footer_bar(app: &mut FrankApp, ui: &mut Ui, rect: Rect, duration_ms: f32) {
     let painter = ui.painter();
     let text = format!("Frame render time: {:.1} ms", app.motion_ui.frame_render_ms);
     painter.text(pos2(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, text, theme::regular(theme::UI_XS), theme::text_secondary());
+    columns_toggle(app, ui, rect);
     let slider_rect = Rect::from_min_max(pos2(rect.right() - ZOOM_SLIDER_WIDTH - 48.0, rect.top()), pos2(rect.right() - 12.0, rect.bottom()));
     let mut slider_ui = ui.new_child(egui::UiBuilder::new().max_rect(slider_rect).layout(egui::Layout::left_to_right(egui::Align::Center)));
     let timeline = &mut app.motion_ui.timeline;

@@ -248,7 +248,8 @@ fn note(topic: NoteTopic, items: &[Id], has_gif: bool) -> CompatibilityNote {
         | NoteTopic::SafariTransparency
         | NoteTopic::LeftOut
         | NoteTopic::PlaysOnce
-        | NoteTopic::MatteLeftOut => {
+        | NoteTopic::MatteLeftOut
+        | NoteTopic::MotionBlurLeftOut => {
             String::new()
         }
     };

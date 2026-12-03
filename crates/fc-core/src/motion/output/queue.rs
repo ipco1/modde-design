@@ -181,6 +181,10 @@ pub struct RenderItem {
     pub name: Option<String>,
     #[serde(default, skip_serializing_if = "Overwrite::is_ask")]
     pub overwrite: Overwrite,
+    /// This item's own motion blur choice (MO23.2): `Some` replaces the composition's switch for this render,
+    /// `None` follows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub has_motion_blur: Option<bool>,
 }
 
 fn is_on() -> bool {
@@ -208,6 +212,17 @@ impl RenderItem {
             folder: None,
             name: None,
             overwrite: Overwrite::Ask,
+            has_motion_blur: None,
+        }
+    }
+
+    /// Writes this item's motion blur choice onto the copy of the board a render draws from (the composition's
+    /// switch), so the render needs no extra setting. The board itself is never changed.
+    pub fn apply_motion_blur_choice(&self, doc: &mut crate::model::Document) {
+        let Some(has_motion_blur) = self.has_motion_blur else { return };
+        let composition = doc.timeline.compositions.iter_mut().find(|composition| composition.id() == self.composition);
+        if let Some(composition) = composition {
+            composition.motion_blur.is_on = has_motion_blur;
         }
     }
 
