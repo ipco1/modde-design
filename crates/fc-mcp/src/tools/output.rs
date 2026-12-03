@@ -37,7 +37,9 @@ pub(super) fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "present",
-            desc: Desc::Schema("Live mode only: presents the board, the selection or its zones."),
+            desc: Desc::Schema(
+                "Live mode only: presents the board, the selection, its zones as slides, or one free wall step by step (mode wall, with item).",
+            ),
             schema: || schemars::schema_for!(PresentSet),
             run: |server, args| {
                 let view = ViewCommand::Present(parse::<PresentSet>(args)?);

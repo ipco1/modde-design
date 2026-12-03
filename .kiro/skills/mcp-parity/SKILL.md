@@ -122,6 +122,8 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Settings › General › Open on start (last board, Home, a new board) | `prefs_set` `opens_on_start` (`last_board`, `home`, `new_board`) | [x] |
 | Settings › Canvas: avoid overlaps (also Arrange menu), double-click adds a note (also View menu, board inspector), Helpers (page for long notes, to-do title, done tasks bin) | `prefs_set` `avoids_overlaps`, `double_click_adds_note`, `suggests_page_for_long_notes`, `suggests_todo_title`, `shows_done_tasks_bin` (live) | [x] |
 | Settings › Canvas › Suggest templates on new boards | `template_suggestions_set` | [x] |
+| Templates suggested on an empty board, chosen from its name and your own templates | `template_suggest` (read) | [x] |
+| Settings › Canvas › Drawing: ink effect and magnet on when draw mode starts | `prefs_set` `draws_with_ink_effect`, `draws_with_magnet` (live) | [x] |
 | Agent-only (no UI yet): many items and their links in one call, find free space near an item, replace one page section, look at an image or a board | `items_create`, `place_find_space`, `page_section_replace`, `image_view`, `board_render` | [x] (UI: no section replace in the page editor) |
 | Layout menu: Mind map from the first selected, Flow chart | `arrange_layout` `tree`, `flow` | [x] |
 | Frame menu "Set as cover" / "Remove as cover"; the Design space card's picture | `frame_update` `is_cover`; `space_preview_read` (read, MCP image) | [x] |
@@ -204,6 +206,7 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Select by kind or label | `items_find` (read) + `selection_set` | [x] |
 | Copy, cut, paste, paste style, paste outside text | `items_copy` (read), `items_paste`, `items_paste_style`, `items_paste_text`; a pasted URL in the app = `url_add` | [x] |
 | Synced copy, break the sync | `items_synced_copy`, `items_unsync` | [x] |
+| "Make synced" after Ctrl+D (Settings › Canvas › Helpers › Offer a synced copy when you duplicate) | `items_sync` (duplicates join their originals' sync group), `prefs_set` `offers_synced_copy_on_duplicate` | [x] |
 | Lock / unlock (Ctrl+Shift+L) | `items_lock` | [x] |
 | Align, distribute, layouts (masonry, tree, flow), swap, make room, wrap in wall, connect, disconnect, convert | `arrange_align`, `arrange_distribute`, `arrange_layout`, `arrange_swap`, `arrange_make_room`, `arrange_wrap`, `arrange_connect`, `arrange_disconnect`, `arrange_convert` | [x] |
 | Alt+drag duplicate, arrow nudge, lasso, Ctrl+click | `items_duplicate`, `items_move`, `selection_set` | [x] |
@@ -248,6 +251,10 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Free wall: create empty or around the selection, collapse, header, themes | `free_wall_create`, `free_wall_collapse`, `free_wall_update`, `free_wall_theme` | [x] |
 | Free wall title, walls in sequence (Shift+Enter) | `item_update` `title`, `place_next` | [x] |
 | Zone frame: create, rename, slide order | `item_create` `{"Zone": {}}`, `item_update` `title`, `zone_move` | [x] |
+| Slides panel: drag a slide to another place (canvas menu Present ▸ "Arrange slides...") | `zone_move` (the panel itself is UI-only view state) | [x] |
+| Present a free wall step by step (item menu) | `present` `{"mode": "wall", "item": <free wall>}` (live) | [x] |
+| Slide transition between slides while presenting (Settings › Canvas › Presenting) | `prefs_set` `slide_transition` (`glide`, `fade`, `cut`; reduced motion always cuts) | [x] |
+| Drag a task pill in the calendar to another day (My tasks) | `task_update` (`due_date`) | [x] |
 
 ### Design space cards on Draft (DR5.21)
 | Action (UI) | Tool | Status |

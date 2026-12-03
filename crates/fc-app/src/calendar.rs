@@ -9,7 +9,9 @@ use crate::icons::Icon;
 use crate::my_tasks::{Action, SMALL_SIZE, TasksView, due_menu};
 use crate::theme;
 use crate::widgets::{self, ButtonKind, ButtonSize, IconButtonSize, TooltipExt};
-use eframe::egui::{self, CornerRadius, CursorIcon, DragAndDrop, Id, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use eframe::egui::{
+    self, CornerRadius, CursorIcon, DragAndDrop, Id, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
+};
 use crate::clock::DateParts;
 use fc_core::kinds::todo::dates;
 use fc_core::remote::{DateFormat, WeekStart};
@@ -254,12 +256,15 @@ fn day_cell(
 fn task_pill(ui: &mut Ui, task: &ListedTask, pill: Rect, today: &str, actions: &mut Vec<Action>) {
     let entry = &task.entry;
     let response = ui.interact(pill, Id::unique(("fc-calendar-pill", entry.task)), Sense::click_and_drag());
-    let label = match &entry.due_time {
-        Some(time) => format!("{time} {}", entry.title),
-        None => entry.title.clone(),
-    };
-    let drag = PillDrag { task: entry.task, due_date: entry.due_date.clone(), reminder: entry.reminder.clone(), label };
+    let label = pill_label(entry);
+    // Built only when a drag starts: a month can hold hundreds of pills, painted every frame.
     if response.drag_started() {
+        let drag = PillDrag {
+            task: entry.task,
+            due_date: entry.due_date.clone(),
+            reminder: entry.reminder.clone(),
+            label: label.clone(),
+        };
         response.dnd_set_drag_payload(drag);
     }
     let is_late = task.group == DateGroup::Overdue;
@@ -272,7 +277,7 @@ fn task_pill(ui: &mut Ui, task: &ListedTask, pill: Rect, today: &str, actions: &
     let painter = ui.painter();
     painter.rect_filled(pill, CornerRadius::same(PILL_RADIUS), fill);
     let max_width = pill.width() - PILL_PAD_X * 2.0;
-    let galley = crate::projects::truncated(ui, &drag_label(entry),  theme::regular(SMALL_SIZE), text, max_width);
+    let galley = crate::projects::truncated(ui, &label, theme::regular(SMALL_SIZE), text, max_width);
     let text_pos = pos2(pill.left() + PILL_PAD_X, pill.center().y - galley.size().y * 0.5);
     let text_width = galley.size().x;
     ui.painter().galley(text_pos, galley, text);
@@ -333,7 +338,7 @@ fn paint_drag_ghost(ui: &Ui) {
 }
 
 /// A task's pill label: its time and title.
-fn drag_label(entry: &fc_core::tasks::TaskEntry) -> String {
+fn pill_label(entry: &fc_core::tasks::TaskEntry) -> String {
     match &entry.due_time {
         Some(time) => format!("{time} {}", entry.title),
         None => entry.title.clone(),

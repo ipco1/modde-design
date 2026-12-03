@@ -1,9 +1,10 @@
 //! Presenting a board (DR13.1–DR13.3) and locking editing (DR13.4).
 //!
-//! **Present:** full screen, no bars, panels or grid. The board, the selection (only the selected items are drawn)
-//! one free wall step by step (`wall_slides`: the wall, then each card in it in reading order), or the board's zone frames (`fc_core::kinds::zone`, one slide each, in their slide order) fill the screen. The
-//! arrow keys, Page Up/Down and Space go through the slides, a click on a card zooms to it and a click on empty
-//! space goes back to the slide, Esc ends it. The camera the board had comes back afterwards. MCP: `present`.
+//! **Present:** full screen, no bars, panels or grid. The board, the selection (only the selected items are drawn),
+//! one free wall step by step (`wall_slides`: the wall, then each card in it in reading order) or the board's zone
+//! frames (`fc_core::kinds::zone`, one slide each, in their slide order) fill the screen. The arrow keys,
+//! Page Up/Down and Space go through the slides, a click on a card zooms to it and a click on empty space goes back
+//! to the slide, Esc ends it. The camera the board had comes back afterwards. MCP: `present`.
 //!
 //! **Slides** are the zone frames. The Slides panel (`slides.rs`) lists them to reorder by dragging (`zone_move`), and
 //! `transition.rs` moves the view between them the way the preference `slide_transition` says: glide, fade or cut
@@ -224,15 +225,14 @@ fn wall_slides(doc: &fc_core::model::Document, wall: Option<Id>) -> Result<(Vec<
         return Err(format!("item {wall} is a {}, not a free wall", found.kind.label()));
     }
     let parents = fc_core::kinds::free_wall::parents(doc);
-    let mut steps: Vec<&fc_core::Item> =
-        doc.items.iter().filter(|item| parents.get(&item.id) == Some(&wall) && !item.is_hidden).collect();
-    steps.sort_by(|a, b| {
-        let (a, b) = (a.transform.aabb(), b.transform.aabb());
-        a.min.y.total_cmp(&b.min.y).then(a.min.x.total_cmp(&b.min.x))
-    });
+    let inside: Vec<Aabb> = doc
+        .items
+        .iter()
+        .filter(|item| parents.get(&item.id) == Some(&wall) && !item.is_hidden)
+        .map(|item| item.transform.aabb())
+        .collect();
     let mut slides = vec![found.transform.aabb()];
-    slides.extend(steps.iter().map(|item| item.transform.aabb()));
-    let mut only: HashSet<Id> = fc_core::kinds::free_wall::descendants(doc, &parents, wall).into_iter().collect();
+    slides.extend(reading_order(inside));    let mut only: HashSet<Id> = fc_core::kinds::free_wall::descendants(doc, &parents, wall).into_iter().collect();
     only.insert(wall);
     // Cards stacked in a column inside the wall come with their column.
     let stacked: Vec<Id> = doc
@@ -245,6 +245,25 @@ fn wall_slides(doc: &fc_core::model::Document, wall: Option<Id>) -> Result<(Vec<
     Ok((slides, Some(only)))
 }
 
+/// Boxes in reading order: top to bottom in rows, left to right inside a row. A box joins the row of the first box
+/// above it when its centre is higher than that box's bottom edge, so cards that are roughly in line read as one row.
+fn reading_order(mut boxes: Vec<Aabb>) -> Vec<Aabb> {
+    boxes.sort_by(|a, b| a.min.y.total_cmp(&b.min.y).then(a.min.x.total_cmp(&b.min.x)));
+    let mut rows: Vec<(f32, Vec<Aabb>)> = Vec::new();
+    for bounds in boxes {
+        let center_y = (bounds.min.y + bounds.max.y) * 0.5;
+        match rows.last_mut() {
+            Some((row_bottom, row)) if center_y < *row_bottom => row.push(bounds),
+            _ => rows.push((bounds.max.y, vec![bounds])),
+        }
+    }
+    let mut ordered = Vec::new();
+    for (_, mut row) in rows {
+        row.sort_by(|a, b| a.min.x.total_cmp(&b.min.x));
+        ordered.extend(row);
+    }
+    ordered
+}
 fn stop(app: &mut FrankApp) {
     if let Some(session) = app.present_ui.session.take()
         && session.board == app.current
@@ -507,7 +526,8 @@ fn present_entries(app: &mut FrankApp, ui: &mut egui::Ui) {
 pub fn selection_section(app: &mut FrankApp, ui: &mut egui::Ui) -> std::ops::ControlFlow<()> {
     if entry(ui, "Present selection", "") {
         ui.close();
-        if let Err(message) = apply(app, PresentSet { mode: Some(PresentMode::Selection), board: None, slide: None, item: None }) {
+        let request = PresentSet { mode: Some(PresentMode::Selection), board: None, slide: None, item: None };
+        if let Err(message) = apply(app, request) {
             app.status = message;
         }
     }
@@ -552,6 +572,98 @@ mod tests {
 
     fn rand_suffix() -> u128 {
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |time| time.as_nanos())
+    }
+
+    /// Far from the cards a new board starts with, so the wall holds only what the test puts in it.
+    const WALL_ORIGIN: f32 = 10_000.0;
+
+    /// A board with a free wall around three notes (two on one row, one below) and one note outside it. Returns the
+    /// wall, the notes inside in the order they were made, and the note outside.
+    fn app_with_free_wall() -> (FrankApp, std::path::PathBuf, Id, Vec<Id>, Id) {
+        let dir = std::env::temp_dir().join(format!("fc-app-present-wall-{}-{}", std::process::id(), rand_suffix()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut app = FrankApp::new(Some(dir.clone()));
+        let create_wall = fc_core::kinds::free_wall::FreeWallCreate {
+            board: app.current,
+            pos: Some(v2(WALL_ORIGIN + 400.0, WALL_ORIGIN + 300.0)),
+            size: Some(v2(800.0, 600.0)),
+            ..Default::default()
+        };
+        let wall = app.dispatch(Command::FreeWall(fc_core::kinds::FreeWallCommand::Create(create_wall))).unwrap().items[0];
+        let mut note_at = |x: f32, y: f32| {
+            let create = command::ItemCreate {
+                board: app.current,
+                kind: ItemKind::Note { text: "a".into() },
+                pos: Some(v2(WALL_ORIGIN + x, WALL_ORIGIN + y)),
+                size: Some(v2(120.0, 80.0)),
+                name: None,
+                wall: None,
+                index: None,
+            };
+            app.dispatch(Command::ItemCreate(create)).unwrap().items[0]
+        };
+        let below = note_at(200.0, 400.0);
+        let right = note_at(600.0, 130.0);
+        let left = note_at(200.0, 120.0);
+        let outside = note_at(3000.0, 0.0);
+        (app, dir, wall, vec![below, right, left], outside)
+    }
+
+    #[test]
+    fn presenting_a_free_wall_steps_through_its_cards_in_reading_order_and_draws_only_the_wall() {
+        let (mut app, dir, wall, inside, outside) = app_with_free_wall();
+        let request = PresentSet { mode: Some(PresentMode::Wall), board: None, slide: None, item: Some(wall) };
+        let shown = apply(&mut app, request).unwrap();
+        assert_eq!(shown, PresentStatus { is_presenting: true, slide: 0, slides: 4 }, "the wall, then three cards");
+        let session = app.present_ui.session.as_ref().unwrap();
+        let step_x: Vec<f32> = session.slides[1..].iter().map(|bounds| bounds.min.x).collect();
+        let left_of_row = app.doc.item(inside[2]).unwrap().transform.aabb().min.x;
+        let right_of_row = app.doc.item(inside[1]).unwrap().transform.aabb().min.x;
+        let below_row = app.doc.item(inside[0]).unwrap().transform.aabb().min.x;
+        assert_eq!(step_x, vec![left_of_row, right_of_row, below_row], "the row first, left to right, then below");
+        assert!(!hides(&app, wall) && !hides(&app, inside[0]));
+        assert!(hides(&app, outside), "what is outside the wall is not drawn");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn presenting_a_wall_needs_a_free_wall_to_be_named() {
+        let (mut app, dir, wall, inside, _) = app_with_free_wall();
+        let no_item = PresentSet { mode: Some(PresentMode::Wall), board: None, slide: None, item: None };
+        assert!(apply(&mut app, no_item).unwrap_err().contains("free wall"));
+        let note = PresentSet { mode: Some(PresentMode::Wall), board: None, slide: None, item: Some(inside[0]) };
+        assert!(apply(&mut app, note).unwrap_err().contains("not a free wall"));
+        let missing = PresentSet { mode: Some(PresentMode::Wall), board: None, slide: None, item: Some(wall + 999) };
+        assert!(apply(&mut app, missing).unwrap_err().contains("does not exist"));
+        assert!(!is_active(&app), "a refusal starts nothing");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cards_roughly_in_line_read_as_one_row_from_left_to_right() {
+        let boxes = |tops: [f32; 4]| -> Vec<Aabb> {
+            tops.iter()
+                .zip([300.0, 0.0, 100.0, 200.0])
+                .map(|(top, left)| Aabb { min: v2(left, *top), max: v2(left + 80.0, top + 60.0) })
+                .collect()
+        };
+        // The second box is 20 higher than its row-mates: still the same row, so left to right.
+        let ordered = reading_order(boxes([5.0, 25.0, 10.0, 0.0]));
+        let lefts: Vec<f32> = ordered.iter().map(|bounds| bounds.min.x).collect();
+        assert_eq!(lefts, vec![0.0, 100.0, 200.0, 300.0]);
+        let two_rows = reading_order(boxes([0.0, 200.0, 0.0, 200.0]));
+        let lefts: Vec<f32> = two_rows.iter().map(|bounds| bounds.min.x).collect();
+        assert_eq!(lefts, vec![100.0, 300.0, 0.0, 200.0]);
+        assert!(reading_order(Vec::new()).is_empty());
+    }
+
+    #[test]
+    fn an_empty_wall_is_a_single_slide() {
+        let (mut app, dir, wall, inside, _) = app_with_free_wall();
+        app.dispatch(Command::ItemsDelete(command::ItemsDelete { board: app.current, items: inside })).unwrap();
+        let request = PresentSet { mode: Some(PresentMode::Wall), board: None, slide: None, item: Some(wall) };
+        assert_eq!(apply(&mut app, request).unwrap().slides, 1);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

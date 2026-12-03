@@ -1,10 +1,12 @@
-//! Tools added with Draft's slides, synced-copy offer and calendar work (`items_sync`, `task_move`...), called over
-//! MCP with the result checked in the saved workspace. Their rules are tested in fc-core.
+//! Tools added with Draft's slides, synced-copy offer, preferences and presenting work: `items_sync` is called over
+//! MCP with the result checked in the saved workspace (its rules are tested in fc-core); the live-only `prefs_set`
+//! and `present` are checked through their schemas and their offline refusal.
 
 mod common;
 
 use common::Session;
 use fc_core::ItemKind;
+use fc_mcp::NOT_RUNNING;
 use serde_json::json;
 
 fn note_text(session: &Session, board: u64, item: u64) -> String {
@@ -43,4 +45,33 @@ fn items_sync_refuses_lists_that_do_not_pair_up() {
     let itself = session.fail("items_sync", json!({ "board": board, "items": [first], "with": [first] }));
     assert!(itself.contains("not with itself"), "{itself}");
     assert!(session.item(board, first).synced.is_none());
+}
+
+fn schema_of(session: &mut Session, tool: &str) -> String {
+    let listed = session.rpc("tools/list", json!({}));
+    let found = listed["result"]["tools"].as_array().unwrap().iter().find(|listed| listed["name"] == tool).cloned();
+    found.unwrap_or_else(|| panic!("{tool} is not listed"))["inputSchema"].to_string()
+}
+
+#[test]
+fn prefs_set_offers_the_duplicate_drawing_and_slide_preferences() {
+    let mut session = Session::new();
+    let schema = schema_of(&mut session, "prefs_set");
+    for field in ["offers_synced_copy_on_duplicate", "draws_with_ink_effect", "draws_with_magnet", "slide_transition"] {
+        assert!(schema.contains(field), "{field} in {schema}");
+    }
+    for transition in ["glide", "fade", "cut"] {
+        assert!(schema.contains(transition), "{transition} in {schema}");
+    }
+}
+
+#[test]
+fn present_can_present_one_free_wall_and_needs_the_running_app() {
+    let mut session = Session::new();
+    let schema = schema_of(&mut session, "present");
+    assert!(schema.contains("\"wall\""), "the wall mode in {schema}");
+    assert!(schema.contains("\"item\""), "the wall to present in {schema}");
+    let board = session.project();
+    let wall = json!({ "mode": "wall", "item": board });
+    assert_eq!(session.fail("present", wall), NOT_RUNNING);
 }

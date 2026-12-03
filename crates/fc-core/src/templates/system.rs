@@ -191,7 +191,8 @@ impl SystemTemplate {
                 "Content calendar",
                 "Your content pillars, where and how often you publish, and a kanban from idea to published.",
                 TemplateCategory::Planning,
-            ),        };
+            ),
+        };
         SystemInfo { name, description, category }
     }
 }
