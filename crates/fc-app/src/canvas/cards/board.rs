@@ -6,9 +6,10 @@
 //! board is deleted. Hover draws a dashed outline (`overlays.rs`).
 //!
 //! A design space's card (DR5.21, pen `Card/DesignSpace`) says "Open in Design" under its thumbnail, and its tile is
-//! the Design renderer's picture of the space, its cover frame or all its layers (`media/space_preview.rs`, rendered
-//! off the UI thread and redrawn when the space changes, with an "Updating" chip meanwhile); an empty space
-//! shows the Design mark on the canvas grey and "Empty" (`Card/DesignSpace/empty`, DR5.21.3). A shortcut whose
+//! the Design renderer's picture of the space, its cover frame or all its visible layers (`media/space_preview.rs`,
+//! rendered off the UI thread, kept on disk and redrawn when the space changes, with an "Updating" chip meanwhile);
+//! a space with nothing in it, or only hidden layers, shows the Design mark on the canvas grey and "Empty"
+//! (`Card/DesignSpace/empty`, DR5.21.3). A shortcut whose
 //! board is in the trash fades, says when it was deleted and has a Restore button (`Card/DesignSpace/deleted`,
 //! DR5.21.9) that sends the trash window's command (`trash_restore`).
 //!
@@ -22,7 +23,7 @@ use crate::canvas::Field;
 use crate::canvas::editor::{EditTarget, EditorSpec};
 use crate::canvas::paint::{self, Anchor, CARD_RADIUS, Fonts, Geo, Line, card_surface, radius, skeleton};
 use crate::media::board_thumbnail::ThumbLook;
-use crate::media::space_preview::{SpacePicture, SpaceRequest};
+use crate::media::space_preview::{ContentKey, SpacePicture, SpaceRequest};
 use crate::media::{MediaCache, MediaFrame};
 use crate::theme;
 use eframe::egui::{self, Color32, Painter, Rect, Stroke, StrokeKind, Vec2, epaint, vec2};
@@ -140,13 +141,22 @@ impl Card for BoardCard {
         let painter = paint.painter;
         let geo = view.geo;
         let look = TileLook::of(paint.ws, target.as_ref());
+        let mut is_empty_space = target.as_ref().is_some_and(is_empty_design_space);
         let has_thumbnail = match target.as_ref() {
-            Some(space) if is_design_space_with_layers(space) => paint_space_picture(paint, geo, space),
+            Some(space) if is_design_space_with_layers(space) => match paint_space_picture(paint, geo, space) {
+                SpaceTile::Picture => true,
+                SpaceTile::Blocks => paint_thumbnail(painter, paint.media, geo, Some(space)),
+                // Nothing visible in it (every layer hidden): the same empty state as a space with no layers.
+                SpaceTile::Empty => {
+                    is_empty_space = true;
+                    false
+                }
+            },
             _ => paint_thumbnail(painter, paint.media, geo, target.as_ref()),
         };
         if has_thumbnail {
             paint_icon_chip(paint, geo, &look);
-        } else if target.as_ref().is_some_and(is_empty_design_space) {
+        } else if is_empty_space {
             paint_empty_space_tile(painter, geo);
         } else {
             paint_empty_tile(paint, geo, &look);
@@ -154,7 +164,7 @@ impl Card for BoardCard {
         if is_shortcut {
             paint_shortcut_badge(painter, geo, has_thumbnail);
         }
-        paint_bottom(painter, paint, view, target.as_ref());
+        paint_bottom(painter, paint, view, target.as_ref(), is_empty_space);
         None
     }
 
@@ -429,7 +439,13 @@ fn paint_shortcut_badge(painter: &Painter, geo: &Geo, has_thumbnail: bool) {
 }
 
 /// The name and the summary, centred under the tile.
-fn paint_bottom(painter: &Painter, paint: &mut CardPaint<'_>, view: &CardView<'_>, target: Option<&Target<'_>>) {
+fn paint_bottom(
+    painter: &Painter,
+    paint: &mut CardPaint<'_>,
+    view: &CardView<'_>,
+    target: Option<&Target<'_>>,
+    is_empty_space: bool,
+) {
     let geo = view.geo;
     let fonts: &Fonts = paint.fonts;
     if !geo.shows_text(SUMMARY_FONT) {
@@ -452,7 +468,7 @@ fn paint_bottom(painter: &Painter, paint: &mut CardPaint<'_>, view: &CardView<'_
             max_width,
         );
     }
-    if target.is_some_and(is_empty_design_space) {
+    if is_empty_space {
         let line = Line { text: "Empty", font: fonts.regular(SUMMARY_FONT), color: theme::text_secondary() };
         paint_centered(painter, geo, line, center_x, row_top + SUMMARY_MID, max_width);
         return;
@@ -486,23 +502,36 @@ fn is_design_space_with_layers(target: &Target<'_>) -> bool {
     target.board.kind == fc_core::BoardKind::Design && target.doc.is_some_and(|doc| !doc.items.is_empty())
 }
 
+/// What a design space's tile came to this frame.
+enum SpaceTile {
+    /// The space's picture is drawn.
+    Picture,
+    /// No picture (yet, or it failed): the caller draws the block thumbnail.
+    Blocks,
+    /// Nothing visible to draw: the caller draws the empty state.
+    Empty,
+}
+
 /// A design space's tile (DR5.21.4, pen `Card/DesignSpace`): the Design renderer's picture of its cover frame or of
-/// all its layers (`media/space_preview.rs`), fitted in the tile on the canvas grey, with an "Updating" chip while
-/// a newer picture is on its way. Until the first picture arrives the tile is the block thumbnail. Returns whether
-/// the tile shows the board's content (it always does here).
-fn paint_space_picture(paint: &mut CardPaint<'_>, geo: &Geo, target: &Target<'_>) -> bool {
-    let Some(doc) = target.doc else { return false };
+/// all its visible layers (`media/space_preview.rs`), fitted in the tile on the canvas grey, with an "Updating" chip
+/// while a newer picture is on its way. Until the first picture arrives the tile is the block thumbnail.
+fn paint_space_picture(paint: &mut CardPaint<'_>, geo: &Geo, target: &Target<'_>) -> SpaceTile {
+    let Some(doc) = target.doc else { return SpaceTile::Blocks };
     let (tile_min, tile) = tile_box(geo);
     let tile_rect = geo.sub(tile_min, tile);
+    let workspace = paint.ws;
     let request = SpaceRequest {
         space: target.board.id,
         doc,
         display_px: tile_rect.size().max_elem() * paint.painter.pixels_per_point(),
-        revision: paint.media.frame_previews.revision(),
+        key: ContentKey::of(target.board, doc, paint.media.board_thumbnails.generation()),
+        project_fonts: &workspace.project_info(target.board.id).fonts,
     };
     let picture = paint.media.space_previews.picture(paint.painter.ctx(), &request);
-    let SpacePicture::Ready { texture, size, is_updating } = picture else {
-        return paint_thumbnail(paint.painter, paint.media, geo, Some(target));
+    let (texture, size, is_updating) = match picture {
+        SpacePicture::Ready { texture, size, is_updating } => (texture, size, is_updating),
+        SpacePicture::Empty => return SpaceTile::Empty,
+        SpacePicture::Loading | SpacePicture::Failed => return SpaceTile::Blocks,
     };
     let corners = radius(TILE_RADIUS * geo.scale);
     let fill = theme::bg_canvas().gamma_multiply(geo.opacity);
@@ -516,7 +545,7 @@ fn paint_space_picture(paint: &mut CardPaint<'_>, geo: &Geo, target: &Target<'_>
     if is_updating {
         paint_updating_chip(paint, geo);
     }
-    true
+    SpaceTile::Picture
 }
 
 /// The "Updating" chip in the tile's bottom-right corner, while the space's picture is being redrawn.

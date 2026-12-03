@@ -190,6 +190,12 @@ impl BoardThumbnails {
         self.generation = self.generation.wrapping_add(1);
     }
 
+    /// How many times [`mark_all_stale`](Self::mark_all_stale) ran: other caches of what a board looks like (the
+    /// design space pictures) key on it too, so undo, redo and a version restore refresh them with the layouts.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
     /// Starts the next frame's rebuild budget and drops the layouts drawn longest ago past the cap. Called once per
     /// frame.
     pub fn end_frame(&mut self) {

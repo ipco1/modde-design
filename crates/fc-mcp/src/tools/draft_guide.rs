@@ -48,6 +48,10 @@ creative project. You work beside the user, live when the app is open. These rul
    board; `arrange_connect` or `links` draw a mind map or a flow.
 3. Look at the result: `board_render` gives a picture of the board, `image_view` one image. Fix what overlaps or
    reads badly, then finish with `history_checkpoint`, so the whole job is one undo step.
+- A design space is a card that opens Design (`board_create` with `kind: "Design"`). `space_list` shows a project's
+  spaces and how many cards show each; `space_preview_read` looks at the picture its card shows, and its `version`
+  changes whenever the space does. Another card of a space is `item_create` `{"BoardShortcut": {"board": <space>}}`;
+  `board_card_remove` takes a card away and keeps the space.
 
 ## 4. Turn a source into notes (one or two calls)
 - A PDF, Word, Excel, CSV, text file or web page: `file_read_text` returns its text in chunks (`has_more`,
