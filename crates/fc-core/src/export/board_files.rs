@@ -12,7 +12,7 @@
 //! This is the second writer that reads the assets folder (`project_archive.rs` is the first).
 
 use crate::assets;
-use crate::export::board_document::{self, DocumentFormat};
+use crate::export::board_document::{self, DocumentFormat, SubBoards};
 use crate::project_info::ProjectColor;
 use crate::kinds::asset_ids;
 use crate::kinds::page::export::file_stem;
@@ -51,10 +51,12 @@ pub struct DocumentExported {
 }
 
 /// Writes the board as a file of a non-picture `format` at `path`: a document of its words (DR14.1.3) or a zip of
-/// every file (DR14.1.4). A picture format is an error, since the app draws those. Runs on the caller's thread;
-/// the app calls it from a worker.
+/// every file (DR14.1.4). A picture format is an error, since the app draws those. `sub_boards` (empty for none) are
+/// read under their board cards, and their files go in the zip. Runs on the caller's thread; the app calls it from a
+/// worker.
 pub fn write_file(
     doc: &Document,
+    sub_boards: &SubBoards,
     title: &str,
     format: crate::remote::ExportFormat,
     project_colors: &[ProjectColor],
@@ -67,7 +69,11 @@ pub fn write_file(
         ExportFormat::PlainText => DocumentFormat::PlainText,
         ExportFormat::Word => DocumentFormat::Word,
         ExportFormat::Zip => {
-            let summary = export(doc, assets_dir, path)?;
+            let summary = if sub_boards.is_empty() {
+                export(doc, assets_dir, path)?
+            } else {
+                export(&sub_boards.merged_into(doc), assets_dir, path)?
+            };
             let bytes = std::fs::metadata(path).map_or(0, |metadata| metadata.len());
             let (files, missing_files) = (Some(summary.files), summary.missing);
             return Ok(DocumentExported { path: summary.path, bytes, files, missing_files });
@@ -76,7 +82,7 @@ pub fn write_file(
             return Err("a picture is drawn by the app; documents and zips are written from the board's data".into());
         }
     };
-    let bytes = board_document::export(title, doc, document_format, project_colors);
+    let bytes = board_document::export_with(title, doc, sub_boards, document_format, project_colors);
     std::fs::write(path, &bytes).map_err(|error| format!("{}: {error}", path.display()))?;
     Ok(DocumentExported { path: path.display().to_string(), bytes: bytes.len() as u64, files: None, missing_files: Vec::new() })
 }

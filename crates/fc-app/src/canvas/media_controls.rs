@@ -345,6 +345,12 @@ fn set_page(app: &mut FrankApp, item: Id, page: u32) {
 /// images; a Word or Markdown file (one dropped on a placeholder) as a page.
 fn document_entries(app: &mut FrankApp, ui: &mut egui::Ui, item: Id) {
     let Some(ItemKind::File(attachment)) = app.doc.item(item).map(|found| &found.kind) else { return };
+    // A zip may be a Notion export (DR14.3.4, MCP `notion_import`).
+    if import::notion::is_export_name(&attachment.file_name) && ui.button("Import as Notion export").clicked() {
+        ui.close();
+        import::notion::start_from_card(app, item);
+        return;
+    }
     let Some(format) = DocumentFormat::of_file_name(&attachment.file_name) else { return };
     let page_label = match format {
         DocumentFormat::Pdf => "Import text as a page",

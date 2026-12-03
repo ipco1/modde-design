@@ -714,6 +714,10 @@ pub struct BoardExport {
     /// High quality: twice the pixels (PDF: a less compressed picture).
     #[serde(default)]
     pub is_high_quality: bool,
+    /// For a document or a zip: also read the boards inside this one (the boards its board cards open, and the
+    /// ones inside those), each under a heading with its name; the zip holds their files too. Default false.
+    #[serde(default)]
+    pub include_boards: bool,
     /// Replace the file at `path` when it already exists. Default false: an existing file is an error, and a path
     /// inside the project folder is always refused.
     #[serde(default)]
