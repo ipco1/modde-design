@@ -530,8 +530,19 @@ instead, `document_import` does it in one call (a page, cards split by headings,
 
 Why calamine for Excel: the other choice was to leave Excel out. It is pure Rust, MIT, maintained (0.39, November
 2026, about 21 million downloads), reads the five spreadsheet formats with one call and unpacks with the same `zip`
-version `fc-core` already uses. Its parsers read a whole sheet into memory, so `file_read_text` refuses a workbook
-that unpacks to more than 256 MB, and a file over 64 MB, before calamine sees it.
+version `fc-core` already uses. Its parsers read a whole sheet into memory as a dense table from the first filled cell to
+the last, so a tiny file with cells at `A1` and `J1000000` asks for 10 million cells. `file_read_text` therefore refuses
+a file over 64 MB, a workbook that unpacks to more than 256 MB, and a sheet whose filled cells span more than 2 million
+cells (it walks the cells first and does not trust the sheet's declared `<dimension>`). An old `.xls` is refused (it is
+read whole when opened and can't be sized first): save it as `.xlsx` or CSV. `.ods` is read whole when opened and has
+no such walk; calamine caps it at 100 million cells (`ponytail:` in `file_text.rs`).
+
+**`file_read_text` reads any file the user can read, and the server trusts its client.** A `path` is not limited to the
+project, so a prompt injection in a page the agent read could ask for `~/.ssh/id_rsa` and put it on a board or in a
+URL. Outside the project folder the tool therefore refuses hidden files and folders (any name that starts with a dot,
+after `..` and links are resolved) and files with no extension; the project's own files, including its hidden
+`assets/` names, are read as before. This lowers the harm of a guessed path; it is not a sandbox. Do not connect an
+agent you don't trust, and review what an agent reads from the web before it reads files.
 
 Everything read is outside data and bounded: the file's size, the text taken from one file (8 MB, then `source_is_cut`),
 one answer (50 000 characters), a download (32 MB, 30 s), and each poppler run (output cap and a 60 s limit, see
@@ -549,8 +560,11 @@ them (a whole number above zero). The numbers are in `src/limits.rs`, each with 
 the project and worked, the server keeps its result for 10 minutes (the last 256 such calls); the same key with the
 same tool and arguments returns that result with `idempotent_replay: true` and applies nothing. The same key with other
 arguments is refused. A call that failed, or changed nothing (a read), is not kept, so its retry runs. The server takes
-the key out of the arguments before the tool sees it, so it is on no tool's schema; `initialize`'s `instructions`
-and `draft_guide` say so.
+the key out of the arguments before the tool sees it; every tool's input schema in `tools/list` lists it
+(`tools/mod.rs`), and the `instructions` sent on `initialize` and `draft_guide` say so. A replay returns the first result as it
+was: after `history_undo` the ids in it may no longer exist, so read the board before using them. The server keeps only a
+hash of the arguments (never the arguments) and at most 8 MB of results, the oldest first; a result over 1 MB is kept as
+a short note, and the repeat still applies nothing.
 
 **Agent behaviour.** The `instructions` the server sends on `initialize` and the `draft_guide` tool tell an agent to
 ask one or two short rounds of questions before a big board and none for a small one, to put an "Assumptions" note on

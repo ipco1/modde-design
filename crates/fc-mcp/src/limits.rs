@@ -6,8 +6,10 @@
 //! and what to do (wait, or send fewer, bigger calls). The limits are per server process, which is one agent
 //! session; the app has none of its own.
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::collections::VecDeque;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::Hasher;
 use std::io::{self, BufRead};
 use std::time::{Duration, Instant};
 
@@ -47,11 +49,26 @@ pub const IDEMPOTENCY_WINDOW: Duration = Duration::from_secs(10 * 60);
 /// Results kept for idempotency keys; the oldest go first.
 const MAX_REMEMBERED_CALLS: usize = 256;
 
+/// Most bytes of results kept for idempotency keys in all; the oldest go first until a new one fits.
+// ponytail: 8 MiB is 256 calls of 32 KB, the size of a normal `items_create` answer. Arguments are not kept at all
+// (only a hash), so this is the whole memory the keys cost the server.
+const MAX_REMEMBERED_BYTES: usize = 8 * 1024 * 1024;
+
+/// Largest single result kept whole. A bigger one is replaced by a short note, so the repeat is still not applied
+/// twice but one answer can't push every other out of the store.
+const MAX_REMEMBERED_RESULT_BYTES: usize = 1024 * 1024;
+
 /// Longest idempotency key (characters).
 const MAX_KEY_CHARS: usize = 128;
 
 /// The name of the argument that carries the idempotency key. The server takes it out before the tool sees it.
 pub const KEY_ARGUMENT: &str = "idempotency_key";
+
+/// What `tools/list` says the idempotency key is, in every tool's input schema.
+pub const KEY_DESCRIPTION: &str = "Optional. Any text of up to 128 characters. A repeat of a call that changed \
+something, with the same key and the same arguments, returns its first result (marked `idempotent_replay`) and \
+applies nothing, for 10 minutes. Use it when a call may have timed out and you retry. The same key with other \
+arguments is refused. Ids in a replayed result may no longer exist if `history_undo` ran in between.";
 
 /// The per-minute limits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -152,20 +169,67 @@ pub fn take_key(arguments: &mut Value) -> Result<Option<String>, String> {
     }
 }
 
+/// What a call was, without keeping it: a hash of its arguments and their length. Two calls with the same tool,
+/// hash and length are the same call. The hash is not cryptographic: the only one who gains from a collision is the
+/// agent that makes it, and it gets an old result of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Fingerprint {
+    hash: u64,
+    bytes: usize,
+}
+
+impl Fingerprint {
+    /// The fingerprint of a call's arguments (without the key). Streams the JSON, so nothing is copied.
+    pub fn of(arguments: &Value) -> Fingerprint {
+        let measured = measure(arguments);
+        Fingerprint { hash: measured.hasher.finish(), bytes: measured.bytes }
+    }
+}
+
+/// A writer that hashes and counts what is written to it, and keeps none of it.
+#[derive(Default)]
+struct Measure {
+    hasher: DefaultHasher,
+    bytes: usize,
+}
+
+impl io::Write for Measure {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.hasher.write(buf);
+        self.bytes += buf.len();
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The hash and the size in bytes of a value's JSON.
+fn measure(value: &Value) -> Measure {
+    let mut measured = Measure::default();
+    serde_json::to_writer(&mut measured, value).expect("a JSON value always serializes and `Measure` never fails");
+    measured
+}
+
 /// One remembered call.
 #[derive(Debug)]
 struct Remembered {
     key: String,
     tool: String,
-    arguments: Value,
+    call: Fingerprint,
     result: Result<Value, String>,
+    /// What this entry holds, for the byte cap: the result and the key.
+    stored_bytes: usize,
     at: Instant,
 }
 
-/// The results of calls that carried an idempotency key and changed something.
+/// The results of calls that carried an idempotency key and changed something. Bounded in count
+/// ([`MAX_REMEMBERED_CALLS`]), in bytes ([`MAX_REMEMBERED_BYTES`]) and in time ([`IDEMPOTENCY_WINDOW`]).
 #[derive(Debug, Default)]
 pub struct Replays {
     calls: VecDeque<Remembered>,
+    stored_bytes: usize,
 }
 
 /// What a key says about a call.
@@ -178,35 +242,73 @@ pub enum KeyMatch {
 }
 
 impl Replays {
+    /// Forgets the calls older than the window. They are in the order they were made, so the old ones are in front.
     fn prune(&mut self, now: Instant) {
-        self.calls.retain(|call| now.saturating_duration_since(call.at) < IDEMPOTENCY_WINDOW);
+        while self.calls.front().is_some_and(|call| now.saturating_duration_since(call.at) >= IDEMPOTENCY_WINDOW) {
+            self.forget_oldest();
+        }
     }
 
-    /// Whether `key` was used before for this same `tool` and `arguments`. The same key with another tool or other
+    fn forget_oldest(&mut self) {
+        if let Some(call) = self.calls.pop_front() {
+            self.stored_bytes -= call.stored_bytes;
+        }
+    }
+
+    /// The bytes of results and keys held.
+    pub fn stored_bytes(&self) -> usize {
+        self.stored_bytes
+    }
+
+    /// Whether `key` was used before for this same `tool` and call. The same key with another tool or other
     /// arguments is a mistake the agent hears about, since replaying the old result would hide that its new call
     /// didn't run.
-    pub fn check(&mut self, key: &str, tool: &str, arguments: &Value, now: Instant) -> Result<KeyMatch, String> {
+    pub fn check(&mut self, key: &str, tool: &str, call: Fingerprint, now: Instant) -> Result<KeyMatch, String> {
         self.prune(now);
-        let Some(call) = self.calls.iter().find(|call| call.key == key) else { return Ok(KeyMatch::New) };
-        if call.tool == tool && call.arguments == *arguments {
-            return Ok(KeyMatch::Same(call.result.clone()));
+        let Some(remembered) = self.calls.iter().find(|remembered| remembered.key == key) else {
+            return Ok(KeyMatch::New);
+        };
+        if remembered.tool == tool && remembered.call == call {
+            return Ok(KeyMatch::Same(remembered.result.clone()));
         }
         Err(format!(
             "`{KEY_ARGUMENT}` {key:?} was already used for {} with other arguments, and its result is kept for \
              {} minutes. Use a new key for a new call, or send the same call again to get its first result.",
-            call.tool,
+            remembered.tool,
             IDEMPOTENCY_WINDOW.as_secs() / 60
         ))
     }
 
-    /// Remembers a call that changed something, so a repeat with its key returns `result`.
-    pub fn remember(&mut self, key: String, tool: &str, arguments: Value, result: Result<Value, String>, now: Instant) {
+    /// Remembers a call that changed something, so a repeat with its key returns `result`. Only the call's
+    /// fingerprint is kept, never its arguments. A result over [`MAX_REMEMBERED_RESULT_BYTES`] is kept as a note.
+    pub fn remember(&mut self, key: String, tool: &str, call: Fingerprint, result: Result<Value, String>, now: Instant) {
         self.prune(now);
-        while self.calls.len() >= MAX_REMEMBERED_CALLS {
-            self.calls.pop_front();
+        let result = shrink(result);
+        let result_bytes = match &result {
+            Ok(value) => measure(value).bytes,
+            Err(message) => message.len(),
+        };
+        let stored_bytes = result_bytes + key.len();
+        while !self.calls.is_empty()
+            && (self.calls.len() >= MAX_REMEMBERED_CALLS || self.stored_bytes + stored_bytes > MAX_REMEMBERED_BYTES)
+        {
+            self.forget_oldest();
         }
-        self.calls.push_back(Remembered { key, tool: tool.to_owned(), arguments, result, at: now });
+        self.stored_bytes += stored_bytes;
+        self.calls.push_back(Remembered { key, tool: tool.to_owned(), call, result, stored_bytes, at: now });
     }
+}
+
+/// `result`, or a short note when it is too big to keep.
+fn shrink(result: Result<Value, String>) -> Result<Value, String> {
+    let Ok(value) = &result else { return result };
+    if measure(value).bytes <= MAX_REMEMBERED_RESULT_BYTES {
+        return result;
+    }
+    Ok(json!({
+        "note": "the first answer to this call was too big to keep; the call was applied once and is not applied \
+                 again. Read the board to see what it made."
+    }))
 }
 
 /// A request line, or why there isn't one.
@@ -319,15 +421,17 @@ mod tests {
     fn a_key_returns_the_first_result_for_the_same_call_and_refuses_another_call() {
         let now = Instant::now();
         let mut replays = Replays::default();
-        let arguments = json!({ "board": 1 });
-        assert_eq!(replays.check("k", "items_create", &arguments, now), Ok(KeyMatch::New));
-        replays.remember("k".into(), "items_create", arguments.clone(), Ok(json!({ "items": [5] })), now);
-        let same = replays.check("k", "items_create", &arguments, after(now, 30));
+        let call = Fingerprint::of(&json!({ "board": 1 }));
+        assert_eq!(replays.check("k", "items_create", call, now), Ok(KeyMatch::New));
+        replays.remember("k".into(), "items_create", call, Ok(json!({ "items": [5] })), now);
+        let same = replays.check("k", "items_create", call, after(now, 30));
         assert_eq!(same, Ok(KeyMatch::Same(Ok(json!({ "items": [5] })))));
-        let other_arguments = replays.check("k", "items_create", &json!({ "board": 2 }), now).unwrap_err();
+        let other_call = Fingerprint::of(&json!({ "board": 2 }));
+        let other_arguments = replays.check("k", "items_create", other_call, now).unwrap_err();
         assert!(other_arguments.contains("already used for items_create"), "{other_arguments}");
-        assert!(replays.check("k", "items_delete", &arguments, now).is_err());
-        assert_eq!(replays.check("k", "items_create", &arguments, after(now, 11 * 60)), Ok(KeyMatch::New));
+        assert!(replays.check("k", "items_delete", call, now).is_err());
+        assert_eq!(replays.check("k", "items_create", call, after(now, 11 * 60)), Ok(KeyMatch::New));
+        assert_eq!(replays.stored_bytes(), 0, "an expired call is forgotten with its bytes");
     }
 
     #[test]
@@ -335,11 +439,53 @@ mod tests {
         let now = Instant::now();
         let mut replays = Replays::default();
         for number in 0..MAX_REMEMBERED_CALLS + 5 {
-            replays.remember(format!("k{number}"), "tool", json!({}), Ok(json!({})), now);
+            replays.remember(format!("k{number}"), "tool", Fingerprint::of(&json!({})), Ok(json!({})), now);
         }
         assert_eq!(replays.calls.len(), MAX_REMEMBERED_CALLS);
-        assert_eq!(replays.check("k0", "tool", &json!({}), now), Ok(KeyMatch::New), "the oldest was dropped");
-        assert!(matches!(replays.check("k260", "tool", &json!({}), now), Ok(KeyMatch::Same(_))));
+        let call = Fingerprint::of(&json!({}));
+        assert_eq!(replays.check("k0", "tool", call, now), Ok(KeyMatch::New), "the oldest was dropped");
+        assert!(matches!(replays.check("k260", "tool", call, now), Ok(KeyMatch::Same(_))));
+    }
+
+    #[test]
+    fn a_call_with_big_arguments_keeps_a_hash_and_not_the_arguments() {
+        let big = json!({ "text": "x".repeat(4 * 1024 * 1024) });
+        let call = Fingerprint::of(&big);
+        assert!(call.bytes > 4 * 1024 * 1024, "the fingerprint counted the arguments");
+        let mut replays = Replays::default();
+        let now = Instant::now();
+        replays.remember("big".into(), "page_update", call, Ok(json!({ "ok": true })), now);
+        assert!(replays.stored_bytes() < 100, "only the small result and the key are held, not the 4 MB of arguments");
+        assert!(matches!(replays.check("big", "page_update", Fingerprint::of(&big), now), Ok(KeyMatch::Same(_))));
+        let changed = json!({ "text": "x".repeat(4 * 1024 * 1024 - 1) });
+        assert!(replays.check("big", "page_update", Fingerprint::of(&changed), now).is_err());
+    }
+
+    #[test]
+    fn the_results_kept_stay_under_the_byte_cap_and_the_oldest_go_first() {
+        let now = Instant::now();
+        let mut replays = Replays::default();
+        let call = Fingerprint::of(&json!({}));
+        let result = || Ok(json!({ "text": "r".repeat(MAX_REMEMBERED_RESULT_BYTES / 2) }));
+        for number in 0..40 {
+            replays.remember(format!("k{number}"), "tool", call, result(), now);
+            assert!(replays.stored_bytes() <= MAX_REMEMBERED_BYTES);
+        }
+        assert!(replays.calls.len() < 40, "the byte cap evicted some");
+        assert_eq!(replays.check("k0", "tool", call, now), Ok(KeyMatch::New), "the oldest went first");
+        assert!(matches!(replays.check("k39", "tool", call, now), Ok(KeyMatch::Same(_))), "the newest stays");
+    }
+
+    #[test]
+    fn a_result_too_big_to_keep_is_replaced_by_a_note_so_the_call_still_is_not_repeated() {
+        let now = Instant::now();
+        let mut replays = Replays::default();
+        let call = Fingerprint::of(&json!({}));
+        let huge = Ok(json!({ "text": "r".repeat(MAX_REMEMBERED_RESULT_BYTES + 1) }));
+        replays.remember("k".into(), "tool", call, huge, now);
+        assert!(replays.stored_bytes() < 1024);
+        let Ok(KeyMatch::Same(Ok(note))) = replays.check("k", "tool", call, now) else { panic!("not remembered") };
+        assert!(note["note"].as_str().is_some_and(|text| text.contains("too big to keep")), "{note}");
     }
 
     #[test]

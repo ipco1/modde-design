@@ -346,8 +346,10 @@ impl Server {
             Ok(key) => key,
             Err(refusal) => return Ok(refused(refusal)),
         };
-        if let Some(key) = &key {
-            match self.replays.check(key, name, &args, now) {
+        // The key remembers a hash of the arguments, not the arguments.
+        let call = key.as_ref().map(|_| limits::Fingerprint::of(&args));
+        if let (Some(key), Some(call)) = (&key, call) {
+            match self.replays.check(key, name, call, now) {
                 Ok(limits::KeyMatch::New) => {}
                 Ok(limits::KeyMatch::Same(first)) => return Ok(tool_result(first.map(marked_as_replay))),
                 Err(refusal) => return Ok(refused(refusal)),
@@ -358,7 +360,6 @@ impl Server {
         let changes_wait = self.recent_changes.room(self.limits.changes_per_minute, now).err();
         self.change_refusal = changes_wait.map(|wait| limits::rate_refusal("changes", self.limits.changes_per_minute, wait));
         let changes_before = self.changes;
-        let arguments_for_key = key.as_ref().map(|_| args.clone());
         // A bug in a tool must not take the server down. Offline edits work on a copy and the
         // lock guard drops while unwinding, so the project stays consistent.
         let run_once = || fonts::run_with_fonts(self, name, args, run);
@@ -372,8 +373,8 @@ impl Server {
             // have answered).
             // ponytail: a call that changed part of the board and then failed runs again in full on a retry; the
             // tools that change in more than one step are few (document_import cards, media_import).
-            if let (Some(key), Some(arguments), Ok(_)) = (key, arguments_for_key, &out) {
-                self.replays.remember(key, name, arguments, out.clone(), now);
+            if let (Some(key), Some(call), Ok(_)) = (key, call, &out) {
+                self.replays.remember(key, name, call, out.clone(), now);
             }
         }
         Ok(tool_result(out))

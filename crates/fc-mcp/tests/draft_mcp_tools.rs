@@ -249,6 +249,29 @@ fn bad_requests_are_tool_errors_that_say_what_to_pass() {
 }
 
 #[test]
+fn a_path_outside_the_project_must_not_be_hidden_or_without_an_extension_and_the_projects_own_files_are_read() {
+    let mut session = Session::new();
+    let outside = tempfile::Builder::new().prefix("fc-outside-").tempdir().unwrap();
+    let write = |folder: &std::path::Path, name: &str| {
+        let path = folder.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "the secret").unwrap();
+        json!({ "path": path.to_string_lossy() })
+    };
+    let readable = session.ok("file_read_text", json!({ "file": write(outside.path(), "plain.txt") }));
+    assert_eq!(readable["text"], "the secret");
+    for name in [".env.txt", ".ssh/config.txt", "id_rsa"] {
+        let refused = session.fail("file_read_text", json!({ "file": write(outside.path(), name) }));
+        assert!(refused.contains("not read"), "{name}: {refused}");
+    }
+    let root = session.root().to_path_buf();
+    for name in ["notes.txt", ".hidden.txt", "assets/abcdef"] {
+        let read = session.ok("file_read_text", json!({ "file": write(&root, name) }));
+        assert_eq!(read["text"], "the secret", "{name}");
+    }
+}
+
+#[test]
 fn a_web_address_on_this_computer_is_refused_before_any_request() {
     let mut session = Session::new();
     for url in ["http://127.0.0.1:9/x.pdf", "http://localhost/page", "file:///etc/passwd", "http://10.0.0.5/a"] {
@@ -464,6 +487,20 @@ fn a_repeated_call_with_the_same_key_returns_the_first_result_and_applies_nothin
 }
 
 #[test]
+fn a_repeated_call_with_big_arguments_is_still_recognised_by_its_key() {
+    let mut server = Limited::new(Limits::default());
+    let project = server.ok("project_create", json!({ "name": "Manor" }))["boards"][0].as_u64().unwrap();
+    let big = |text: &str| json!({ "board": project, "kind": { "Note": { "text": text } }, "idempotency_key": "big" });
+    let text = "x".repeat(2 * 1024 * 1024);
+    let first = server.ok("item_create", big(&text));
+    let again = server.ok("item_create", big(&text));
+    assert_eq!(again["idempotent_replay"], true);
+    assert_eq!(again["items"], first["items"]);
+    let changed = server.error("item_create", big(&text[1..]));
+    assert!(changed.contains("already used for item_create with other arguments"), "{changed}");
+}
+
+#[test]
 fn a_key_used_for_another_call_is_refused_and_a_read_with_a_key_is_never_replayed() {
     let mut server = Limited::new(Limits::default());
     let project = server.ok("project_create", json!({ "name": "Manor" }))["boards"][0].as_u64().unwrap();
@@ -527,4 +564,16 @@ fn file_read_text_and_the_guide_are_listed_with_schemas() {
     let create = &tool("item_create")["inputSchema"]["properties"];
     assert!(create.get("near").is_some() && create.get("side").is_some() && create.get("kind").is_some());
     assert!(tool("draft_guide")["description"].as_str().unwrap().contains("assumptions card"));
+}
+
+#[test]
+fn every_tool_lists_the_idempotency_key_in_its_input_schema() {
+    let mut server = Limited::new(Limits::default());
+    let list = server.rpc("tools/list", json!({}));
+    let tools = list["result"]["tools"].as_array().unwrap();
+    assert!(tools.len() > 100);
+    for tool in tools {
+        let key = &tool["inputSchema"]["properties"]["idempotency_key"];
+        assert!(key["description"].as_str().is_some_and(|text| text.contains("history_undo")), "{}", tool["name"]);
+    }
 }

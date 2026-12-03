@@ -94,6 +94,11 @@ impl Tool {
             }
             obj.insert("type".into(), json!("object"));
             obj.entry("properties").or_insert_with(|| json!({}));
+            // Every tool takes the idempotency key; the server strips it before the tool runs (`limits.rs`).
+            if let Some(properties) = obj.get_mut("properties").and_then(Value::as_object_mut) {
+                let key = json!({ "type": ["string", "null"], "description": crate::limits::KEY_DESCRIPTION });
+                properties.entry(crate::limits::KEY_ARGUMENT).or_insert(key);
+            }
         }
         json!({ "name": self.name, "description": description, "inputSchema": schema })
     }

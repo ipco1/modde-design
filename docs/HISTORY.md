@@ -2,6 +2,27 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-02 · Review fixes, Draft track H
+Fixes for the read-only review of track H (`fc-mcp`, `fc-render`). No new `Command`; no new dependency.
+- **Spreadsheet size.** `file_read_text` asked calamine for a dense table from a sheet's first filled cell to its last,
+  so a tiny `.xlsx` with cells at `A1` and `J1000000` asked for 10 million cells (320 MB; calamine's own cap is 100
+  million, ~3 GB). Now it walks the sheet's cells first (xlsx, xlsb; allocates nothing, stops at the first cell past
+  the limit, ignores the sheet's declared `<dimension>`) and refuses past `MAX_SHEET_CELLS` = 2 million. An old
+  `.xls` (read whole when opened, can't be sized first) is refused with a message that says to save it as `.xlsx` or
+  CSV. Not covered: `.ods` (opened whole by calamine, capped at 100 million cells), marked with `ponytail:`.
+  Tests: a sparse workbook, one whose dimension lies, the `.xls` refusal.
+- **Idempotency store.** It kept every call's arguments and results. Now it keeps a hash and length of the arguments
+  (`limits::Fingerprint`, streamed, no clone per call), at most 8 MB of results in all (oldest first), and a result
+  over 1 MB as a short note (the repeat still applies nothing). Tests: big arguments are not kept, the byte cap
+  evicts the oldest, a repeat of a call with 2 MB arguments is still replayed.
+- **`file_read_text` paths.** The tool description and the README now say it reads any file the user can read and the
+  server trusts its client. Outside the project folder it refuses hidden files and folders (a dot-name, after `..` and
+  links are resolved) and files with no extension; the project's own files read as before. Tests: core and over MCP.
+- **Nits.** `poppler::page_png` reads one byte past its cap and fails on a cut or failed run; the per-chunk re-read in
+  `file_text.rs` has a `ponytail:`; the README says a replay after `history_undo` can return ids that no longer
+  exist; every tool's `tools/list` schema has `idempotency_key` (`tools/mod.rs`, one place); trailing newlines in
+  `fc-mcp/src/main.rs` and `fc-app/src/media/pdf.rs`.
+- Verified on the remote builders: `clippy --workspace --all-targets` 0 warnings; `test --workspace --no-fail-fast` 2135 passed, 1 failed (`settings::agent::tests::an_agents_deletion_waits_for_the_user_and_happens_only_when_allowed`, the known flaky one; passes on rerun). Merging track H into current main needed two conflict fixes (`design/mod.rs`: both modules and fields kept; `kinds/frame.rs`: `frame_update` checks `is_artboard`). Not verified: a real `.xlsx`/`.ods` from Excel or LibreOffice, and poppler's PDF paths (not installed on the builders).
 ## 2026-12-02 · Draft, track H: MCP file text, limits, idempotency, agent guidance
 Rows of `docs/function-recount.md` (Draft), all in `fc-mcp` plus the shared poppler module. New tools have an MCP
 test (`fc-mcp/tests/draft_mcp_tools.rs`, 24 tests); nothing here changes shared data, so no new `Command`.

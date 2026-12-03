@@ -64,8 +64,15 @@ pub fn page_png(path: &Path, page: u32, side: u32) -> Result<Vec<u8>, String> {
         side.to_string().into(),
         operand(path),
     ];
-    let run = run("pdftoppm", &args, MAX_PNG_BYTES, RUN_TIMEOUT)
+    // One byte more than the cap, so a PNG that was cut can be told from one that fits exactly.
+    let run = run("pdftoppm", &args, MAX_PNG_BYTES + 1, RUN_TIMEOUT)
         .map_err(|error| error.explain("pdftoppm", "draw a PDF's pages"))?;
+    if run.stdout.len() > MAX_PNG_BYTES {
+        return Err(format!("page {page} is drawn bigger than {} MB; ask for a smaller side", MAX_PNG_BYTES >> 20));
+    }
+    if !run.succeeded {
+        return Err(format!("pdftoppm couldn't draw page {page} (a damaged or password-protected PDF?)"));
+    }
     if run.stdout.is_empty() {
         return Err(format!("pdftoppm drew nothing for page {page}"));
     }
