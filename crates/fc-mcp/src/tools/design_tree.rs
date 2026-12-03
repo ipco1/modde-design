@@ -378,6 +378,9 @@ One call holds many operations; it is one undo step and all or nothing. Insert w
 - `frame_selection` wraps free siblings in a frame; `fit_frame` resizes the wrapper without moving its content;
   `ungroup_frame` removes a free artboard and promotes its children in the same world positions and stack.
 - New shapes have no stroke; give `stroke` (and `stroke_width`) when you want one.
+- `radius` rounds the four corners alike (frames, rectangles and images); `corner_radii` gives each its own
+  (`{"top_left": 12, "top_right": 12}`, the others stay). `stroke_widths` gives each side its own width
+  (`{"bottom": 1}` is a divider line, drawn inside the box, like a CSS border).
 
 ## 3. Check, then look (2 calls)
 `design_check` lists text that overflows, nodes clipped or outside their parent, partial overlaps, missing fonts

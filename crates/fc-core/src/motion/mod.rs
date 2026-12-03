@@ -55,6 +55,8 @@ mod tests;
 #[cfg(test)]
 mod keys_style_tests;
 #[cfg(test)]
+mod radius_tests;
+#[cfg(test)]
 mod layer_edit_tests;
 
 pub use apply::{MotionApply, MotionCommand, MotionOp};

@@ -262,9 +262,19 @@ pub struct NodeProps {
     /// Default 1 when a stroke is given.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stroke_width: Option<NumberValue>,
-    /// Corner radius of a frame or rectangle.
+    /// Corner radius of a frame, rectangle or image: one number for the four corners (`radius` is also what
+    /// `design_read` gives when they are equal).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub radius: Option<NumberValue>,
+    /// A radius per corner, CSS `border-radius` with four values: `{"top_left": 12, "top_right": 12,
+    /// "bottom_right": 0, "bottom_left": 0}`. A corner left out keeps its radius. Equal corners become `radius`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub corner_radii: Option<crate::corners::CornerRadiiUpdate>,
+    /// A stroke width per side of a frame or rectangle, CSS `border-top` and friends: `{"bottom": 1}` is a divider
+    /// line. A side left out keeps its width, or is 0 when the stroke had one width on every side. The stroke's
+    /// colour is `stroke`. Drawn inside the box. Equal sides become `stroke_width`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke_widths: Option<crate::paint::SideWidthsUpdate>,
     /// A frame hides what falls outside it. Default on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clip: Option<bool>,

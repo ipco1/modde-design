@@ -201,6 +201,14 @@ fn write_stroke(defs: &mut String, body: &mut String, item: &Item, paint: &Paint
         return;
     }
     let style = &paint.stroke;
+    if let Some(sides) = style.sides {
+        // ponytail: a border with a width per side is always inside the box and solid, as CSS borders are; dashes,
+        // caps, joins and `align` are ignored for it.
+        let colour = color_attribute("fill", item.style.stroke);
+        let radii = crate::corners::radii_of(item);
+        body.push_str(&super::corners::border_element(item.transform.size, radii, sides, &colour));
+        return;
+    }
     let align = style.align.unwrap_or(crate::vector::default_align(&item.kind));
     let is_offset = is_closed && align != StrokeAlign::Center;
     let drawn_width = if is_offset { width * 2.0 } else { width };

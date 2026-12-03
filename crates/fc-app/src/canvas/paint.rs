@@ -155,6 +155,18 @@ pub fn radius(px: f32) -> CornerRadius {
     CornerRadius::same(px.round().clamp(0.0, 255.0) as u8)
 }
 
+/// The corners of a Design box at the zoom: each radius is fitted to the box (`size`, world units) and scaled.
+pub fn corner_radius(radii: fc_core::corners::CornerRadii, size: fc_core::V2, scale: f32) -> CornerRadius {
+    let fitted = radii.fitted(size);
+    let on_screen = |world: f32| (world * scale).round().clamp(0.0, 255.0) as u8;
+    CornerRadius {
+        nw: on_screen(fitted.top_left),
+        ne: on_screen(fitted.top_right),
+        se: on_screen(fitted.bottom_right),
+        sw: on_screen(fitted.bottom_left),
+    }
+}
+
 /// Rounds only the top corners.
 pub fn radius_top(px: f32) -> CornerRadius {
     let rounded = px.round().clamp(0.0, 255.0) as u8;

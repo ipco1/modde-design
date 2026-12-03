@@ -72,6 +72,9 @@ pub enum Drag {
     /// pressed and `applied` the scale sent so far, relative to the size when the drag began.
     Scale { items: Vec<Id>, anchor: V2, grabbed: V2, applied: f32 },
     Rotate { id: Id, center: V2, start_angle: f32, original: f32 },
+    /// Design: a layer's corner radius, from the radius handle of `corner` (an index into
+    /// `CornerRadii::to_array`). `original` is the layer's radii and `grabbed` the pointer when the drag began.
+    Radius { id: Id, corner: usize, original: fc_core::corners::CornerRadii, grabbed: V2 },
     /// Design: a multi-selection's box resized by a handle. `sign` says which edges move per axis (-1 the left or
     /// top, 1 the right or bottom, 0 none), `start` is the box when the drag began, `applied` the box sent so far.
     GroupResize { items: Vec<Id>, sign: V2, grabbed: V2, start: Aabb, applied: Aabb },
@@ -272,6 +275,10 @@ fn design_handle_drag(app: &mut FrankApp, screen: Pos2, rect: Rect) -> Option<Dr
             let start_angle = angle(world - transform.pos);
             Some(Drag::Rotate { id, center: transform.pos, start_angle, original: transform.rotation })
         }
+        crate::design::handles::Grab::Radius(corner) => {
+            let grabbed = app.canvas.cam.to_world(rect, screen);
+            Some(Drag::Radius { id, corner, original: fc_core::corners::radii_of(item), grabbed })
+        }
         crate::design::handles::Grab::Resize(corner) => {
             crate::design::text_box_for_resize(app, id, corner);
             let item = app.doc.item(id)?;
@@ -299,6 +306,7 @@ fn group_drag(app: &FrankApp, bounds: Aabb, rect: Rect, screen: Pos2) -> Option<
         crate::design::handles::Grab::Resize(sign) => {
             Some(Drag::GroupResize { items, sign, grabbed, start: bounds, applied: bounds })
         }
+        crate::design::handles::Grab::Radius(_) => None,
         crate::design::handles::Grab::Rotate => {
             Some(Drag::GroupRotate { items, center, start_angle: angle(grabbed - center), applied: 0.0 })
         }
@@ -387,6 +395,9 @@ pub fn update(app: &mut FrankApp, point: V2, held: Held) {
                 ..Default::default()
             };
             emit(app, Command::ItemTransform(cmd));
+        }
+        Drag::Radius { id, corner, original, grabbed } => {
+            crate::design::handles::drag_radius(app, *id, *corner, *original, (*grabbed, point), held.is_alt);
         }
         Drag::Create { id, start } => update_create(app, *id, *start, point, is_shift),
         Drag::Line { start, end, .. } => *end = line_end(*start, point, is_shift),
@@ -663,6 +674,7 @@ pub fn end(app: &mut FrankApp, point: V2) {
         | Drag::GroupResize { .. }
         | Drag::GroupRotate { .. }
         | Drag::Rotate { .. }
+        | Drag::Radius { .. }
         | Drag::PenHandle => {}
     }
 }
@@ -746,6 +758,7 @@ pub fn paint(app: &FrankApp, painter: &Painter, rect: Rect) {
         | Drag::GroupResize { .. }
         | Drag::GroupRotate { .. }
         | Drag::Rotate { .. }
+        | Drag::Radius { .. }
         | Drag::Create { .. }
         | Drag::Line { .. }
         | Drag::DesignBox { .. }

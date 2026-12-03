@@ -247,7 +247,8 @@ fn same_subtree(
     if depth > crate::kinds::frame::MAX_DEPTH
         || !is_page_matchable(a) || !is_page_matchable(b)
         || a.is_hidden != b.is_hidden || a.style != b.style || a.paint != b.paint
-        || a.typeface != b.typeface || a.tokens != b.tokens || a.projection != b.projection || a.image != b.image
+        || a.corners != b.corners || a.typeface != b.typeface || a.tokens != b.tokens
+        || a.projection != b.projection || a.image != b.image
         || (Transform { pos: b.transform.pos, ..a.transform }) != b.transform
     {
         return false;

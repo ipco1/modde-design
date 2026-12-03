@@ -167,6 +167,12 @@ pub struct NodeStyle {
     pub stroke_width: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub radius: Option<f32>,
+    /// The corner radii, when they differ (always for an image with rounded corners). `radius` is then the largest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub corner_radii: Option<crate::corners::CornerRadii>,
+    /// The stroke width of each side, when they differ; `stroke_width` is then the widest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke_widths: Option<crate::paint::SideWidths>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opacity: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -435,6 +441,8 @@ fn style_of(item: &Item) -> NodeStyle {
         stroke: has_stroke.then(|| hex(item.style.stroke)),
         stroke_width: has_stroke.then_some(item.style.stroke_width),
         radius,
+        corner_radii: item.corners,
+        stroke_widths: item.paint.as_ref().and_then(|paint| paint.stroke.sides).filter(|_| has_stroke),
         opacity: (item.transform.opacity < 1.0).then_some(item.transform.opacity),
         icon: match &item.kind {
             ItemKind::Icon(icon) => Some(icon.name.clone()),

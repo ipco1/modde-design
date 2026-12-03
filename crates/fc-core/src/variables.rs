@@ -369,6 +369,10 @@ pub fn resolve(doc: &mut Document, palette: &Palette) {
         let font_size = value(&tokens.font_size).and_then(number_of);
         let gap = value(&tokens.gap).and_then(number_of);
         let padding = value(&tokens.padding).and_then(number_of).map(|padding| padding.max(0.0));
+        if radius.is_some() && matches!(item.kind, ItemKind::Rect { .. } | ItemKind::Frame(_)) {
+            // A bound radius is one number for the four corners.
+            item.corners = None;
+        }
         match &mut item.kind {
             ItemKind::Rect { radius: own } => *own = radius.unwrap_or(*own),
             ItemKind::Text { font_size: own, .. } => *own = font_size.map_or(*own, |size| size.clamp(1.0, 1_000.0)),

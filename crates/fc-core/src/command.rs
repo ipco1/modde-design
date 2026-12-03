@@ -1009,7 +1009,12 @@ fn apply_doc(
         C::ItemStyle(c) => {
             item(doc, c.item)?;
             set_typeface(doc, c)?;
-            let st = &mut doc.item_mut(c.item).expect("checked").style;
+            let styled = doc.item_mut(c.item).expect("checked");
+            if c.stroke_width.is_some() {
+                // One width for the whole stroke replaces the width per side.
+                crate::paint::clear_side_widths(styled);
+            }
+            let st = &mut styled.style;
             if let Some(v) = c.fill {
                 st.fill = v;
             }
@@ -1292,6 +1297,10 @@ fn item_update(doc: &mut Document, c: &ItemUpdate) -> Result<Outcome, CommandErr
         ItemKind::Rect { radius } if c.radius.is_some() => *radius = c.radius.expect("checked").max(0.0),
         ItemKind::Path { closed, .. } if c.closed.is_some() => *closed = c.closed.expect("checked"),
         _ => {}
+    }
+    if c.radius.is_some() {
+        // One radius for the whole rectangle replaces the four corners.
+        it.corners = None;
     }
     Ok(Outcome::default())
 }

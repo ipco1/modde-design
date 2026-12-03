@@ -9,11 +9,16 @@ use eframe::egui;
 use fc_core::arrange::selection::{fill_color, has_stroke};
 use fc_core::components::{self, ComponentRole};
 use fc_core::design_tree::apply::{InstanceSetOp, MAX_OPS, UpdateOp, variant_name};
-use fc_core::design_tree::spec::{ColorValue, Dimension, NumberValue, TextGrowth};
+use fc_core::design_tree::spec::{ColorValue, Dimension, TextGrowth};
 use fc_core::design_tree::{DesignApply, DesignCommand, DesignOp, NodeProps, NodeRef, hex};
 use fc_core::{Command, Document, Item, ItemKind};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::RangeInclusive;
+
+mod appearance;
+#[cfg(test)]
+mod mixed_tests;
+mod text;
 
 const FIELD_WIDTH: f32 = 128.0;
 
@@ -40,8 +45,9 @@ pub(super) fn sections(app: &mut FrankApp, ui: &mut egui::Ui) {
             ui.add_enabled_ui(can_edit, |ui| {
                 let mut actions = Vec::new();
                 layout(ui, &items, &mut actions);
+                appearance::section_for(ui, &items, &mut actions);
                 paint(ui, &items, &mut actions);
-                text(ui, &items, app.doc_revision, &mut actions);
+                text::section_for(ui, &items, app.doc_revision, &mut actions);
                 if let Some(variant) = variant_fields(ui, &app.doc, &items) {
                     actions.push(Ok(variant));
                 }
@@ -141,81 +147,6 @@ fn paint(ui: &mut egui::Ui, items: &[&Item], actions: &mut Vec<Action>) {
             }
         }
     });
-}
-
-fn text(ui: &mut egui::Ui, items: &[&Item], revision: u64, actions: &mut Vec<Action>) {
-    if !items
-        .iter()
-        .all(|item| matches!(item.kind, ItemKind::Text { .. }))
-    {
-        return;
-    }
-    section(ui, "Text", |ui| {
-        if can_replace_content(ui, items, revision)
-            && let Some(value) = field(
-                ui,
-                "Content",
-                uniform(items, text_content).map(str::to_owned),
-                "",
-            )
-        {
-            actions.push(Ok(updates(items, |_| NodeProps {
-                text: Some(value.clone()),
-                ..NodeProps::default()
-            })));
-        }
-        let size = |item: &Item| match item.kind {
-            ItemKind::Text { font_size, .. } => font_size,
-            _ => 0.0,
-        };
-        if let Some(action) =
-            number_edit(ui, items, "Font size", 4.0..=1_000.0, size, |_, value| {
-                NodeProps {
-                    font_size: Some(NumberValue::Number(value)),
-                    ..NodeProps::default()
-                }
-            })
-        {
-            actions.push(action);
-        }
-    });
-}
-
-#[derive(Clone, Copy)]
-struct ContentEligibility {
-    revision: u64,
-    can_replace: bool,
-}
-
-fn can_replace_content(ui: &egui::Ui, items: &[&Item], revision: u64) -> bool {
-    let id = ui.make_persistent_id("bulk-text-eligibility");
-    if let Some(cached) = ui.data(|data| data.get_temp::<ContentEligibility>(id))
-        && cached.revision == revision
-    {
-        return cached.can_replace;
-    }
-    // ponytail: One-line plain replacement only. Leave formatted and multiline content to the canvas editor.
-    let can_replace = items.iter().all(|item| {
-        let content = text_content(item);
-        !content.contains('\n') && fc_core::richtext::plain_text(content) == content
-    });
-    ui.data_mut(|data| {
-        data.insert_temp(
-            id,
-            ContentEligibility {
-                revision,
-                can_replace,
-            },
-        )
-    });
-    can_replace
-}
-
-fn text_content(item: &Item) -> &str {
-    match &item.kind {
-        ItemKind::Text { text, .. } => text.as_str(),
-        _ => "",
-    }
 }
 
 /// Switch a complete variant or one axis across standalone instances of one component set.
