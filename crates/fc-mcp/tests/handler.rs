@@ -105,7 +105,7 @@ const ALL_TOOLS: &[&str] = &[
     "vector_outline",
     // Design v2: the node tree, checks, renders, icons and variables.
     "design_apply", "design_move", "design_read", "design_check", "design_render", "design_guide", "icon_search",
-    "variables_set", "variables_mode_set", "variables_read", "moodboard_read",
+    "variables_set", "variables_mode_set", "variables_replace_font", "variables_read", "moodboard_read",
     "design_page_create", "design_page_rename", "design_page_move", "design_page_set_separator", "design_pages_read",
     // Design output: code hand-off.
     "design_export_code",

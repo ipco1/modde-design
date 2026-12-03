@@ -246,6 +246,33 @@ pub struct SpanStyle {
     /// Highlight (background) colour.
     pub highlight: Option<ColorRef>,
     pub link: Option<LinkTarget>,
+    /// Font size of this span in world units, whole numbers from [`MIN_SPAN_FONT_SIZE`] to [`MAX_SPAN_FONT_SIZE`]
+    /// (E3.3). `None` keeps the block's size. Written `[text]{size=24}`.
+    pub font_size: Option<u16>,
+    /// Font weight of this span, 100 to 900 (E12.1). `None` keeps the layer's weight, or bold's when `is_bold`. Written
+    /// `[text]{weight=700}`.
+    pub font_weight: Option<u16>,
+}
+
+/// Smallest and largest font size a span can set (world units); the same range as an item's own font size.
+pub const MIN_SPAN_FONT_SIZE: u16 = 4;
+pub const MAX_SPAN_FONT_SIZE: u16 = 1000;
+/// Lightest and heaviest span weight (CSS `font-weight`).
+pub const MIN_SPAN_FONT_WEIGHT: u16 = 100;
+pub const MAX_SPAN_FONT_WEIGHT: u16 = 900;
+/// The weight `**bold**` has when a span sets none (CSS `bold`).
+pub const BOLD_FONT_WEIGHT: u16 = 700;
+
+impl SpanStyle {
+    /// The span's weight when it asks for one: its own, else bold's. `None` keeps the layer's.
+    pub fn effective_weight(&self) -> Option<u16> {
+        self.font_weight.or(self.is_bold.then_some(BOLD_FONT_WEIGHT))
+    }
+
+    /// Whether the span sets a size or a weight of its own.
+    pub fn has_font_override(&self) -> bool {
+        self.font_size.is_some() || self.font_weight.is_some()
+    }
 }
 
 /// Where a link goes: a web address, or a board or item of this project (DR6.8).
@@ -393,7 +420,9 @@ fn normalize_table(table: &mut Table) {
 
 /// Table cells are trimmed when read, so spaces at a cell's edges only survive inside a link or colour span.
 fn trim_plain_edges(mut spans: Vec<Span>) -> Vec<Span> {
-    let is_plain = |style: &SpanStyle| style.link.is_none() && style.color.is_none() && style.highlight.is_none();
+    let is_plain = |style: &SpanStyle| {
+        style.link.is_none() && style.color.is_none() && style.highlight.is_none() && !style.has_font_override()
+    };
     while let Some(Span { content: SpanContent::Text(text), style }) = spans.first_mut()
         && is_plain(style)
     {
@@ -529,7 +558,11 @@ impl Mark {
 
 /// The bracket group a unit is serialized in: marks can't cross a `[...](url)` or `[...]{...}` boundary.
 fn same_group(a: &SpanStyle, b: &SpanStyle) -> bool {
-    a.link == b.link && a.color == b.color && a.highlight == b.highlight
+    a.link == b.link
+        && a.color == b.color
+        && a.highlight == b.highlight
+        && a.font_size == b.font_size
+        && a.font_weight == b.font_weight
 }
 
 /// Removes `mark` from whitespace at the start and end of every run that has it, so the delimiters touch text.

@@ -46,6 +46,21 @@ pub fn check_weight(weight: u16) -> Result<u16, CommandError> {
     Err(CommandError(format!("font weight must be 100, 200, … 900, not {weight}")))
 }
 
+/// CSS's name for a weight: 400 "Regular", 600 "Semibold". Weights between the hundreds round down to the name below.
+pub fn weight_name(weight: u16) -> &'static str {
+    match weight {
+        0..=199 => "Thin",
+        200..=299 => "Extra light",
+        300..=399 => "Light",
+        400..=499 => "Regular",
+        500..=599 => "Medium",
+        600..=699 => "Semibold",
+        700..=799 => "Bold",
+        800..=899 => "Extra bold",
+        _ => "Black",
+    }
+}
+
 /// Checks a family name from outside. An empty or blank name means the app font (`None`).
 pub fn check_family(family: &str) -> Result<Option<String>, CommandError> {
     let trimmed = family.trim();

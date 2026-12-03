@@ -27,6 +27,7 @@ pub mod icon_picker;
 pub mod keys;
 pub mod layers;
 pub mod layout_guides;
+pub mod missing_fonts;
 pub mod overlay;
 pub mod pick;
 pub(crate) mod pixel_preview;
@@ -41,6 +42,8 @@ pub mod typefaces;
 pub mod vector_edit;
 #[cfg(test)]
 mod canvas_tests;
+#[cfg(test)]
+mod styles_tests;
 #[cfg(test)]
 mod ux_tests;
 #[cfg(test)]

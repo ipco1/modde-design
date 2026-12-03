@@ -620,8 +620,11 @@ impl Run<'_> {
         }
         let id = self.doc.alloc_id();
         let size = default_size(spec);
-        let name = match (spec.node_type, &spec.props.text) {
-            (NodeType::Text, Some(words)) if !words.trim().is_empty() => text_layer_name(words),
+        let name = match (spec.node_type, &spec.props.text, &spec.props.rich_text) {
+            (NodeType::Text, Some(words), _) if !words.trim().is_empty() => text_layer_name(words),
+            (NodeType::Text, None, Some(markup)) if !crate::richtext::plain_text(markup).trim().is_empty() => {
+                text_layer_name(&crate::richtext::plain_text(markup))
+            }
             _ => default_name(self.doc, &kind),
         };
         let mut item = Item::new(id, name, kind, Transform::new(size * 0.5, size));
@@ -1056,6 +1059,20 @@ fn set_content(item: &mut Item, props: &NodeProps, palette: &Palette) -> Result<
         let name = name.trim();
         if !name.is_empty() {
             item.name = name.to_owned();
+        }
+    }
+    if props.rich_text.is_some() && props.text.is_some() {
+        return Err("give `text` or `rich_text`, not both".into());
+    }
+    if let Some(markup) = &props.rich_text {
+        let ItemKind::Text { text, .. } = &mut item.kind else {
+            return Err("only text nodes have `rich_text`".into());
+        };
+        let is_named_by_words = item.name == text_layer_name(&crate::richtext::plain_text(text));
+        *text = crate::richtext::to_markdown(&crate::richtext::parse(markup));
+        let words = crate::richtext::plain_text(text);
+        if is_named_by_words && props.name.is_none() && !words.trim().is_empty() {
+            item.name = text_layer_name(&words);
         }
     }
     if let Some(new_text) = &props.text {

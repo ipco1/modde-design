@@ -193,6 +193,7 @@ fn show_rich(app: &mut FrankApp, ui: &mut egui::Ui, rect: Rect, id: Id, field: F
         emit(app, update(app.current, id, buf.clone()));
     }
     app.canvas.edit_buf = buf;
+    let is_typing_in_bar = bar.is_typing_in_bar;
     for cmd in bar.commands {
         emit(app, cmd);
     }
@@ -205,7 +206,8 @@ fn show_rich(app: &mut FrankApp, ui: &mut egui::Ui, rect: Rect, id: Id, field: F
     if app.canvas.focus_edit {
         output.response.request_focus();
         app.canvas.focus_edit = false;
-    } else if !output.response.has_focus() {
+    } else if !output.response.has_focus() && !is_typing_in_bar {
+        // The link popover's address field has the keyboard while the link is edited: that is still editing.
         stop_editing(app);
     }
     true

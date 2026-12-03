@@ -23,6 +23,8 @@ pub mod spec;
 pub mod text;
 pub mod transform;
 #[cfg(test)]
+mod rich_text_tests;
+#[cfg(test)]
 mod tests;
 
 pub use apply::{DesignApply, DesignCommand, DesignMove, DesignOp};
@@ -203,6 +205,10 @@ pub struct NodeLayout {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct NodeText {
     pub text: String,
+    /// The words as the rich-text Markdown dialect, only when some span has formatting (a size, weight, mark, colour
+    /// or link of its own). Feed it back as `rich_text` to rewrite the same text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rich_text: Option<String>,
     pub font_size: f32,
     pub font_family: String,
     pub font_weight: u16,
@@ -517,6 +523,7 @@ fn text_of(item: &Item) -> Option<NodeText> {
     };
     Some(NodeText {
         text: crate::richtext::plain_text(text),
+        rich_text: text::formatted_source(text),
         font_size: *font_size,
         font_family: typeface.family.unwrap_or_else(|| crate::text_metrics::DEFAULT_FAMILY.to_owned()),
         font_weight: typeface.weight,

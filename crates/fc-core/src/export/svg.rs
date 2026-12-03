@@ -624,7 +624,19 @@ fn write_text(out: &mut String, item: &Item, lines: &[String], font_size: f32) {
         Some(max) => truncated_lines(lines, max as usize),
         None => lines.to_vec(),
     };
-    let text_height = line_height * shown.len() as f32
+    // Rows with spans in their own size and weight carry their own line height and pieces (`design_tree::text`).
+    let mut styled = crate::design_tree::text::styled(item).map(|styled| styled.rows);
+    if let Some(rows) = &mut styled {
+        rows.truncate(shown.len());
+        if lines.len() > shown.len()
+            && let Some(piece) = rows.last_mut().and_then(|row| row.pieces.last_mut())
+        {
+            piece.text.push('…');
+        }
+    }
+    let styled_row = |index: usize| styled.as_ref().and_then(|rows| rows.get(index));
+    let row_height = |index: usize| styled_row(index).map_or(line_height, |row| row.line_height);
+    let text_height: f32 = (0..shown.len()).map(row_height).sum::<f32>()
         + typography.paragraph_spacing * shown.len().saturating_sub(1) as f32;
     let top = -half.y + vertical_offset(typography, item.transform.size.y, text_height);
     let (anchor, x) = match typography.align {
@@ -650,14 +662,56 @@ fn write_text(out: &mut String, item: &Item, lines: &[String], font_size: f32) {
         typeface.weight,
         color_attribute("fill", item.style.text_color),
     );
-    let first_baseline = font_size * FIRST_BASELINE + (line_height - font_size * LINE_HEIGHT).max(0.0) * 0.5;
+    let mut row_top = top;
     for (index, line) in shown.iter().enumerate() {
-        let step = (line_height + typography.paragraph_spacing) * index as f32;
-        let baseline = top + first_baseline + step;
-        let cased = crate::typography::apply_case(line, typography.case);
-        let _ = write!(out, r#"<tspan x="{}" y="{}">{}</tspan>"#, num(x), num(baseline), escape(&cased));
+        let height = row_height(index);
+        let tallest = styled_row(index)
+            .map_or(font_size, |row| row.pieces.iter().map(|piece| piece.font_size).fold(font_size, f32::max));
+        let first_baseline = tallest * FIRST_BASELINE + (height - tallest * LINE_HEIGHT).max(0.0) * 0.5;
+        let baseline = row_top + first_baseline;
+        row_top += height + typography.paragraph_spacing;
+        let _ = write!(out, r#"<tspan x="{}" y="{}">"#, num(x), num(baseline));
+        match styled_row(index) {
+            Some(row) => {
+                for piece in &row.pieces {
+                    write_piece(out, piece, font_size, typeface.weight);
+                }
+            }
+            None => out.push_str(&escape(&crate::typography::apply_case(line, typography.case))),
+        }
+        out.push_str("</tspan>");
     }
     out.push_str("</text>");
+}
+
+/// One span of a row: a `<tspan>` that restates only what differs from the `<text>` it sits in. The words are
+/// already cased (`design_tree::text::styled`).
+fn write_piece(
+    out: &mut String,
+    piece: &crate::design_tree::text::StyledPiece,
+    label_size: f32,
+    label_weight: u16,
+) {
+    let mut attributes = String::new();
+    if piece.font_size != label_size {
+        let _ = write!(attributes, r#" font-size="{}""#, num(piece.font_size));
+    }
+    if piece.weight != label_weight {
+        let _ = write!(attributes, r#" font-weight="{}""#, piece.weight);
+    }
+    if piece.is_italic {
+        attributes.push_str(r#" font-style="italic""#);
+    }
+    match (piece.is_underlined, piece.is_struck) {
+        (true, true) => attributes.push_str(r#" text-decoration="underline line-through""#),
+        (true, false) => attributes.push_str(r#" text-decoration="underline""#),
+        (false, true) => attributes.push_str(r#" text-decoration="line-through""#),
+        (false, false) => {}
+    }
+    if let Some(color) = piece.color {
+        attributes.push_str(&color_attribute("fill", color));
+    }
+    let _ = write!(out, "<tspan{attributes}>{}</tspan>", escape(&piece.text));
 }
 
 /// At most `max` lines, the last ending in "…" when lines were cut.
@@ -984,8 +1038,23 @@ mod tests {
             Some(crate::typeface::Typeface { family: Some("Geist Mono".into()), weight: 700, ..Default::default() });
         let export = export(&doc, &[label], &no_assets).unwrap();
         assert!(export.svg.contains(r#"font-family="Geist Mono" font-size="20" font-weight="700""#), "{}", export.svg);
-        assert!(export.svg.contains("Hello &amp; &lt;you&gt;</tspan>"), "{}", export.svg);
+        assert!(export.svg.contains("Hello</tspan><tspan> &amp; &lt;you&gt;</tspan></tspan>"), "{}", export.svg);
         assert!(export.svg.contains("Second line</tspan>"));
+    }
+
+    #[test]
+    fn a_word_with_its_own_size_and_weight_is_its_own_tspan_and_its_row_is_taller() {
+        let mut doc = board();
+        let text = ItemKind::Text { text: "a [big]{size=40 weight=800 color=red} word\nnext".into(), font_size: 20.0 };
+        let label = add(&mut doc, text, v2(0.0, 0.0), v2(200.0, 60.0));
+        doc.item_mut(label).unwrap().typeface =
+            Some(crate::typeface::Typeface { weight: 400, ..Default::default() });
+        let export = export(&doc, &[label], &no_assets).unwrap();
+        assert!(export.svg.contains(r##"<tspan font-size="40" font-weight="800" fill="#"##), "{}", export.svg);
+        assert!(export.svg.contains(r#">a </tspan>"#), "{}", export.svg);
+        let tall = crate::design_tree::text::styled(doc.item(label).unwrap()).unwrap();
+        assert_eq!(tall.rows.len(), 2);
+        assert!(tall.rows[0].line_height > tall.rows[1].line_height * 1.9, "{:?}", tall.rows);
     }
 
     #[test]

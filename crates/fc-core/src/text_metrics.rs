@@ -139,6 +139,136 @@ pub fn measure(text: &str, setting: &TextSetting<'_>, wrap_width: Option<f32>) -
     Measured { lines, width, height }
 }
 
+/// One piece of a paragraph set in its own size and weight (a span with its own font settings).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Run {
+    pub text: String,
+    /// World units.
+    pub font_size: f32,
+    pub weight: u16,
+}
+
+/// One row of a measured paragraph: which part of which runs it holds.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Row {
+    /// The paragraph (index into the slice given to [`measure_runs`]).
+    pub paragraph: usize,
+    /// The row's pieces: the index of the run in its paragraph, and the text of that run on this row.
+    pub pieces: Vec<(usize, String)>,
+    /// Distance from this row's baseline to the next (world units): the base line height scaled by the biggest run.
+    pub line_height: f32,
+    pub width: f32,
+}
+
+/// Paragraphs of mixed runs, measured and wrapped: the rows and the box they fill.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RunsMeasured {
+    pub rows: Vec<Row>,
+    /// The widest row.
+    pub width: f32,
+    /// The rows' line heights added up.
+    pub height: f32,
+}
+
+/// One character of a paragraph with the run it belongs to and its width.
+struct Glyph {
+    character: char,
+    run: usize,
+    advance: f32,
+}
+
+/// Measures paragraphs of runs like [`measure`] measures plain text, each run in its own size and weight. `base`
+/// gives the family, the line height of a run at `base.font_size` (other sizes scale it) and the letter spacing.
+/// A row is as tall as its biggest run; an empty paragraph keeps the base line height.
+pub fn measure_runs(paragraphs: &[Vec<Run>], base: &TextSetting<'_>, wrap_width: Option<f32>) -> RunsMeasured {
+    let faces = faces().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut measured = RunsMeasured::default();
+    let base_size = base.font_size.max(f32::EPSILON);
+    for (paragraph_index, runs) in paragraphs.iter().enumerate() {
+        let mut glyphs = Vec::new();
+        for (run_index, run) in runs.iter().enumerate() {
+            let Some(face) = pick_face(&faces, base.family, run.weight) else { continue };
+            let scale = run.font_size / f32::from(face.units_per_em().max(1));
+            let spacing = base.letter_spacing * run.font_size / base_size;
+            for character in run.text.chars() {
+                let glyph = face.glyph_index(character).unwrap_or(ttf_parser::GlyphId(0));
+                let advance = f32::from(face.glyph_hor_advance(glyph).unwrap_or(0)) * scale + spacing;
+                glyphs.push(Glyph { character, run: run_index, advance });
+            }
+        }
+        for range in wrap_glyphs(&glyphs, wrap_width) {
+            let row = &glyphs[range];
+            let width: f32 = row.iter().map(|glyph| glyph.advance).sum();
+            let tallest = row.iter().map(|glyph| runs[glyph.run].font_size).fold(base.font_size, f32::max);
+            let line_height = if row.is_empty() { base.line_height } else { base.line_height * tallest / base_size };
+            let mut pieces: Vec<(usize, String)> = Vec::new();
+            for glyph in row {
+                match pieces.last_mut() {
+                    Some((run, text)) if *run == glyph.run => text.push(glyph.character),
+                    _ => pieces.push((glyph.run, glyph.character.to_string())),
+                }
+            }
+            measured.width = measured.width.max(width);
+            measured.height += line_height;
+            measured.rows.push(Row { paragraph: paragraph_index, pieces, line_height, width });
+        }
+    }
+    measured
+}
+
+/// The rows of one paragraph as ranges of `glyphs`, wrapped like [`wrap`]: at spaces, or inside a word longer than
+/// the width. An empty paragraph is one empty row.
+fn wrap_glyphs(glyphs: &[Glyph], wrap_width: Option<f32>) -> Vec<std::ops::Range<usize>> {
+    let Some(width) = wrap_width.filter(|width| *width > 0.0) else {
+        let whole_paragraph = 0..glyphs.len();
+        return Vec::from([whole_paragraph]);
+    };
+    let advance_of = |range: std::ops::Range<usize>| -> f32 { glyphs[range].iter().map(|glyph| glyph.advance).sum() };
+    let mut rows = Vec::new();
+    let mut row_start = 0;
+    let mut row_end = 0;
+    let mut word_start = 0;
+    while word_start <= glyphs.len() {
+        let word_end = glyphs[word_start..]
+            .iter()
+            .position(|glyph| glyph.character == ' ')
+            .map_or(glyphs.len(), |offset| word_start + offset);
+        let word_width = advance_of(word_start..word_end);
+        let has_word = row_end > row_start;
+        // The space before the word is part of the row only when the word joins it.
+        let space = if word_start > 0 { glyphs[word_start - 1].advance } else { 0.0 };
+        let joined = advance_of(row_start..row_end) + space + word_width;
+        if has_word && joined <= width {
+            row_end = word_end;
+        } else if !has_word && word_width <= width {
+            // A row starts at its first word: spaces before it are dropped, as in plain text.
+            row_start = word_start;
+            row_end = word_end;
+        } else {
+            if has_word {
+                rows.push(row_start..row_end);
+            }
+            row_start = word_start;
+            row_end = word_start;
+            if word_width <= width {
+                row_end = word_end;
+            } else {
+                // A word longer than the row breaks between letters.
+                for index in word_start..word_end {
+                    if advance_of(row_start..index + 1) > width && row_end > row_start {
+                        rows.push(row_start..row_end);
+                        row_start = index;
+                    }
+                    row_end = index + 1;
+                }
+            }
+        }
+        word_start = word_end + 1;
+    }
+    rows.push(row_start..row_end);
+    rows
+}
+
 /// The upright face of `family` nearest to `weight`, or the default family's. Italic faces measure only when the
 /// family has nothing upright.
 fn pick_face<'a>(faces: &'a [Face], family: Option<&str>, weight: u16) -> Option<&'a ttf_parser::Face<'static>> {
@@ -212,6 +342,58 @@ mod tests {
         let word = measure("Supercalifragilistic", &inter(16.0), Some(40.0));
         assert!(word.lines.len() > 2);
         assert_eq!(word.height, 24.0 * word.lines.len() as f32);
+    }
+
+    fn runs(pieces: &[(&str, f32, u16)]) -> Vec<Run> {
+        let run = |(text, font_size, weight): &(&str, f32, u16)| Run {
+            text: (*text).into(),
+            font_size: *font_size,
+            weight: *weight,
+        };
+        pieces.iter().map(run).collect()
+    }
+
+    #[test]
+    fn runs_of_one_size_measure_like_the_same_plain_text() {
+        let setting = inter(16.0);
+        let plain = measure("one two three four", &setting, Some(80.0));
+        let split = runs(&[("one two ", 16.0, 400), ("three four", 16.0, 400)]);
+        let measured = measure_runs(&[split], &setting, Some(80.0));
+        let lines: Vec<String> =
+            measured.rows.iter().map(|row| row.pieces.iter().map(|(_, text)| text.as_str()).collect()).collect();
+        assert_eq!(lines, plain.lines);
+        assert!((measured.width - plain.width).abs() < 0.01);
+        assert!((measured.height - plain.height).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_bigger_run_widens_its_row_and_makes_it_taller() {
+        let setting = inter(16.0);
+        let plain = measure_runs(&[runs(&[("big word", 16.0, 400)])], &setting, None);
+        let bigger = measure_runs(&[runs(&[("big ", 16.0, 400), ("word", 32.0, 400)])], &setting, None);
+        assert!(bigger.width > plain.width);
+        assert_eq!(plain.height, 24.0);
+        assert_eq!(bigger.height, 48.0, "the row takes the 32 px run's line height (1.5 × 32)");
+        let bolder = measure_runs(&[runs(&[("big ", 16.0, 400), ("word", 16.0, 600)])], &setting, None);
+        assert!(bolder.width > plain.width);
+        assert_eq!(bolder.height, 24.0);
+    }
+
+    #[test]
+    fn paragraphs_and_empty_lines_each_keep_a_row() {
+        let paragraphs = [runs(&[("a", 16.0, 400)]), Vec::new(), runs(&[("b", 16.0, 400)])];
+        let rows = measure_runs(&paragraphs, &inter(16.0), Some(100.0));
+        assert_eq!(rows.rows.len(), 3);
+        assert_eq!(rows.rows[1].pieces, Vec::<(usize, String)>::new());
+        assert_eq!(rows.height, 72.0);
+    }
+
+    #[test]
+    fn a_word_longer_than_the_row_breaks_between_letters_in_runs_too() {
+        let paragraph = runs(&[("Supercali", 16.0, 400), ("fragilistic", 16.0, 400)]);
+        let word = measure_runs(&[paragraph], &inter(16.0), Some(40.0));
+        assert!(word.rows.len() > 2);
+        assert!(word.rows.iter().all(|row| row.width <= 40.0 + 0.01), "{:?}", word.rows);
     }
 
     #[test]

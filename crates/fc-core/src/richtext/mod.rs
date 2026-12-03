@@ -43,6 +43,7 @@
 //! | Link | `[text](https://…)` |
 //! | Internal link | `[text](fc://board/12)`, `[text](fc://item/12/345)` (board, then item) |
 //! | Text colour, highlight | `[text]{color=red}`, `[text]{highlight=yellow}`, `[text]{color=red highlight=mint}` |
+//! | Size, weight of a span | `[text]{size=24}` (world units, 4–1000), `[text]{weight=700}` (100–900), alone or with the rest |
 //! | Colour values | a palette name, `#rrggbb` or `project-<id>` (see [`crate::color::ColorRef::parse`]) |
 //! | Highlight shorthand | `==text==` (yellow) |
 //! | Mention | `@handle` after a space or at the start, or `@{Full Name}` anywhere |
@@ -54,6 +55,7 @@
 //! # Where the rest lives
 //!
 //! - [`command`]: `Command::RichText`, edits by structure (tick a box, open a toggle) for the UI and MCP.
+//! - [`span_edit`]: a span's size and weight, and a link's address, edited in the source (E12.1, E3.3, E9.3).
 //! - [`complete`]: `@` mentions, `/` commands and `:` emoji search while typing (DR6.6, DR6.7, DR6.9).
 //! - [`edit`]: pure editing functions on (text, selection) → (text, selection) for the editor's shortcuts and
 //!   typing conversions (DR6.5), so they are tested without a UI.
@@ -65,6 +67,7 @@ pub mod complete;
 pub mod edit;
 pub mod inline;
 pub mod lines;
+pub mod span_edit;
 mod parse;
 mod serialize;
 mod tree;
@@ -73,8 +76,9 @@ pub use parse::{parse, parse_spans};
 pub use command::{RichTextCheckToggle, RichTextCommand, RichTextFoldToggle, rich_text};
 pub use serialize::to_markdown;
 pub use tree::{
-    Align, Block, BlockKind, BulletMarker, CalloutTone, ColumnAlign, HeadingLevel, LinkTarget, MAX_INDENT, RichText,
-    Span, SpanContent, SpanStyle, Table, TextSize, VideoSource, normalize_spans,
+    Align, BOLD_FONT_WEIGHT, Block, BlockKind, BulletMarker, CalloutTone, ColumnAlign, HeadingLevel, LinkTarget,
+    MAX_INDENT, MAX_SPAN_FONT_SIZE, MAX_SPAN_FONT_WEIGHT, MIN_SPAN_FONT_SIZE, MIN_SPAN_FONT_WEIGHT, RichText, Span,
+    SpanContent, SpanStyle, Table, TextSize, VideoSource, normalize_spans,
 };
 
 impl RichText {
@@ -92,6 +96,14 @@ impl RichText {
         let mut lines = Vec::new();
         push_plain_lines(&self.blocks, &mut lines);
         lines.join("\n")
+    }
+
+    /// The lines of [`Self::plain_text`] with their spans, for setting each span in its own size and weight (a
+    /// Design label's measure and SVG). Blocks that have no spans (code, dividers, videos) are one plain span.
+    pub fn span_lines(&self) -> Vec<Vec<Span>> {
+        let mut lines = Vec::new();
+        push_span_lines(&self.blocks, &mut lines);
+        lines
     }
 
     /// Words in [`Self::plain_text`] (DR5.3 word count): runs of characters between whitespace.
@@ -147,6 +159,40 @@ fn push_plain_lines(blocks: &[Block], lines: &mut Vec<String>) {
     }
 }
 
+fn push_span_lines(blocks: &[Block], lines: &mut Vec<Vec<Span>>) {
+    let plain_line = |text: &str| if text.is_empty() { Vec::new() } else { vec![Span::plain(text)] };
+    for block in blocks {
+        match &block.kind {
+            BlockKind::Code { code, .. } => lines.push(plain_line(code)),
+            BlockKind::Divider => lines.push(Vec::new()),
+            BlockKind::Video { caption, .. } => lines.push(plain_line(caption)),
+            BlockKind::Toggle { summary, children, .. } => {
+                lines.push(summary.clone());
+                push_span_lines(children, lines);
+            }
+            BlockKind::Table(table) => {
+                for row in std::iter::once(&table.header).chain(&table.rows) {
+                    let mut line: Vec<Span> = Vec::new();
+                    for (index, cell) in row.iter().enumerate() {
+                        if index > 0 {
+                            line.push(Span::plain("\t"));
+                        }
+                        line.extend(cell.iter().cloned());
+                    }
+                    lines.push(line);
+                }
+            }
+            BlockKind::Paragraph { content, .. }
+            | BlockKind::Heading { content, .. }
+            | BlockKind::Quote { content }
+            | BlockKind::Callout { content, .. }
+            | BlockKind::Bullet { content, .. }
+            | BlockKind::Numbered { content, .. }
+            | BlockKind::Check { content, .. } => lines.push(content.clone()),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -195,6 +241,17 @@ mod tests {
                 assert!(content.iter().all(|span| matches!(span.content, SpanContent::Text(_))), "{note:?}");
             }
         }
+    }
+
+    #[test]
+    fn span_lines_match_the_lines_of_plain_text() {
+        let source = "# **Title** [big]{size=40}\n- [x] buy *milk* @ana\n```\ncode here\n```\n\
+                      | a | b |\n| - | - |\n| 1 | 2 |\n\nend";
+        let text = parse(source);
+        let joined: Vec<String> = text.span_lines().iter().map(|spans| spans_text(spans)).collect();
+        assert_eq!(joined.join("\n"), text.plain_text());
+        assert_eq!(text.span_lines()[0][1].style.font_size, None);
+        assert_eq!(text.span_lines()[0][2].style.font_size, Some(40));
     }
 
     #[test]

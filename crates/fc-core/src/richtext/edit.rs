@@ -538,7 +538,7 @@ pub fn set_color(text: &str, selection: Selection, attribute: ColorAttribute, co
     Edited { text: edited, selection: Selection::new(selection.start(), selection.end() + grown) }
 }
 
-fn replace(text: &str, range: Range<usize>, with: &str) -> String {
+pub(super) fn replace(text: &str, range: Range<usize>, with: &str) -> String {
     let mut out = String::with_capacity(text.len() + with.len());
     out.push_str(&text[..range.start]);
     out.push_str(with);
@@ -546,12 +546,12 @@ fn replace(text: &str, range: Range<usize>, with: &str) -> String {
     out
 }
 
-fn insert(text: &str, at: usize, inserted: &str, caret_after: usize) -> Edited {
+pub(super) fn insert(text: &str, at: usize, inserted: &str, caret_after: usize) -> Edited {
     Edited { text: replace(text, at..at, inserted), selection: Selection::caret(caret_after) }
 }
 
 /// Shrinks `start..end` past whitespace on both sides.
-fn trim_range(text: &str, start: usize, end: usize) -> (usize, usize) {
+pub(super) fn trim_range(text: &str, start: usize, end: usize) -> (usize, usize) {
     if start >= end {
         return (start, start);
     }
@@ -562,7 +562,7 @@ fn trim_range(text: &str, start: usize, end: usize) -> (usize, usize) {
 }
 
 /// Applies non-overlapping edits sorted by position.
-fn apply_edits(text: &str, edits: &[(Range<usize>, String)]) -> String {
+pub(super) fn apply_edits(text: &str, edits: &[(Range<usize>, String)]) -> String {
     let mut out = String::with_capacity(text.len());
     let mut at = 0;
     for (range, with) in edits {

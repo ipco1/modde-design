@@ -38,7 +38,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 mod text_styles;
 #[cfg(test)]
 mod system_tests;
-pub use text_styles::{TextStyle, TextStyleSpec};
+#[cfg(test)]
+mod text_style_tests;
+pub use text_styles::{FontReplace, TextStyle, TextStyleSpec};
 
 /// The modes a project has before anyone sets them.
 pub const DEFAULT_MODES: [&str; 2] = ["light", "dark"];
@@ -394,6 +396,8 @@ pub fn resolve(doc: &mut Document, palette: &Palette) {
 pub enum VariablesCommand {
     Set(VariablesSet),
     ModeSet(VariableModeSet),
+    /// Swaps a font for another across a board and the project's text styles (the missing-fonts list).
+    ReplaceFont(FontReplace),
 }
 
 impl VariablesCommand {
@@ -401,6 +405,7 @@ impl VariablesCommand {
         match self {
             VariablesCommand::Set(set) => set.board,
             VariablesCommand::ModeSet(mode) => mode.board,
+            VariablesCommand::ReplaceFont(replace) => replace.board,
         }
     }
 }
@@ -499,6 +504,9 @@ pub(crate) fn apply(ws: &mut Workspace, cmd: &VariablesCommand) -> Result<Outcom
     match cmd {
         VariablesCommand::Set(set) => set_variables(ws, set)?,
         VariablesCommand::ModeSet(mode) => set_mode(ws, mode)?,
+        VariablesCommand::ReplaceFont(replace) => {
+            text_styles::replace_font(ws, replace)?;
+        }
     }
     resolve_project(ws, cmd.board());
     Ok(Outcome::default())
@@ -525,6 +533,7 @@ fn set_variables(ws: &mut Workspace, set: &VariablesSet) -> Result<(), CommandEr
         Some(modes) => Some(check_modes(modes)?),
         None => None,
     };
+    let style_specs = text_styles::expand_from_items(ws, set.board, &set.text_styles)?;
     let info = ws.project_info_mut(set.board).expect("the board exists");
     let mut stored_modes = modes.unwrap_or_else(|| info.variable_modes.clone());
     let mut collections = info.variable_collections.clone();
@@ -625,11 +634,12 @@ fn set_variables(ws: &mut Workspace, set: &VariablesSet) -> Result<(), CommandEr
         return Err(CommandError(format!("a project holds at most {MAX_VARIABLES} variables")));
     }
     check_aliases(&variables)?;
-    let text_styles = text_styles::apply(&info.text_styles, &set.text_styles, &set.remove_text_styles)?;
+    let text_styles = text_styles::apply(&info.text_styles, &style_specs, &set.remove_text_styles)?;
     info.variables = variables;
     info.variable_modes = stored_modes;
     info.variable_collections = collections;
     info.text_styles = text_styles;
+    text_styles::unbind_removed(ws, set.board, &set.remove_text_styles);
     if !renames.is_empty() {
         rename_bindings(ws, set.board, &renames);
     }
