@@ -595,6 +595,24 @@ mod tests {
         assert_eq!(fired_on_board(Key::CloseBracket, command_shift, true), ["design.bring_to_front"]);
     }
 
+    #[test]
+    fn the_design_keys_added_by_separate_tracks_each_fire_one_binding() {
+        let ctrl_alt = Modifiers::COMMAND | Modifiers::ALT;
+        let ctrl_alt_shift = ctrl_alt | Modifiers::SHIFT;
+        let cases: [(Key, Modifiers, &str); 5] = [
+            (Key::I, Modifiers::NONE, "design.eyedropper"),
+            (Key::C, ctrl_alt, "design.copy_as_html"),
+            (Key::C, ctrl_alt_shift, "design.copy_as_tailwind"),
+            (Key::V, ctrl_alt_shift, "design.combine_variants"),
+            (Key::V, ctrl_alt, "edit.paste_style"),
+        ];
+        for (key, modifiers, id) in cases {
+            assert_eq!(fired_on_board(key, modifiers, true), [id], "{id}");
+        }
+        // C is a tool key (Line in Draft, the comment tool in Design), handled by `tool::press_key`, not a binding.
+        assert!(fired_on_board(Key::C, Modifiers::NONE, true).is_empty());
+    }
+
     /// Pairs of ids whose default keys match on the board's map (Draft and Design), as `"first + second"`.
     fn board_clashes() -> Vec<String> {
         let entries = catalog::entries();
