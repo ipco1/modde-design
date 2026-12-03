@@ -208,14 +208,9 @@ pub fn shape_points(item: &Item) -> Option<(Vec<PathPoint>, bool)> {
     let corner = |p: V2| PathPoint { p, handle: V2::ZERO };
     match &item.kind {
         ItemKind::Path { points, closed } => Some((points.clone(), *closed)),
-        ItemKind::Rect { radius } if *radius <= 0.0 => {
-            let corners = [v2(-half.x, -half.y), v2(half.x, -half.y), v2(half.x, half.y), v2(-half.x, half.y)];
-            Some((corners.into_iter().map(corner).collect(), true))
-        }
-        ItemKind::Rect { radius } => Some((rounded_rect_points(half, radius.min(half.x).min(half.y)), true)),
-        ItemKind::Frame(_) => {
-            let corners = [v2(-half.x, -half.y), v2(half.x, -half.y), v2(half.x, half.y), v2(-half.x, half.y)];
-            Some((corners.into_iter().map(corner).collect(), true))
+        ItemKind::Rect { .. } | ItemKind::Frame(_) => {
+            let radii = crate::corners::radii_of(item).fitted(item.transform.size);
+            Some((rounded_rect_points(half, radii), true))
         }
         ItemKind::Ellipse => {
             let handle = half * CIRCLE_HANDLE;
@@ -234,21 +229,34 @@ pub fn shape_points(item: &Item) -> Option<(Vec<PathPoint>, bool)> {
     }
 }
 
-/// A rounded rectangle as 8 points: each corner's arc between two points whose handles follow the edges, so the
-/// straight sides stay straight.
-fn rounded_rect_points(half: V2, radius: f32) -> Vec<PathPoint> {
-    let handle = radius * CIRCLE_HANDLE;
-    let (x, y, r) = (half.x, half.y, radius);
-    vec![
-        PathPoint { p: v2(-x + r, -y), handle: v2(handle, 0.0) },
-        PathPoint { p: v2(x - r, -y), handle: v2(handle, 0.0) },
-        PathPoint { p: v2(x, -y + r), handle: v2(0.0, handle) },
-        PathPoint { p: v2(x, y - r), handle: v2(0.0, handle) },
-        PathPoint { p: v2(x - r, y), handle: v2(-handle, 0.0) },
-        PathPoint { p: v2(-x + r, y), handle: v2(-handle, 0.0) },
-        PathPoint { p: v2(-x, y - r), handle: v2(0.0, -handle) },
-        PathPoint { p: v2(-x, -y + r), handle: v2(0.0, -handle) },
-    ]
+/// A rectangle with each corner rounded by its own radius (already fitted to the box). A rounded corner is the
+/// arc between two points whose handles follow the edges, so the straight sides stay straight; a square corner is
+/// one point. With four equal radii the points are the usual 8 of a rounded rectangle.
+fn rounded_rect_points(half: V2, radii: crate::corners::CornerRadii) -> Vec<PathPoint> {
+    let (x, y) = (half.x, half.y);
+    let arc = |radius: f32, start: V2, start_direction: V2, end: V2, end_direction: V2| -> Vec<PathPoint> {
+        if radius <= 0.0 {
+            return vec![PathPoint { p: start, handle: V2::ZERO }];
+        }
+        let handle = radius * CIRCLE_HANDLE;
+        vec![
+            PathPoint { p: start, handle: start_direction * handle },
+            PathPoint { p: end, handle: end_direction * handle },
+        ]
+    };
+    let right = v2(1.0, 0.0);
+    let down = v2(0.0, 1.0);
+    let left = v2(-1.0, 0.0);
+    let up = v2(0.0, -1.0);
+    let [top_left, top_right, bottom_right, bottom_left] = radii.to_array();
+    let mut points = Vec::new();
+    points.extend(arc(top_right, v2(x - top_right, -y), right, v2(x, -y + top_right), down));
+    points.extend(arc(bottom_right, v2(x, y - bottom_right), down, v2(x - bottom_right, y), left));
+    points.extend(arc(bottom_left, v2(-x + bottom_left, y), left, v2(-x, y - bottom_left), up));
+    points.extend(arc(top_left, v2(-x, -y + top_left), up, v2(-x + top_left, -y), right));
+    // Start at the top left corner's end, so the points are in the same order as ever.
+    points.rotate_right(1);
+    points
 }
 
 /// The outline of a shape as a polygon in its local space (curves cut into short lines), and whether it is closed.

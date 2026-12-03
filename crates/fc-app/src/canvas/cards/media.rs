@@ -10,7 +10,8 @@
 
 use super::{Card, CardPaint, CardView, DoubleClick, PartEdit, update};
 use crate::canvas::paint::{
-    Anchor, CARD_RADIUS, Fonts, Geo, Line, card, card_surface, cover_uv, on_scrim, radius, radius_top, scrim, skeleton,
+    Anchor, CARD_RADIUS, Fonts, Geo, Line, card, card_surface, corner_radius, cover_uv, on_scrim, radius, radius_top,
+    scrim, skeleton,
 };
 use crate::canvas::{Field, Part};
 use crate::icons::Icon;
@@ -62,13 +63,17 @@ impl Card for MediaCard {
         let is_editing_caption = view.editing == Some(Field::Part(CAPTION_PART));
         let caption_h = caption_height(&item.caption, is_editing_caption, geo.size.y);
         let area = vec2(geo.size.x, (geo.size.y - caption_h).max(1.0));
-        let corners = if caption_h > 0.0 {
-            radius_top(CARD_RADIUS * geo.scale)
-        } else {
-            radius(CARD_RADIUS * geo.scale)
+        // Design gives an image corners of its own; a captioned card keeps the card's.
+        let own_corners = item.corners.filter(|_| caption_h <= 0.0);
+        let corners = match own_corners {
+            Some(radii) => corner_radius(radii, view.transform.size, geo.scale),
+            None if caption_h > 0.0 => radius_top(CARD_RADIUS * geo.scale),
+            None => radius(CARD_RADIUS * geo.scale),
         };
 
-        card(paint.painter, geo, view.fill());
+        if own_corners.is_none() {
+            card(paint.painter, geo, view.fill());
+        }
         let place = PictureBox { min: Vec2::ZERO, size: area, corners };
         let playback = Playback { wants_play, is_hovered };
         let is_drawn = paint_picture(paint, geo, &picture, place, playback).is_some();

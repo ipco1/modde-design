@@ -185,6 +185,7 @@ fn paint_drag(app: &FrankApp, painter: &Painter, rect: Rect, hover: Pos2) {
         | Drag::Rotate { .. }
         | Drag::GroupResize { .. }
         | Drag::GroupRotate { .. }
+        | Drag::Radius { .. }
         | Drag::Create { .. }
         | Drag::PenHandle => {}
         Drag::Line { start, end, is_arrow } => {

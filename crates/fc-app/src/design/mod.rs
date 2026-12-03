@@ -44,6 +44,8 @@ mod canvas_tests;
 #[cfg(test)]
 mod ux_tests;
 #[cfg(test)]
+mod corner_tests;
+#[cfg(test)]
 mod enter_tests;
 #[cfg(test)]
 mod bench;

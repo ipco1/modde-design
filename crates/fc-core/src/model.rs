@@ -396,6 +396,10 @@ pub struct Item {
     /// their group's frame. `None`: on the board itself. Cards stacked in a wall never have one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame: Option<Id>,
+    /// A radius for each corner, when they differ (rectangles and frames) or for an image (`corners.rs`). `None`: the
+    /// rectangle's or frame's single `radius`, or square corners.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub corners: Option<crate::corners::CornerRadii>,
     /// Variables (tokens) this item's style follows, such as `{"fill": "surface"}` (`variables.rs`). The resolved
     /// values are written into the style after every command, so drawing and export read plain colours.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -452,6 +456,7 @@ impl Item {
             typeface: None,
             group: None,
             frame: None,
+            corners: None,
             tokens: None,
             paint: None,
             projection: None,

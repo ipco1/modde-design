@@ -333,6 +333,9 @@ pub(super) fn restyle(item: &mut crate::model::Item, node: &NodePose) {
             ItemKind::Frame(data) => data.radius = (data.radius + node.radius_change).max(0.0),
             _ => {}
         }
+        if let Some(corners) = &mut item.corners {
+            *corners = corners.grown_by(node.radius_change);
+        }
     }
     if node.blur_change > 0.0 {
         add_layer_blur(item, node.blur_change);

@@ -388,7 +388,8 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Batch rename (Ctrl+R) | `design_apply` (`update` `name` per layer) | [x] |
 | Tab / Shift+Tab to the next / previous sibling | `selection_set` (live) | [x] |
 | Design Select: invert, same fill/stroke/font, matching siblings, counterparts across variants, or exact objects on the page | `design_selection_find` (`matching_page_objects` for the page-wide scope), then `selection_set` (live) | [x] |
-| Design multi-selection: common width, height, base fill, stroke, single-line text and font size | `design_apply` (`update` per layer, one batch) | [x] |
+| Design multi-selection: common width, height, base fill, stroke, opacity, radius and each corner, single-line text, and the font family, size, weight and colour of the texts in it (a mixed selection edits the layers that have the property) | `design_apply` (`update` per layer, one batch, one undo step) | [x] |
+| Corner radius per corner (radius field, "Independent corners", radius handles on the canvas; frames, rectangles and images) and stroke width per side ("Independent sides"; rectangles and frames) | `design_apply` (`update`: `radius`, `corner_radii`, `stroke_width`, `stroke_widths`), `paint_update` (`stroke.sides`); `design_read` (`style.corner_radii`, `style.stroke_widths`) | [x] |
 | Switch the variants or change one axis on selected instances of one component set | `design_apply` (`instance_set` with `component` or `variant`, one batch) | [x] |
 | Design Arrange: Tidy up free siblings; Smart selection gap and inspector drag-to-reorder for an aligned free row or column | `arrange_smart_read` (read), `arrange_tidy` (`gap`, `reorder`) | [x] |
 | Design Smart selection: infer regular grids; reorder with the same insertion slot from a canvas handle or the inspector | `arrange_smart_read` (`flow`), `arrange_tidy` (`reorder`) | [x] |

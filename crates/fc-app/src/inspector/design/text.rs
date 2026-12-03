@@ -144,7 +144,7 @@ fn weight_select(
 }
 
 /// CSS's names for the weights.
-fn weight_name(weight: u16) -> &'static str {
+pub(super) fn weight_name(weight: u16) -> &'static str {
     match weight {
         100 => "Thin",
         200 => "Extra light",

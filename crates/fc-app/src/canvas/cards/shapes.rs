@@ -17,13 +17,16 @@ pub struct RectCard;
 
 impl Card for RectCard {
     fn paint(&self, paint: &mut CardPaint<'_>, view: &CardView<'_>) -> Option<V2> {
-        let ItemKind::Rect { radius } = &view.item.kind else { return None };
+        if !matches!(view.item.kind, ItemKind::Rect { .. }) {
+            return None;
+        }
         if view.item.paint.is_some() {
             paint_outline(paint, view);
             return None;
         }
         let geo = view.geo;
-        let corner = radius * geo.scale;
+        let radii = fc_core::corners::radii_of(view.item);
+        let corner = crate::canvas::paint::corner_radius(radii, view.transform.size, geo.scale);
         let shape = epaint::RectShape::new(geo.full(), corner, view.fill(), view.stroke(), StrokeKind::Inside);
         paint.painter.add(shape.with_angle(geo.rotation));
         None

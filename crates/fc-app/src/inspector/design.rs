@@ -14,6 +14,7 @@
 mod bindings;
 mod bulk;
 mod component;
+mod corners;
 mod grid;
 mod layout;
 mod smart;
@@ -31,7 +32,7 @@ use crate::tool::Tool;
 use crate::widgets::{self, IconButtonSize};
 use eframe::egui;
 use fc_core::arrange::AlignEdge;
-use fc_core::command::{ItemStyle, ItemTransform, ItemUpdate};
+use fc_core::command::{ItemStyle, ItemTransform};
 use fc_core::kinds::FrameCommand;
 use fc_core::kinds::frame::{FRAME_PRESETS, FrameUpdate};
 use fc_core::typography::{TextResize, TextTypography};
@@ -373,7 +374,7 @@ fn mode_row(
     commands.push(Command::Variables(VariablesCommand::ModeSet(set)));
 }
 
-/// Opacity, and the corner radius of a rectangle.
+/// Opacity, and the corner radius of a rectangle, frame or image.
 fn appearance_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mut Vec<Command>) {
     let mut percent = item.transform.opacity * 100.0;
     ui.horizontal(|ui| {
@@ -383,35 +384,7 @@ fn appearance_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mu
             commands.push(Command::ItemTransform(ItemTransform { opacity, ..transform(board, item.id) }));
         }
     });
-    if let ItemKind::Frame(frame) = &item.kind {
-        frame_radius_row(ui, item, frame.radius, board, commands);
-        return;
-    }
-    let ItemKind::Rect { radius } = item.kind else { return };
-    let mut radius = radius;
-    ui.horizontal(|ui| {
-        let field = egui::DragValue::new(&mut radius).speed(0.5).range(0.0..=MAX_RADIUS).fixed_decimals(0);
-        if labelled(ui, "Radius", field).changed() {
-            let update = ItemUpdate { board, item: item.id, radius: Some(radius), ..Default::default() };
-            commands.push(Command::ItemUpdate(update));
-        }
-    });
-}
-
-/// A frame's corner radius, a `design_apply` update (no other command sets it).
-fn frame_radius_row(ui: &mut egui::Ui, item: &Item, radius: f32, board: BoardId, commands: &mut Vec<Command>) {
-    use fc_core::design_tree::apply::UpdateOp;
-    use fc_core::design_tree::spec::NumberValue;
-    use fc_core::design_tree::{DesignApply, DesignCommand, DesignOp, NodeProps, NodeRef};
-    let mut radius = radius;
-    ui.horizontal(|ui| {
-        let field = egui::DragValue::new(&mut radius).speed(0.5).range(0.0..=MAX_RADIUS).fixed_decimals(0);
-        if labelled(ui, "Radius", field).changed() {
-            let props = NodeProps { radius: Some(NumberValue::Number(radius)), ..Default::default() };
-            let ops = vec![DesignOp::Update(UpdateOp { node: NodeRef::Id(item.id), props })];
-            commands.push(Command::Design(DesignCommand::Apply(DesignApply { board, ops })));
-        }
-    });
+    corners::radius_rows(ui, item, board, commands);
 }
 
 /// The Stroke section. Without a stroke it is only its title and a "+" (as Figma's), which adds a 1 px stroke in
@@ -445,13 +418,7 @@ fn stroke_rows(ui: &mut egui::Ui, item: &Item, tokens: &TokenContext<'_>, comman
     if let Some(stroke) = picked {
         commands.push(Command::ItemStyle(ItemStyle { stroke: Some(stroke), ..style(board, item.id) }));
     }
-    let mut width = item.style.stroke_width;
-    ui.horizontal(|ui| {
-        let field = egui::DragValue::new(&mut width).speed(0.2).range(0.0..=MAX_STROKE_WIDTH).fixed_decimals(1);
-        if labelled(ui, "Width", field).changed() {
-            commands.push(Command::ItemStyle(ItemStyle { stroke_width: Some(width), ..style(board, item.id) }));
-        }
-    });
+    corners::width_rows(ui, item, board, commands);
 }
 
 /// Kinds whose fill shows: everything but lines and text.

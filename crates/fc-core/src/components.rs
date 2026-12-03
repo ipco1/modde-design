@@ -336,6 +336,10 @@ struct Authored {
     font_weight: Option<u16>,
     icon: Option<String>,
     radius: Option<NumberValue>,
+    /// The four corner radii when they differ (or an image's).
+    corners: Option<crate::corners::CornerRadii>,
+    /// The stroke width of each side; `None` while the width follows a variable.
+    stroke_widths: Option<crate::paint::SideWidths>,
     asset: Option<String>,
 }
 
@@ -384,6 +388,13 @@ fn authored(item: &Item) -> Authored {
             _ => None,
         },
         radius,
+        corners: item.corners,
+        stroke_widths: if tokens.stroke_width.is_some() {
+            None
+        } else {
+            let sides = item.paint.as_ref().and_then(|paint| paint.stroke.sides);
+            Some(sides.unwrap_or(crate::paint::SideWidths::uniform(item.style.stroke_width)))
+        },
         asset: match &item.kind {
             ItemKind::Media { asset, .. } => Some(asset.clone()),
             _ => None,
@@ -457,6 +468,30 @@ fn edit_between(before: &Authored, now: &Authored) -> Override {
     }
     if now.radius != before.radius {
         props.radius = now.radius.clone();
+    }
+    if now.corners != before.corners {
+        match now.corners {
+            Some(corners) => {
+                props.radius = None;
+                props.corner_radii = Some(crate::corners::CornerRadiiUpdate {
+                    top_left: Some(corners.top_left),
+                    top_right: Some(corners.top_right),
+                    bottom_right: Some(corners.bottom_right),
+                    bottom_left: Some(corners.bottom_left),
+                });
+            }
+            None => props.radius = now.radius.clone().or(Some(NumberValue::Number(0.0))),
+        }
+    }
+    if now.stroke_widths != before.stroke_widths
+        && let Some(widths) = now.stroke_widths
+    {
+        props.stroke_widths = Some(crate::paint::SideWidthsUpdate {
+            top: Some(widths.top),
+            right: Some(widths.right),
+            bottom: Some(widths.bottom),
+            left: Some(widths.left),
+        });
     }
     if now.asset != before.asset {
         props.asset = now.asset.clone();

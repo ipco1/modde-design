@@ -1226,6 +1226,14 @@ fn set_style(item: &mut Item, props: &NodeProps, palette: &Palette) -> Result<()
         let (width, variable) = number(width, palette, "stroke_width")?;
         item.style.stroke_width = width.max(0.0);
         tokens(item).stroke_width = variable;
+        // One width for the whole stroke replaces the width per side.
+        crate::paint::clear_side_widths(item);
+    }
+    if let Some(update) = &props.stroke_widths {
+        // A stroke with one width on every side starts from no width on any: `{"bottom": 1}` is a divider line.
+        let current = item.paint.as_ref().and_then(|paint| paint.stroke.sides).unwrap_or_default();
+        crate::paint::set_side_widths(item, update.over(current)).map_err(|error| error.0)?;
+        tokens(item).stroke_width = None;
     }
     if let Some(value) = &props.color {
         let (rgba, variable) = color(value, palette)?;
@@ -1241,12 +1249,20 @@ fn set_style(item: &mut Item, props: &NodeProps, palette: &Palette) -> Result<()
     }
     if let Some(radius) = &props.radius {
         let (radius, variable) = number(radius, palette, "radius")?;
-        match &mut item.kind {
-            ItemKind::Rect { radius: own } => *own = radius.max(0.0),
-            ItemKind::Frame(data) => data.radius = radius.max(0.0),
-            _ => return Err("only frames and rectangles have a `radius`".into()),
+        if !crate::corners::takes_corner_radii(&item.kind) {
+            return Err("only frames, rectangles and images have a `radius`".into());
         }
+        if variable.is_some() && matches!(item.kind, ItemKind::Media { .. }) {
+            return Err("an image's radius can't follow a variable".into());
+        }
+        crate::corners::set_uniform_radius(item, radius.max(0.0))?;
         tokens(item).radius = variable;
+    }
+    if let Some(update) = &props.corner_radii {
+        let radii = update.over(crate::corners::radii_of(item));
+        crate::corners::set_radii(item, radii)?;
+        // Four corners of their own are not one bound number.
+        tokens(item).radius = None;
     }
     if let Some(clip) = props.clip {
         let ItemKind::Frame(data) = &mut item.kind else { return Err("only frames have `clip`".into()) };

@@ -7,7 +7,7 @@ use super::{Card, CardPaint, CardView};
 use crate::theme;
 use eframe::egui::{self, Align2, StrokeKind, epaint, pos2};
 use fc_core::kinds::frame::FrameRole;
-use fc_core::{V2, v2};
+use fc_core::V2;
 
 /// Gap between a frame's top edge and its title (screen points).
 const TITLE_GAP: f32 = 4.0;
@@ -32,17 +32,14 @@ impl Card for FrameCard {
             );
             paint.painter.add(shape.with_angle(view.geo.rotation));
         } else if view.item.paint.is_some() {
-            let half = view.transform.size * 0.5;
-            let corners = [v2(-half.x, -half.y), v2(half.x, -half.y), half, v2(-half.x, half.y)];
-            crate::canvas::vector_paint::paint_shape(paint, view, &corners, true);
+            if let Some((outline, _)) = fc_core::vector::local_outline(view.item) {
+                crate::canvas::vector_paint::paint_shape(paint, view, &outline, true);
+            }
         } else {
             let geo = view.geo;
-            // Corner radius (world units) at the zoom; the content is still clipped to the square box.
-            let radius = match &view.item.kind {
-                fc_core::ItemKind::Frame(frame) => frame.radius * geo.scale,
-                _ => 0.0,
-            };
-            let corner = crate::canvas::paint::radius(radius);
+            // Corner radii (world units) at the zoom; the content is still clipped to the square box.
+            let radii = fc_core::corners::radii_of(view.item);
+            let corner = crate::canvas::paint::corner_radius(radii, view.transform.size, geo.scale);
             let shape = epaint::RectShape::new(geo.full(), corner, view.fill(), view.stroke(), StrokeKind::Inside);
             paint.painter.add(shape.with_angle(geo.rotation));
         }

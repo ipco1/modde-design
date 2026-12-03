@@ -22,6 +22,9 @@ pub struct PropertyClip {
     pub tokens: TokenBindings,
     pub text: Option<TextProperties>,
     pub radius: Option<f32>,
+    /// The four corner radii when they differ, and an image's.
+    #[serde(default)]
+    pub corners: Option<crate::corners::CornerRadii>,
     pub opacity: f32,
 }
 
@@ -81,6 +84,7 @@ impl PropertyClip {
                 ItemKind::Frame(frame) => Some(frame.radius),
                 _ => None,
             },
+            corners: item.corners,
             opacity: item.transform.opacity,
         })
     }
@@ -198,6 +202,7 @@ fn set_fill(item: &mut Item, tokens: &mut TokenBindings, source: &PropertyClip, 
         };
         if let Some(target) = target {
             *target = radius;
+            item.corners = source.corners;
             tokens.radius = binding(&source.tokens.radius, VariableKind::Number, palette)?;
         }
     }

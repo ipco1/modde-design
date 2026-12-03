@@ -405,6 +405,9 @@ fn identity(property: Property) -> ValueInput {
 }
 
 fn radius_of(item: &Item) -> f32 {
+    if let Some(corners) = item.corners {
+        return corners.largest();
+    }
     match &item.kind {
         ItemKind::Rect { radius } => *radius,
         ItemKind::Frame(data) => data.radius,

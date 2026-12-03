@@ -40,6 +40,8 @@ const MAX_TILES: usize = 256;
 const EDGE_LINE: f32 = 1.0;
 /// A turn sharper than this between two stroke segments gets a round join (radians).
 const JOIN_MIN_TURN: f32 = 0.2;
+/// Straight pieces a rounded corner of a per-side border is cut into.
+const BORDER_ARC_STEPS: usize = 12;
 /// A miter is grown at most this many times the offset when an outline is pushed in or out.
 const MAX_MITER: f32 = 4.0;
 
@@ -267,6 +269,10 @@ impl ScreenShape {
             return;
         }
         let style = design.map(|design| design.stroke.clone()).unwrap_or_default();
+        if let Some(sides) = style.sides {
+            self.border(paint, view, sides);
+            return;
+        }
         let align = style.align.unwrap_or(fc_core::vector::default_align(&view.item.kind));
         let shift = match (self.is_closed, align) {
             (true, StrokeAlign::Inside) => -stroke.width * 0.5,
@@ -284,6 +290,31 @@ impl ScreenShape {
         for piece in pieces {
             stroke_piece(paint, &piece, stroke, &style, self.is_closed && style.dashes.is_empty());
         }
+    }
+}
+
+impl ScreenShape {
+    /// A border with a width per side: the ring between the box's outline and the outline moved in by each side's
+    /// width, as a strip of quads between points that match. Solid, inside the box; dashes, caps and joins don't
+    /// apply to it.
+    fn border(&self, paint: &CardPaint<'_>, view: &CardView<'_>, sides: fc_core::paint::SideWidths) {
+        let radii = fc_core::corners::radii_of(view.item);
+        let (outer, inner) = fc_core::corners::border_ring(self.transform.size, radii, sides);
+        let to_screen = |local: V2| paint.cam.to_screen(paint.rect, self.transform.local_to_world(local));
+        let outer: Vec<Pos2> = outer.sample(BORDER_ARC_STEPS).into_iter().map(to_screen).collect();
+        let inner: Vec<Pos2> = inner.sample(BORDER_ARC_STEPS).into_iter().map(to_screen).collect();
+        let ink = view.stroke().color;
+        let mut mesh = Mesh::default();
+        for point in outer.iter().chain(&inner) {
+            mesh.colored_vertex(*point, ink);
+        }
+        let count = outer.len() as u32;
+        for index in 0..count {
+            let next = (index + 1) % count;
+            mesh.add_triangle(index, next, count + index);
+            mesh.add_triangle(next, count + next, count + index);
+        }
+        paint.painter.add(mesh);
     }
 }
 

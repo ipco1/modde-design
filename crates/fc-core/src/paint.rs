@@ -26,6 +26,8 @@ pub const MAX_STOPS: usize = 16;
 /// Numbers a dash pattern has at most, and the longest dash or gap (world units).
 pub const MAX_DASHES: usize = 8;
 pub const MAX_DASH: f32 = 1_000.0;
+/// The widest stroke on one side (world units); the same as a uniform stroke's.
+pub const MAX_SIDE_WIDTH: f32 = 200.0;
 /// The widest blur and the farthest shadow offset or spread (world units).
 pub const MAX_BLUR: f32 = 250.0;
 pub const MAX_OFFSET: f32 = 1_000.0;
@@ -148,6 +150,98 @@ pub struct StrokeStyle {
     pub cap: StrokeCap,
     #[serde(default, skip_serializing_if = "is_default")]
     pub join: StrokeJoin,
+    /// A different width per side (CSS `border-top` and friends), drawn inside the box of a rectangle or frame.
+    /// While it is set `style.stroke_width` mirrors the widest side, and dashes, caps, joins and `align` don't
+    /// apply. `None`: one width on every side.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sides: Option<SideWidths>,
+}
+
+/// The stroke width of each side of a box (world units).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct SideWidths {
+    #[serde(default)]
+    pub top: f32,
+    #[serde(default)]
+    pub right: f32,
+    #[serde(default)]
+    pub bottom: f32,
+    #[serde(default)]
+    pub left: f32,
+}
+
+/// Sides to change, by name; a side left out keeps its width.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct SideWidthsUpdate {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub right: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bottom: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left: Option<f32>,
+}
+
+impl SideWidthsUpdate {
+    /// `widths` with the sides named here replaced.
+    pub fn over(&self, widths: SideWidths) -> SideWidths {
+        SideWidths {
+            top: self.top.unwrap_or(widths.top),
+            right: self.right.unwrap_or(widths.right),
+            bottom: self.bottom.unwrap_or(widths.bottom),
+            left: self.left.unwrap_or(widths.left),
+        }
+    }
+}
+
+impl SideWidths {
+    pub const fn uniform(width: f32) -> Self {
+        SideWidths { top: width, right: width, bottom: width, left: width }
+    }
+
+    pub fn to_array(self) -> [f32; 4] {
+        [self.top, self.right, self.bottom, self.left]
+    }
+
+    pub fn is_uniform(self) -> bool {
+        self.top == self.right && self.right == self.bottom && self.bottom == self.left
+    }
+
+    pub fn largest(self) -> f32 {
+        self.to_array().into_iter().fold(0.0, f32::max)
+    }
+
+    fn is_valid(self) -> bool {
+        self.to_array().iter().all(|width| width.is_finite() && (0.0..=MAX_SIDE_WIDTH).contains(width))
+    }
+}
+
+/// Sets an item's stroke widths: one width on every side when `sides` are equal, else a width per side. The
+/// uniform `style.stroke_width` follows the widest side. The item must take stroke styles and, for different sides,
+/// be a rectangle or frame.
+pub fn set_side_widths(item: &mut crate::model::Item, sides: SideWidths) -> Result<(), CommandError> {
+    if !sides.is_valid() {
+        return refuse(format!("stroke widths are numbers from 0 to {MAX_SIDE_WIDTH}"));
+    }
+    if !sides.is_uniform() && !matches!(item.kind, ItemKind::Rect { .. } | ItemKind::Frame(_)) {
+        return refuse("only rectangles and frames take a different stroke width per side");
+    }
+    item.style.stroke_width = sides.largest();
+    let mut stroke = item.paint.as_ref().map(|paint| paint.stroke.clone()).unwrap_or_default();
+    stroke.sides = if sides.is_uniform() { None } else { Some(sides) };
+    let mut paint = item.paint.take().unwrap_or_default();
+    paint.stroke = stroke;
+    item.paint = if paint.is_empty() { None } else { Some(paint) };
+    Ok(())
+}
+
+/// Takes the per-side widths off an item (a single width was set).
+pub fn clear_side_widths(item: &mut crate::model::Item) {
+    let Some(paint) = &mut item.paint else { return };
+    if paint.stroke.sides.take().is_some() && paint.is_empty() {
+        item.paint = None;
+    }
 }
 
 impl StrokeStyle {
@@ -352,6 +446,9 @@ pub(crate) fn apply(doc: &mut Document, cmd: &PaintCommand) -> Result<Outcome, C
     }
     if let Some(stroke) = &update.stroke {
         check_stroke(stroke)?;
+        if let Some(sides) = stroke.sides {
+            check_sides(sides, &item.kind)?;
+        }
     }
     if let Some(effects) = &update.effects {
         check_effects(effects)?;
@@ -362,6 +459,9 @@ pub(crate) fn apply(doc: &mut Document, cmd: &PaintCommand) -> Result<Outcome, C
     }
     if let Some(stroke) = &update.stroke {
         paint.stroke = stroke.clone();
+        if let Some(sides) = stroke.sides {
+            item.style.stroke_width = sides.largest();
+        }
     }
     if let Some(effects) = &update.effects {
         paint.effects = effects.clone();
@@ -426,6 +526,16 @@ fn check_stroke(stroke: &StrokeStyle) -> Result<(), CommandError> {
     }
     if !stroke.dashes.is_empty() && stroke.dashes.iter().all(|dash| *dash == 0.0) {
         return refuse("a dash pattern needs a length above 0");
+    }
+    Ok(())
+}
+
+fn check_sides(sides: SideWidths, kind: &ItemKind) -> Result<(), CommandError> {
+    if !sides.is_valid() {
+        return refuse(format!("stroke widths are numbers from 0 to {MAX_SIDE_WIDTH}"));
+    }
+    if !matches!(kind, ItemKind::Rect { .. } | ItemKind::Frame(_)) {
+        return refuse("only rectangles and frames take a different stroke width per side");
     }
     Ok(())
 }

@@ -3,6 +3,9 @@
 //! cursor that says which, and the size label under the selection ("325 × 188", kit G-03). No rotate knob and no
 //! connect port, which are the mood board's.
 //!
+//! A rectangle, frame or image also has a round handle inside each corner that sets its corner radius (C2.1): drag
+//! one to round all four corners, Alt-drag to round that corner alone.
+//!
 //! The drag itself is the canvas's (`canvas/drag.rs`): Shift keeps the ratio, Alt resizes from the centre.
 
 use super::is_design_board;
@@ -11,8 +14,12 @@ use crate::canvas::Camera;
 use crate::canvas::handles::{HANDLE_GRAB_SLOP, HANDLE_RADIUS, is_resizable, is_rotatable, paint_corner};
 use crate::theme;
 use crate::tool::Tool;
-use eframe::egui::{CursorIcon, Painter, Pos2, Rect, Vec2, pos2};
-use fc_core::{Id, Transform, V2, v2};
+use eframe::egui::{CursorIcon, Painter, Pos2, Rect, Stroke, Vec2, pos2};
+use fc_core::corners::{CornerRadii, CornerRadiiUpdate, radii_of, takes_corner_radii};
+use fc_core::design_tree::apply::UpdateOp;
+use fc_core::design_tree::spec::NumberValue;
+use fc_core::design_tree::{DesignApply, DesignCommand, DesignOp, NodeProps, NodeRef};
+use fc_core::{Command, Id, Item, ItemKind, Transform, V2, v2};
 
 /// How far either side of an edge a press grabs it (screen points).
 const EDGE_GRAB: f32 = 4.0;
@@ -22,6 +29,16 @@ const ROTATE_ZONE: f32 = 20.0;
 const SIZE_LABEL_GAP: f32 = 6.0;
 const SIZE_LABEL_HEIGHT: f32 = 18.0;
 const SIZE_LABEL_PADDING: f32 = 4.0;
+/// A radius handle sits at least this far in from its corner along both axes, so it never covers the resize
+/// handle (screen points).
+const RADIUS_HANDLE_MIN_INSET: f32 = 14.0;
+/// Radius of the round handle, and how far outside it a press still grabs it (screen points).
+const RADIUS_HANDLE_SIZE: f32 = 4.0;
+const RADIUS_HANDLE_SLOP: f32 = 3.0;
+/// A layer smaller than this on screen, in either direction, shows no radius handles (screen points).
+const RADIUS_HANDLE_MIN_BOX: f32 = 48.0;
+/// Which way each corner is from the centre, in the order of [`CornerRadii::to_array`].
+const CORNER_DIRECTIONS: [V2; 4] = [V2 { x: -1.0, y: -1.0 }, V2 { x: 1.0, y: -1.0 }, V2 { x: 1.0, y: 1.0 }, V2 { x: -1.0, y: 1.0 }];
 
 /// What a press near the selected layer grabs.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -30,6 +47,8 @@ pub enum Grab {
     /// the drag leaves alone.
     Resize(V2),
     Rotate,
+    /// The radius handle of a corner, as an index into [`CornerRadii::to_array`].
+    Radius(usize),
 }
 
 /// The handle of the single selected layer under the screen point `screen`, with the Select tool.
@@ -40,12 +59,19 @@ pub fn grab_at(app: &FrankApp, screen: Pos2, rect: Rect) -> Option<(Id, Grab)> {
     let id = app.sel.single()?;
     let item = app.doc.item(id)?;
     let transform = app.doc.transform_at(item, app.time);
-    let grab = grab(&transform, &app.canvas.cam, rect, screen, is_resizable(item), is_rotatable(item))?;
-    Some((id, grab))
+    let handle = grab(&transform, &app.canvas.cam, rect, screen, is_resizable(item), is_rotatable(item));
+    if let Some(grab) = handle {
+        return Some((id, grab));
+    }
+    let corner = radius_handle_at(item, &transform, &app.canvas.cam, rect, screen)?;
+    Some((id, Grab::Radius(corner)))
 }
 
 /// The cursor over a handle, turned with the layer's rotation.
 pub fn cursor(app: &FrankApp, id: Id, grab: Grab) -> CursorIcon {
+    if matches!(grab, Grab::Radius(_)) {
+        return CursorIcon::PointingHand;
+    }
     let Grab::Resize(sign) = grab else { return CursorIcon::Crosshair };
     let rotation = app.doc.item(id).map_or(0.0, |item| item.transform.rotation);
     let direction = sign.rotate(rotation);
@@ -76,7 +102,85 @@ pub fn paint(app: &FrankApp, painter: &Painter, rect: Rect) -> bool {
         }
     }
     paint_size_label(painter, &corners, transform.size * transform.scale);
+    if let Some(handles) = radius_handles(item, &transform, &cam, rect) {
+        let stroke = Stroke::new(1.0, theme::selection_box());
+        for handle in handles {
+            painter.circle(handle, RADIUS_HANDLE_SIZE, crate::canvas::paint::knob_fill(), stroke);
+        }
+    }
     true
+}
+
+/// Where the four radius handles are on screen, in the order of [`CornerRadii::to_array`]; `None` for a layer
+/// without corners to round, a locked or tiny one. A handle sits where the corner's arc begins, but never nearer
+/// than [`RADIUS_HANDLE_MIN_INSET`] to the corner.
+fn radius_handles(item: &Item, transform: &Transform, cam: &Camera, rect: Rect) -> Option<[Pos2; 4]> {
+    let is_region = matches!(&item.kind, ItemKind::Frame(frame) if !frame.role.is_artboard());
+    if item.is_locked || is_region || !takes_corner_radii(&item.kind) {
+        return None;
+    }
+    let scale = (cam.zoom * transform.scale).max(1e-4);
+    let on_screen = transform.size * scale;
+    if on_screen.x.min(on_screen.y) < RADIUS_HANDLE_MIN_BOX {
+        return None;
+    }
+    let half = transform.size * 0.5;
+    let radii = radii_of(item).fitted(transform.size).to_array();
+    Some(std::array::from_fn(|corner| {
+        let inset = radii[corner].max(RADIUS_HANDLE_MIN_INSET / scale).min(half.x.min(half.y));
+        let direction = CORNER_DIRECTIONS[corner];
+        let local = v2(direction.x * (half.x - inset), direction.y * (half.y - inset));
+        cam.to_screen(rect, transform.local_to_world(local))
+    }))
+}
+
+/// The corner whose radius handle is under `screen`.
+fn radius_handle_at(item: &Item, transform: &Transform, cam: &Camera, rect: Rect, screen: Pos2) -> Option<usize> {
+    let handles = radius_handles(item, transform, cam, rect)?;
+    let reach = RADIUS_HANDLE_SIZE + RADIUS_HANDLE_SLOP;
+    handles.iter().position(|handle| handle.distance(screen) <= reach)
+}
+
+/// Sets the radius while a radius handle is dragged from `grabbed` to `point`: the handle moving toward the centre
+/// along both axes grows the radius. Without `rounds_one_corner` every corner gets the new radius, else only
+/// `corner`. `original` is the layer's radii when the drag began, so the pointer's whole path counts.
+pub fn drag_radius(
+    app: &mut FrankApp,
+    id: Id,
+    corner: usize,
+    original: CornerRadii,
+    (grabbed, point): (V2, V2),
+    rounds_one_corner: bool,
+) {
+    let Some(item) = app.doc.item(id) else { return };
+    let transform = app.doc.transform_at(item, app.time);
+    let inward = CORNER_DIRECTIONS[corner] * -1.0;
+    let moved = transform.world_to_local(point) - transform.world_to_local(grabbed);
+    let progress = (moved.x * inward.x + moved.y * inward.y) * 0.5;
+    let widest = transform.size.x.min(transform.size.y) * 0.5;
+    let radius = (original.to_array()[corner] + progress).clamp(0.0, widest).round();
+    let now = radii_of(item);
+    let props = if rounds_one_corner {
+        if now.to_array()[corner] == radius {
+            return;
+        }
+        let mut change = CornerRadiiUpdate::default();
+        let slot = match corner {
+            0 => &mut change.top_left,
+            1 => &mut change.top_right,
+            2 => &mut change.bottom_right,
+            _ => &mut change.bottom_left,
+        };
+        *slot = Some(radius);
+        NodeProps { corner_radii: Some(change), ..Default::default() }
+    } else {
+        if now == CornerRadii::uniform(radius) {
+            return;
+        }
+        NodeProps { radius: Some(NumberValue::Number(radius)), ..Default::default() }
+    };
+    let ops = vec![DesignOp::Update(UpdateOp { node: NodeRef::Id(id), props })];
+    crate::canvas::emit(app, Command::Design(DesignCommand::Apply(DesignApply { board: app.current, ops })));
 }
 
 /// Whether one layer's design handles show: a design space, the Select tool, nothing edited.

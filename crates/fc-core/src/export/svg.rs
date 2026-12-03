@@ -25,11 +25,13 @@
 //!
 //! Writing into a `String` can't fail, so the `fmt::Result` of each `write!` is dropped with `let _`.
 
+mod corners;
 mod matte;
 mod paint;
 
 use crate::command::CommandError;
 use crate::kinds::frame;
+use crate::corners::CornerRadii;
 use crate::math::{Aabb, V2, v2};
 use crate::model::{Document, Id, Item, ItemKind, PathPoint, Rgba, Transform};
 use crate::assets::MediaKind;
@@ -159,7 +161,7 @@ fn export_inner(
             continue;
         }
         if let Some(picture) = pictures.get(&item.id) {
-            shapes.push(Shape { item, body: Body::Rect { radius: 0.0 }, painted: None, projection: Some(picture) });
+            shapes.push(Shape { item, body: Body::Rect { radii: Default::default() }, painted: None, projection: Some(picture) });
             continue;
         }
         if !pictures.is_empty() && ancestor_has_picture(&parents, pictures, item.id) {
@@ -370,11 +372,11 @@ struct Shape<'a> {
 }
 
 enum Body {
-    Rect { radius: f32 },
+    Rect { radii: CornerRadii },
     Ellipse,
     Path { d: String, closed: bool },
     Text { lines: Vec<String>, font_size: f32 },
-    Frame { clips_content: bool, radius: f32 },
+    Frame { clips_content: bool, radii: CornerRadii },
     /// A Phosphor icon: the paths inside its 256 × 256 `viewBox`.
     Icon { content: &'static str },
     /// A polygon or star: its corners as `points`.
@@ -391,13 +393,15 @@ impl<'a> Shape<'a> {
     /// The shape of an item, or why SVG can't draw it.
     fn of(item: &'a Item, read_asset: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Shape<'a>, String> {
         let body = match &item.kind {
-            ItemKind::Rect { radius } => Body::Rect { radius: *radius },
+            ItemKind::Rect { .. } => Body::Rect { radii: crate::corners::radii_of(item) },
             ItemKind::Ellipse => Body::Ellipse,
             ItemKind::Path { points, closed } => Body::Path { d: path_data(points, *closed), closed: *closed },
             ItemKind::Text { font_size, .. } => {
                 Body::Text { lines: crate::design_tree::text::lines(item), font_size: *font_size }
             }
-            ItemKind::Frame(frame) => Body::Frame { clips_content: frame.clips_content, radius: frame.radius },
+            ItemKind::Frame(frame) => {
+                Body::Frame { clips_content: frame.clips_content, radii: crate::corners::radii_of(item) }
+            }
             ItemKind::Icon(icon) => match crate::kinds::icon::svg_content(&icon.name) {
                 Some(content) => Body::Icon { content },
                 None => return Err(format!("no Phosphor icon `{}`", icon.name)),
@@ -428,16 +432,8 @@ impl<'a> Shape<'a> {
     fn geometry(&self) -> Option<String> {
         let size = self.item.transform.size;
         let half = size * 0.5;
-        let (origin, width, height) = (box_origin(half), num(size.x), num(size.y));
         Some(match &self.body {
-            Body::Rect { radius } => {
-                let radius = radius.min(half.x).min(half.y).max(0.0);
-                let corner = if radius > 0.0 { format!(r#" rx="{}""#, num(radius)) } else { String::new() };
-                format!(r#"<rect{origin} width="{width}" height="{height}"{corner}"#)
-            }
-            Body::Frame { radius, .. } => {
-                format!(r#"<rect{origin} width="{width}" height="{height}"{}"#, corner_attribute(*radius, half))
-            }
+            Body::Rect { radii } | Body::Frame { radii, .. } => corners::box_element("", size, *radii),
             Body::Ellipse => format!(r#"<ellipse cx="0" cy="0" rx="{}" ry="{}""#, num(half.x), num(half.y)),
             Body::Path { d, .. } => format!(r#"<path d="{d}""#),
             Body::Polygon { points } => format!(r#"<polygon points="{points}""#),
@@ -462,8 +458,23 @@ impl<'a> Shape<'a> {
             return picture.bounds;
         }
         let bounds = self.item.transform.aabb();
-        let stroke = if has_stroke(self.item) { self.item.style.stroke_width * 0.5 } else { 0.0 };
+        let has_sides = self.item.paint.as_ref().is_some_and(|paint| paint.stroke.sides.is_some());
+        // A border with a width per side is inside the box.
+        let stroke = if has_stroke(self.item) && !has_sides { self.item.style.stroke_width * 0.5 } else { 0.0 };
         Aabb { min: bounds.min - v2(stroke, stroke), max: bounds.max + v2(stroke, stroke) }
+    }
+
+    /// Writes the clip path of an image's rounded corners and returns the attribute that uses it; nothing for an
+    /// image with square corners.
+    fn rounded_clip(&self, out: &mut String) -> String {
+        let radii = crate::corners::radii_of(self.item);
+        if radii.is_square() {
+            return String::new();
+        }
+        let id = self.item.id;
+        let shape = corners::box_element("", self.item.transform.size, radii);
+        let _ = write!(out, r#"<clipPath id="fc-corners-{id}">{shape}/></clipPath>"#);
+        format!(r#" clip-path="url(#fc-corners-{id})""#)
     }
 
     /// The element in the item's local space (centred on 0, 0).
@@ -477,16 +488,8 @@ impl<'a> Shape<'a> {
         }
         let paint = paint_attributes(item);
         match &self.body {
-            Body::Rect { radius } => {
-                let radius = radius.min(half.x).min(half.y).max(0.0);
-                let corner = if radius > 0.0 { format!(r#" rx="{}""#, num(radius)) } else { String::new() };
-                let (origin, width, height) = (box_origin(half), num(size.x), num(size.y));
-                let _ = write!(out, r#"<rect{origin} width="{width}" height="{height}"{corner}{paint}/>"#);
-            }
-            Body::Frame { radius, .. } => {
-                let (origin, width, height) = (box_origin(half), num(size.x), num(size.y));
-                let corner = corner_attribute(*radius, half);
-                let _ = write!(out, r#"<rect{origin} width="{width}" height="{height}"{corner}{paint}/>"#);
+            Body::Rect { radii } | Body::Frame { radii, .. } => {
+                let _ = write!(out, "{}{paint}/>", corners::box_element("", size, *radii));
             }
             Body::Icon { content } => {
                 let side = crate::kinds::icon::VIEW_BOX_SIDE;
@@ -512,9 +515,10 @@ impl<'a> Shape<'a> {
             }
             Body::Text { lines, font_size } => write_text(out, item, lines, *font_size),
             Body::Image { href } => {
+                let clip = self.rounded_clip(out);
                 let _ = write!(
                     out,
-                    r#"<image{} width="{}" height="{}" preserveAspectRatio="none" href="{href}"/>"#,
+                    r#"<image{} width="{}" height="{}" preserveAspectRatio="none"{clip} href="{href}"/>"#,
                     box_origin(half),
                     num(size.x),
                     num(size.y),
@@ -523,9 +527,10 @@ impl<'a> Shape<'a> {
             Body::Svg { view_box, content } => {
                 let view_box = view_box.as_ref().map(|view_box| format!(r#" viewBox="{}""#, escape(view_box)));
                 let view_box = view_box.unwrap_or_default();
+                let clip = self.rounded_clip(out);
                 let _ = write!(
                     out,
-                    r#"<svg{} width="{}" height="{}"{view_box} preserveAspectRatio="none">{content}</svg>"#,
+                    r#"<svg{} width="{}" height="{}"{view_box} preserveAspectRatio="none"{clip}>{content}</svg>"#,
                     box_origin(half),
                     num(size.x),
                     num(size.y),
@@ -533,12 +538,6 @@ impl<'a> Shape<'a> {
             }
         }
     }
-}
-
-/// ` rx="…"` for a corner radius (at most half the shorter side), nothing for square corners.
-fn corner_attribute(radius: f32, half: V2) -> String {
-    let radius = radius.min(half.x).min(half.y).max(0.0);
-    if radius > 0.0 { format!(r#" rx="{}""#, num(radius)) } else { String::new() }
 }
 
 /// `x` and `y` of a box centred on 0, 0.
@@ -750,7 +749,7 @@ impl<'s, 'a> Tree<'s, 'a> {
             self.write_group(out, id, is_mask, &format!("{opacity}{effects}"), &effect_defs);
             return;
         }
-        let Body::Frame { clips_content, radius } = shape.body else {
+        let Body::Frame { clips_content, radii } = shape.body else {
             let _ = write!(out, "<g{transform}{opacity}{effects}>{effect_defs}");
             shape.write_element(out);
             out.push_str("</g>");
@@ -764,20 +763,15 @@ impl<'s, 'a> Tree<'s, 'a> {
             return;
         };
         if clips_content {
-            let half = shape.item.transform.size * 0.5;
             let size = shape.item.transform.size;
             let _ = write!(
                 out,
                 concat!(
-                    r#"<clipPath id="fc-clip-{id}"><rect{transform}{} width="{}" height="{}"{}/></clipPath>"#,
+                    r#"<clipPath id="fc-clip-{id}">{shape}/></clipPath>"#,
                     r#"<g clip-path="url(#fc-clip-{id})">"#
                 ),
-                box_origin(half),
-                num(size.x),
-                num(size.y),
-                corner_attribute(radius, half),
+                shape = corners::box_element(&transform, size, radii),
                 id = id,
-                transform = transform,
             );
         } else {
             out.push_str("<g>");
