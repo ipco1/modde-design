@@ -261,7 +261,8 @@ this local server.
 | `media_import` | Drop, paste or pick images, GIFs and videos (paths, base64 or web URLs; at a point or into a wall) |
 | `file_import` | Drop, paste or pick any files: file cards (type icon, name, size), audio cards for sounds, media cards for images and videos; with `item`, "Choose file…" into a file card or "Choose sound…" / "Choose cover…" on an audio card |
 | `file_export` | "Save a copy…" of a file card's file, an audio card's sound or a media card's original (never overwrites) |
-| `video_frame_grab` | "Grab frame" under a selected video: the frame at a time as an image next to the video, linked from it, with the video's origin |
+| `document_import` | Drop a Word or Markdown file (a formatted page), a PDF card's menu "Import text as a page" / "Add pages as images", the page toast's "Split into cards": `into` `page`, `cards` or `images`; from a `file` or a file card `item` |
+| `video_frame_grab` | "Grab frame" under a selected video: the frame at a time as an image next to the video, linked from it, with the video's origin; on a YouTube or Vimeo card, "Grab frame ›" with a still the service publishes (`still`: cover, start, middle, end) |
 | `url_add` | Paste a URL or use Add link…: a link card with its preview, a web video, a map or an image card |
 | `image_bank_search` | Search the image bank window ("Image bank…"): free Openverse images with author, source and licence (read-only) |
 | `image_bank_add` | Click a result in the image bank: the image lands on the board credited to its author, source and licence |

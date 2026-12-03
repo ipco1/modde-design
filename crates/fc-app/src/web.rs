@@ -25,7 +25,8 @@ use eframe::egui::{self, Key};
 use fc_core::assets::ImportedAsset;
 use fc_core::command::{Command, ItemCreate, ItemUpdate};
 use fc_core::origin::Origin;
-use fc_core::kinds::bookmark::{is_image_url, kind_for_url};
+use fc_core::kinds::bookmark::{WebEmbed, is_image_url, kind_for_url};
+use fc_core::video::{self, WebFrame};
 use fc_core::{BoardId, Id, Item, ItemKind, MediaKind, V2, project, v2};
 use std::collections::HashSet;
 use std::ops::ControlFlow;
@@ -211,7 +212,63 @@ pub fn menu_section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
         fetch_preview(app, &ctx, board, id);
         ui.close();
     }
+    if let Some(embed) = &embed {
+        grab_frame_menu(app, ui, id, embed);
+    }
     ControlFlow::Continue(())
+}
+
+/// "Grab frame ›" on a web video card (DR5.8.3): one row per still its service publishes (YouTube: cover, near the
+/// start, middle, near the end; Vimeo: cover). The still downloads on the web worker and lands next to the card,
+/// linked from it, like an uploaded video's grabbed frame (MCP `video_frame_grab` with `still`).
+fn grab_frame_menu(app: &mut FrankApp, ui: &mut egui::Ui, item: Id, embed: &WebEmbed) {
+    let picked = crate::canvas::menu::submenu(ui, "Grab frame", true, |ui| {
+        let mut picked = None;
+        for still in WebFrame::offered_by(embed) {
+            if widgets::menu_row(ui, MenuRowKind::Default, None, still.label(), "").clicked() {
+                picked = Some(*still);
+            }
+        }
+        picked
+    });
+    let Some(Some(still)) = picked else { return };
+    ui.close();
+    let board = app.current;
+    submit(app, Job::WebFrame { board, item, embed: embed.clone(), still });
+    app.status = format!("Grabbing the {} of the video…", still.label().to_lowercase());
+}
+
+/// Places a downloaded web video still next to its card, linked from it and credited to the video's page. Nothing
+/// happens when the card is gone.
+fn place_web_frame(app: &mut FrankApp, board: BoardId, video: Id, asset: ImportedAsset, still: WebFrame) {
+    let Some(doc) = doc_on(app, board) else { return };
+    let create = match video::web_frame_create(doc, board, video, asset.id, asset.size, still) {
+        Ok(create) => create,
+        Err(error) => {
+            app.status = format!("Couldn't place the frame: {error}");
+            return;
+        }
+    };
+    let Ok(created) = app.dispatch(Command::ItemCreate(create)) else { return };
+    let Some(&image) = created.items.first() else { return };
+    // A refused link or credit leaves the frame on the board; the status line says why.
+    let _ = app.dispatch(Command::LinkCreate(video::frame_link(board, video, image)));
+    let origin = doc_on(app, board).and_then(|doc| video::frame_origin(doc, board, video, image));
+    if let Some(origin) = origin {
+        let _ = app.dispatch(Command::ItemUpdate(origin));
+    }
+    app.status = format!("Grabbed the {} of the video", still.label().to_lowercase());
+    if board == app.current {
+        app.sel.set(image);
+    }
+}
+
+/// A board's document, reading the open board from `app.doc` (the workspace's copy is stale while it is open).
+fn doc_on(app: &FrankApp, board: BoardId) -> Option<&fc_core::Document> {
+    if board == app.current {
+        return Some(&app.doc);
+    }
+    app.ws.board(board).map(|found| &found.doc)
 }
 
 /// The link a card opens, if it has one.
@@ -269,6 +326,7 @@ fn place_finished(app: &mut FrankApp, ctx: &egui::Context) {
             DoneResult::Failed(reason) => report_failure(app, ctx, done.card, was_image_pick, reason),
             DoneResult::BankPage { query, page, result } => image_bank::receive_page(app, query, page, result),
             DoneResult::BankThumbnail { id, thumbnail } => image_bank::receive_thumbnail(app, ctx, id, thumbnail),
+            DoneResult::WebFrame { board, item, asset, still } => place_web_frame(app, board, item, asset, still),
         }
     }
 }
@@ -557,6 +615,36 @@ mod tests {
         let item = app.doc.item(app.sel.single().unwrap()).unwrap();
         assert_eq!(item.transform.size, v2(IMAGE_CARD_WIDTH, IMAGE_CARD_WIDTH * 0.5));
         assert_eq!(item.origin.as_ref().map(|origin| origin.site.as_str()), Some("example.com"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn grabbing_a_web_video_still_queues_it_and_places_it_linked_and_credited_next_to_the_card() {
+        let (mut app, dir) = app();
+        app.doc = fc_core::Document::default();
+        let url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+        let video = add_url(&mut app, url, V2::ZERO).expect("a web video card");
+        let ItemKind::Bookmark(bookmark) = &app.doc.item(video).unwrap().kind else { panic!("not a link card") };
+        let embed = bookmark.embed.clone().unwrap();
+        let board = app.current;
+        submit(&mut app, Job::WebFrame { board, item: video, embed, still: WebFrame::Middle });
+        assert_eq!(held_jobs(&app), 2, "the preview and the still wait on the worker");
+
+        let asset = ImportedAsset {
+            id: "still.jpg".into(),
+            kind: MediaKind::Image,
+            size: Some((480, 360)),
+            original_name: "hq2.jpg".into(),
+        };
+        place_web_frame(&mut app, board, video, asset, WebFrame::Middle);
+        let frame = app.sel.single().expect("the frame is selected");
+        let item = app.doc.item(frame).unwrap();
+        assert!(item.name.ends_with("· middle"), "{}", item.name);
+        let is_linked = app.doc.links.iter().any(|link| {
+            link.from.item_id() == Some(video) && link.to.item_id() == Some(frame)
+        });
+        assert!(is_linked, "the video links to its frame");
+        assert_eq!(item.origin.as_ref().map(|origin| origin.url.as_str()), Some(url));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
