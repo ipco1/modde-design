@@ -5,8 +5,7 @@
 //! the canvas moves down by its height and nothing is covered. It is drawn in the pen's `highlight/yellow`, the
 //! one place chrome takes a state colour, because the state is the message. UI-only: nothing here changes the model.
 //!
-//! Nothing shows it yet: the app has no offline signal (link previews fail one by one). The items that wait for it
-//! carry an `expect(dead_code)`, so the compiler says so the day it is wired.
+//! The offline banner shows while the web worker can't reach the network (`net::Reachability`, `web::show_offline_banner`).
 
 
 use crate::icons::{self, Icon};
@@ -29,7 +28,6 @@ pub const OFFLINE_MESSAGE: &str =
 
 /// What a banner says.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[expect(dead_code, reason = "no offline signal yet; `app.rs` shows the banner once `fc-net` reports one")]
 pub struct Banner<'a> {
     pub icon: Icon,
     pub message: &'a str,
@@ -39,14 +37,12 @@ pub struct Banner<'a> {
 
 impl<'a> Banner<'a> {
     /// The offline banner (E-03): work goes on, only what needs the network waits.
-    #[expect(dead_code, reason = "no offline signal yet; `app.rs` shows the banner once `fc-net` reports one")]
     pub fn offline(action: &'a str) -> Self {
         Banner { icon: Icon::WifiSlash, message: OFFLINE_MESSAGE, action }
     }
 }
 
 /// Shows `banner` as a top panel (call right after the top bar's panel). Returns whether its action was pressed.
-#[expect(dead_code, reason = "no offline signal yet; `app.rs` shows the banner once `fc-net` reports one")]
 pub fn show(ui: &mut Ui, banner: &Banner<'_>) -> bool {
     let frame = egui::Frame::new().fill(theme::palette().bg_banner_warning);
     egui::Panel::top("fc-banner")

@@ -84,6 +84,28 @@ fn due_date_reminder_and_assignee_come_from_the_task_menu() {
 }
 
 #[test]
+fn a_removed_person_comes_off_their_tasks_and_the_local_user_cannot_be_removed() {
+    let mut session = Session::new();
+    let board = session.project();
+    let todo = session.create(board, json!({ "Todo": { "tasks": [{ "text": "Dig" }] } }));
+    let task = list(&session, board, todo).tasks[0].id.0;
+    let ana = session.ok("people_add", json!({ "name": "Ana" }))["people"][0].clone();
+    session.ok("todo_task_update", json!({ "board": board, "item": todo, "task": task, "assignees": [ana] }));
+    assert_eq!(list(&session, board, todo).tasks[0].assignees.len(), 1);
+
+    session.ok("people_remove", json!({ "person": ana }));
+    assert!(list(&session, board, todo).tasks[0].assignees.is_empty(), "the task let go of them");
+    let read = session.ok("board_read", json!({ "board": board }));
+    let names: Vec<&str> = read["people"].as_array().unwrap().iter().filter_map(|p| p["name"].as_str()).collect();
+    assert_eq!(names, ["Me"]);
+
+    let again = session.fail("people_remove", json!({ "person": ana }));
+    assert!(again.contains("not in the people list"), "{again}");
+    let local = session.fail("people_remove", json!({ "person": 0 }));
+    assert!(local.contains("renamed"), "{local}");
+}
+
+#[test]
 fn a_person_added_to_the_people_list_can_be_assigned_and_renamed() {
     let mut session = Session::new();
     let board = session.project();

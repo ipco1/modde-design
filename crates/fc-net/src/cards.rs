@@ -61,6 +61,20 @@ impl std::fmt::Display for CardFetchError {
 
 impl std::error::Error for CardFetchError {}
 
+impl CardFetchError {
+    /// Whether the card's fetch never got an answer (see [`FetchError::is_unreachable`]).
+    pub fn is_unreachable(&self) -> bool {
+        match self {
+            CardFetchError::Fetch(error) => error.is_unreachable(),
+            CardFetchError::NotMedia(_)
+            | CardFetchError::Asset(_)
+            | CardFetchError::MapView(_)
+            | CardFetchError::NoPlace
+            | CardFetchError::NoStill(_) => false,
+        }
+    }
+}
+
 impl From<FetchError> for CardFetchError {
     fn from(error: FetchError) -> Self {
         CardFetchError::Fetch(error)

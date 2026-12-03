@@ -55,6 +55,12 @@ pub fn is_open_on(ctx: &egui::Context, item: Id) -> bool {
     load(ctx).is_some_and(|open| open.item == item)
 }
 
+/// Is a details popup open on any card? Escape then closes the popup and leaves the board's selection alone, so
+/// the canvas keys wait (`shortcuts::is_canvas_covered`).
+pub fn is_open(ctx: &egui::Context) -> bool {
+    load(ctx).is_some()
+}
+
 /// The "…" button of a hovered task row. A click opens the task's details, or closes them when they are open.
 pub fn button(ui: &egui::Ui, paint: &CardPaint<'_>, geo: &Geo, item: Id, task: &Task, row: &TaskRow) {
     let center = vec2(geo.size.x - BUTTON_FROM_RIGHT, row.top + LINE_HEIGHT * 0.5);
@@ -110,6 +116,7 @@ pub fn show(ctx: &egui::Context, paint: &mut CardPaint<'_>, frame: &DetailsFrame
     let row = &frame.layout.rows[index];
     let anchor = frame.geo.at(vec2(frame.geo.size.x - PAD_X, row.bottom())) + vec2(0.0, POPUP_GAP);
     let mut update = None;
+    let mut person_commands = Vec::new();
     let mut added_person = None;
     let mut sharing = None;
     let boards = crate::task_fields::Boards { ws: paint.ws, open_board: paint.board, open_doc: paint.doc };
@@ -122,13 +129,14 @@ pub fn show(ctx: &egui::Context, paint: &mut CardPaint<'_>, frame: &DetailsFrame
         .show(ctx, |ui| {
             theme::island_frame().show(ui, |ui| {
                 ui.set_width(POPUP_WIDTH);
-                update = contents(ui, &mut open, task, frame);
+                update = contents(ui, &mut open, task, frame, &mut person_commands);
                 // Adds the person and assigns them in one step (DR8.3).
                 added_person = crate::task_fields::assign_new_field(ui, TaskRef::Todo(task_at));
                 ui.add_space(8.0);
                 sharing = crate::task_fields::sharing_rows(ui, boards, task_at, task);
             })
         });
+    paint.commands.extend(person_commands);
     paint.commands.extend(added_person);
     paint.commands.extend(sharing);
     if let Some(update) = update {
@@ -146,12 +154,14 @@ pub fn show(ctx: &egui::Context, paint: &mut CardPaint<'_>, frame: &DetailsFrame
     store(ctx, Some(open));
 }
 
-/// The popup's widgets. Returns the change the user made this frame, with only the changed fields set.
+/// The popup's widgets. Returns the change the user made this frame, with only the changed fields set. A person
+/// removed from the people list goes to `person_commands`.
 fn contents(
     ui: &mut egui::Ui,
     open: &mut OpenDetails,
     task: &Task,
     frame: &DetailsFrame<'_>,
+    person_commands: &mut Vec<Command>,
 ) -> Option<TodoTaskUpdate> {
     let mut change = due_date_rows(ui, open, task, frame.today);
     if let Some(due_date) = &task.due_date {
@@ -161,7 +171,7 @@ fn contents(
         change = change.or_else(|| reminder_rows(ui, task, due_date));
     }
     ui.add_space(8.0);
-    change.or_else(|| assignee_rows(ui, task, frame.people))
+    change.or_else(|| assignee_rows(ui, task, frame.people, person_commands))
 }
 
 fn due_date_rows(
@@ -304,16 +314,24 @@ fn reminder_rows(ui: &mut egui::Ui, task: &Task, due_date: &str) -> Option<TodoT
     change
 }
 
-/// A checkbox per person in the workspace's people list (DR8.3). The "Add a person" field under it adds names.
-fn assignee_rows(ui: &mut egui::Ui, task: &Task, people: &[Person]) -> Option<TodoTaskUpdate> {
+/// A checkbox per person in the workspace's people list (DR8.3). The "Add a person" field under it adds names, and a
+/// right-click on a name offers to remove the person from the list (`person_commands`).
+fn assignee_rows(
+    ui: &mut egui::Ui,
+    task: &Task,
+    people: &[Person],
+    person_commands: &mut Vec<Command>,
+) -> Option<TodoTaskUpdate> {
     ui.label(RichText::new("Assigned to").strong().color(theme::text_primary()));
     let mut change = None;
     for person in people {
         let mut is_assigned = task.assignees.contains(&person.id);
-        if ui.checkbox(&mut is_assigned, person.name.as_str()).changed() {
+        let row = ui.checkbox(&mut is_assigned, person.name.as_str());
+        if row.changed() {
             let assignees = toggled(&task.assignees, person.id, is_assigned);
             change = Some(TodoTaskUpdate { assignees: Some(assignees), ..Default::default() });
         }
+        person_commands.extend(crate::task_fields::person_menu(&row, person));
     }
     change
 }

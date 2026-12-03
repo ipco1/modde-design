@@ -418,7 +418,7 @@ pub fn switch(ui: &mut Ui, is_on: &mut bool, label: &str) -> Response {
     let track_fill = match (is_enabled, *is_on) {
         (false, _) => palette.bg_pressed,
         (true, true) => palette.accent,
-        (true, false) => palette.border_strong,
+        (true, false) => palette.border_control,
     };
     let text_color = if is_enabled { palette.text_primary } else { palette.text_tertiary };
     let painter = ui.painter();

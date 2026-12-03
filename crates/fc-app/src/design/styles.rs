@@ -5,7 +5,7 @@
 use crate::app::FrankApp;
 use crate::canvas;
 use crate::theme;
-use crate::widgets;
+use crate::widgets::{self, TooltipExt};
 use eframe::egui::{self, RichText, Sense, Ui};
 use fc_core::design_tree::apply::UpdateOp;
 use fc_core::design_tree::{DesignApply, DesignCommand, DesignOp, NodeProps, NodeRef};
@@ -36,7 +36,7 @@ pub fn assets_section(app: &mut FrankApp, ui: &mut Ui, query: &str) {
         let label = RichText::new(detail).font(font).color(theme::text_primary());
         let row = egui::Button::new(label).frame(false).sense(Sense::click());
         let response = ui.add_sized([ui.available_width(), ROW_HEIGHT], row);
-        if response.on_hover_text("Click gives the selected texts this style").clicked() {
+        if response.tooltip("Click gives the selected texts this style").clicked() {
             picked = Some(style.name.clone());
         }
     }

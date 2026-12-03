@@ -28,7 +28,7 @@ use crate::icons::Icon;
 use tokens::{ColorToken, TokenContext};
 use crate::theme;
 use crate::tool::Tool;
-use crate::widgets::{self, IconButtonSize};
+use crate::widgets::{self, IconButtonSize, TooltipExt};
 use eframe::egui;
 use fc_core::arrange::AlignEdge;
 use fc_core::command::{ItemStyle, ItemTransform, ItemUpdate};
@@ -333,7 +333,7 @@ fn frame_rows(ui: &mut egui::Ui, item: &Item, clips_content: bool, board: BoardI
     ui.horizontal_wrapped(|ui| {
         for preset in FRAME_PRESETS {
             let tooltip = format!("{} × {}", preset.size.x, preset.size.y);
-            if ui.button(preset.name).on_hover_text(tooltip).clicked() {
+            if ui.button(preset.name).tooltip(&tooltip).clicked() {
                 let resize = ItemTransform { size: Some(preset.size), ..transform(board, item.id) };
                 commands.push(Command::ItemTransform(resize));
             }
@@ -519,9 +519,9 @@ fn number(
     if let Some(message) = ui.data(|data| data.get_temp::<&'static str>(error)) {
         let stroke = egui::Stroke::new(1.0, theme::danger());
         ui.painter().rect_stroke(response.rect, theme::RADIUS_SM, stroke, egui::StrokeKind::Inside);
-        return response.on_hover_text(message);
+        return response.tooltip(message);
     }
-    response.on_hover_text("Enter a value or an expression, for example 10*2 or 50%.")
+    response.tooltip("Enter a value or an expression, for example 10*2 or 50%.")
 }
 
 fn labelled(ui: &mut egui::Ui, label: &str, field: egui::DragValue<'_>) -> egui::Response {

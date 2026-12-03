@@ -1,7 +1,8 @@
-//! Handles of the selection. One selected item has four resize corners, a rotate knob above and a connect port on
-//! the right. Two or more get a box around them with four corners that scale them together (DR4.4.1). Their
-//! positions are shared by the overlay that paints them and the drag that grabs them. Locked items have no resize
-//! or rotate handles (DR4.8).
+//! Handles of the selection. One selected item has four resize corners and four edge handles (the pen's eight), a
+//! rotate knob above and a connect port on the right. An edge handle changes one side; a card whose height follows
+//! its content (a note, a wall) has only the left and right ones. Two or more items get a box around them with four
+//! corners that scale them together (DR4.4.1). Their positions are shared by the overlay that paints them and the
+//! drag that grabs them. Locked items have no resize or rotate handles (DR4.8).
 
 use super::camera::Camera;
 use super::cards::is_wall_item;
@@ -9,8 +10,9 @@ use crate::app::FrankApp;
 use crate::theme;
 use crate::tool::Tool;
 use super::paint::knob_fill;
-use eframe::egui::{Painter, Pos2, Rect, Stroke, StrokeKind, Vec2, vec2};
-use fc_core::{Aabb, Item, Transform, V2, v2};
+use eframe::egui::{CursorIcon, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2, vec2};
+use fc_core::place::{ResizeRule, resize_rule};
+use fc_core::{Aabb, Id, Item, Transform, V2, v2};
 use std::collections::HashSet;
 
 /// Handle radius (screen points).
@@ -26,6 +28,13 @@ const PORT_PLUS: f32 = 3.5;
 const SELECTION_BOX_MARGIN: f32 = 4.0;
 /// Side of a corner handle (screen points): the pen's 8 pt squares.
 const CORNER_SIDE: f32 = 8.0;
+/// A side shorter than this on screen has no handle of its own: its middle would sit on its corners' handles.
+const MIN_EDGE_HANDLE_SIDE: f32 = 28.0;
+/// What each corner handle resizes by, in [`Handles::corners`] order (the sign `Drag::Resize` reads: per axis -1 the
+/// left or top side, 1 the right or bottom, 0 an axis that stays).
+const CORNER_SIGNS: [V2; 4] = [v2(-1.0, -1.0), v2(1.0, -1.0), v2(1.0, 1.0), v2(-1.0, 1.0)];
+/// The same for the edge handles, in [`Handles::edges`] order: top, right, bottom, left.
+const EDGE_SIGNS: [V2; 4] = [v2(0.0, -1.0), v2(1.0, 0.0), v2(0.0, 1.0), v2(-1.0, 0.0)];
 /// Opacity of the selection blue inside a multi-selection's box.
 const SELECTION_BOX_FILL: f32 = 0.06;
 /// The "4 items" tag above a multi-selection: height, padding, text size and gap above the box (screen points).
@@ -34,9 +43,12 @@ const COUNT_TAG_PAD: f32 = 6.0;
 const COUNT_TAG_GAP: f32 = 4.0;
 
 /// Screen positions of an item's handles.
+#[derive(Clone, Copy)]
 pub struct Handles {
     /// Top-left, top-right, bottom-right, bottom-left.
     pub corners: [Pos2; 4],
+    /// The middle of the top, right, bottom and left sides.
+    pub edges: [Pos2; 4],
     pub rotate: Pos2,
     /// Where the rotate knob's stem meets the item.
     pub rotate_base: Pos2,
@@ -47,8 +59,10 @@ pub fn handles(transform: &Transform, cam: &Camera, rect: Rect) -> Handles {
     let scale = (cam.zoom * transform.scale).max(1e-4);
     let half = transform.size * 0.5;
     let to_screen = |local: V2| cam.to_screen(rect, transform.local_to_world(local));
+    let corners = transform.corners().map(|corner| cam.to_screen(rect, corner));
     Handles {
-        corners: transform.corners().map(|corner| cam.to_screen(rect, corner)),
+        corners,
+        edges: std::array::from_fn(|side| corners[side].lerp(corners[(side + 1) % 4], 0.5)),
         rotate: to_screen(v2(0.0, -half.y - ROTATE_OFFSET / scale)),
         rotate_base: to_screen(v2(0.0, -half.y)),
         port: to_screen(v2(half.x + PORT_OFFSET / scale, 0.0)),
@@ -63,6 +77,48 @@ pub fn is_rotatable(item: &Item) -> bool {
 /// Stacked cards take the wall's width, so they have no resize handles; locked items keep their size.
 pub fn is_resizable(item: &Item) -> bool {
     item.parent.is_none() && !item.is_locked
+}
+
+/// The resize handles of `item` and the sign each resizes by: its four corners, and the middle of every side long
+/// enough for one. A card whose height follows its content has no top or bottom handle.
+pub fn resize_handles(item: &Item, handles: Handles) -> impl Iterator<Item = (Pos2, V2)> {
+    let rule = resize_rule(&item.kind);
+    let corners = handles.corners.into_iter().zip(CORNER_SIGNS);
+    let edges = (0..4).filter_map(move |side| {
+        let sign = EDGE_SIGNS[side];
+        let length = handles.corners[side].distance(handles.corners[(side + 1) % 4]);
+        let is_height_free = !(rule == ResizeRule::WidthOnly && sign.x == 0.0);
+        (is_height_free && length >= MIN_EDGE_HANDLE_SIDE).then_some((handles.edges[side], sign))
+    });
+    corners.chain(edges)
+}
+
+/// The resize handle of the single selected item that the screen point `screen` is on, with the sign it resizes by,
+/// in a Draft board with the Select tool. A design space has its own (`design::handles`).
+pub fn resize_grab_at(app: &FrankApp, screen: Pos2, rect: Rect) -> Option<(Id, V2)> {
+    let is_single = app.sel.items.len() == 1 && app.tool == Tool::Select && app.canvas.editing.is_none();
+    if !is_single || crate::design::is_design_board(app) {
+        return None;
+    }
+    let id = app.sel.single()?;
+    let item = app.doc.item(id)?;
+    if !is_resizable(item) {
+        return None;
+    }
+    let transform = app.doc.transform_at(item, app.time);
+    let handles = handles(&transform, &app.canvas.cam, rect);
+    let (_, sign) = resize_handles(item, handles).find(|(position, _)| is_over_handle(*position, screen))?;
+    Some((id, sign))
+}
+
+/// Whether the screen point `screen` grabs the handle at `handle`.
+pub fn is_over_handle(handle: Pos2, screen: Pos2) -> bool {
+    handle.distance(screen) <= HANDLE_RADIUS + HANDLE_GRAB_SLOP
+}
+
+/// The cursor over a resize handle, turned with the item's rotation (the same four cursors as a design layer's).
+pub fn resize_cursor(app: &FrankApp, id: Id, sign: V2) -> CursorIcon {
+    crate::design::handles::cursor(app, id, crate::design::handles::Grab::Resize(sign))
 }
 
 /// Angle of a direction, in radians.
@@ -143,8 +199,8 @@ pub fn paint(app: &FrankApp, painter: &Painter, rect: Rect) {
         painter.circle(handles.rotate, HANDLE_RADIUS * 0.8, knob_fill(), Stroke::new(1.0, blue));
     }
     if is_resizable(item) {
-        for corner in handles.corners {
-            paint_corner(painter, corner);
+        for (position, _) in resize_handles(item, handles) {
+            paint_corner(painter, position);
         }
     }
     // Connect port: blue disc with a white plus.

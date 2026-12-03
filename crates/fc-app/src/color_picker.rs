@@ -13,10 +13,12 @@ use fc_core::color::ColorRef;
 use fc_core::color::palette::{PALETTE, PaletteGroup, Theme};
 use fc_core::project_info::ProjectInfo;
 
-/// Side of one swatch (screen points), on the 4 px grid.
-const SWATCH_SIDE: f32 = 20.0;
-/// Gap between swatches.
-const SWATCH_GAP: f32 = 4.0;
+/// Side of one swatch (screen points), on the 4 px grid: the kit's D-03 swatch.
+const SWATCH_SIDE: f32 = 24.0;
+/// Gap between swatches, in a row and between rows.
+const SWATCH_GAP: f32 = 8.0;
+/// Swatches in a row (D-03): a row is 184 points wide, which fits the properties panel (208 inside its padding).
+const SWATCHES_PER_ROW: usize = 6;
 const SWATCH_RADIUS: f32 = 4.0;
 /// Width of the ring around the chosen swatch.
 const CHOSEN_RING: f32 = 2.0;
@@ -27,20 +29,21 @@ const HEX_FIELD_WIDTH: f32 = 96.0;
 /// Returns true when the user picked another colour, which is then in `color`.
 pub fn pick(ui: &mut egui::Ui, color: &mut ColorRef, project: &ProjectInfo) -> bool {
     let mut is_changed = false;
-    for group in [PaletteGroup::Solid, PaletteGroup::Soft] {
-        let in_group = PALETTE.iter().filter(|entry| entry.group == group);
-        let choices = in_group.map(|entry| ColorRef::Palette { name: entry.color });
-        is_changed |= swatch_row(ui, color, project, choices);
-    }
-    let project_choices: Vec<ColorRef> = project
-        .colors
-        .iter()
-        .filter(|project_color| project_color.is_in_palette)
-        .map(|project_color| ColorRef::Project { color: project_color.id })
-        .collect();
-    if !project_choices.is_empty() {
-        is_changed |= swatch_row(ui, color, project, project_choices.into_iter());
-    }
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::splat(SWATCH_GAP);
+        for group in [PaletteGroup::Solid, PaletteGroup::Soft] {
+            let in_group = PALETTE.iter().filter(|entry| entry.group == group);
+            let choices: Vec<ColorRef> = in_group.map(|entry| ColorRef::Palette { name: entry.color }).collect();
+            is_changed |= swatch_rows(ui, color, project, &choices);
+        }
+        let project_choices: Vec<ColorRef> = project
+            .colors
+            .iter()
+            .filter(|project_color| project_color.is_in_palette)
+            .map(|project_color| ColorRef::Project { color: project_color.id })
+            .collect();
+        is_changed |= swatch_rows(ui, color, project, &project_choices);
+    });
     ui.horizontal(|ui| {
         is_changed |= hex_field(ui, color, project);
         is_changed |= eyedropper(ui, color);
@@ -60,17 +63,20 @@ fn eyedropper(ui: &mut egui::Ui, color: &mut ColorRef) -> bool {
     true
 }
 
-/// One row of swatches. Returns true when one was clicked.
-fn swatch_row(
-    ui: &mut egui::Ui,
-    color: &mut ColorRef,
-    project: &ProjectInfo,
-    choices: impl Iterator<Item = ColorRef>,
-) -> bool {
+/// `choices` as swatches, [`SWATCHES_PER_ROW`] to a row. Returns true when one was clicked.
+fn swatch_rows(ui: &mut egui::Ui, color: &mut ColorRef, project: &ProjectInfo, choices: &[ColorRef]) -> bool {
     let mut is_changed = false;
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = SWATCH_GAP;
-        for choice in choices {
+    for row in choices.chunks(SWATCHES_PER_ROW) {
+        is_changed |= swatch_row(ui, color, project, row);
+    }
+    is_changed
+}
+
+/// One row of swatches. Returns true when one was clicked.
+fn swatch_row(ui: &mut egui::Ui, color: &mut ColorRef, project: &ProjectInfo, choices: &[ColorRef]) -> bool {
+    let mut is_changed = false;
+    ui.horizontal(|ui| {
+        for &choice in choices {
             let (rect, response) = ui.allocate_exact_size(Vec2::splat(SWATCH_SIDE), Sense::click());
             // Stored colours are light values; the swatch paints what a card of that colour shows in this theme.
             let fill = theme::color(theme::content_surface(choice.fill(Theme::Light, &project.colors)), 1.0);
@@ -142,20 +148,42 @@ mod tests {
         assert_eq!(color, ColorRef::Palette { name: PaletteColor::Red });
     }
 
-    #[test]
-    fn clicking_the_first_swatch_picks_the_first_palette_colour() {
-        let ctx = egui::Context::default();
-        let mut color = ColorRef::Palette { name: PaletteColor::Red };
-        let (_, at) = frame(&ctx, Vec::new(), &mut color);
+    /// Clicks at `at` (press, then release) and says whether the picker changed the colour.
+    fn click(ctx: &egui::Context, at: egui::Pos2, color: &mut ColorRef) -> bool {
         let button = |pressed| egui::Event::PointerButton {
             pos: at,
             button: egui::PointerButton::Primary,
             pressed,
             modifiers: egui::Modifiers::NONE,
         };
-        frame(&ctx, vec![egui::Event::PointerMoved(at), button(true)], &mut color);
-        let (is_changed, _) = frame(&ctx, vec![button(false)], &mut color);
-        assert!(is_changed);
+        frame(ctx, vec![egui::Event::PointerMoved(at), button(true)], color);
+        frame(ctx, vec![button(false)], color).0
+    }
+
+    #[test]
+    fn clicking_the_first_swatch_picks_the_first_palette_colour() {
+        let ctx = egui::Context::default();
+        let mut color = ColorRef::Palette { name: PaletteColor::Red };
+        let (_, at) = frame(&ctx, Vec::new(), &mut color);
+        assert!(click(&ctx, at, &mut color));
         assert_eq!(color, ColorRef::Palette { name: PALETTE[0].color });
+    }
+
+    #[test]
+    fn swatches_are_24_points_six_to_a_row() {
+        let ctx = egui::Context::default();
+        let mut color = ColorRef::Palette { name: PaletteColor::Red };
+        let (_, first) = frame(&ctx, Vec::new(), &mut color);
+        assert_eq!(SWATCH_SIDE, 24.0);
+        let step = SWATCH_SIDE + SWATCH_GAP;
+        // The sixth swatch ends the first row.
+        assert!(click(&ctx, first + egui::vec2(5.0 * step, 0.0), &mut color));
+        assert_eq!(color, ColorRef::Palette { name: PALETTE[5].color });
+        // The seventh is under the first, not beside the sixth.
+        assert!(click(&ctx, first + egui::vec2(0.0, step), &mut color));
+        assert_eq!(color, ColorRef::Palette { name: PALETTE[6].color });
+        let mut untouched = color;
+        assert!(!click(&ctx, first + egui::vec2(6.0 * step, 0.0), &mut untouched), "no seventh swatch in a row");
+        assert_eq!(untouched, color);
     }
 }

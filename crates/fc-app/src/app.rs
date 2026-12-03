@@ -541,6 +541,7 @@ impl FrankApp {
                 .frame(widgets::docked_frame())
                 .show(ui, |ui| topbar::show(self, ui));
         }
+        crate::web::show_offline_banner(self, ui);
         if self.show_projects && !is_compact {
             egui::Panel::left("projects")
                 .default_size(theme::PANEL_LEFT_WIDTH)

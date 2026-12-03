@@ -13,8 +13,8 @@
 use super::cards;
 use super::create::{CLICKED_SHAPE_SIZE, create_item, pen_add_point, place_with_tool};
 use super::handles::{
-    HANDLE_GRAB_SLOP, HANDLE_RADIUS, angle, handles, is_resizable, is_rotatable, scale_corners, selection_box, selection_corners,
-    world_corners,
+    HANDLE_GRAB_SLOP, HANDLE_RADIUS, angle, handles, is_resizable, is_rotatable, resize_handles, scale_corners,
+    selection_box, selection_corners, world_corners,
 };
 use super::hit::hit;
 use fc_core::kinds::Polygon;
@@ -250,9 +250,8 @@ fn handle_drag(app: &mut FrankApp, screen: Pos2, rect: Rect) -> Option<Drag> {
         return Some(Drag::Connect { from: id });
     }
     if is_resizable(item) {
-        let signs = [v2(-1.0, -1.0), v2(1.0, -1.0), v2(1.0, 1.0), v2(-1.0, 1.0)];
-        for (corner, sign) in handles.corners.iter().zip(signs) {
-            if is_near(*corner) {
+        for (position, sign) in resize_handles(item, handles) {
+            if is_near(position) {
                 let original_kind = Box::new(item.kind.clone());
                 return Some(Drag::Resize { id, corner: sign, original: transform, original_kind });
             }

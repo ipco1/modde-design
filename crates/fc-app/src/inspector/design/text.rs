@@ -8,7 +8,7 @@
 use super::tokens::{self, ColorToken, TokenContext};
 use super::{HALF_FIELD_WIDTH, labelled, style};
 use crate::design::font_picker;
-use crate::widgets::{self, IconButtonSize, SelectOption};
+use crate::widgets::{self, IconButtonSize, SelectOption, TooltipExt};
 use crate::icons::Icon;
 use eframe::egui;
 use fc_core::command::{ItemStyle, ItemUpdate};
@@ -164,13 +164,13 @@ fn spacing_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mut V
     ui.horizontal(|ui| {
         let mut line_height = typography.line_height_percent.unwrap_or(AUTO_LINE_HEIGHT_PERCENT);
         let field = egui::DragValue::new(&mut line_height).speed(1.0).range(LINE_HEIGHT_PERCENT).suffix("%");
-        if labelled(ui, "Line", field.fixed_decimals(0)).on_hover_text("Line height").changed() {
+        if labelled(ui, "Line", field.fixed_decimals(0)).tooltip("Line height").changed() {
             let update = TextTypography { line_height_percent: Some(line_height), ..typography_update(board, item) };
             commands.push(Command::TextTypography(update));
         }
         let mut spacing = typography.letter_spacing_percent;
         let field = egui::DragValue::new(&mut spacing).speed(0.1).range(LETTER_SPACING_PERCENT).suffix("%");
-        if labelled(ui, "Letter", field.fixed_decimals(1)).on_hover_text("Letter spacing").changed() {
+        if labelled(ui, "Letter", field.fixed_decimals(1)).tooltip("Letter spacing").changed() {
             let update = TextTypography { letter_spacing_percent: Some(spacing), ..typography_update(board, item) };
             commands.push(Command::TextTypography(update));
         }
@@ -178,7 +178,7 @@ fn spacing_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mut V
     ui.horizontal(|ui| {
         let mut spacing = typography.paragraph_spacing;
         let field = egui::DragValue::new(&mut spacing).speed(0.5).range(PARAGRAPH_SPACING).fixed_decimals(0);
-        if labelled(ui, "Para", field).on_hover_text("Paragraph spacing").changed() {
+        if labelled(ui, "Para", field).tooltip("Paragraph spacing").changed() {
             let update = TextTypography { paragraph_spacing: Some(spacing), ..typography_update(board, item) };
             commands.push(Command::TextTypography(update));
         }
@@ -187,7 +187,7 @@ fn spacing_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mut V
             |value, _| if value == 0.0 { "All".to_owned() } else { format!("{value:.0}") },
         );
         let hint = "Truncate: the most lines shown, the last ending in \u{2026}";
-        if labelled(ui, "Lines", field).on_hover_text(hint).changed() {
+        if labelled(ui, "Lines", field).tooltip(hint).changed() {
             let update = TextTypography { max_lines: Some(max_lines), ..typography_update(board, item) };
             commands.push(Command::TextTypography(update));
         }

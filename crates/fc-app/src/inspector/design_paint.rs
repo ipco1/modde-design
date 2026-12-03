@@ -17,7 +17,7 @@ use crate::canvas;
 use crate::design::{self, groups};
 use crate::icons::Icon;
 use crate::theme;
-use crate::widgets::{self, IconButtonSize};
+use crate::widgets::{self, IconButtonSize, TooltipExt};
 use eframe::egui;
 use fc_core::kinds::group::GroupUngroup;
 use fc_core::kinds::polygon::{MAX_CORNERS, MAX_STAR_RATIO, MIN_CORNERS, MIN_STAR_RATIO, PolygonUpdate};
@@ -115,7 +115,7 @@ pub(super) fn selection_sections(app: &mut FrankApp, ui: &mut egui::Ui) {
             if ui.button("Group  Ctrl+G").clicked() {
                 wants_group = Some(false);
             }
-            if ui.button("Use as mask").on_hover_text("Ctrl+Alt+M: the lowest layer clips the others").clicked() {
+            if ui.button("Use as mask").tooltip("Ctrl+Alt+M: the lowest layer clips the others").clicked() {
                 wants_group = Some(true);
             }
         });
@@ -404,8 +404,8 @@ fn stroke_style_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, paint: &Pai
         let gap_field =
             egui::DragValue::new(&mut gap).speed(0.5).range(0.0..=fc_core::paint::MAX_DASH).fixed_decimals(0);
         let dash_changed =
-            widgets::drag_value(ui, dash_field, FIELD_WIDTH).on_hover_text("Dash length; 0 is a solid line").changed();
-        let gap_changed = widgets::drag_value(ui, gap_field, FIELD_WIDTH).on_hover_text("Gap").changed();
+            widgets::drag_value(ui, dash_field, FIELD_WIDTH).tooltip("Dash length; 0 is a solid line").changed();
+        let gap_changed = widgets::drag_value(ui, gap_field, FIELD_WIDTH).tooltip("Gap").changed();
         if dash_changed || gap_changed {
             style.dashes = if dash > 0.0 { vec![dash, gap] } else { Vec::new() };
             is_changed = true;

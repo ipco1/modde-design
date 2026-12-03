@@ -218,10 +218,17 @@ pub fn entry_if(ui: &mut egui::Ui, is_enabled: bool, label: &str, shortcut: &str
     .inner
 }
 
-/// A red entry for destructive actions (Delete).
-pub fn danger_entry(ui: &mut egui::Ui, is_enabled: bool, label: &str, shortcut: &str) -> bool {
-    ui.add_enabled_ui(is_enabled, |ui| widgets::menu_row(ui, MenuRowKind::Danger, None, label, shortcut).clicked())
-        .inner
+/// What a greyed-out Delete says: every item it would act on is locked.
+pub const DELETE_LOCKED_HINT: &str = "Locked items can't be deleted. Unlock them first (Ctrl+Shift+L).";
+
+/// A red entry for destructive actions (Delete). `why_disabled` is its tooltip while greyed out; empty for none.
+pub fn danger_entry(ui: &mut egui::Ui, is_enabled: bool, label: &str, shortcut: &str, why_disabled: &str) -> bool {
+    ui.add_enabled_ui(is_enabled, |ui| {
+        let response = widgets::menu_row(ui, MenuRowKind::Danger, None, label, shortcut);
+        let response = if why_disabled.is_empty() { response } else { response.tooltip_when_disabled(why_disabled) };
+        response.clicked()
+    })
+    .inner
 }
 
 /// An on/off entry: a check mark in the icon slot while `is_on`. Returns true when clicked.
@@ -444,7 +451,7 @@ fn children(app: &FrankApp, board: BoardId) -> Vec<BoardId> {
 fn delete(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
     divider(ui);
     let has_unlocked = app.sel.items.iter().any(|id| !clipboard::is_locked(app, *id));
-    if danger_entry(ui, has_unlocked, "Delete", "Del") {
+    if danger_entry(ui, has_unlocked, "Delete", "Del", DELETE_LOCKED_HINT) {
         clipboard::delete_selection(app);
         ui.close();
     }

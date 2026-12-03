@@ -8,7 +8,7 @@
 
 use super::{HALF_FIELD_WIDTH, labelled};
 use crate::icons::Icon;
-use crate::widgets::{self, IconButtonSize, SelectOption};
+use crate::widgets::{self, IconButtonSize, SelectOption, TooltipExt};
 use eframe::egui;
 use fc_core::auto_layout::{
     AutoLayout, ChildLayout, Constraint, Direction, Distribution, FrameSizing, GAP_RANGE, LayoutChild,
@@ -125,7 +125,7 @@ pub(super) fn auto_layout_rows(
     if layout.direction == Direction::Wrap {
         let mut line_gap = layout.line_gap;
         let field = egui::DragValue::new(&mut line_gap).speed(1.0).range(GAP_RANGE).fixed_decimals(0);
-        if labelled(ui, "Rows", field).on_hover_text("Gap between wrapped rows").changed() {
+        if labelled(ui, "Rows", field).tooltip("Gap between wrapped rows").changed() {
             push(commands, LayoutCommand::Set(LayoutSet { line_gap: Some(line_gap), ..set(board, frame) }));
         }
     }
@@ -149,7 +149,7 @@ fn alignment_box(ui: &mut egui::Ui, layout: &AutoLayout, board: BoardId, frame: 
                     } else {
                         ui.painter().circle_filled(rect.center(), 1.5, color);
                     }
-                    let response = response.on_hover_text("Align children here");
+                    let response = response.tooltip("Align children here");
                     if response.clicked() {
                         let update = LayoutSet { align_x: Some(align_x), align_y: Some(align_y), ..set(board, frame) };
                         push(commands, LayoutCommand::Set(update));
@@ -297,7 +297,7 @@ fn limit_rows(ui: &mut egui::Ui, item: &Item, child: &ChildLayout, board: BoardI
             for (column, (label, value, hint)) in pair.iter().enumerate() {
                 let mut value = value.unwrap_or(0.0);
                 let field = egui::DragValue::new(&mut value).speed(1.0).range(0.0..=100_000.0).fixed_decimals(0);
-                if labelled(ui, label, field).on_hover_text(*hint).changed() {
+                if labelled(ui, label, field).tooltip(*hint).changed() {
                     let mut update = LayoutChild { board, item: item.id, ..Default::default() };
                     let target = match (row, column) {
                         (0, 0) => &mut update.min_width,

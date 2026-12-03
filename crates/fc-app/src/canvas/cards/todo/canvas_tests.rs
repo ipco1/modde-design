@@ -256,3 +256,20 @@ fn the_details_button_of_a_hovered_task_opens_its_popup_and_escape_closes_it() {
     harness.key(egui::Key::Escape, Modifiers::NONE);
     assert!(!super::details::is_open_on(&harness.ctx, list));
 }
+
+#[test]
+fn escape_in_the_details_popup_keeps_the_card_selected_until_the_next_escape() {
+    let mut harness = Harness::new("details-escape-selection");
+    let list = harness.list(&["Fog"], v2(0.0, 0.0));
+    let width = harness.app.doc.item(list).unwrap().transform.size.x;
+    let row = measure(&harness.ctx, &harness.list_of(list), width, &harness.context()).rows[0];
+    let button = harness.screen(list, vec2(width - GRIP_CENTER_X, row.top + LINE_HEIGHT * 0.5));
+    harness.app.sel.set(list);
+    harness.click_screen(button);
+    assert!(super::details::is_open_on(&harness.ctx, list));
+    harness.key(egui::Key::Escape, Modifiers::NONE);
+    assert!(!super::details::is_open_on(&harness.ctx, list), "the first Escape closes the popup");
+    assert_eq!(harness.app.sel.items, [list], "and leaves the selection alone");
+    harness.key(egui::Key::Escape, Modifiers::NONE);
+    assert!(harness.app.sel.items.is_empty(), "the next Escape is the canvas's");
+}

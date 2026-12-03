@@ -180,6 +180,38 @@ fn a_tool_dropped_from_the_toolbar_adds_its_card_where_it_lands() {
     assert!(is_near(wall_item.transform.pos, v2(-200.0, 100.0)), "{:?}", wall_item.transform.pos);
 }
 
+/// A drag that is not a tool button's: a design asset, a calendar pill, a sidebar row.
+struct OtherDrag;
+
+#[test]
+fn another_drag_released_over_the_canvas_keeps_its_payload_for_the_widget_that_owns_it() {
+    let mut harness = Harness::new("other-drop");
+    let pos = harness.screen(v2(-200.0, 100.0));
+    let press = egui::Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE };
+    harness.frame_with(vec![egui::Event::PointerMoved(pos), press], |ctx| {
+        egui::DragAndDrop::set_payload(ctx, OtherDrag);
+    });
+    let release =
+        egui::Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE };
+    let input = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 800.0))),
+        time: Some(harness.time_secs + 1.0 / 60.0),
+        events: vec![egui::Event::PointerMoved(pos), release],
+        ..Default::default()
+    };
+    let app = &mut harness.app;
+    let mut is_payload_left = false;
+    let mut output = harness.ctx.run_ui(input, |ui| {
+        shortcuts::handle(app, ui.ctx());
+        show(app, ui);
+        // What a design asset's or a calendar pill's own drop handler asks for after the canvas ran.
+        is_payload_left = egui::DragAndDrop::has_payload_of_type::<OtherDrag>(ui.ctx());
+    });
+    output.textures_delta.clear(); // no renderer in tests
+    assert!(is_payload_left, "the toolbar's drop must not take a payload that is not a tool");
+    assert!(harness.app.doc.items.is_empty(), "and it adds nothing");
+}
+
 #[test]
 fn shift_enter_adds_the_next_note_to_the_right_and_ctrl_enter_links_it() {
     let mut harness = Harness::new("next");
@@ -316,6 +348,45 @@ fn a_note_grabbed_by_a_corner_snaps_its_width_and_keeps_its_height_on_a_mood_boa
     let size = harness.size(note);
     assert!((size.y - height).abs() < 0.01, "a note changes its width only: {size:?}");
     assert!(size.x >= 8.0, "{size:?}");
+}
+
+/// Drags the middle of the single item `id`'s right (`1`) or bottom (`2`) side by `delta` (world units).
+fn drag_edge(harness: &mut Harness, id: Id, side: usize, delta: V2) {
+    harness.app.sel.set(id);
+    harness.frame(vec![]);
+    let corners = harness.app.doc.item(id).unwrap().transform.corners();
+    let middle = (corners[side] + corners[(side + 1) % 4]) * 0.5;
+    harness.drag(middle, middle + delta, Modifiers::NONE);
+}
+
+#[test]
+fn an_edge_handle_changes_one_side_only_and_a_note_has_no_top_or_bottom_one() {
+    let mut harness = Harness::new("resize-edge");
+    let shape = harness.create(ItemKind::Ellipse, v2(-300.0, 0.0), v2(100.0, 100.0));
+    drag_edge(&mut harness, shape, 1, v2(60.0, 25.0));
+    assert!(is_near(harness.size(shape), v2(160.0, 100.0)), "the right edge changes the width only: {:?}", harness.size(shape));
+    assert!(is_near(harness.pos(shape), v2(-270.0, 0.0)), "the left side stays: {:?}", harness.pos(shape));
+    drag_edge(&mut harness, shape, 2, v2(30.0, 40.0));
+    assert!(is_near(harness.size(shape), v2(160.0, 140.0)), "the bottom edge changes the height only");
+
+    let note = harness.create(ItemKind::Note { text: "a".into() }, v2(300.0, 0.0), v2(200.0, 100.0));
+    let height = harness.size(note).y;
+    drag_edge(&mut harness, note, 2, v2(0.0, 80.0));
+    assert!((harness.size(note).y - height).abs() < 0.5, "a note's height follows its text, not a handle");
+    drag_edge(&mut harness, note, 1, v2(40.0, 0.0));
+    assert!((harness.size(note).x - 240.0).abs() < 1.5, "its right edge still sets the width: {:?}", harness.size(note));
+}
+
+#[test]
+fn a_short_side_has_no_edge_handle_because_it_would_sit_on_its_corners() {
+    let transform = fc_core::Transform::new(v2(0.0, 0.0), v2(20.0, 200.0));
+    let cam = super::Camera { offset: vec2(0.0, 0.0), zoom: 1.0 };
+    let rect = Rect::from_min_size(Pos2::ZERO, vec2(400.0, 400.0));
+    let handles = super::handles::handles(&transform, &cam, rect);
+    let item = fc_core::Item::new(1, "Shape".into(), ItemKind::Ellipse, transform);
+    let signs: Vec<V2> = super::handles::resize_handles(&item, handles).map(|(_, sign)| sign).collect();
+    assert_eq!(signs.len(), 6, "four corners and the two long sides: {signs:?}");
+    assert!(!signs.contains(&v2(0.0, -1.0)) && !signs.contains(&v2(0.0, 1.0)), "the 20 point sides have none");
 }
 
 #[test]

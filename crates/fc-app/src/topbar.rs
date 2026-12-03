@@ -14,7 +14,7 @@
 mod panels;
 mod share;
 
-pub use panels::{follow_window_width, is_interface_hidden, set_interface_hidden, toggle_interface};
+pub use panels::{OpenPanels, follow_window_width, is_interface_hidden, open_panels, set_interface_hidden, toggle_interface};
 
 use crate::app::FrankApp;
 use crate::breadcrumb;

@@ -6,7 +6,7 @@ use crate::icons::{self, Icon};
 use crate::shortcuts::catalog::Entry;
 use crate::shortcuts::chord;
 use crate::theme;
-use crate::widgets::{self, ButtonKind, ButtonSize};
+use crate::widgets::{self, ButtonKind, ButtonSize, TooltipExt};
 use eframe::egui::{self, Align, Align2, Id, KeyboardShortcut, Layout, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
 /// The row (pen `Main`): 36 tall, 8 px in from both sides, 12 px between its parts, radius 6 when filled.
@@ -153,7 +153,7 @@ fn keys_button(ui: &mut Ui, rect: Rect, view: &RowView<'_>) -> bool {
         RowState::Recording => "Press the new keys, or Esc to cancel",
         RowState::Idle | RowState::Conflict { .. } => "Click to change the keys",
     };
-    response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(hint).clicked()
+    response.on_hover_cursor(egui::CursorIcon::PointingHand).tooltip(hint).clicked()
 }
 
 /// The reset arrow. Returns whether it was clicked.
@@ -166,7 +166,7 @@ fn reset_button(ui: &mut Ui, rect: Rect, id: &str) -> bool {
     let icon_rect = Rect::from_center_size(rect.center(), egui::Vec2::splat(theme::ICON_SIZE));
     icons::paint(painter, icon_rect, Icon::ArrowCounterClockwise, theme::icon_secondary());
     // ponytail: the pen's reset has no tooltip; an icon alone needs a name.
-    response.on_hover_text("Back to the default keys").clicked()
+    response.tooltip("Back to the default keys").clicked()
 }
 
 /// The action's name, 8 px in, clipped before the keys; grey while the shortcut is off.

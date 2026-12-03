@@ -206,7 +206,7 @@ fn selection_menu(app: &mut FrankApp, ui: &mut egui::Ui, targets: &Targets) {
         ui.close();
     }
     menu::divider(ui);
-    if super::delete_entry(ui, !is_all_locked) {
+    if menu::danger_entry(ui, !is_all_locked, "Delete", "Del", menu::DELETE_LOCKED_HINT) {
         clipboard::delete_selection(app);
         ui.close();
     }

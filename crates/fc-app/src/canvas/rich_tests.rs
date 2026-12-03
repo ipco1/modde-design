@@ -119,6 +119,44 @@ fn a_note_with_a_heading_grows_taller_than_the_same_words_as_body_text() {
 }
 
 #[test]
+fn notes_created_in_bulk_are_measured_a_few_per_frame_and_each_grows_to_fit_on_its_turn() {
+    let mut harness = Harness::new("bulk");
+    harness.app.canvas.cam = super::Camera { offset: vec2(600.0, 400.0), zoom: 1.0 };
+    harness.frame(vec![]);
+    let ids: Vec<Id> = (0..6)
+        .map(|index| {
+            let pos = v2((index % 3) as f32 * 260.0 - 260.0, (index / 3) as f32 * 300.0 - 150.0);
+            let create = command::ItemCreate {
+                board: harness.app.current,
+                kind: ItemKind::Note { text: "one\ntwo\nthree\nfour\nfive\nsix".into() },
+                pos: Some(pos),
+                size: Some(v2(240.0, 80.0)),
+                name: None,
+                wall: None,
+                index: None,
+            };
+            harness.app.dispatch(Command::ItemCreate(create)).unwrap().items[0]
+        })
+        .collect();
+    let layouts = |harness: &Harness| crate::richtext::cache::shared(&harness.ctx).lock().len();
+    let before = layouts(&harness);
+    crate::richtext::cache::shared(&harness.ctx).lock().set_layout_budget(std::time::Duration::ZERO);
+    let passes_before = harness.ctx.cumulative_pass_nr();
+    harness.frame(vec![]);
+    // The cache counts layout time per pass, and egui may run a frame as two passes.
+    let passes = usize::try_from(harness.ctx.cumulative_pass_nr() - passes_before).unwrap();
+    let added = layouts(&harness) - before;
+    assert!((1..=passes).contains(&added), "no layout time left still measures one note a pass, not {added}");
+    let height = |harness: &Harness, id: Id| harness.app.doc.item(id).unwrap().transform.size.y;
+    let waiting = ids.iter().filter(|id| height(&harness, **id) == 80.0).count();
+    assert!(waiting >= ids.len() - passes, "the notes whose turn hasn't come keep the size they were made with");
+    for _ in 0..40 {
+        harness.frame(vec![]);
+    }
+    assert!(ids.iter().all(|id| height(&harness, *id) > 80.0), "every note grew to fit its six lines on its turn");
+}
+
+#[test]
 fn clicking_a_checkbox_ticks_it_without_changing_the_selection() {
     let mut harness = Harness::new("check");
     let note = harness.note("- [ ] Buy candles", v2(0.0, 0.0));

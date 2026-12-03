@@ -254,7 +254,7 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Font picker's Recent section | — | UI-only: this computer's list in `prefs.json` |
 | Eyedropper | — | UI-only: reads screen pixels, the picked colour goes through the swatch/colour commands |
 | To-do: tasks, subtasks, move, transfer, clear done, title suggestion | `todo_update`, `todo_task_add`, `todo_task_update`, `todo_task_delete`, `todo_task_move`, `todo_task_transfer`, `todo_clear_done`, `todo_suggest_title` (read) | [x] |
-| People for assignees and mentions ("Add a person…") | `people_add`, `people_rename` | [x] |
+| People for assignees and mentions ("Add a person…"; right-click a person in an assignees list, "Remove from people") | `people_add`, `people_rename`, `people_remove` | [x] |
 | Table: columns, rows, cells, styles, merge, sort, filter, row pages, CSV | `table_*` (18 tools) | [x] |
 | Kanban: columns, tickets, detach / attach ticket cards | `kanban_*` (11 tools) | [x] |
 | Lines: free ends, style, routing, reconnect, waypoints | `line_create`, `link_style`, `link_reconnect`, `link_update` | [x] |
@@ -377,7 +377,7 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 ### Status (2026-11-22, after the DR1–DR6 run)
 147 tools then, 208 after the Design layout run (2026-11-26), 218 after Design v2 (2026-11-27), 262 after Motion core (2026-12-01), 267 after Motion output (2026-12-01), 268 after MOA3/MOA4 (`keys_scale`, 2026-12-01), 270 after MOA5–MOA7 (`motion_path_set`, `composition_nest`, 2026-12-01) (`fc-mcp/tests/handler.rs` `ALL_TOOLS`, checked
 against `tools/list`; `every_command_variant_has_a_tool` reads the `Command` schema). Every tool has an MCP test (`tests/core_tools.rs` covers the older board and item
-tools). Gaps: story preview tools, board export, pages outside a board (DR5.3.8), removing people (DR10).
+tools). Gaps: story preview tools, board export, pages outside a board (DR5.3.8).
 `image_origin_set` was removed: the credit is `item_update`'s `origin`.
 
 ## Don'ts

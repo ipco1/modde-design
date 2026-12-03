@@ -136,10 +136,25 @@ pub fn measure(ctx: &egui::Context, text: &CardText<'_>, width: f32) -> Arc<Rich
     cache::shared_layout(ctx, text.source, &params)
 }
 
+/// [`measure`] for the cards that come in bulk (notes and headings an agent creates by the hundred): `None` while
+/// this frame's layout time is spent. The card is drawn without its text and not sized yet, and measures on a later
+/// frame (`richtext::cache`).
+pub fn try_measure(ctx: &egui::Context, text: &CardText<'_>, width: f32) -> Option<Arc<RichLayout>> {
+    let params = LayoutParams { width, scale: MEASURE_SCALE, look: text.look.clone() };
+    cache::shared_layout_within_budget(ctx, text.source, &params)
+}
+
 /// The text laid out at the card's zoom, as it is painted. Cached.
 pub(super) fn display_layout(ctx: &egui::Context, text: &CardText<'_>, geo: &Geo) -> Arc<RichLayout> {
     let params = LayoutParams { width: text.width, scale: geo.scale, look: text.look.clone() };
     cache::shared_layout(ctx, text.source, &params)
+}
+
+/// [`display_layout`] while this frame's layout time lasts. After that, the same text at a nearby zoom step stands in
+/// (a few percent off the exact size for a frame or two), or `None` when it was never laid out.
+fn try_display_layout(ctx: &egui::Context, text: &CardText<'_>, geo: &Geo) -> Option<Arc<RichLayout>> {
+    let params = LayoutParams { width: text.width, scale: geo.scale, look: text.look.clone() };
+    cache::shared_layout_or_nearest(ctx, text.source, &params)
 }
 
 /// Paints a card's text. Nothing while the card is being edited (the editor shows it); grey bars, one per row of
@@ -154,7 +169,11 @@ pub fn paint(paint: &CardPaint<'_>, view: &CardView<'_>, text: &CardText<'_>, me
         return;
     }
     let ctx = paint.painter.ctx();
-    let layout = display_layout(ctx, text, geo);
+    let Some(layout) = try_display_layout(ctx, text, geo) else {
+        // This frame's layout time is spent: bars stand in for the text (they need only `measured`) until a later one.
+        paint_bars(paint.painter, geo, text, measured);
+        return;
+    };
     let origin = geo.at(text.min);
     if geo.rotation != 0.0 {
         // ponytail: a rotated card shows its glyphs without checkboxes, bars or boxes (RichLayout paints upright

@@ -88,7 +88,8 @@ impl Card for TextCard {
             TextResize::AutoWidth => MEASURE_WIDTH,
             TextResize::AutoHeight | TextResize::Fixed => view.transform.size.x,
         };
-        let measured = rich_card::measure(ctx, &rich, measure_width);
+        // Not measured yet while this frame's layout time is spent: the label waits for a later frame.
+        let measured = rich_card::try_measure(ctx, &rich, measure_width)?;
         if typography.resize == TextResize::Fixed {
             rich.min.y += vertical_offset(typography.vertical_align, view.transform.size.y, measured.height());
         }

@@ -57,6 +57,31 @@ pub struct PersonView {
     /// Boards and documents opened lately, newest first.
     #[serde(default)]
     pub recent: Vec<Recent>,
+    /// The side panels as the person left them.
+    #[serde(default, skip_serializing_if = "SidebarView::is_default")]
+    pub sidebar: SidebarView,
+}
+
+/// The side panels as a person left them, so the next run opens them the same way: which boards of the projects tree
+/// show the boards inside them, and which panels are open. A panel the person never touched is `None`, and the app's
+/// own default applies.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct SidebarView {
+    /// The boards whose row is open in the projects tree, in id order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expanded: Vec<BoardId>,
+    /// The projects panel on the left is open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_projects_open: Option<bool>,
+    /// The properties panel on the right is open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_inspector_open: Option<bool>,
+}
+
+impl SidebarView {
+    fn is_default(&self) -> bool {
+        *self == SidebarView::default()
+    }
 }
 
 /// Where a person left one project.
@@ -210,6 +235,7 @@ impl PersonView {
             RecentTarget::Board { board } => exists(board),
             RecentTarget::Document { board, item } => ws.board(board).is_some_and(|b| b.doc.item(item).is_some()),
         });
+        self.sidebar.expanded.retain(|board| exists(*board));
     }
 }
 
@@ -287,6 +313,24 @@ mod tests {
         assert_eq!(view.cameras.len(), MAX_CAMERAS);
         assert!(view.camera(0).is_none(), "the least recently used camera goes first");
         assert!(view.camera(MAX_CAMERAS as u64 + 4).is_some());
+    }
+
+    #[test]
+    fn the_sidebar_state_round_trips_loses_deleted_boards_and_an_old_file_reads_without_it() {
+        let (mut ws, project, cellar) = manor();
+        let mut state = ViewState::default();
+        state.person_mut(PersonId::LOCAL).sidebar =
+            SidebarView { expanded: vec![project, cellar], is_projects_open: Some(false), is_inspector_open: None };
+        let json = state.to_json();
+        assert_eq!(serde_json::from_str::<ViewState>(&json).unwrap(), state);
+        ws.delete(cellar);
+        state.prune(&ws);
+        assert_eq!(state.person(PersonId::LOCAL).unwrap().sidebar.expanded, vec![project]);
+        let untouched = ViewState::default().to_json();
+        assert!(!untouched.contains("sidebar"), "a person who never touched the panels has nothing to save");
+        let old_file = r#"{ "people": [ { "person": 0, "cameras": [], "recent": [] } ] }"#;
+        let loaded: ViewState = serde_json::from_str(old_file).unwrap();
+        assert_eq!(loaded.person(PersonId::LOCAL).unwrap().sidebar, SidebarView::default());
     }
 
     #[test]

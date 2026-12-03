@@ -59,6 +59,9 @@ pub struct Palette {
     pub border_default: Color32,
     pub border_subtle: Color32,
     pub border_strong: Color32,
+    /// The edge of a control that is off or empty (a checkbox, a radio, a switch's track): 3:1 against every
+    /// surface it sits on (WCAG 1.4.11), which `border_strong` is not. Not a pen variable.
+    pub border_control: Color32,
     pub text_primary: Color32,
     pub text_secondary: Color32,
     pub text_tertiary: Color32,
@@ -143,6 +146,9 @@ pub const LIGHT: Palette = Palette {
     border_default: rgb(0xE6E6E6),
     border_subtle: rgb(0xF0F0F0),
     border_strong: rgb(0xB3B3B3),
+    // ponytail: 3.25:1 on the panel, the canvas and the input grey; the pen draws these edges with `border/strong`
+    // (2.1:1). Not a pen variable: ask the owner to add `border/control`.
+    border_control: rgb(0x888888),
     text_primary: rgb(0x1E1E1E),
     text_secondary: rgb(0x6B6B6B),
     text_tertiary: rgb(0xA3A3A3),
@@ -206,6 +212,8 @@ pub const DARK: Palette = Palette {
     border_default: rgb(0x444444),
     border_subtle: rgb(0x3A3A3A),
     border_strong: rgb(0x6B6B6B),
+    // ponytail: 3.4:1 on the panel, the canvas and the input grey, as in the light theme.
+    border_control: rgb(0x8A8A8A),
     text_primary: rgb(0xF5F5F5),
     text_secondary: rgb(0xB3B3B3),
     text_tertiary: rgb(0x7A7A7A),
@@ -335,6 +343,8 @@ tokens!(
     border_subtle,
     /// Strong borders: inputs, focus-less outlines, minimap box.
     border_strong,
+    /// The edge of a checkbox, a radio or a switch's track while off (3:1 on every surface).
+    border_control,
     /// Titles and body text.
     text_primary,
     /// Labels, meta, hints, counts.
@@ -744,6 +754,16 @@ mod tests {
             assert!(contrast(palette.text_on_tooltip_secondary, palette.bg_tooltip) >= 4.5);
             assert!(contrast(palette.text_primary, palette.bg_banner_warning) >= 4.5);
             assert!(contrast(palette.text_on_accent, palette.accent) >= 4.5);
+        }
+    }
+
+    #[test]
+    fn the_edge_of_a_control_keeps_3_to_1_on_every_surface_it_sits_on() {
+        for palette in [&LIGHT, &DARK] {
+            for surface in [palette.bg_panel, palette.bg_elevated, palette.bg_canvas, palette.bg_input] {
+                let ratio = contrast(palette.border_control, surface);
+                assert!(ratio >= 3.0, "{:?} on {surface:?} is {ratio:.2}:1", palette.border_control);
+            }
         }
     }
 
