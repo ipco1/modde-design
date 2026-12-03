@@ -49,6 +49,8 @@ pub enum ItemsCommand {
     Paste(ItemsPaste),
     PasteText(ItemsPasteText),
     PasteStyle(ItemsPasteStyle),
+    DesignPaste(clip::design::DesignPaste),
+    PasteProperties(clip::design::properties::PasteProperties),
     SyncedCopy(ItemsSyncedCopy),
     Unsync(ItemsUnsync),
 }
@@ -62,6 +64,8 @@ impl ItemsCommand {
             ItemsCommand::Paste(paste) => paste.board,
             ItemsCommand::PasteText(paste) => paste.board,
             ItemsCommand::PasteStyle(paste) => paste.board,
+            ItemsCommand::DesignPaste(paste) => paste.board,
+            ItemsCommand::PasteProperties(paste) => paste.board,
             ItemsCommand::SyncedCopy(copy) => copy.to.unwrap_or(copy.board),
             ItemsCommand::Unsync(unsync) => unsync.board,
         }
@@ -72,6 +76,8 @@ impl ItemsCommand {
         match self {
             ItemsCommand::Lock(lock) => &lock.items,
             ItemsCommand::PasteStyle(paste) => &paste.items,
+            ItemsCommand::DesignPaste(paste) => paste.replacement_targets(),
+            ItemsCommand::PasteProperties(paste) => &paste.items,
             ItemsCommand::Unsync(unsync) => &unsync.items,
             ItemsCommand::Create(_)
             | ItemsCommand::Paste(_)
@@ -158,6 +164,8 @@ pub(crate) fn apply(ws: &mut Workspace, command: &ItemsCommand, stamp: &Stamp) -
         ItemsCommand::Paste(paste_items) => paste(ws, paste_items, stamp),
         ItemsCommand::PasteText(paste) => self::paste_text(ws, paste, stamp),
         ItemsCommand::PasteStyle(paste) => paste_style(doc_mut(ws, paste.board)?, paste),
+        ItemsCommand::DesignPaste(paste) => clip::design::paste(ws, paste, stamp),
+        ItemsCommand::PasteProperties(paste) => clip::design::properties::paste(ws, paste),
         ItemsCommand::SyncedCopy(copy) => sync::synced_copy(ws, copy, stamp),
         ItemsCommand::Unsync(unsync) => sync::unsync(ws, unsync),
     }
@@ -180,7 +188,7 @@ fn set_locked(doc: &mut Document, lock: &ItemsLock) -> Result<Outcome, CommandEr
 fn paste(ws: &mut Workspace, paste: &ItemsPaste, stamp: &Stamp) -> Result<Outcome, CommandError> {
     doc(ws, paste.board)?;
     check_point(paste.at)?;
-    let clip = checked_clip(ws, paste, stamp)?;
+    let clip = checked_clip(ws, paste.board, &paste.clip, stamp)?;
     let target = doc(ws, paste.board)?;
     let offset = match (paste.at, clip.center(), clip.top_left()) {
         (Some(at), Some(center), _) => at - center,
@@ -195,14 +203,14 @@ fn paste(ws: &mut Workspace, paste: &ItemsPaste, stamp: &Stamp) -> Result<Outcom
 
 /// The clip of a paste, checked like `item_create` checks a new item, without board cards, without labels the
 /// target project lacks, and without reactions or sync groups.
-fn checked_clip(ws: &Workspace, paste: &ItemsPaste, stamp: &Stamp) -> Result<Clip, CommandError> {
-    let mut clip = paste.clip.clone();
+fn checked_clip(ws: &Workspace, board: BoardId, clip: &Clip, stamp: &Stamp) -> Result<Clip, CommandError> {
+    let mut clip = clip.clone();
     clip.items.retain(|item| !matches!(item.kind, ItemKind::BoardRef { .. }));
     let mut seen = HashSet::new();
     if let Some(repeated) = clip.items.iter().find(|item| !seen.insert(item.id)) {
         return Err(CommandError(format!("the clip has item {} twice", repeated.id)));
     }
-    let known_labels: HashSet<_> = ws.project_info(paste.board).labels.iter().map(|label| label.id).collect();
+    let known_labels: HashSet<_> = ws.project_info(board).labels.iter().map(|label| label.id).collect();
     for item in &mut clip.items {
         let transform = &item.transform;
         let is_placed = transform.pos.x.is_finite() && transform.pos.y.is_finite();
@@ -211,7 +219,7 @@ fn checked_clip(ws: &Workspace, paste: &ItemsPaste, stamp: &Stamp) -> Result<Cli
             return Err(CommandError(format!("item {} needs a finite position and a positive size", item.id)));
         }
         let as_new = ItemCreate {
-            board: paste.board,
+            board,
             kind: item.kind.clone(),
             pos: None,
             size: None,

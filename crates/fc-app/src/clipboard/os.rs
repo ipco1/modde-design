@@ -43,6 +43,16 @@ impl Fingerprint {
         Fingerprint { text, image: None }
     }
 
+    pub fn from_content(content: Content) -> Self {
+        match content {
+            Content::Text(text) => Self::of_text(text),
+            Content::Image(image) => Self {
+                text: String::new(),
+                image: Some(ImageSample { size: image.size, pixels: sample(&image) }),
+            },
+        }
+    }
+
     /// Whether pasted text is the text we put on the clipboard (egui-winit turns `\r\n` into `\n`).
     pub fn matches_text(&self, pasted: &str) -> bool {
         pasted.replace("\r\n", "\n") == self.text.replace("\r\n", "\n")

@@ -8,7 +8,9 @@
 //! to fc-core's text measurement, so sizes and the picture agree.
 
 use resvg::{tiny_skia, usvg};
-use std::sync::{Arc, OnceLock, RwLock};
+use std::collections::HashSet;
+use std::path::Path;
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 /// Most pixels one render has (4096 × 4096); a bigger request is scaled down to fit.
 pub const MAX_PIXELS: f32 = 16_777_216.0;
@@ -44,6 +46,21 @@ pub fn add_face(bytes: Vec<u8>) {
     Arc::make_mut(&mut database).load_font_data(bytes);
 }
 
+/// Loads a project font asset once even when several selections use it.
+pub fn add_asset_face(assets_dir: &Path, asset: &str) -> Result<(), String> {
+    static REGISTERED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    let mut registered = REGISTERED.get_or_init(Default::default)
+        .lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if registered.contains(asset) {
+        return Ok(());
+    }
+    let bytes = std::fs::read(fc_core::assets::asset_path(assets_dir, asset))
+        .map_err(|error| format!("could not read font asset {asset}: {error}"))?;
+    add_face(bytes);
+    registered.insert(asset.to_owned());
+    Ok(())
+}
+
 /// A rendered picture.
 pub struct Png {
     pub bytes: Vec<u8>,
@@ -51,6 +68,16 @@ pub struct Png {
     pub height: u32,
     /// The scale used, after the pixel budget.
     pub scale: f32,
+}
+
+/// Renders the selected Design layers through the same SVG, asset and font path for clipboard and MCP output.
+pub fn design_png(
+    doc: &fc_core::Document, items: &[fc_core::Id], assets_dir: &Path, scale: f32,
+) -> Result<(Png, Vec<fc_core::export::svg::SkippedItem>), String> {
+    let read_asset = |id: &str| std::fs::read(fc_core::assets::asset_path(assets_dir, id)).ok();
+    let export = fc_core::export::svg::export(doc, items, &read_asset).map_err(|error| error.to_string())?;
+    let png = png(&export.svg, export.size, scale)?;
+    Ok((png, export.skipped))
 }
 
 /// Rasterizes `svg` (sized `size` world units) at `scale` pixels per world unit, within [`MAX_PIXELS`]. Only

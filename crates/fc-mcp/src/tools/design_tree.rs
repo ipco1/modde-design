@@ -229,9 +229,8 @@ fn design_render(server: &mut Server, args: Value) -> Result<Value, String> {
             .collect(),
     };
     let assets_dir = fc_core::project::assets_dir(server.root());
-    let read_asset = |id: &str| std::fs::read(fc_core::assets::asset_path(&assets_dir, id)).ok();
-    let export = fc_core::export::svg::export(&doc, &items, &read_asset).map_err(|error| error.to_string())?;
-    let png = fc_render::png(&export.svg, export.size, render.scale.unwrap_or(DEFAULT_RENDER_SCALE))?;
+    let scale = render.scale.unwrap_or(DEFAULT_RENDER_SCALE);
+    let (png, skipped) = fc_render::raster::design_png(&doc, &items, &assets_dir, scale)?;
     if let Some(path) = &save_to {
         if let Some(folder) = path.parent() {
             std::fs::create_dir_all(folder).map_err(|error| format!("can't create {}: {error}", folder.display()))?;
@@ -246,7 +245,7 @@ fn design_render(server: &mut Server, args: Value) -> Result<Value, String> {
         height: png.height,
         scale: png.scale,
         saved_to: save_to.map(|path| path.display().to_string()),
-        skipped: export.skipped,
+        skipped,
         image: crate::McpImage { data: crate::base64::encode(&png.bytes), mime_type: "image/png".into() },
     })
 }
