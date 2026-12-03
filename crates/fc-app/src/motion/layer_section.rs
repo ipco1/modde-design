@@ -46,6 +46,12 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui, composition: &Composition, node: Id
             picked = Some(Picked { switch: LayerSwitch::Orient(is_orienting), is_parent: false });
         }
     });
+    let mut has_blur = layer.is_some_and(|layer| layer.has_motion_blur);
+    labelled_row(ui, "Blur", |ui| {
+        if widgets::switch(ui, &mut has_blur, "Motion blur").changed() {
+            picked = Some(Picked { switch: LayerSwitch::MotionBlur(has_blur), is_parent: false });
+        }
+    });
     labelled_row(ui, "Matte", |ui| {
         if let Some(switch) = matte_selects(app, ui, composition, node, matte) {
             picked = Some(Picked { switch, is_parent: false });

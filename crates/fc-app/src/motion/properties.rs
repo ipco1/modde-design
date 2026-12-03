@@ -50,6 +50,8 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
         output(app, ui, &composition);
         widgets::separator(ui);
         composition_section(app, ui, &composition);
+        widgets::separator(ui);
+        super::blur_section::show(app, ui, &composition);
         super::component::main_line(ui, &app.doc, &composition);
         if app.doc.item(composition.frame).is_some_and(fc_core::components::is_main) {
             super::transition::section(app, ui, &composition);

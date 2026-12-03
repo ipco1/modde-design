@@ -68,6 +68,22 @@ impl PosePlan {
         Pose { nodes }
     }
 
+    /// The pose of the frame at `time_ms` with the layers that have their motion blur switch on read at
+    /// `time_ms + offset_ms` (MO18): one instant of the shutter. The other layers stay on the frame's own instant.
+    pub fn pose_sampled(&self, composition: &Composition, time_ms: f32, offset_ms: f32) -> Pose {
+        let time_ms = time_ms.clamp(0.0, composition.duration_ms);
+        let nodes = self
+            .layers
+            .iter()
+            .filter_map(|planned| composition.layers.get(planned.layer))
+            .map(|layer| {
+                let sample_ms = if layer.has_motion_blur { time_ms + offset_ms } else { time_ms };
+                evaluate::layer_pose_sampled(layer, time_ms, sample_ms)
+            })
+            .collect();
+        Pose { nodes }
+    }
+
     /// The items a pose of this plan can change (indexes in `doc.items`).
     pub fn touched(&self) -> &[usize] {
         &self.touched
@@ -134,6 +150,52 @@ impl PosedBoard {
     /// Poses the copy at `time_ms`. `revision` names the version of `base`: a new one (or a changed composition)
     /// copies the board and plans again; otherwise only the animated items are restored and posed.
     pub fn pose_at(&mut self, base: &Document, revision: u64, composition: &Composition, time_ms: f32) -> &Pose {
+        self.pose_sampled_at(base, revision, composition, time_ms, 0.0)
+    }
+
+    /// Like [`Self::pose_at`] for one instant of a blurred frame: the layers with their blur switch on are read
+    /// `offset_ms` away from `time_ms` (see [`PosePlan::pose_sampled`]).
+    pub fn pose_sampled_at(
+        &mut self,
+        base: &Document,
+        revision: u64,
+        composition: &Composition,
+        time_ms: f32,
+        offset_ms: f32,
+    ) -> &Pose {
+        self.refresh(base, revision, composition);
+        let expanded = &self.source.as_ref().expect("the plan was just made").expanded;
+        let pose = self.plan.pose_sampled(expanded, time_ms, offset_ms);
+        self.restore_and_apply(base, pose)
+    }
+
+    /// The instants a blurred frame at `time_ms` is drawn at, `offsets_ms` away from it, with the ones that pose the
+    /// blurred layers alike merged (a layer at rest, or one that doesn't move within the shutter, costs one
+    /// picture, not sixteen). One sample left means the blurred layers look the same all through the shutter: draw
+    /// that one picture as it is. Weights sum to `offsets_ms.len()`.
+    pub fn blur_samples(
+        &mut self,
+        base: &Document,
+        revision: u64,
+        composition: &Composition,
+        time_ms: f32,
+        offsets_ms: &[f32],
+    ) -> Vec<super::blur::BlurSample> {
+        self.refresh(base, revision, composition);
+        let expanded = &self.source.as_ref().expect("the plan was just made").expanded;
+        let mut distinct: Vec<(Pose, super::blur::BlurSample)> = Vec::new();
+        for &offset_ms in offsets_ms {
+            let pose = self.plan.pose_sampled(expanded, time_ms, offset_ms);
+            match distinct.iter_mut().find(|(seen, _)| *seen == pose) {
+                Some((_, sample)) => sample.weight += 1,
+                None => distinct.push((pose, super::blur::BlurSample { offset_ms, weight: 1 })),
+            }
+        }
+        distinct.into_iter().map(|(_, sample)| sample).collect()
+    }
+
+    /// Copies the board and plans again when `base`, its `revision` or the composition changed.
+    fn refresh(&mut self, base: &Document, revision: u64, composition: &Composition) {
         let is_current = self.source.as_ref().is_some_and(|source| {
             let is_same_board = source.revision == revision && self.doc.items.len() == base.items.len();
             is_same_board && source.composition == *composition
@@ -145,13 +207,15 @@ impl PosedBoard {
             self.source = Some(PlanSource { revision, composition: composition.clone(), expanded });
             self.dirty.clear();
         }
+    }
+
+    /// Puts back what the last pose changed, then writes `pose`.
+    fn restore_and_apply(&mut self, base: &Document, pose: Pose) -> &Pose {
         for &index in &self.dirty {
             if let (Some(posed), Some(original)) = (self.doc.items.get_mut(index), base.items.get(index)) {
                 posed.clone_from(original);
             }
         }
-        let expanded = &self.source.as_ref().expect("the plan was just made").expanded;
-        let pose = self.plan.pose(expanded, time_ms);
         self.plan.apply(&mut self.doc, &pose);
         self.dirty.clear();
         self.dirty.extend_from_slice(self.plan.touched());

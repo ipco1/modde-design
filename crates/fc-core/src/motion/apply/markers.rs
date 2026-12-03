@@ -111,6 +111,10 @@ pub struct RenderQueueUpdate {
     pub format: Option<ExportFormat>,
     #[serde(default)]
     pub scale: Option<f32>,
+    /// Motion blur for this item only (MO23.2): `true` or `false` replaces the composition's switch for this
+    /// render; `null` goes back to following it. Layers still need their own switch on.
+    #[serde(default, deserialize_with = "crate::patch::clearable", skip_serializing_if = "Option::is_none")]
+    pub has_motion_blur: Option<Option<bool>>,
 }
 
 impl Run<'_> {
@@ -281,6 +285,9 @@ impl Run<'_> {
         }
         if let Some(format) = update.format {
             self.render_queue[position].format = format;
+        }
+        if let Some(has_motion_blur) = update.has_motion_blur {
+            self.render_queue[position].has_motion_blur = has_motion_blur;
         }
         Ok(())
     }

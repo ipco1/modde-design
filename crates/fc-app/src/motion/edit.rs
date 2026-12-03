@@ -814,6 +814,8 @@ fn paint_curve(ui: &mut egui::Ui, curve: [f32; 4]) {
 #[derive(Clone, Debug, PartialEq)]
 pub enum LayerSwitch {
     Orient(bool),
+    /// The layer's motion blur switch (MO8.3.2).
+    MotionBlur(bool),
     /// `None` removes the matte.
     Matte(Option<fc_core::motion::apply::MatteInput>),
     /// `None` unlinks.
@@ -834,6 +836,7 @@ pub fn update_layers(app: &mut FrankApp, nodes: &[Id], switch: LayerSwitch) -> b
     };
     match switch {
         LayerSwitch::Orient(is_on) => update.orient_along_path = Some(is_on),
+        LayerSwitch::MotionBlur(is_on) => update.has_motion_blur = Some(is_on),
         LayerSwitch::Matte(matte) => update.matte = Some(matte),
         LayerSwitch::Parent(parent) => update.parent = Some(parent.map(node)),
     }

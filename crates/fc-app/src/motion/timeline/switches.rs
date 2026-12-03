@@ -21,10 +21,13 @@ use fc_core::Id;
 use fc_core::design_tree::NodeRef;
 use fc_core::motion::apply::{MatteInput, refuse_matte, refuse_parent};
 use fc_core::motion::composition::{Composition, Matte, MatteMode};
+use fc_core::paint::{BlendMode, takes_effects};
 
 /// The cells' widths, as in the pen (points).
 pub const MATTE_WIDTH: f32 = 92.0;
 pub const PARENT_WIDTH: f32 = 108.0;
+/// The Mode cell's width (points).
+pub const MODE_WIDTH: f32 = 80.0;
 /// A toggle's or the pick whip's square, and the icon in it (points).
 const SLOT: f32 = 16.0;
 const WHIP_SLOT: f32 = 20.0;
@@ -40,6 +43,8 @@ const MENU_WIDTH: f32 = 220.0;
 #[derive(Clone, Debug, PartialEq)]
 pub enum CellEvent {
     Switch { node: Id, switch: LayerSwitch },
+    /// The Mode cell picked a blend mode for `node` (Design's `paint_update`, not a layer switch).
+    Blend { node: Id, mode: BlendMode },
     /// The pick whip of `node` started a drag at `from` (screen).
     BeginWhip { node: Id, from: Pos2 },
 }
@@ -154,6 +159,56 @@ pub fn orient_switch(ui: &mut Ui, composition: &Composition, node: Id, center: P
     let tip = "Orient along path: the layer turns to face where its motion path heads";
     let is_clicked = toggle(ui, center, Icon::Compass, is_on, tip, ("orient", node));
     is_clicked.then_some(CellEvent::Switch { node, switch: LayerSwitch::Orient(!is_on) })
+}
+
+/// The motion blur switch of `node` (a wind icon), centred at `center`: on, the layer is blurred when the
+/// composition's switch (the header's) is on too.
+pub fn blur_switch(ui: &mut Ui, composition: &Composition, node: Id, center: Pos2) -> Option<CellEvent> {
+    let is_on = composition.layer(node).is_some_and(|layer| layer.has_motion_blur);
+    let tip = if composition.motion_blur.is_on {
+        "Motion blur: draw this layer smeared along its motion"
+    } else {
+        "Motion blur: draw this layer smeared along its motion (the composition's switch is off)"
+    };
+    let is_clicked = toggle(ui, center, Icon::Wind, is_on, tip, ("blur", node));
+    is_clicked.then_some(CellEvent::Switch { node, switch: LayerSwitch::MotionBlur(!is_on) })
+}
+
+/// The Mode cell of `node`: its blend mode as a dropdown over Design's modes (a layer that takes none shows a dash).
+pub fn mode_cell(app: &FrankApp, ui: &mut Ui, node: Id, left: f32, center_y: f32) -> Option<CellEvent> {
+    let item = app.doc.item(node)?;
+    let current = item.paint.as_ref().map_or(BlendMode::Normal, |paint| paint.blend);
+    let is_enabled = takes_effects(&item.kind);
+    let dropdown = Rect::from_min_size(pos2(left, center_y - DROPDOWN_HEIGHT * 0.5), vec2(MODE_WIDTH - 4.0, DROPDOWN_HEIGHT));
+    let label = if is_enabled { blend_label(current) } else { "–".to_owned() };
+    let response = ui.interact(dropdown, ui.scope_id().with(("mode", node)), Sense::click());
+    let menu_id = ui.make_persistent_id(("mode-menu", node));
+    let is_open = egui::Popup::is_id_open(ui.ctx(), menu_id);
+    paint_dropdown(ui, dropdown, &response, &label, !is_enabled || current.is_normal(), is_open);
+    let response = response.on_hover_text("Mode: how the layer mixes with what is under it (Shift+= next, Shift+- previous)");
+    let mut picked = None;
+    if is_enabled {
+        popup(&response, menu_id, |ui| {
+            widgets::menu_header(ui, "Mode");
+            egui::ScrollArea::vertical().id_salt(("modes", node)).max_height(MENU_MAX_HEIGHT).show(ui, |ui| {
+                for mode in BlendMode::ALL {
+                    let kind = if mode == current { MenuRowKind::Checked } else { MenuRowKind::Default };
+                    if widgets::menu_row(ui, kind, None, &blend_label(mode), "").clicked() {
+                        picked = Some(mode);
+                        ui.close();
+                    }
+                }
+            });
+        });
+    }
+    picked.map(|mode| CellEvent::Blend { node, mode })
+}
+
+/// A blend mode as the list names it: the CSS name with spaces and a capital ("Color dodge").
+fn blend_label(mode: BlendMode) -> String {
+    let words = mode.css_name().replace('-', " ");
+    let mut characters = words.chars();
+    characters.next().map(|first| first.to_uppercase().chain(characters).collect()).unwrap_or_default()
 }
 
 /// The matte menu (`Menu/Matte`): the source (None or a layer of the composition), then the mode and whether the

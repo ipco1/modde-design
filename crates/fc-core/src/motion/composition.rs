@@ -104,6 +104,9 @@ pub struct Composition {
     /// The stretch playback stays in and a render can use (MO13.2); `None`: the whole composition.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub work_area: Option<super::markers::TimeSpan>,
+    /// The composition's motion blur switch and shutter (MO18, `blur.rs`).
+    #[serde(default, skip_serializing_if = "super::blur::MotionBlur::is_default")]
+    pub motion_blur: super::blur::MotionBlur,
 }
 
 /// A fill variable's colour in one instance of an animated main (see `Composition::instance_colors`).
@@ -164,6 +167,10 @@ pub struct TimeLayer {
     /// group that holds it in Design; its place in the Design tree doesn't change.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<Id>,
+    /// The layer's motion blur switch (MO8.3.2): while the composition's switch is on too, the layer is drawn as
+    /// the average of several instants inside the shutter (`blur.rs`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_motion_blur: bool,
 }
 
 /// A track matte (MO8.9): the source node's picture decides where the matted node shows.
@@ -474,6 +481,7 @@ impl TimeLayer {
             orient_along_path: false,
             matte: None,
             parent: None,
+            has_motion_blur: false,
         }
     }
 
@@ -569,6 +577,7 @@ impl Composition {
             instance_colors: Vec::new(),
             markers: Vec::new(),
             work_area: None,
+            motion_blur: super::blur::MotionBlur::default(),
         }
     }
 

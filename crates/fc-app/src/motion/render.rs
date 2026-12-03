@@ -144,8 +144,11 @@ fn start(app: &mut FrankApp, item: RenderItem) -> bool {
         }
     };
     register_project_fonts(app);
+    // The item's own motion blur choice goes onto the render's copy of the board only.
+    let mut render_doc = app.doc.clone();
+    item.apply_motion_blur_choice(&mut render_doc);
     let job = Job {
-        doc: app.doc.clone(),
+        doc: render_doc,
         composition: item.composition,
         formats: vec![item.format],
         scale: item.scale,

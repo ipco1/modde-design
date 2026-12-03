@@ -374,11 +374,20 @@ fn render_instants(server: &Server, look: &Look) -> Result<(Rendered, Vec<crate:
     let mut images = Vec::new();
     let mut skipped = Vec::new();
     for &time_ms in look.times {
-        let posed = evaluate::frame_at(look.doc, composition.id(), time_ms).map_err(|error| error.to_string())?;
-        let export =
-            fc_core::export::svg::export_framed(&posed, &[composition.frame], &read_asset, framing.clone())
-            .map_err(|error| error.to_string())?;
-        let png = fc_render::png(&export.svg, export.size, look.scale)?;
+        // A composition with motion blur on is pictured blurred, as its render draws it.
+        let blurred =
+            fc_render::blur::still(look.doc, composition, time_ms, look.scale, &framing, &read_asset)?;
+        let (png, skipped_items) = match blurred {
+            Some(still) => (still.png, still.skipped),
+            None => {
+                let posed =
+                    evaluate::frame_at(look.doc, composition.id(), time_ms).map_err(|error| error.to_string())?;
+                let export =
+                    fc_core::export::svg::export_framed(&posed, &[composition.frame], &read_asset, framing.clone())
+                        .map_err(|error| error.to_string())?;
+                (fc_render::png(&export.svg, export.size, look.scale)?, export.skipped)
+            }
+        };
         let saved_to = match look.save_to {
             Some(target) => Some(write_png(&target.path, time_ms, target.count, &png.bytes)?),
             None => None,
@@ -395,7 +404,7 @@ fn render_instants(server: &Server, look: &Look) -> Result<(Rendered, Vec<crate:
             saved_to,
         });
         images.push(crate::McpImage { data: crate::base64::encode(&png.bytes), mime_type: "image/png".into() });
-        skipped = export.skipped;
+        skipped = skipped_items;
     }
     let rendered = Rendered {
         composition: composition.id(),
@@ -578,6 +587,16 @@ along the curve. `composition_pose_read` (`time_ms: [...]`) gives each node's ce
   Their own keys still apply. `null` unlinks.
 - No loops (A mattes B and B mattes A; A follows B and B follows A), no node with itself or what it holds.
   `timeline_read` shows `orient_along_path`, `matte` and `parent` on each layer.
+
+## Motion blur
+Two switches, as in After Effects: the layer's, `{"op": "layer_update", "nodes": ["@ball"], "has_motion_blur": true}`,
+and the composition's, `{"op": "composition_update", "has_motion_blur": true}`. With both on, a render (MP4, GIF,
+WebM, PNG sequence) and `composition_frame_render` draw the layer as the average of `blur_samples` instants (2 to 64,
+16 by default) inside the shutter: `shutter_angle` degrees of a frame (0 to 720, 180 by default) opening at
+`shutter_phase` (-360 to 360; -90 centres a 180° shutter on the frame). Layers with their switch off stay sharp, and
+a blurred layer that doesn't move costs nothing extra. `render_queue_update` `has_motion_blur` (`true`, `false`, or
+`null` to follow the composition) overrides the composition's switch for one queue item. Lottie files don't carry
+blur. `timeline_read` shows the switches and the shutter.
 
 ## Animated components (a hover every instance plays)
 A main component can be a composition too: `composition_create` with the main as `frame` (a variant inside a

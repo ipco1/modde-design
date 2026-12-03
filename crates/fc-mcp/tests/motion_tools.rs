@@ -716,3 +716,69 @@ fn layer_update_mattes_and_parents_nodes_and_refuses_a_loop() {
     let render = session.ok("composition_frame_render", json!({ "board": board, "time_ms": 0 }));
     assert_eq!(render["frames"][0]["is_static_design"], false, "a matte changes how the design looks");
 }
+
+#[test]
+fn motion_blur_is_set_by_layer_update_and_composition_update_and_timeline_read_shows_it() {
+    let mut session = Session::new();
+    let (board, names) = screen(&mut session);
+    session.ok("motion_apply", json!({ "board": board, "ops": [
+        { "op": "composition_create", "frame": "@screen", "duration_ms": 1000, "fps": 30 },
+        { "op": "keys_set", "nodes": ["@sidebar"], "property": "x", "keys": [
+            { "time_ms": 0, "value": 0 }, { "time_ms": 1000, "value": 200 }] }] }));
+    session.ok("layer_update", json!({ "board": board, "nodes": ["@sidebar"], "has_motion_blur": true }));
+    session.ok("composition_update", json!({ "board": board, "has_motion_blur": true, "shutter_angle": 270,
+        "shutter_phase": -135, "blur_samples": 12 }));
+    let timeline = session.ok("timeline_read", json!({ "board": board, "include_keys": false }));
+    let composition = &timeline["compositions"][0];
+    assert_eq!(composition["motion_blur"], json!({
+        "is_on": true, "shutter_angle": 270.0, "shutter_phase": -135.0, "samples": 12 }));
+    let sidebar = composition["layers"].as_array().unwrap().iter()
+        .find(|layer| layer["node"] == names["sidebar"]).unwrap();
+    assert_eq!(sidebar["has_motion_blur"], true);
+    let refused = session.fail("composition_update", json!({ "board": board, "blur_samples": 100 }));
+    assert!(refused.contains("samples"), "{refused}");
+    let refused = session.fail("composition_update", json!({ "board": board, "shutter_angle": 1000 }));
+    assert!(refused.contains("shutter angle"), "{refused}");
+}
+
+#[test]
+fn the_motion_blur_fields_are_in_the_tools_schemas_and_a_queue_item_can_override_the_switch() {
+    let mut session = Session::new();
+    let (board, _) = screen(&mut session);
+    let listed = session.rpc("tools/list", json!({}));
+    let tools = listed["result"]["tools"].as_array().unwrap().clone();
+    let schema_of = |name: &str| {
+        tools.iter().find(|tool| tool["name"] == name).unwrap_or_else(|| panic!("no tool {name}"))["inputSchema"]
+            .to_string()
+    };
+    assert!(schema_of("layer_update").contains("has_motion_blur"), "layer_update lacks has_motion_blur");
+    for field in ["has_motion_blur", "shutter_angle", "shutter_phase", "blur_samples"] {
+        assert!(schema_of("composition_update").contains(field), "composition_update lacks {field}");
+    }
+    assert!(schema_of("render_queue_update").contains("has_motion_blur"));
+    session.ok("motion_apply", json!({ "board": board, "ops": [
+        { "op": "composition_create", "frame": "@screen", "duration_ms": 1000, "fps": 30 },
+        { "op": "render_queue_add" }] }));
+    session.ok("render_queue_update", json!({ "board": board, "id": 1, "has_motion_blur": false }));
+    let timeline = session.ok("timeline_read", json!({ "board": board, "include_keys": false }));
+    assert_eq!(timeline["render_queue"][0]["has_motion_blur"], false);
+}
+
+#[test]
+fn composition_frame_render_draws_motion_blur_when_the_switches_are_on() {
+    let mut session = Session::new();
+    let (board, _) = screen(&mut session);
+    session.ok("motion_apply", entrance(board));
+    let render = |session: &mut Session| {
+        let reply = session.rpc("tools/call", json!({ "name": "composition_frame_render", "arguments": {
+            "board": board, "time_ms": [150] } }));
+        assert_eq!(reply["result"]["isError"], false, "{reply}");
+        let content = reply["result"]["content"].as_array().unwrap();
+        content.iter().find(|block| block["type"] == "image").unwrap()["data"].clone()
+    };
+    let sharp = render(&mut session);
+    session.ok("layer_update", json!({ "board": board, "nodes": ["@sidebar"], "has_motion_blur": true }));
+    assert_eq!(render(&mut session), sharp, "the composition's switch is still off");
+    session.ok("composition_update", json!({ "board": board, "has_motion_blur": true }));
+    assert_ne!(render(&mut session), sharp, "the sliding sidebar is smeared");
+}

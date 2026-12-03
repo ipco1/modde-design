@@ -7,6 +7,7 @@ use super::{
 };
 use crate::design_tree::spec::{ColorChoice, ColorValue};
 use crate::model::Item;
+use crate::motion::blur;
 use crate::motion::composition::{Composition, MAX_DURATION_MS, MAX_FPS, MIN_FPS, Repeat, SAME_INSTANT_MS};
 use crate::motion::target;
 use crate::model::Rgba;
@@ -122,6 +123,18 @@ impl Run<'_> {
         }
         if let Some(scale) = update.scale {
             composition.output.scale = crate::motion::output::check_scale(scale)?;
+        }
+        if let Some(has_motion_blur) = update.has_motion_blur {
+            composition.motion_blur.is_on = has_motion_blur;
+        }
+        if let Some(angle) = update.shutter_angle {
+            composition.motion_blur.shutter_angle = blur::check_shutter_angle(angle)?;
+        }
+        if let Some(phase) = update.shutter_phase {
+            composition.motion_blur.shutter_phase = blur::check_shutter_phase(phase)?;
+        }
+        if let Some(samples) = update.blur_samples {
+            composition.motion_blur.samples = blur::check_samples(samples)?;
         }
         if update.is_default {
             self.make_default(index)?;

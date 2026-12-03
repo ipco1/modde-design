@@ -112,12 +112,18 @@ pub fn pose_at(doc: &Document, composition: &Composition, time_ms: f32) -> Pose 
 }
 
 pub(super) fn layer_pose(layer: &TimeLayer, time_ms: f32) -> NodePose {
+    layer_pose_sampled(layer, time_ms, time_ms)
+}
+
+/// The layer's pose for the frame at `frame_ms` with its values read at `sample_ms`: a blurred frame draws a layer
+/// at several instants of the shutter, but the layer is there or not by the frame's own instant (MO18).
+pub(super) fn layer_pose_sampled(layer: &TimeLayer, frame_ms: f32, sample_ms: f32) -> NodePose {
     let mut pose = NodePose::at_rest(layer.node);
-    if !layer.is_shown_at(time_ms) {
+    if !layer.is_shown_at(frame_ms) {
         pose.is_hidden = true;
         return pose;
     }
-    let layer_time = time_ms - layer.offset_ms;
+    let layer_time = sample_ms - layer.offset_ms;
     for track in &layer.tracks {
         if let Some(value) = track.sample(layer_time) {
             pose.set(track.property, value);

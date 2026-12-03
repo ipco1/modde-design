@@ -126,6 +126,22 @@ pub struct RenderItem {
     /// (MO23.2).
     #[serde(default, skip_serializing_if = "super::markers::RenderRange::is_whole")]
     pub range: super::markers::RenderRange,
+    /// This item's own motion blur choice (MO23.2): `Some` replaces the composition's switch for this render,
+    /// `None` follows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub has_motion_blur: Option<bool>,
+}
+
+impl RenderItem {
+    /// Writes this item's motion blur choice onto the copy of the board a render draws from (the composition's
+    /// switch), so the render needs no extra setting. The board itself is never changed.
+    pub fn apply_motion_blur_choice(&self, doc: &mut crate::model::Document) {
+        let Some(has_motion_blur) = self.has_motion_blur else { return };
+        let composition = doc.timeline.compositions.iter_mut().find(|composition| composition.id() == self.composition);
+        if let Some(composition) = composition {
+            composition.motion_blur.is_on = has_motion_blur;
+        }
+    }
 }
 
 /// `scale` if a render can use it.
@@ -178,6 +194,8 @@ pub enum NoteTopic {
     PlaysOnce,
     /// A track matte whose source Lottie can't use as one (it holds other layers or isn't drawn as one shape).
     MatteLeftOut,
+    /// Motion blur is drawn into video and picture files, not into a Lottie file.
+    MotionBlurLeftOut,
 }
 
 impl CompatibilityNote {
@@ -216,7 +234,16 @@ pub fn compatibility(
                 "Safari doesn't show a WebM's transparency; Chrome, Edge and Firefox do. For Safari, use Lottie.",
             ));
         }
-        ExportFormat::Lottie => notes.extend(crate::export::lottie::check(doc, composition)),
+        ExportFormat::Lottie => {
+            notes.extend(crate::export::lottie::check(doc, composition));
+            if composition.is_blurred(None) {
+                notes.push(CompatibilityNote::whole(
+                    NoteTopic::MotionBlurLeftOut,
+                    "Motion blur isn't in a Lottie file: layers keep their motion and play sharp. MP4, GIF, WebM and \
+                     PNG sequence draw it.",
+                ));
+            }
+        }
         ExportFormat::Mp4 | ExportFormat::Gif | ExportFormat::PngSequence | ExportFormat::WebM => {}
     }
     notes

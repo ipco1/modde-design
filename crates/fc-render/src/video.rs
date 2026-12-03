@@ -12,7 +12,9 @@
 //! stay transparent; MP4 and GIF show white there. Each written file carries the compatibility notes of its format
 //! (`fc_core::motion::output::compatibility`, MO22.4.1).
 
+use crate::blur::Accumulator;
 use crate::raster;
+use fc_core::motion::blur::BlurSample;
 use fc_core::motion::composition::{Composition, Repeat};
 use fc_core::motion::markers::{self, TimeSpan};
 use fc_core::motion::output::{self, CompatibilityNote, ExportFormat};
@@ -184,13 +186,24 @@ fn draw_frames(
         bytes.clone()
     };
     let total = u32::try_from(times.len()).unwrap_or(u32::MAX);
+    let blur_offsets = crate::blur::offsets(&job.doc, composition);
     for (index, &time_ms) in times.iter().enumerate() {
-        posed.pose_at(&job.doc, 0, composition, time_ms);
-        let export = fc_core::export::svg::export_framed(&posed.doc, &[composition.frame], &read_asset, framing.clone())
-            .map_err(|error| error.to_string())?;
-        for output in outputs.iter_mut() {
-            let pixmap = raster::pixels(&export.svg, export.size, output.written.width, output.written.height)?;
-            output.write(&pixmap, index)?;
+        let samples = match &blur_offsets {
+            Some(offsets) => posed.blur_samples(&job.doc, 0, composition, time_ms, offsets),
+            None => Vec::new(),
+        };
+        if samples.len() > 1 {
+            draw_blurred_frame(job, composition, &mut posed, &framing, &read_asset, &samples, time_ms, outputs, index)?;
+        } else {
+            // One sample: nothing moved in the shutter (or blur is off), so the frame is drawn once at that instant.
+            let offset_ms = samples.first().map_or(0.0, |sample| sample.offset_ms);
+            posed.pose_sampled_at(&job.doc, 0, composition, time_ms, offset_ms);
+            let export = fc_core::export::svg::export_framed(&posed.doc, &[composition.frame], &read_asset, framing.clone())
+                .map_err(|error| error.to_string())?;
+            for output in outputs.iter_mut() {
+                let pixmap = raster::pixels(&export.svg, export.size, output.written.width, output.written.height)?;
+                output.write(&pixmap, index)?;
+            }
         }
         let done = u32::try_from(index + 1).unwrap_or(u32::MAX);
         if on_frame(done, total) == Flow::Stop {
@@ -198,6 +211,36 @@ fn draw_frames(
         }
     }
     Ok(Flow::Continue)
+}
+
+/// One frame drawn at each of `samples` and averaged (`blur.rs`), written to every output.
+#[expect(clippy::too_many_arguments, reason = "one frame's inputs; a struct would only rename the same values")]
+fn draw_blurred_frame(
+    job: &Job,
+    composition: &Composition,
+    posed: &mut PosedBoard,
+    framing: &fc_core::export::svg::Framing,
+    read_asset: &dyn Fn(&str) -> Option<Vec<u8>>,
+    samples: &[BlurSample],
+    time_ms: f32,
+    outputs: &mut [Output],
+    index: usize,
+) -> Result<(), String> {
+    let mut sums: Vec<Accumulator> =
+        outputs.iter().map(|output| Accumulator::new(output.written.width, output.written.height)).collect();
+    for sample in samples {
+        posed.pose_sampled_at(&job.doc, 0, composition, time_ms, sample.offset_ms);
+        let export = fc_core::export::svg::export_framed(&posed.doc, &[composition.frame], read_asset, framing.clone())
+            .map_err(|error| error.to_string())?;
+        for (output, sum) in outputs.iter().zip(&mut sums) {
+            let pixmap = raster::pixels(&export.svg, export.size, output.written.width, output.written.height)?;
+            sum.add(&pixmap, sample.weight)?;
+        }
+    }
+    for (output, sum) in outputs.iter_mut().zip(sums) {
+        output.write(&sum.finish(), index)?;
+    }
+    Ok(())
 }
 
 /// One file being written.

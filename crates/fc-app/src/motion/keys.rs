@@ -8,7 +8,7 @@
 use super::edit::markers::AreaEnd;
 use super::edit::{self, EasingChoice, KeyRef, LayerEnd};
 use super::viewer::CreateTool;
-use super::{MotionTool, bars, composition, timeline};
+use super::{MotionTool, bars, composition, layer_columns, timeline};
 use crate::app::FrankApp;
 use crate::shortcuts::{Binding, Group, Keys, Scope};
 use eframe::egui::{Key, KeyboardShortcut, Modifiers};
@@ -21,6 +21,7 @@ const COMMAND: Modifiers = Modifiers::COMMAND;
 const ALT_SHIFT: Modifiers = Modifiers::ALT.plus(Modifiers::SHIFT);
 const COMMAND_SHIFT: Modifiers = Modifiers::COMMAND.plus(Modifiers::SHIFT);
 const COMMAND_ALT: Modifiers = Modifiers::COMMAND.plus(Modifiers::ALT);
+const COMMAND_ALT_SHIFT: Modifiers = Modifiers::COMMAND.plus(Modifiers::ALT).plus(Modifiers::SHIFT);
 
 /// Frames a Shift step moves (After Effects' ten).
 const BIG_STEP: f32 = 10.0;
@@ -100,9 +101,21 @@ pub const BINDINGS: &[Binding] = &[
     bind!(MotionViewer, "motion.viewer_fit", "Fit",
         |app| app.motion_ui.viewer.fit_requested = true, key(SHIFT, Key::Slash)),
     bind!(MotionViewer, "motion.viewer_fit_within_100", "Fit, at most 100 %", fit_within_100, key(ALT, Key::Slash)),
+    // Layer list columns (MO8.2, MO7.5.2): Mode, rename, the eye of the selection, switches and modes. Shift+`=` is
+    // also the time zoom's second key in other layouts, so these come first.
+    bind!(MotionLayers, "motion.next_blend_mode", "Next blend mode",
+        |app| layer_columns::cycle_blend(app, 1), key(SHIFT, Key::Equals), key(SHIFT, Key::Plus)),
+    bind!(MotionLayers, "motion.previous_blend_mode", "Previous blend mode",
+        |app| layer_columns::cycle_blend(app, -1), key(SHIFT, Key::Minus)),
+    bind!(MotionLayers, "motion.rename_layer", "Rename the layer",
+        layer_columns::begin_rename_selected, key(NONE, Key::Enter)),
+    bind!(MotionLayers, "motion.toggle_selected_eyes", "Show or hide the selected layers",
+        layer_columns::toggle_eye_of_selected, key(COMMAND_ALT_SHIFT, Key::V)),
+    bind!(MotionTimeline, "motion.switches_and_modes", "Switches and modes columns",
+        |app| app.motion_ui.timeline.columns.cycle_view(), key(NONE, Key::F4)),
     // Timeline view.
     bind!(MotionTimeline, "motion.time_zoom_in", "Zoom the time in",
-        |app| timeline::zoom_by(app, 1.5), key(NONE, Key::Equals), key(SHIFT, Key::Equals), key(NONE, Key::Plus)),
+        |app| timeline::zoom_by(app, 1.5), key(NONE, Key::Equals), key(NONE, Key::Plus)),
     bind!(MotionTimeline, "motion.time_zoom_out", "Zoom the time out",
         |app| timeline::zoom_by(app, 1.0 / 1.5), key(NONE, Key::Minus)),
     bind!(MotionTimeline, "motion.time_zoom_frames", "Zoom to frames", zoom_to_frames, key(NONE, Key::Semicolon)),

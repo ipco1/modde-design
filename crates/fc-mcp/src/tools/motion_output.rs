@@ -225,8 +225,11 @@ fn render_queue_render(server: &mut Server, args: Value) -> Result<Value, String
             Some(composition) => item.range.span(composition),
             None => Err("the composition is missing".to_owned()),
         };
+        // The item's own motion blur choice goes onto the render's copy of the board only.
+        let mut render_doc = doc.clone();
+        item.apply_motion_blur_choice(&mut render_doc);
         let job = Job {
-            doc: doc.clone(),
+            doc: render_doc,
             composition: item.composition,
             formats: vec![item.format],
             scale: item.scale,

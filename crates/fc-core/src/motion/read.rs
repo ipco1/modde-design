@@ -94,6 +94,9 @@ pub struct QueueItemView {
     /// Why it can't render (its composition or a marker is gone, no work area).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Its own motion blur choice; absent: it follows the composition's switch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub has_motion_blur: Option<bool>,
 }
 
 /// A marker in composition time, as the ruler and the layer bars show it.
@@ -163,6 +166,9 @@ pub struct CompositionView {
     /// The output section (only in `composition_list`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<OutputView>,
+    /// Its motion blur switch and shutter (`composition_update`); absent while they are the defaults.
+    #[serde(default, skip_serializing_if = "super::blur::MotionBlur::is_default")]
+    pub motion_blur: super::blur::MotionBlur,
 }
 
 /// How the composition exports by default, and what that format won't carry (spec MO22.4.1), as the Output
@@ -233,6 +239,9 @@ pub struct LayerView {
     /// It turns to face where its motion path heads (`layer_update`).
     #[serde(default, skip_serializing_if = "is_false")]
     pub orient_along_path: bool,
+    /// Its motion blur switch (`layer_update`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub has_motion_blur: bool,
     /// Its track matte (`layer_update`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub matte: Option<MatteView>,
@@ -333,6 +342,7 @@ pub fn queue_views(doc: &Document) -> Vec<QueueItemView> {
                 end_ms,
                 frames,
                 error,
+                has_motion_blur: item.has_motion_blur,
             }
         })
         .collect()
@@ -410,6 +420,7 @@ fn summary(doc: &Document, composition: &Composition) -> CompositionView {
         markers: marker_views(doc, composition),
         work_area: composition.work_area.map(|_| composition.play_span()),
         output: None,
+        motion_blur: composition.motion_blur,
     }
 }
 
@@ -456,6 +467,7 @@ fn layer_view(doc: &Document, composition: &Composition, layer: &TimeLayer, read
             Vec::new()
         },
         orient_along_path: layer.orient_along_path,
+        has_motion_blur: layer.has_motion_blur,
         matte: layer.matte.map(|matte| MatteView {
             source: node_view(doc, matte.source),
             mode: matte.mode,
