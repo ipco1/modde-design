@@ -594,6 +594,29 @@ mod tests {
         assert_eq!(fired_on_board(Key::CloseBracket, command_shift, true), ["design.bring_to_front"]);
     }
 
+    /// Pairs of ids whose default keys match on the board's map (Draft and Design), as `"first + second"`.
+    fn board_clashes() -> Vec<String> {
+        let entries = catalog::entries();
+        let mut clashes = Vec::new();
+        for (index, first) in entries.iter().enumerate() {
+            for second in &entries[index + 1..] {
+                let is_shared = first.maps.board && second.maps.board && catalog::conflicts(first, second);
+                let shares_keys = first.defaults.iter().any(|keys| {
+                    second.defaults.iter().any(|other| chord::normalized_chord(*keys) == chord::normalized_chord(*other))
+                });
+                if is_shared && shares_keys {
+                    clashes.push(format!("{} + {}", first.id, second.id));
+                }
+            }
+        }
+        clashes
+    }
+
+    #[test]
+    fn no_two_bindings_of_the_board_share_default_keys() {
+        assert_eq!(board_clashes(), Vec::<String>::new());
+    }
+
     #[test]
     fn t4_physical_us_routes_consuming_shortcuts_by_position_not_character() {
         let run = |layout| {
