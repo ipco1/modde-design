@@ -6,6 +6,7 @@
 use super::{Card, CardPaint, CardView};
 use crate::theme;
 use eframe::egui::{self, Align2, StrokeKind, epaint, pos2};
+use fc_core::kinds::frame::FrameRole;
 use fc_core::{V2, v2};
 
 /// Gap between a frame's top edge and its title (screen points).
@@ -17,7 +18,20 @@ pub struct FrameCard;
 
 impl Card for FrameCard {
     fn paint(&self, paint: &mut CardPaint<'_>, view: &CardView<'_>) -> Option<V2> {
-        if view.item.paint.is_some() {
+        if matches!(&view.item.kind, fc_core::ItemKind::Frame(frame) if frame.role == FrameRole::Slice) {
+            // ponytail: mark the actual axis-aligned SVG export bounds, including after a generic rotation.
+            let size = view.geo.size;
+            let corners = [egui::Vec2::ZERO, egui::vec2(size.x, 0.0), size, egui::vec2(0.0, size.y)];
+            let rect = egui::Rect::from_points(&corners.map(|corner| view.geo.at(corner)));
+            paint.painter.rect_stroke(rect, 0.0, egui::Stroke::new(1.0, theme::selection_box()), StrokeKind::Inside);
+        } else if matches!(&view.item.kind, fc_core::ItemKind::Frame(frame) if frame.role == FrameRole::Section) {
+            // ponytail: Section bounds are editor chrome, with the kit's neutral hover fill and subtle outline.
+            let shape = epaint::RectShape::new(
+                view.geo.full(), theme::RADIUS_SM, theme::palette().bg_hover,
+                egui::Stroke::new(1.0, theme::border_subtle()), StrokeKind::Inside,
+            );
+            paint.painter.add(shape.with_angle(view.geo.rotation));
+        } else if view.item.paint.is_some() {
             let half = view.transform.size * 0.5;
             let corners = [v2(-half.x, -half.y), v2(half.x, -half.y), half, v2(-half.x, half.y)];
             crate::canvas::vector_paint::paint_shape(paint, view, &corners, true);

@@ -60,10 +60,19 @@ pub(super) fn empty_section(app: &FrankApp, ui: &mut Ui, actions: &mut Vec<Actio
             }
             return;
         }
-        let text = "Projects you open show up here, the most recent first.";
-        let button = widgets::empty_state(ui, Icon::Clock, "Nothing opened lately", text, "All projects");
+        let (icon, title, text) = match app.dashboard_ui.section {
+            HomeSection::Drafts => (Icon::FileText, "No drafts", "Use a project's menu to move it to Drafts."),
+            HomeSection::AllProjects => (Icon::FolderSimple, "No filed projects", "Projects in Drafts are listed separately."),
+            _ => (Icon::Clock, "Nothing opened lately", "Projects you open show up here, the most recent first."),
+        };
+        let (button_label, section) = if app.dashboard_ui.section == HomeSection::AllProjects {
+            ("Drafts", HomeSection::Drafts)
+        } else {
+            ("All projects", HomeSection::AllProjects)
+        };
+        let button = widgets::empty_state(ui, icon, title, text, button_label);
         if button.is_some_and(|button| button.clicked()) {
-            actions.push(Action::ShowSection(HomeSection::AllProjects));
+            actions.push(Action::ShowSection(section));
         }
     });
 }

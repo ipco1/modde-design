@@ -51,13 +51,39 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
 
 /// View ›: the board's grid and snap, the minimap, double-click adds a note.
 fn view_rows(app: &mut FrankApp, ui: &mut egui::Ui) {
+    if crate::design::is_design_board(app) {
+        let prefs = crate::prefs::get();
+        let toggle = |ui: &mut egui::Ui, is_on, label, shortcut| {
+            let kind = if is_on { MenuRowKind::Checked } else { MenuRowKind::Unchecked };
+            widgets::menu_row(ui, kind, None, label, shortcut).clicked()
+        };
+        if toggle(ui, prefs.shows_pixel_grid, "Pixel grid", "Ctrl+'") {
+            crate::design::overlay::toggle_pixel_grid(app);
+        }
+        if toggle(ui, prefs.shows_pixel_preview, "Pixel preview", "") {
+            let set = fc_core::remote::PrefsSet { shows_pixel_preview: Some(!prefs.shows_pixel_preview), ..Default::default() };
+            crate::settings::apply(app, &set);
+        }
+        if toggle(ui, prefs.shows_design_outlines, "Outlines", "Ctrl+Y") {
+            crate::design::overlay::toggle_outlines(app);
+        }
+    }
     board_toggles(app, ui);
+    let are_comments_shown = !app.canvas.view.are_comments_hidden;
+    if toggle_row(ui, are_comments_shown, "Show comments").clicked() {
+        // View only, like `view_set comments_hidden`; the threads stay on the board.
+        app.canvas.view.are_comments_hidden = are_comments_shown;
+    }
     let prefs = &mut app.canvas.view.prefs;
     if toggle_row(ui, prefs.is_minimap_shown, "Show minimap").clicked() {
         prefs.is_minimap_shown = !prefs.is_minimap_shown;
     }
-    if toggle_row(ui, prefs.double_click_creates_note, "Double-click adds a note").clicked() {
-        prefs.double_click_creates_note = !prefs.double_click_creates_note;
+    let creates_note = prefs.double_click_creates_note;
+    if toggle_row(ui, creates_note, "Double-click adds a note").clicked() {
+        // A saved preference, the same as Settings › Canvas's row (`prefs_set double_click_adds_note`).
+        prefs.double_click_creates_note = !creates_note;
+        let set = fc_core::remote::PrefsSet { double_click_adds_note: Some(!creates_note), ..Default::default() };
+        crate::settings::apply(app, &set);
     }
 }
 
@@ -83,9 +109,10 @@ fn menu_separator(ui: &mut egui::Ui) {
     ui.add_space(4.0);
 }
 
-/// Selects every item on the board (cards in walls too).
+/// Selects every item on the board (cards in walls too), except comment cards while the view hides them.
 pub fn select_all(app: &mut FrankApp) {
-    app.sel.items = app.doc.items.iter().map(|item| item.id).collect();
+    let ids = app.doc.items.iter().map(|item| item.id).collect();
+    app.sel.items = super::hit::without_hidden_comments(app, ids);
     app.sel.link = None;
 }
 

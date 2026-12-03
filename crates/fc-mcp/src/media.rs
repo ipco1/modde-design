@@ -118,12 +118,25 @@ impl MediaFile {
     }
 }
 
-/// `~/x` → `$HOME/x`. Anything else is returned as is.
+/// `~/x` → `<home>/x` (and `~\x` on Windows), with the home of [`home_dir`]. Anything else is returned as is.
 pub fn expand_tilde(path: &str) -> PathBuf {
-    let home = std::env::var_os("HOME").filter(|h| !h.is_empty());
-    match (path.strip_prefix("~/"), home) {
-        (Some(rest), Some(h)) => PathBuf::from(h).join(rest),
-        (None, Some(h)) if path == "~" => PathBuf::from(h),
+    expand_tilde_from(path, home_dir())
+}
+
+/// The user's home folder: `$HOME`, else on Windows `%USERPROFILE%`, since `HOME` is usually not set there (as in
+/// `fc_core::project::default_root`).
+pub fn home_dir() -> Option<PathBuf> {
+    let set = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
+    let home = set("HOME").or_else(|| if cfg!(windows) { set("USERPROFILE") } else { None });
+    home.map(PathBuf::from)
+}
+
+fn expand_tilde_from(path: &str, home: Option<PathBuf>) -> PathBuf {
+    // On Unix a `\` is part of a file name, so `~\x` is a folder named `~\x` there.
+    let rest = path.strip_prefix("~/").or_else(|| if cfg!(windows) { path.strip_prefix("~\\") } else { None });
+    match (rest, home) {
+        (Some(rest), Some(home)) => home.join(rest),
+        (None, Some(home)) if path == "~" => home,
         _ => PathBuf::from(path),
     }
 }
@@ -196,6 +209,10 @@ pub fn commands(doc: &Document, args: &MediaImport, imported: &[Imported]) -> Ve
 pub fn run(server: &mut Server, args: MediaImport) -> Result<Value, String> {
     if args.files.is_empty() {
         return Err("`files` is empty: pass at least one {path} or {base64, name}".into());
+    }
+    if args.files.len() > crate::limits::MAX_FILES_PER_IMPORT {
+        let max = crate::limits::MAX_FILES_PER_IMPORT;
+        return Err(format!("{} files in one call; at most {max}. Send them in several calls", args.files.len()));
     }
     // Check the target first, so a bad board or wall doesn't leave copied files behind for nothing.
     let (doc, live) = server.board_doc(args.board)?;
@@ -289,9 +306,16 @@ mod tests {
 
     #[test]
     fn tilde_expansion() {
-        let home = std::env::var("HOME").unwrap();
-        assert_eq!(expand_tilde("~/a/b.png"), PathBuf::from(&home).join("a/b.png"));
+        let home = home_dir().expect("a home folder: HOME, or USERPROFILE on Windows");
+        assert_eq!(expand_tilde("~/a/b.png"), home.join("a/b.png"));
+        assert_eq!(expand_tilde("~"), home);
         assert_eq!(expand_tilde("/abs/x.png"), PathBuf::from("/abs/x.png"));
         assert_eq!(expand_tilde("~other/x"), PathBuf::from("~other/x"));
+        let home = PathBuf::from("home");
+        assert_eq!(expand_tilde_from("~/x", None), PathBuf::from("~/x"), "no home: left as is");
+        #[cfg(windows)]
+        assert_eq!(expand_tilde_from("~\\a\\b.png", Some(home)), PathBuf::from("home").join("a\\b.png"));
+        #[cfg(unix)]
+        assert_eq!(expand_tilde_from("~\\a", Some(home)), PathBuf::from("~\\a"), "a file name on Unix");
     }
 }

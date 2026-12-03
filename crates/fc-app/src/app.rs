@@ -217,6 +217,9 @@ impl FrankApp {
             has_uncommitted_changes: false,
         };
         app.journal.reset(&app.ws);
+        if unreadable.is_none() {
+            app.load_record();
+        }
         app.take_doc();
         // Normalize walls of files written by older builds (derived layout, not a user action).
         fc_core::wall::layout(&mut app.doc);
@@ -241,14 +244,30 @@ impl FrankApp {
     /// Applies a user action. The single path that changes the model (UI and MCP live mode).
     /// On error nothing changes and the message goes to the status line.
     pub fn dispatch(&mut self, cmd: Command) -> Result<Outcome, CommandError> {
-        self.dispatch_as(cmd, Author::User, TransactionKey::Gesture)
+        if let Some(error) = crate::present::local_edit_refusal(self, cmd.board()) {
+            self.status = error.to_string();
+            return Err(error);
+        }
+        self.dispatch_inner(cmd, Author::User, TransactionKey::Gesture, true)
     }
 
     /// [`FrankApp::dispatch`] for a command from someone else (an MCP agent), in its transaction.
     pub fn dispatch_as(&mut self, cmd: Command, author: Author, key: TransactionKey) -> Result<Outcome, CommandError> {
+        self.dispatch_inner(cmd, author, key, false)
+    }
+
+    fn dispatch_inner(
+        &mut self, cmd: Command, author: Author, key: TransactionKey, respects_edit_locks: bool,
+    ) -> Result<Outcome, CommandError> {
         let path_before = self.ws.path(self.current);
         self.put_doc();
-        let r = self.journal.apply(&mut self.ws, &cmd, &Stamp::now(author), key);
+        let stamp = Stamp::now(author);
+        let r = if respects_edit_locks {
+            let locked = crate::present::locked_boards(&self.present_ui);
+            self.journal.apply_outside_locked_boards(&mut self.ws, &cmd, &stamp, key, locked)
+        } else {
+            self.journal.apply(&mut self.ws, &cmd, &stamp, key)
+        };
         self.after_ws_change(&path_before);
         match &r {
             Ok(_) => self.dirty_since_save = true,
@@ -306,7 +325,9 @@ impl FrankApp {
 
     /// Switches the canvas to another board (keeps a camera per board).
     pub fn open_board(&mut self, id: BoardId) {
-        if id == self.current || self.ws.board(id).is_none() {
+        // A project's documents board is never a canvas: its pages open in the page editor (project_pages.rs).
+        let is_canvas = self.ws.board(id).is_some_and(|board| board.kind != fc_core::BoardKind::Pages);
+        if id == self.current || !is_canvas {
             return;
         }
         self.canvas.remember_camera(self.current);
@@ -391,6 +412,7 @@ impl FrankApp {
         if let Some(error) = self.autosave.take_failure() {
             self.report_save_failure(&error);
         }
+        self.save_record();
         if !self.dirty_since_save {
             return;
         }
@@ -404,16 +426,61 @@ impl FrankApp {
         self.dirty_since_save = false;
     }
 
+    /// Reads the project's operation record into the journal, so History's Changes tab and history_list remember
+    /// earlier sessions (A0.4.1). Once, at start, before the first transaction closes (ids continue after the saved
+    /// ones). A record that can't be read is logged: it is history, and the project opens without it.
+    fn load_record(&mut self) {
+        match fc_core::journal::record::load(&self.root) {
+            Ok(saved) => self.journal.load_record(saved),
+            Err(error) => eprintln!("modde: could not read the operation record: {error}"),
+        }
+    }
+
+    /// Hands the transactions the journal closed since the last call to the save thread, which appends them to the
+    /// operation record.
+    fn save_record(&mut self) {
+        if self.journal.has_unsaved() {
+            self.autosave.append_record(self.journal.take_unsaved());
+        }
+    }
+
     /// Ctrl+Z: undoes the user's own last transaction. An agent's turns undo from the History panel.
     pub fn undo(&mut self) {
+        if self.local_history_blocked(false) {
+            return;
+        }
         let report = self.with_history(|ws, journal| journal.undo_own(ws, &Author::User));
         self.status = crate::versions::undo_status(&report, crate::versions::UndoMove::Undo);
     }
 
     /// Ctrl+Shift+Z: redoes what the user undid last.
     pub fn redo(&mut self) {
+        if self.local_history_blocked(true) {
+            return;
+        }
         let report = self.with_history(|ws, journal| journal.redo_own(ws, &Author::User));
         self.status = crate::versions::undo_status(&report, crate::versions::UndoMove::Redo);
+    }
+
+    fn local_history_blocked(&mut self, is_redo: bool) -> bool {
+        if !crate::present::has_edit_locks(self) {
+            return false;
+        }
+        if let Some(error) = crate::present::local_edit_refusal(self, None) {
+            self.status = error.to_string();
+            return true;
+        }
+        self.end_agent_turn();
+        let step = if is_redo {
+            self.journal.next_redo_step(&Author::User)
+        } else {
+            self.journal.steps().rev().find(|step| step.info.author == Author::User)
+        };
+        if let Some(error) = crate::present::local_edit_refusal_for(self, step.into_iter().flat_map(|step| step.boards())) {
+            self.status = error.to_string();
+            return true;
+        }
+        false
     }
 
     /// Changes the workspace through the journal outside a command (undo, redo, undoing an agent's turn, restoring
@@ -423,7 +490,10 @@ impl FrankApp {
         self.put_doc();
         let result = change(&mut self.ws, &mut self.journal);
         self.after_ws_change(&path);
-        self.canvas.editing = None;
+        // A stale edit buffer would write the undone text back.
+        canvas::stop_editing(self);
+        // These paths write boards back without a new `changed` stamp, so the board cards' thumbnails can't tell.
+        self.media.board_thumbnails.mark_all_stale();
         self.dirty_since_save = true;
         result
     }
@@ -577,6 +647,9 @@ impl eframe::App for FrankApp {
 
     /// Closing the window: queue the last changes and wait until everything queued is on disk.
     fn on_exit(&mut self) {
+        // The open turn closes, so it joins the operation record.
+        self.end_agent_turn();
+        self.save_record();
         if self.dirty_since_save {
             let snapshot = self.snapshot();
             self.autosave.send(snapshot, Instant::now());

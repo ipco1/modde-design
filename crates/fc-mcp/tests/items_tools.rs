@@ -58,6 +58,41 @@ fn items_paste_style_copies_a_fill_onto_other_items() {
 }
 
 #[test]
+fn design_clipboard_paste_and_properties_round_trip_their_payloads() {
+    let mut session = Session::new();
+    let project = session.project();
+    let board = session.ok("board_create", json!({
+        "parent": project, "name": "Screens", "kind": "Design",
+    }))["boards"][0].as_u64().unwrap();
+    let fixture = session.ok("design_apply", json!({
+        "board": board, "ops": [
+            {"op": "insert", "node": {"type": "rect", "key": "badge", "width": 80, "height": 40, "fill": "#264CB2"}},
+            {"op": "insert", "node": {"type": "rect", "key": "target", "x": 400, "width": 44, "height": 32}},
+        ],
+    }));
+    let badge = fixture["names"]["badge"].as_u64().unwrap();
+    let target = fixture["names"]["target"].as_u64().unwrap();
+    let clip = session.ok("items_copy", json!({"board": board, "items": [badge]}));
+    let pasted = session.ok("items_design_paste", json!({
+        "board": board, "source_board": board, "clip": clip, "placement": {"type": "over", "items": [target]},
+    }));
+    let pasted = pasted["items"][0].as_u64().unwrap();
+    assert_ne!(pasted, target);
+    let before = session.item(board, target);
+    assert_eq!(session.item(board, pasted).transform.pos, before.transform.pos);
+    session.ok("history_checkpoint", json!({}));
+    let properties = session.ok("items_copy_properties", json!({"board": board, "item": badge}));
+    session.ok("items_paste_properties", json!({
+        "board": board, "items": [target], "properties": properties, "section": "paint",
+    }));
+    let after = session.item(board, target);
+    assert_eq!(after.style.fill, fc_core::Rgba([38, 76, 178, 255]));
+    assert_eq!(after.transform, before.transform);
+    session.ok("history_undo", json!({}));
+    assert_eq!(session.item(board, target).style, before.style);
+}
+
+#[test]
 fn items_synced_copy_shares_edits_until_items_unsync() {
     let mut session = Session::new();
     let board = session.project();

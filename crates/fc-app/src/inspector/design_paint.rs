@@ -29,6 +29,8 @@ use fc_core::paint::{
 use fc_core::vector::{BooleanOp, VectorCommand, VectorFlatten, VectorOutline};
 use fc_core::{BoardId, Command, Item, ItemKind, MediaKind, Rgba};
 
+mod projection;
+
 /// Width of a number field in a row of several (screen points).
 const FIELD_WIDTH: f32 = 48.0;
 /// The new gradient's colours: the item's fill to white (a neutral start the user recolours).
@@ -61,8 +63,12 @@ pub(super) fn item_sections(app: &mut FrankApp, ui: &mut egui::Ui, item: &Item) 
         });
     }
     let paint = item.paint.clone().unwrap_or_default();
-    if takes_effects(&item.kind) {
-        effects_section(ui, item, board, &paint, &mut commands);
+    if takes_effects(&item.kind) || fc_core::projection::supports(item) {
+        let owns_depth = canvas::projection::scope_root(app, item.id).is_none_or(|root| root == item.id);
+        effects_section(ui, item, board, &paint, owns_depth, &mut commands);
+    }
+    if item.projection.is_some() {
+        projection::sections(ui, item, board, &mut commands);
     }
     let mut wants_edit_points = false;
     if is_vector_shape(&item.kind) {
@@ -92,6 +98,9 @@ pub(super) fn item_sections(app: &mut FrankApp, ui: &mut egui::Ui, item: &Item) 
     }
     if wants_edit_points {
         design::vector_edit::enter(app, item.id);
+    }
+    if canvas::projection::can_export(app, item.id) {
+        projection::export_section(app, ui, item.id);
     }
 }
 
@@ -438,7 +447,9 @@ fn choice_row<T: Copy + PartialEq>(
     is_changed
 }
 
-fn effects_section(ui: &mut egui::Ui, item: &Item, board: BoardId, paint: &Paint, commands: &mut Vec<Command>) {
+fn effects_section(
+    ui: &mut egui::Ui, item: &Item, board: BoardId, paint: &Paint, owns_depth: bool, commands: &mut Vec<Command>,
+) {
     section_with_action(ui, "Effects", (Icon::Plus, "Add an effect"), |ui, add| {
         let mut effects = paint.effects.clone();
         let mut is_changed = false;
@@ -450,11 +461,12 @@ fn effects_section(ui: &mut egui::Ui, item: &Item, board: BoardId, paint: &Paint
                 ("Background blur", EffectKind::BackgroundBlur { radius: NEW_BLUR }),
             ];
             for (label, kind) in choices {
-                if ui.button(label).clicked() {
+                if takes_effects(&item.kind) && ui.button(label).clicked() {
                     effects.push(Effect { kind, is_visible: true });
                     is_changed = true;
                 }
             }
+            projection::add_choices(ui, item, board, owns_depth, commands);
         });
         if effects.is_empty() {
             hint(ui, "Shadows and blurs.");

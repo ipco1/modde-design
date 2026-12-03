@@ -12,9 +12,11 @@
 //! the paint and the font family and weight, `frame_update` for clipping, `arrange_align` to align a selection.
 
 mod bindings;
+mod bulk;
 mod component;
 mod grid;
 mod layout;
+mod smart;
 mod text;
 mod tokens;
 
@@ -48,6 +50,10 @@ const MAX_RADIUS: f32 = 10_000.0;
 const NEW_STROKE_COLOR: fc_core::Rgba = fc_core::Rgba::rgb(0, 0, 0);
 
 pub(super) fn panel(app: &mut FrankApp, ui: &mut egui::Ui) {
+    if app.tool == Tool::Scale {
+        section(ui, "Scale", |ui| design::scale::controls(app, ui));
+        return;
+    }
     if app.tool == Tool::Frame || app.sel.items.is_empty() {
         frame_sizes_panel(app, ui);
         return;
@@ -104,6 +110,8 @@ fn selection_panel(app: &mut FrankApp, ui: &mut egui::Ui) {
             }
         });
     });
+    bulk::sections(app, ui);
+    smart::section_for(app, ui);
     super::design_paint::selection_sections(app, ui);
     export_section(app, ui);
     if let Some(edge) = aligned {
@@ -123,6 +131,15 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
     let mode = design::variables::mode_of(app, id);
     let tokens = TokenContext { board, palette: &palette, mode };
     header(ui, item.kind.label(), item.name.trim(), |_| {});
+    if matches!(&item.kind, ItemKind::Frame(data) if !data.role.is_artboard()) {
+        section(ui, "Position", |ui| position_rows(ui, &item, board, frame, &mut commands));
+        section(ui, "Size", |ui| size_rows(ui, &item, board, &mut commands));
+        for command in commands {
+            canvas::emit(app, command);
+        }
+        export_section(app, ui);
+        return;
+    }
     component::section_for(app, ui, &item);
     // Order as Figma's UI3 (and the kit's G-03): Frame, Position, Layout, Appearance, Fill, Stroke, Effects.
     if let ItemKind::Frame(data) = &item.kind {
@@ -310,7 +327,7 @@ fn size_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mut Vec<
 fn frame_rows(ui: &mut egui::Ui, item: &Item, clips_content: bool, board: BoardId, commands: &mut Vec<Command>) {
     let mut clips = clips_content;
     if widgets::switch(ui, &mut clips, "Clip content").changed() {
-        let update = FrameUpdate { board, item: item.id, clips_content: Some(clips) };
+        let update = FrameUpdate { board, item: item.id, clips_content: Some(clips), is_cover: None };
         commands.push(Command::Frame(FrameCommand::Update(update)));
     }
     ui.horizontal_wrapped(|ui| {
@@ -451,7 +468,11 @@ fn export_section(app: &mut FrankApp, ui: &mut egui::Ui) {
     section(ui, "Export", |ui| {
         wants_file = wide_button(ui, "Export as SVG…", true);
         wants_copy = wide_button(ui, "Copy as SVG", true);
-        wants_code = wide_button(ui, "Code…", app.sel.single().is_some());
+        if !app.sel.single().and_then(|id| app.doc.item(id)).is_some_and(|item| {
+            matches!(&item.kind, ItemKind::Frame(frame) if frame.role == fc_core::kinds::frame::FrameRole::Slice)
+        }) {
+            wants_code = wide_button(ui, "Code…", app.sel.single().is_some());
+        }
     });
     if wants_code {
         design::code_export::open(app);
@@ -472,11 +493,35 @@ fn number(
     speed: f64,
     range: Option<std::ops::RangeInclusive<f32>>,
 ) -> egui::Response {
-    let mut field = egui::DragValue::new(value).speed(speed).fixed_decimals(0);
+    let original = f64::from(*value);
+    let parse_result = std::cell::Cell::new(None);
+    let mut field = egui::DragValue::new(value)
+        .speed(speed)
+        .fixed_decimals(0)
+        .update_while_editing(false)
+        .custom_parser(|input| {
+            let result = widgets::number_entry::evaluate(input, original, false);
+            parse_result.set(Some(result));
+            result.ok()
+        });
     if let Some(range) = range {
         field = field.range(range);
     }
-    labelled(ui, label, field)
+    let response = labelled(ui, label, field);
+    let error = response.id.with("number_error");
+    ui.data_mut(|data| {
+        if let Some(Err(message)) = parse_result.get() {
+            data.insert_temp(error, message);
+        } else if response.gained_focus() || response.changed() || parse_result.get().is_some() {
+            data.remove::<&'static str>(error);
+        }
+    });
+    if let Some(message) = ui.data(|data| data.get_temp::<&'static str>(error)) {
+        let stroke = egui::Stroke::new(1.0, theme::danger());
+        ui.painter().rect_stroke(response.rect, theme::RADIUS_SM, stroke, egui::StrokeKind::Inside);
+        return response.on_hover_text(message);
+    }
+    response.on_hover_text("Enter a value or an expression, for example 10*2 or 50%.")
 }
 
 fn labelled(ui: &mut egui::Ui, label: &str, field: egui::DragValue<'_>) -> egui::Response {

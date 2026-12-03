@@ -11,7 +11,7 @@ branches cut from the foundation. The lead (not the agents) merges, commits, and
 - **Don't commit.** Leave your changes in the worktree.
 - Don't edit the shared docs (`docs/HISTORY.md`, `docs/TODO.md`, `docs/ROADMAP.md`, `docs/MILESTONES.md`,
   `AGENTS.md`, `.kiro/skills/mcp-parity/SKILL.md`, the fc-mcp README). Put what they need in your report.
-- Don't edit `kiroween thing.pen`.
+- Don't edit `modde ui.pen`.
 - Build only through `scripts/cargo-limited.sh` (`scripts/cargo-limited.sh build --workspace`, also `test`,
   `clippy`, `run`): one build at a time, 5 cores, 8 GB (owner, 2026-12-02). If it seems to hang, another agent is
   building: wait.
@@ -24,7 +24,7 @@ branches cut from the foundation. The lead (not the agents) merges, commits, and
   section file.
 
 ## The design
-- Pencil file: `kiroween thing.pen` in the repo root, **plain JSON** (read it with python's `json`; every node has
+- Pencil file: `modde ui.pen` in the repo root, **plain JSON** (read it with python's `json`; every node has
   `id`, `name`, `type`, `children`; `type: "ref"` is an instance of the component in `ref`, with overrides in
   `descendants`; text nodes have `content`; `$tokens` are theme variables). If Pencil MCP tools are available to
   you, `get_screenshot` of a node id shows it; otherwise read the JSON and the PNG exports.

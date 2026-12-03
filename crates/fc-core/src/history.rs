@@ -108,6 +108,7 @@ impl Changes {
                 Unit::Item { board, .. } | Unit::Link { board, .. } | Unit::Board(board) => Some(board),
                 Unit::People | Unit::Trash(_) => None,
             })
+            .chain(self.orders.iter().filter_map(|order| order.board))
             .collect()
     }
 }
@@ -343,6 +344,8 @@ fn apply(ws: &mut Workspace, changes: &Changes, direction: Direction) -> Applied
     for board in applied.changes.boards() {
         if let Some(found) = ws.board_mut(board).filter(|_| !removed_boards.contains(&board)) {
             wall::layout(&mut found.doc);
+            // An item that went back (or forward) takes its comment threads along.
+            crate::kinds::comment::follow_anchors(&mut found.doc);
         }
     }
     applied

@@ -1,12 +1,13 @@
 //! The History window's Versions tab: save a named version, list the versions (named and automatic), and for the
-//! selected one see what changed since in the open project and restore the project or one item
-//! (`version_save`, `version_list`, `version_compare`, `version_restore`, `version_delete`).
+//! selected one see what changed since in the open project or board and restore the project, the board or one item
+//! (`version_save`, `version_list`, `version_compare`, `version_restore`, `version_delete`). A switch picks
+//! the scope (DR11.3): the whole project, or just the open board, which keeps its own, lighter versions.
 
 use super::{Action, CONTROL_GAP, ago, author_name, list_area, size_label, two_line_row};
 use crate::app::FrankApp;
 use crate::icons::Icon;
 use crate::theme;
-use crate::widgets::{self, ButtonKind, ButtonSize, IconButtonSize, TooltipExt};
+use crate::widgets::{self, ButtonKind, ButtonSize, IconButtonSize, Segment, SegmentContent, TooltipExt};
 use eframe::egui::{self, RichText};
 use fc_core::BoardId;
 use fc_core::author::unix_ms_now;
@@ -25,11 +26,21 @@ const DETAILS_GAP: f32 = 8.0;
 /// One item of the comparison: its name on one line.
 const ITEM_ROW_HEIGHT: f32 = 28.0;
 
+/// What the Versions tab lists and saves: the whole project folder, or the open board alone.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum VersionScope {
+    #[default]
+    Project,
+    Board,
+}
+
 fn small(text: impl Into<String>) -> RichText {
     RichText::new(text).font(theme::regular(theme::UI_SM))
 }
 
 pub(super) fn show(app: &mut FrankApp, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
+    scope_row(app, ui);
+    ui.add_space(CONTROL_GAP);
     save_row(app, ui, actions);
     ui.add_space(CONTROL_GAP);
     if let Some(error) = app.versions_ui.error.take() {
@@ -47,14 +58,29 @@ pub(super) fn show(app: &mut FrankApp, ui: &mut egui::Ui, actions: &mut Vec<Acti
         }
         return;
     };
+    let scope = app.versions_ui.scope;
+    let board = app.current;
+    let in_scope = |version: &&VersionInfo| match scope {
+        VersionScope::Project => version.board.is_none(),
+        VersionScope::Board => version.board == Some(board),
+    };
+    let listed: Vec<VersionInfo> = listed.iter().filter(in_scope).cloned().collect();
     if listed.is_empty() {
-        let text = "Name one above. They are also saved hourly while you edit, and before an agent's big turn.";
+        let text = match scope {
+            VersionScope::Project => {
+                "Name one above. They are also saved hourly while you edit, and before an agent's big turn."
+            }
+            VersionScope::Board => "Name one above to keep this board's canvas as it is now.",
+        };
         widgets::empty_state(ui, Icon::ClockCounterClockwise, "No versions yet", text, "");
         return;
     }
     let project = app.ws.project_of(app.current);
-    let diff = current_diff(app, project);
-    let project_name = app.ws.board(project).map(|root| root.name.clone()).unwrap_or_default();
+    let selected = app.versions_ui.selected;
+    let selected_board = listed.iter().find(|version| Some(version.id) == selected).and_then(|version| version.board);
+    let diff = current_diff(app, project, selected_board);
+    let scope_id = selected_board.unwrap_or(project);
+    let project_name = app.ws.board(scope_id).map(|held| held.name.clone()).unwrap_or_default();
     let now_ms = unix_ms_now();
     let selected = app.versions_ui.selected;
     let is_loading = selected.is_some_and(|version| app.versions_ui.workers.is_loading(version));
@@ -63,10 +89,26 @@ pub(super) fn show(app: &mut FrankApp, ui: &mut egui::Ui, actions: &mut Vec<Acti
             let is_selected = selected == Some(version.id);
             version_row(ui, version, is_selected, now_ms, actions);
             if is_selected {
-                selected_details(ui, version.id, project, &project_name, diff.as_ref(), is_loading, actions);
+                let scope = Scope { id: scope_id, name: &project_name, is_board: selected_board.is_some() };
+                selected_details(ui, version.id, &scope, diff.as_ref(), is_loading, actions);
             }
         }
     });
+}
+
+/// Project | This board.
+fn scope_row(app: &mut FrankApp, ui: &mut egui::Ui) {
+    let scopes = [
+        Segment::new(VersionScope::Project, SegmentContent::Text("Project")),
+        Segment::new(VersionScope::Board, SegmentContent::Text("This board")),
+    ];
+    let mut scope = app.versions_ui.scope;
+    if widgets::segmented(ui, &mut scope, &scopes).changed() {
+        app.versions_ui.scope = scope;
+        app.versions_ui.selected = None;
+        app.versions_ui.loaded = None;
+        app.versions_ui.diff = None;
+    }
 }
 
 fn save_row(app: &mut FrankApp, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
@@ -88,15 +130,19 @@ fn save_row(app: &mut FrankApp, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
     });
 }
 
-/// The comparison of the loaded version with now for `project`, cached until the history changes.
-fn current_diff(app: &mut FrankApp, project: BoardId) -> Option<VersionDiff> {
+/// The comparison of the loaded version with now, for its board if it is a version of one board and else for
+/// `project`; cached until the history changes.
+fn current_diff(app: &mut FrankApp, project: BoardId, board: Option<BoardId>) -> Option<VersionDiff> {
     let (version_id, version) = app.versions_ui.loaded.clone()?;
     let revision = app.journal.revision();
     let is_fresh = app.versions_ui.diff.as_ref().is_some_and(|(id, at, _)| *id == version_id && *at == revision);
     if !is_fresh {
         // The baseline holds the workspace as of the last closed transaction, with the open board's canvas.
         let now = app.journal.before_open_transaction();
-        let diff = versions::compare(&version, now, Some(project));
+        let diff = match board {
+            Some(board) => versions::compare_board(&version, now, board),
+            None => versions::compare(&version, now, Some(project)),
+        };
         app.versions_ui.diff = Some((version_id, revision, diff));
     }
     app.versions_ui.diff.as_ref().map(|(_, _, diff)| diff.clone())
@@ -121,11 +167,17 @@ fn version_row(ui: &mut egui::Ui, version: &VersionInfo, is_selected: bool, now_
     }
 }
 
+/// What a selected version is compared in: a project or a board, by id and name.
+struct Scope<'a> {
+    id: BoardId,
+    name: &'a str,
+    is_board: bool,
+}
+
 fn selected_details(
     ui: &mut egui::Ui,
     version: VersionId,
-    project: BoardId,
-    project_name: &str,
+    scope: &Scope<'_>,
     diff: Option<&VersionDiff>,
     is_loading: bool,
     actions: &mut Vec<Action>,
@@ -138,11 +190,20 @@ fn selected_details(
             ui.label(small("Reading the version\u{2026}").color(theme::text_secondary()));
             return;
         };
-        ui.add(egui::Label::new(small(summary(diff, project_name)).color(theme::text_primary())).wrap());
-        let restore = widgets::button(ui, ButtonKind::Secondary, ButtonSize::Small, None, "Restore the project")
-            .tooltip(&format!("Put \u{201c}{project_name}\u{201d} back as it was in this version"));
+        ui.add(egui::Label::new(small(summary(diff, scope.name)).color(theme::text_primary())).wrap());
+        let (label, noun) = match scope.is_board {
+            true => ("Restore the board", "board"),
+            false => ("Restore the project", "project"),
+        };
+        let name = scope.name;
+        let restore = widgets::button(ui, ButtonKind::Secondary, ButtonSize::Small, None, label)
+            .tooltip(&format!("Put the {noun} \u{201c}{name}\u{201d} back as it was in this version"));
         if restore.clicked() {
-            actions.push(Action::RestoreProject(version, project));
+            let action = match scope.is_board {
+                true => Action::RestoreBoard(version, scope.id),
+                false => Action::RestoreProject(version, scope.id),
+            };
+            actions.push(action);
         }
         item_group(ui, "Deleted since", &diff.items_removed, version, actions);
         item_group(ui, "Changed since", &diff.items_changed, version, actions);

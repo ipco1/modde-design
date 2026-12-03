@@ -27,6 +27,11 @@
 //!   whose version is newer than theirs ([`check_not_newer`]), so an older app can't open a project and silently
 //!   drop the fields it doesn't know when it saves.
 //!
+//! Version 6 → 7:
+//! - Line labels become rich text (Markdown) like notes did in version 3. They were plain text, so they go through
+//!   `richtext::escape_plain` once: a label such as `- step`, `1. there` or `a*b*c` keeps reading as those
+//!   characters instead of turning into a list, a numbered list or italics.
+//!
 //! Files that already have the current version skip the JSON pass. Each step runs on files older than it.
 
 use crate::model::Document;
@@ -114,6 +119,18 @@ fn migrate_document(doc: &mut Value, version: u32) {
     }
     if version < 4 {
         document_v3_to_v4(doc);
+    }
+    if version < 7 {
+        document_v6_to_v7(doc);
+    }
+}
+
+fn document_v6_to_v7(doc: &mut Value) {
+    let Some(links) = doc.get_mut("links").and_then(Value::as_array_mut) else { return };
+    for link in links {
+        if let Some(Value::String(plain)) = link.get_mut("label") {
+            *plain = richtext::escape_plain(plain);
+        }
     }
 }
 
@@ -411,6 +428,31 @@ mod tests {
             }
         }
         assert_eq!(Workspace::from_json(&ws.to_json()).unwrap(), ws);
+    }
+
+    #[test]
+    fn a_version_6_line_label_is_escaped_so_it_reads_as_the_same_plain_text() {
+        let labels = ["- step", "1. there", "#tag", "a*b*c", "then"];
+        let mut ws = Workspace::default();
+        let board = ws.add_project("Story");
+        let doc = &mut ws.board_mut(board).unwrap().doc;
+        let from = doc.add_item(ItemKind::Ellipse, crate::math::v2(0.0, 0.0), crate::math::v2(10.0, 10.0));
+        for (index, label) in labels.into_iter().enumerate() {
+            let x = 90.0 + 90.0 * index as f32;
+            let to = doc.add_item(ItemKind::Ellipse, crate::math::v2(x, 0.0), crate::math::v2(10.0, 10.0));
+            let link = doc.add_link(from, to).unwrap();
+            doc.links.iter_mut().find(|found| found.id == link).unwrap().label = label.to_owned();
+        }
+        let mut value: Value = serde_json::from_str(&ws.to_json()).unwrap();
+        value["version"] = 6.into();
+        let ws = Workspace::from_json(&value.to_string()).unwrap();
+        let migrated = &ws.board(board).unwrap().doc.links;
+        for (link, plain) in migrated.iter().zip(labels) {
+            assert_eq!(link.label, richtext::escape_plain(plain));
+            assert_eq!(richtext::plain_text(&link.label), plain, "{plain:?} reads back as the label the user wrote");
+        }
+        assert_eq!(migrated[4].label, "then", "a label without markup is unchanged");
+        assert_eq!(Workspace::from_json(&ws.to_json()).unwrap(), ws, "a current file is not escaped again");
     }
 
     #[test]

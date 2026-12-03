@@ -8,6 +8,7 @@
 //!   the same rule: the strokes scale with the image.
 
 use super::Drawing;
+use crate::kinds::image::Crop;
 use crate::math::{Aabb, V2, v2};
 use crate::model::{Document, Id, Item, ItemKind, Transform};
 use std::collections::HashMap;
@@ -75,6 +76,27 @@ struct Stuck {
     target: Id,
     drawing_before: Transform,
     target_before: Transform,
+    /// The picture area the target showed before (an image's crop and caption row), for [`recrop`].
+    picture_before: Option<PictureArea>,
+}
+
+/// What part of its picture a media card shows, and where (DR5.17.6): the crop, and the card's height without the
+/// caption row.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct PictureArea {
+    crop: Crop,
+    caption_height: f32,
+}
+
+impl PictureArea {
+    fn of(item: &Item) -> Option<PictureArea> {
+        if !matches!(item.kind, ItemKind::Media { .. }) {
+            return None;
+        }
+        let crop = item.image.as_ref().and_then(|edits| edits.crop).unwrap_or(Crop::FULL);
+        let caption_height = if item.caption.is_empty() { 0.0 } else { crate::kinds::image::CAPTION_HEIGHT };
+        Some(PictureArea { crop, caption_height })
+    }
 }
 
 /// The stuck drawings of a board before a command runs, for [`follow`]. Empty (and cheap) on a board without
@@ -96,12 +118,13 @@ impl StuckDrawings {
         if stuck.is_empty() {
             return StuckDrawings(Vec::new());
         }
-        let transforms: HashMap<Id, Transform> = doc.items.iter().map(|item| (item.id, item.transform)).collect();
+        let transforms: HashMap<Id, (Transform, Option<PictureArea>)> =
+            doc.items.iter().map(|item| (item.id, (item.transform, PictureArea::of(item)))).collect();
         let list = stuck
             .drain(..)
             .filter_map(|(drawing, target, drawing_before)| {
-                let target_before = *transforms.get(&target)?;
-                Some(Stuck { drawing, target, drawing_before, target_before })
+                let (target_before, picture_before) = *transforms.get(&target)?;
+                Some(Stuck { drawing, target, drawing_before, target_before, picture_before })
             })
             .collect();
         StuckDrawings(list)
@@ -110,7 +133,8 @@ impl StuckDrawings {
 
 /// After a command: carries each stuck drawing along with its item when the item moved, resized, turned or
 /// scaled (a drawing the command moved itself stays where the command put it), and keeps it right above its
-/// item in the draw order.
+/// item in the draw order. A drawing on an image whose crop changed stays on the same pixels of the picture
+/// ([`recrop`]); the card paints only what falls inside the picture.
 pub(crate) fn follow(doc: &mut Document, stuck: StuckDrawings) {
     if stuck.0.is_empty() {
         return;
@@ -118,15 +142,22 @@ pub(crate) fn follow(doc: &mut Document, stuck: StuckDrawings) {
     for entry in &stuck.0 {
         let Some(target) = doc.item(entry.target) else { continue };
         let target_now = target.transform;
+        let picture_now = PictureArea::of(target);
         let resize = if is_stretched_with(&target.kind) { Resize::Stretch } else { Resize::KeepCorner };
-        if target_now == entry.target_before {
+        let is_recropped = picture_now.is_some() && picture_now != entry.picture_before;
+        if target_now == entry.target_before && !is_recropped {
             continue;
         }
         let Some(drawing) = doc.item_mut(entry.drawing) else { continue };
         if drawing.transform != entry.drawing_before {
             continue;
         }
-        carry(drawing, &entry.target_before, &target_now, resize);
+        match (entry.picture_before, picture_now) {
+            (Some(before), Some(now)) if is_recropped => {
+                recrop(drawing, (&entry.target_before, before), (&target_now, now));
+            }
+            _ => carry(drawing, &entry.target_before, &target_now, resize),
+        }
     }
     for entry in &stuck.0 {
         keep_above(doc, entry.drawing, entry.target);
@@ -170,6 +201,45 @@ fn carry(drawing: &mut Item, before: &Transform, now: &Transform, resize: Resize
     if let ItemKind::Drawing(strokes) = &mut drawing.kind {
         strokes.stretch(stretch);
     }
+}
+
+/// Moves `drawing` so its strokes stay on the same pixels of the picture when the image card's crop (or its caption
+/// row) changed from `before` to `now`: a point at a share of the old crop goes to the same picture point in the
+/// new one, so a tighter crop enlarges the strokes with the picture and what falls outside is cut by the card.
+// ponytail: like `carry`, this assumes the drawing isn't turned relative to its image.
+fn recrop(drawing: &mut Item, before: (&Transform, PictureArea), now: (&Transform, PictureArea)) {
+    let (target_before, picture_before) = before;
+    let (target_now, picture_now) = now;
+    let shown_before = picture_size(target_before, picture_before);
+    let shown_now = picture_size(target_now, picture_now);
+    let (crop_before, crop_now) = (picture_before.crop, picture_now.crop);
+    // Per axis, local_now = scale * local_before + offset, both measured from the picture's top-left corner.
+    let scale = v2(
+        shown_now.x / shown_before.x.max(1e-3) * crop_before.width / crop_now.width.max(1e-6),
+        shown_now.y / shown_before.y.max(1e-3) * crop_before.height / crop_now.height.max(1e-6),
+    );
+    let to_picture = |local: V2, size: V2, shown: V2, crop: Crop| {
+        let share = v2((local.x + size.x * 0.5) / shown.x.max(1e-3), (local.y + size.y * 0.5) / shown.y.max(1e-3));
+        v2(crop.x + share.x * crop.width, crop.y + share.y * crop.height)
+    };
+    let local = target_before.world_to_local(drawing.transform.pos);
+    let picture_point = to_picture(local, target_before.size, shown_before, crop_before);
+    let share_now = v2(
+        (picture_point.x - crop_now.x) / crop_now.width.max(1e-6),
+        (picture_point.y - crop_now.y) / crop_now.height.max(1e-6),
+    );
+    let local_now = v2(share_now.x * shown_now.x, share_now.y * shown_now.y) - target_now.size * 0.5;
+    drawing.transform.pos = target_now.local_to_world(local_now);
+    drawing.transform.rotation += target_now.rotation - target_before.rotation;
+    drawing.transform.size = v2(drawing.transform.size.x * scale.x, drawing.transform.size.y * scale.y);
+    if let ItemKind::Drawing(strokes) = &mut drawing.kind {
+        strokes.stretch(scale);
+    }
+}
+
+/// The size of the picture on a media card: the card without its caption row.
+fn picture_size(transform: &Transform, picture: PictureArea) -> V2 {
+    v2(transform.size.x, (transform.size.y - picture.caption_height).max(1e-3))
 }
 
 /// Moves `drawing` right above `target` in the draw order when it is below it.
@@ -314,6 +384,42 @@ mod tests {
             let ItemKind::Drawing(data) = &copied_drawing.kind else { panic!("{copied_drawing:?}") };
             assert_eq!(data.attached_to, Some(copies.items[0]));
             assert_ne!(copies.items[1], drawing);
+        }
+
+        #[test]
+        fn cropping_an_image_keeps_its_drawing_on_the_same_pixels() {
+            let mut ws = Workspace::default();
+            let board = ws.add_project("Manor");
+            let image = ItemKind::Media { asset: "a.png".into(), media: crate::assets::MediaKind::Image };
+            let image = run(&mut ws, create(board, image, 0.0)).items[0];
+            let stuck = Drawing { attached_to: Some(image), ..Default::default() };
+            let drawing = run(&mut ws, create(board, ItemKind::Drawing(stuck), 25.0)).items[0];
+            let lift = vec![ItemPos { item: drawing, pos: v2(25.0, -25.0) }];
+            run(&mut ws, Command::ItemsMove(ItemsMove { board, moves: lift, time: 0.0, record: false }));
+            // Keep the right half of a square picture: the card becomes 100 × 200.
+            let crop = crate::kinds::image::ImageCrop {
+                board,
+                item: image,
+                crop: Some(Crop { x: 0.5, y: 0.0, width: 0.5, height: 1.0 }),
+                ratio: None,
+                source_size: Some([1_000, 1_000]),
+            };
+            run(&mut ws, Command::Image(crate::kinds::ImageCommand::Crop(crop)));
+            let doc = &ws.board(board).unwrap().doc;
+            assert_eq!(doc.item(image).unwrap().transform.size, v2(100.0, 200.0));
+            let carried = doc.item(drawing).unwrap().transform;
+            assert_eq!(carried.pos, v2(0.0, -50.0), "picture point (75 %, 25 %) is now the top half's middle");
+            assert_eq!(carried.size, v2(200.0, 200.0), "enlarged with the picture");
+            let full = crate::kinds::image::ImageCrop {
+                board,
+                item: image,
+                crop: None,
+                ratio: None,
+                source_size: Some([1_000, 1_000]),
+            };
+            run(&mut ws, Command::Image(crate::kinds::ImageCommand::Crop(full)));
+            let back = ws.board(board).unwrap().doc.item(drawing).unwrap().transform;
+            assert_eq!((back.pos, back.size), (v2(25.0, -25.0), v2(100.0, 100.0)), "uncropping brings it back");
         }
     }
 }

@@ -5,23 +5,34 @@
 //! is the board's name, renamed when editing ends. A shortcut carries a link badge, and reads as broken once its
 //! board is deleted. Hover draws a dashed outline (`overlays.rs`).
 //!
-//! Per frame the card reads only the board it opens, and only while it is on screen (the canvas culls first); the
-//! thumbnail draws at most `THUMB_MAX_CARDS` cards and decodes at most `THUMB_MAX_IMAGES` images at the size they
-//! cover on screen.
+//! A design space's card (DR5.21, pen `Card/DesignSpace`) says "Open in Design" under its thumbnail, and its tile is
+//! the Design renderer's picture of the space, its cover frame or all its layers (`media/space_preview.rs`, rendered
+//! off the UI thread and redrawn when the space changes, with an "Updating" chip meanwhile); an empty space
+//! shows the Design mark on the canvas grey and "Empty" (`Card/DesignSpace/empty`, DR5.21.3). A shortcut whose
+//! board is in the trash fades, says when it was deleted and has a Restore button (`Card/DesignSpace/deleted`,
+//! DR5.21.9) that sends the trash window's command (`trash_restore`).
+//!
+//! Per frame the card reads only the board it opens, and only while it is on screen (the canvas culls first). The
+//! thumbnail is the board's cached layout (`media/board_thumbnail.rs`, at most 200 cards, rebuilt when the board
+//! changes); it decodes at most `THUMB_MAX_IMAGES` images, the largest, at the size they cover on screen.
 
 use super::{AddEntry, Card, CardPaint, CardView, DoubleClick};
 use crate::boards::{self, BoardRequest, IconStyle};
 use crate::canvas::Field;
 use crate::canvas::editor::{EditTarget, EditorSpec};
-use crate::canvas::paint::{self, CARD_RADIUS, Fonts, Geo, Line, card_surface, radius, skeleton};
+use crate::canvas::paint::{self, Anchor, CARD_RADIUS, Fonts, Geo, Line, card_surface, radius, skeleton};
+use crate::media::board_thumbnail::ThumbLook;
+use crate::media::space_preview::{SpacePicture, SpaceRequest};
 use crate::media::{MediaCache, MediaFrame};
-use crate::theme::{self, vec};
+use crate::theme;
 use eframe::egui::{self, Color32, Painter, Rect, Stroke, StrokeKind, Vec2, epaint, vec2};
 use crate::icons::Icon;
 use fc_core::board_icon::{self, ShownIcon};
 use fc_core::board_info::BoardSummary;
 use fc_core::board_settings::Background;
-use fc_core::{Aabb, Board, BoardId, Command, Document, Item, ItemKind, MediaKind, V2};
+use fc_core::ids::TrashId;
+use fc_core::trash::{TrashCommand, TrashRestore, Trashed};
+use fc_core::{Board, BoardId, Command, Document, Item, ItemKind, V2};
 
 /// Bottom area of a board card (name, summary), in world units.
 pub const BOARD_ROW_HEIGHT: f32 = 44.0;
@@ -36,11 +47,11 @@ const CHIP_SIZE: f32 = 24.0;
 const CHIP_INSET: f32 = 8.0;
 /// Inset of the mini cards inside the thumbnail (world units).
 const THUMB_PADDING: f32 = 8.0;
-/// At most this many cards are drawn in the thumbnail, so a huge board costs the same as a full one.
-const THUMB_MAX_CARDS: usize = 200;
 /// At most this many images are drawn as pictures in one thumbnail; the rest stay grey blocks.
 // ponytail: 8 images per card × 30 board cards on screen decode 240 images at 128 px, about 16 MB of textures.
 const THUMB_MAX_IMAGES: usize = 8;
+/// Corner radius of a thumbnail's blocks (world units).
+const BLOCK_RADIUS: f32 = 2.0;
 /// Images draw as pictures once the thumbnail covers this many screen points; smaller, they're grey blocks.
 const THUMB_MIN_IMAGE_SIDE: f32 = 48.0;
 /// The thumbnail shows at least this much of the board (world units), so one note doesn't fill it.
@@ -55,6 +66,16 @@ const SUMMARY_MID: f32 = 34.0;
 /// The shortcut badge in the thumbnail's top-left corner (world units).
 const BADGE_SIZE: f32 = 20.0;
 const BADGE_ICON: f32 = 12.0;
+/// An empty design space's Design mark, centred in the tile (world units; pen `Card/DesignSpace/empty`: 24).
+const EMPTY_SPACE_ICON: f32 = 24.0;
+/// A deleted board's card is drawn at this opacity (pen `Card/DesignSpace/deleted`: 55 %).
+const DELETED_OPACITY: f32 = 0.55;
+/// The Restore button: the kit's small secondary button (height, side padding, label size; world units).
+const RESTORE_HEIGHT: f32 = crate::widgets::BUTTON_HEIGHT_SM;
+const RESTORE_PADDING_X: f32 = 8.0;
+const RESTORE_FONT: f32 = 12.0;
+/// Gap between the Restore button and the card's right edge, and between the button and the text (world units).
+const RESTORE_GAP: f32 = 8.0;
 
 pub struct BoardCard;
 
@@ -72,23 +93,61 @@ struct Target<'a> {
     doc: Option<&'a Document>,
 }
 
+/// A board in the trash that a shortcut still opens: the board as it was deleted, the trash entry that brings it
+/// back, and when it was deleted.
+struct TrashedBoard<'a> {
+    board: &'a Board,
+    entry: TrashId,
+    deleted_ms: u64,
+}
+
+impl<'a> TrashedBoard<'a> {
+    /// The trashed board `board`, if a delete put it in the trash (with its card, or inside a deleted board).
+    /// Only read for shortcuts whose board is gone, so a full trash costs nothing on a healthy board.
+    fn find(ws: &'a fc_core::Workspace, board: BoardId) -> Option<Self> {
+        ws.trash.iter().find_map(|entry| {
+            let Trashed::Items(items) = &entry.content else { return None };
+            let found = items.boards.iter().find(|trashed| trashed.id == board)?;
+            Some(TrashedBoard { board: found, entry: entry.id, deleted_ms: entry.deleted.at_ms })
+        })
+    }
+}
+
+/// The board a board card or shortcut opens, and whether it is a shortcut.
+fn opened_board(item: &Item) -> Option<(BoardId, bool)> {
+    match item.kind {
+        ItemKind::BoardRef { board } => Some((board, false)),
+        ItemKind::BoardShortcut { board } => Some((board, true)),
+        _ => None,
+    }
+}
+
 impl Card for BoardCard {
     fn paint(&self, paint: &mut CardPaint<'_>, view: &CardView<'_>) -> Option<V2> {
-        let (board, is_shortcut) = match &view.item.kind {
-            ItemKind::BoardRef { board } => (*board, false),
-            ItemKind::BoardShortcut { board } => (*board, true),
-            _ => return None,
-        };
+        let (board, is_shortcut) = opened_board(view.item)?;
         let target = paint.ws.board(board).map(|found| Target {
             board: found,
             doc: if board == paint.board { None } else { Some(&found.doc) },
         });
+        // Restore lives on shortcuts (`interact`); a plain board card to a deleted board keeps its old tile.
+        if target.is_none()
+            && is_shortcut
+            && let Some(trashed) = TrashedBoard::find(paint.ws, board)
+        {
+            paint_deleted(paint, view, &trashed);
+            return None;
+        }
         let painter = paint.painter;
         let geo = view.geo;
         let look = TileLook::of(paint.ws, target.as_ref());
-        let has_thumbnail = paint_thumbnail(painter, paint.media, geo, target.as_ref());
+        let has_thumbnail = match target.as_ref() {
+            Some(space) if is_design_space_with_layers(space) => paint_space_picture(paint, geo, space),
+            _ => paint_thumbnail(painter, paint.media, geo, target.as_ref()),
+        };
         if has_thumbnail {
             paint_icon_chip(paint, geo, &look);
+        } else if target.as_ref().is_some_and(is_empty_design_space) {
+            paint_empty_space_tile(painter, geo);
         } else {
             paint_empty_tile(paint, geo, &look);
         }
@@ -101,6 +160,23 @@ impl Card for BoardCard {
 
     fn outline_radius(&self) -> f32 {
         CARD_RADIUS
+    }
+
+    fn interact(&self, ui: &egui::Ui, paint: &mut CardPaint<'_>, view: &CardView<'_>) {
+        let Some((board, true)) = opened_board(view.item) else { return };
+        if paint.ws.board(board).is_some() {
+            return;
+        }
+        let Some(trashed) = TrashedBoard::find(paint.ws, board) else { return };
+        let Some(button) = restore_button(paint, view.geo) else { return };
+        let id = egui::Id::unique(("fc-board-card-restore", view.item.id));
+        let response = ui
+            .interact(button.rect.intersect(paint.rect), id, egui::Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        if response.clicked() {
+            let restore = TrashRestore { entries: vec![trashed.entry] };
+            paint.commands.push(Command::Trash(TrashCommand::Restore(restore)));
+        }
     }
 
     fn double_click(&self, item: &Item, local: V2, size: V2) -> DoubleClick {
@@ -162,61 +238,86 @@ fn tile_box(geo: &Geo) -> (Vec2, Vec2) {
     (min, size)
 }
 
-/// The board's cards as tiny blocks (images as pictures) on the board's background, in the tile. Returns false
-/// when there is nothing to show (an empty board, the board on screen, a broken shortcut): the tile is then the
-/// board's icon.
+/// The board's cards as tiny blocks (images as pictures) on the board's background, in the tile, drawn from the
+/// board's cached thumbnail (`media/board_thumbnail.rs`). Returns false when there is nothing to show (an empty
+/// board, the board on screen, a broken shortcut, a thumbnail still being laid out): the tile is then the board's
+/// icon.
 fn paint_thumbnail(painter: &Painter, media: &mut MediaCache, geo: &Geo, target: Option<&Target<'_>>) -> bool {
     let Some(target) = target else { return false };
     let Some(doc) = target.doc else { return false };
+    let Some(thumbnail) = media.board_thumbnails.get(painter.ctx(), target.board, doc) else { return false };
     let (thumb_min, thumb) = tile_box(geo);
-    let boxes: Vec<(&Item, Aabb)> = doc
-        .items
-        .iter()
-        .filter(|item| !matches!(item.kind, ItemKind::Drawing(_) | ItemKind::Path { .. }))
-        .take(THUMB_MAX_CARDS)
-        .map(|item| (item, item.transform.aabb()))
-        .collect();
-    let Some(bounds) = boxes.iter().map(|(_, bounds)| *bounds).reduce(union) else { return false };
     let fill = background_fill(target.board);
     let corners = radius(TILE_RADIUS * geo.scale);
     let tile = epaint::RectShape::new(geo.sub(thumb_min, thumb), corners, fill, hairline(geo), StrokeKind::Inside);
     painter.add(tile.with_angle(geo.rotation));
     let inner = thumb - Vec2::splat(THUMB_PADDING * 2.0);
-    let span = vec(bounds.max - bounds.min).max(Vec2::splat(1.0));
+    let span = thumbnail.span;
     let shown_span = span.max(THUMB_MIN_SPAN);
     let scale = (inner.x / shown_span.x).min(inner.y / shown_span.y);
     let offset = thumb_min + Vec2::splat(THUMB_PADDING) + (inner - span * scale) * 0.5;
     let shows_images = thumb.max_elem() * geo.scale >= THUMB_MIN_IMAGE_SIDE;
-    let mut images_left = THUMB_MAX_IMAGES;
-    for (item, card_box) in &boxes {
-        let min = offset + vec(card_box.min - bounds.min) * scale;
-        let size = (vec(card_box.max - card_box.min) * scale).max(Vec2::splat(1.0));
-        let image = match &item.kind {
-            ItemKind::Media { asset, media: kind @ (MediaKind::Image | MediaKind::Gif) } => Some((asset, *kind)),
-            _ => None,
-        };
-        if let Some((asset, kind)) = image
+    let picture_cards = &thumbnail.pictures_by_area[..thumbnail.pictures_by_area.len().min(THUMB_MAX_IMAGES)];
+    let mut batch = BlockBatch::new(geo);
+    for (index, card) in thumbnail.cards.iter().enumerate() {
+        let min = offset + card.min * scale;
+        let size = (card.size * scale).max(Vec2::splat(1.0));
+        if let ThumbLook::Media { picture: Some(picture) } = &card.look
             && shows_images
-            && images_left > 0
+            && picture_cards.contains(&index)
         {
-            images_left -= 1;
             let rect = geo.sub(min, size);
             let display_px = rect.size().max_elem() * painter.pixels_per_point();
-            let frame = media.frame_sized(painter.ctx(), asset, kind, false, false, display_px);
+            let frame = media.frame_sized(painter.ctx(), &picture.asset, picture.kind, false, false, display_px);
             if let MediaFrame::Ready { texture, .. } = frame {
+                // Blocks drawn so far sit under this picture.
+                batch.flush(painter);
                 let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
                 painter.image(texture, rect, uv, Color32::WHITE.gamma_multiply(geo.opacity));
                 continue;
             }
         }
-        let block = match item.kind {
-            ItemKind::Wall { .. } => theme::bg_wall(),
-            ItemKind::Media { .. } => skeleton(),
-            _ => theme::color(paint::surface(item.style.fill), 1.0),
+        let block = match &card.look {
+            ThumbLook::Wall => theme::bg_wall(),
+            ThumbLook::Media { .. } => skeleton(),
+            ThumbLook::Card { fill } => theme::color(paint::surface(*fill), 1.0),
         };
-        geo.fill(painter, min, size, radius(2.0 * geo.scale), block);
+        batch.block(painter, geo, min, size, block);
     }
+    batch.flush(painter);
     true
+}
+
+/// Blocks smaller than this on screen (points) have corners too small to see, so they are drawn square.
+const MAX_SQUARE_CORNER_PX: f32 = 1.5;
+
+/// The thumbnail's blocks. A card that isn't rotated and sits at a distance draws its blocks as one mesh of plain
+/// quads, which costs a fraction of 200 rounded rectangles per card; a rotated or close-up card draws each block
+/// as a rounded rectangle.
+struct BlockBatch {
+    mesh: Option<egui::Mesh>,
+}
+
+impl BlockBatch {
+    fn new(geo: &Geo) -> Self {
+        let is_batched = geo.rotation == 0.0 && BLOCK_RADIUS * geo.scale <= MAX_SQUARE_CORNER_PX;
+        BlockBatch { mesh: is_batched.then(egui::Mesh::default) }
+    }
+
+    fn block(&mut self, painter: &Painter, geo: &Geo, min: Vec2, size: Vec2, color: Color32) {
+        match &mut self.mesh {
+            Some(mesh) => mesh.add_colored_rect(geo.sub(min, size), color.gamma_multiply(geo.opacity)),
+            None => geo.fill(painter, min, size, radius(BLOCK_RADIUS * geo.scale), color),
+        }
+    }
+
+    /// Paints the blocks gathered so far.
+    fn flush(&mut self, painter: &Painter) {
+        let Some(mesh) = &mut self.mesh else { return };
+        if !mesh.is_empty() {
+            painter.add(egui::Shape::mesh(std::mem::take(mesh)));
+        }
+    }
 }
 
 /// The hairline around a tile, so a white tile reads on a white board.
@@ -301,10 +402,6 @@ fn background_fill(board: &Board) -> Color32 {
     }
 }
 
-fn union(a: Aabb, b: Aabb) -> Aabb {
-    Aabb { min: a.min.min(b.min), max: a.max.max(b.max) }
-}
-
 /// A chip with a link icon in the tile's top-right corner (top-left is the icon chip on a thumbnail).
 fn paint_shortcut_badge(painter: &Painter, geo: &Geo, has_thumbnail: bool) {
     let (tile_min, tile) = tile_box(geo);
@@ -355,6 +452,11 @@ fn paint_bottom(painter: &Painter, paint: &mut CardPaint<'_>, view: &CardView<'_
             max_width,
         );
     }
+    if target.is_some_and(is_empty_design_space) {
+        let line = Line { text: "Empty", font: fonts.regular(SUMMARY_FONT), color: theme::text_secondary() };
+        paint_centered(painter, geo, line, center_x, row_top + SUMMARY_MID, max_width);
+        return;
+    }
     let is_design_space = target.is_some_and(|target| target.board.kind == fc_core::BoardKind::Design);
     if is_design_space {
         // A design space says what a double-click does instead of counting its layers.
@@ -378,3 +480,223 @@ fn paint_centered(painter: &Painter, geo: &Geo, line: Line<'_>, center_x: f32, m
     let min = vec2(center_x - size.x * 0.5, middle_y - size.y * 0.5);
     painter.add(epaint::TextShape::new(geo.at(min), galley, line.color).with_angle(geo.rotation));
 }
+
+/// A design space with something in it, read from the workspace (not the space on screen).
+fn is_design_space_with_layers(target: &Target<'_>) -> bool {
+    target.board.kind == fc_core::BoardKind::Design && target.doc.is_some_and(|doc| !doc.items.is_empty())
+}
+
+/// A design space's tile (DR5.21.4, pen `Card/DesignSpace`): the Design renderer's picture of its cover frame or of
+/// all its layers (`media/space_preview.rs`), fitted in the tile on the canvas grey, with an "Updating" chip while
+/// a newer picture is on its way. Until the first picture arrives the tile is the block thumbnail. Returns whether
+/// the tile shows the board's content (it always does here).
+fn paint_space_picture(paint: &mut CardPaint<'_>, geo: &Geo, target: &Target<'_>) -> bool {
+    let Some(doc) = target.doc else { return false };
+    let (tile_min, tile) = tile_box(geo);
+    let tile_rect = geo.sub(tile_min, tile);
+    let request = SpaceRequest {
+        space: target.board.id,
+        doc,
+        display_px: tile_rect.size().max_elem() * paint.painter.pixels_per_point(),
+        revision: paint.media.frame_previews.revision(),
+    };
+    let picture = paint.media.space_previews.picture(paint.painter.ctx(), &request);
+    let SpacePicture::Ready { texture, size, is_updating } = picture else {
+        return paint_thumbnail(paint.painter, paint.media, geo, Some(target));
+    };
+    let corners = radius(TILE_RADIUS * geo.scale);
+    let fill = theme::bg_canvas().gamma_multiply(geo.opacity);
+    let backdrop = epaint::RectShape::new(tile_rect, corners, fill, hairline(geo), StrokeKind::Inside);
+    paint.painter.add(backdrop.with_angle(geo.rotation));
+    let inner = tile_rect.shrink(THUMB_PADDING * geo.scale);
+    let fit = (inner.width() / size.x.max(1.0)).min(inner.height() / size.y.max(1.0));
+    let shown = Rect::from_center_size(inner.center(), size * fit);
+    let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+    paint.painter.image(texture, shown, uv, Color32::WHITE.gamma_multiply(geo.opacity));
+    if is_updating {
+        paint_updating_chip(paint, geo);
+    }
+    true
+}
+
+/// The "Updating" chip in the tile's bottom-right corner, while the space's picture is being redrawn.
+// ponytail: the kit's `Card/DesignSpace/updating` badge drawn with the card's chip look (surface, hairline,
+// secondary 12 px text); check its exact colours against the pen.
+fn paint_updating_chip(paint: &mut CardPaint<'_>, geo: &Geo) {
+    if !geo.shows_text(SUMMARY_FONT) {
+        return;
+    }
+    let font = paint.fonts.regular(SUMMARY_FONT);
+    let label = geo.galley(paint.painter, "Updating", font.clone(), theme::text_secondary(), geo.size.x);
+    let width = label.size().x / geo.scale + CHIP_INSET * 2.0;
+    let (tile_min, tile) = tile_box(geo);
+    let min = tile_min + tile - vec2(width + CHIP_INSET, BADGE_SIZE + CHIP_INSET);
+    let corners = radius(f32::from(theme::RADIUS_MD) * geo.scale);
+    let chip = epaint::RectShape::new(
+        geo.sub(min, vec2(width, BADGE_SIZE)),
+        corners,
+        card_surface(),
+        hairline(geo),
+        StrokeKind::Inside,
+    );
+    paint.painter.add(chip.with_angle(geo.rotation));
+    let line = Line { text: "Updating", font, color: theme::text_secondary() };
+    paint_centered(paint.painter, geo, line, min.x + width * 0.5, min.y + BADGE_SIZE * 0.5, width);
+}
+
+/// A design space with nothing in it yet (its card shows `Card/DesignSpace/empty`). The open space reads from
+/// `doc: None`, so it never counts as empty here: its card is the board on screen.
+fn is_empty_design_space(target: &Target<'_>) -> bool {
+    target.board.kind == fc_core::BoardKind::Design && target.doc.is_some_and(|doc| doc.items.is_empty())
+}
+
+/// An empty design space's tile: the canvas grey with the Design mark in the middle (pen `Card/DesignSpace/empty`).
+fn paint_empty_space_tile(painter: &Painter, geo: &Geo) {
+    let (tile_min, tile) = tile_box(geo);
+    let corners = radius(TILE_RADIUS * geo.scale);
+    let fill = theme::bg_canvas().gamma_multiply(geo.opacity);
+    let shape = epaint::RectShape::new(geo.sub(tile_min, tile), corners, fill, hairline(geo), StrokeKind::Inside);
+    painter.add(shape.with_angle(geo.rotation));
+    if EMPTY_SPACE_ICON * geo.scale < MIN_ICON_SIDE {
+        return;
+    }
+    let center = tile_min + tile * 0.5;
+    geo.icon(painter, Icon::BoundingBox, center, EMPTY_SPACE_ICON, theme::icon_disabled());
+}
+
+/// A shortcut to a board in the trash (pen `Card/DesignSpace/deleted`): the board as it was, faded, its name, when
+/// it was deleted and the Restore button.
+fn paint_deleted(paint: &mut CardPaint<'_>, view: &CardView<'_>, trashed: &TrashedBoard<'_>) {
+    let faded = Geo { opacity: view.geo.opacity * DELETED_OPACITY, ..*view.geo };
+    let target = Target { board: trashed.board, doc: Some(&trashed.board.doc) };
+    let look = TileLook::of(paint.ws, Some(&target));
+    if paint_thumbnail(paint.painter, paint.media, &faded, Some(&target)) {
+        paint_icon_chip(paint, &faded, &look);
+    } else if is_empty_design_space(&target) {
+        paint_empty_space_tile(paint.painter, &faded);
+    } else {
+        paint_empty_tile(paint, &faded, &look);
+    }
+    let geo = view.geo;
+    if !geo.shows_text(SUMMARY_FONT) {
+        return;
+    }
+    let button = restore_button(paint, geo);
+    let text_right = button.as_ref().map_or(geo.size.x - TEXT_INSET, |button| button.left - RESTORE_GAP);
+    let max_width = (text_right - TEXT_INSET).max(1.0);
+    let row_top = geo.size.y - BOARD_ROW_HEIGHT;
+    let fonts = paint.fonts;
+    let name_color = theme::text_primary().gamma_multiply(DELETED_OPACITY);
+    let name = Line { text: &trashed.board.name, font: fonts.strong(NAME_FONT), color: name_color };
+    geo.line_mid(paint.painter, name, vec2(TEXT_INSET, row_top + NAME_MID), max_width, Anchor::Start);
+    let when = deleted_label(trashed.deleted_ms, fc_core::author::unix_ms_now());
+    let summary_color = theme::text_secondary().gamma_multiply(DELETED_OPACITY);
+    let summary = Line { text: &when, font: fonts.regular(SUMMARY_FONT), color: summary_color };
+    geo.line_mid(paint.painter, summary, vec2(TEXT_INSET, row_top + SUMMARY_MID), max_width, Anchor::Start);
+    if let Some(button) = button {
+        paint_restore_button(paint, geo, &button);
+    }
+}
+
+/// "Deleted 5 min ago", "Deleted just now", "Deleted Nov 3, 2026".
+fn deleted_label(deleted_ms: u64, now_ms: u64) -> String {
+    let when = crate::dashboard::changed_label(deleted_ms, now_ms);
+    let when = if when == "Just now" { "just now".to_owned() } else { when };
+    format!("Deleted {when}")
+}
+
+/// Where the Restore button sits: the right end of the name row, as tall as the kit's small button.
+struct RestoreButton {
+    /// Its box on screen.
+    rect: Rect,
+    /// Its left edge, in world units from the card's left.
+    left: f32,
+}
+
+/// The Restore button's place, `None` while the card is too small on screen for a label.
+// ponytail: the pen puts the button at the right of a left-aligned body row; board cards centre their text, so a
+// deleted card's text moves to the left to make room, as in the pen.
+fn restore_button(paint: &CardPaint<'_>, geo: &Geo) -> Option<RestoreButton> {
+    if !geo.shows_text(RESTORE_FONT) || geo.rotation != 0.0 {
+        return None;
+    }
+    let font = paint.fonts.regular(RESTORE_FONT);
+    let label = geo.galley(paint.painter, "Restore", font, theme::text_primary(), geo.size.x);
+    let width = label.size().x / geo.scale + RESTORE_PADDING_X * 2.0;
+    let left = geo.size.x - RESTORE_GAP - width;
+    let top = geo.size.y - BOARD_ROW_HEIGHT * 0.5 - RESTORE_HEIGHT * 0.5;
+    let rect = geo.sub(vec2(left, top), vec2(width, RESTORE_HEIGHT));
+    Some(RestoreButton { rect, left })
+}
+
+/// The kit's small secondary button with "Restore", at full opacity on the faded card.
+fn paint_restore_button(paint: &CardPaint<'_>, geo: &Geo, button: &RestoreButton) {
+    let palette = theme::palette();
+    let corners = radius(f32::from(theme::RADIUS_MD) * geo.scale);
+    let stroke = Stroke::new(1.0, palette.border_default.gamma_multiply(geo.opacity));
+    let fill = palette.bg_button_secondary.gamma_multiply(geo.opacity);
+    let shape = epaint::RectShape::new(button.rect, corners, fill, stroke, StrokeKind::Inside);
+    paint.painter.add(shape.with_angle(geo.rotation));
+    let font = paint.fonts.regular(RESTORE_FONT);
+    let line = Line { text: "Restore", font, color: theme::text_primary() };
+    let center_x = button.left + (button.rect.width() / geo.scale) * 0.5;
+    paint_centered(paint.painter, geo, line, center_x, geo.size.y - BOARD_ROW_HEIGHT * 0.5, geo.size.x);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fc_core::BoardKind;
+    use fc_core::author::{Author, Stamp};
+    use fc_core::command::{self, BoardCreate, ItemsDelete};
+
+    fn apply(ws: &mut fc_core::Workspace, cmd: Command) -> fc_core::Outcome {
+        command::apply(ws, &cmd, &Stamp::new(Author::User, 1_000)).unwrap()
+    }
+
+    /// A board of `kind` on the project, with its card: (board, card).
+    fn create(ws: &mut fc_core::Workspace, project: BoardId, kind: BoardKind) -> (BoardId, fc_core::Id) {
+        let name = "App screens".into();
+        let create = BoardCreate { parent: project, name, kind, at: None, wall: None, index: None };
+        let outcome = apply(ws, Command::BoardCreate(create));
+        (outcome.boards[0], outcome.items[0])
+    }
+
+    #[test]
+    fn a_deleted_board_says_when_it_was_deleted() {
+        let now = 10 * 24 * 60 * 60 * 1_000;
+        assert_eq!(deleted_label(now - 2 * 60_000, now), "Deleted 2 min ago");
+        assert_eq!(deleted_label(now, now), "Deleted just now");
+    }
+
+    #[test]
+    fn only_a_design_space_without_layers_reads_as_empty() {
+        let mut ws = fc_core::Workspace::default();
+        let project = ws.add_project("Test");
+        let (space, _) = create(&mut ws, project, BoardKind::Design);
+        let (board, _) = create(&mut ws, project, BoardKind::Board);
+        let empty_doc = Document::default();
+        let empty = |id| Target { board: ws.board(id).unwrap(), doc: Some(&empty_doc) };
+        assert!(is_empty_design_space(&empty(space)));
+        assert!(!is_empty_design_space(&empty(board)), "an empty board keeps its icon tile");
+        let open = Target { board: ws.board(space).unwrap(), doc: None };
+        assert!(!is_empty_design_space(&open), "the space on screen isn't read");
+    }
+
+    #[test]
+    fn a_shortcut_finds_its_board_in_the_trash() {
+        let mut ws = fc_core::Workspace::default();
+        let project = ws.add_project("Test");
+        let (space, card) = create(&mut ws, project, BoardKind::Design);
+        assert!(TrashedBoard::find(&ws, space).is_none(), "not deleted yet");
+        apply(&mut ws, Command::ItemsDelete(ItemsDelete { board: project, items: vec![card] }));
+        let trashed = TrashedBoard::find(&ws, space).expect("in the trash");
+        assert_eq!(trashed.board.name, "App screens");
+        assert_eq!(trashed.entry, ws.trash[0].id);
+        assert_eq!(trashed.deleted_ms, 1_000);
+    }
+}
+
+#[cfg(test)]
+#[path = "board_bench.rs"]
+mod board_bench;

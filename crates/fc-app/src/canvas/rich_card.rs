@@ -105,6 +105,7 @@ pub fn look(context: &RichContext, style: &TextStyle) -> RichLook {
         shows_hashtags: context.shows_hashtags,
         project_colors: context.project_colors.clone(),
         typesetting: None,
+        is_document: false,
     }
 }
 
@@ -162,8 +163,12 @@ pub fn paint(paint: &CardPaint<'_>, view: &CardView<'_>, text: &CardText<'_>, me
         paint.painter.add(shape.with_opacity_factor(geo.opacity).with_angle(geo.rotation));
         return;
     }
+    if let Some(words) = crate::search::words_in(ctx, view.item.id) {
+        crate::search::paint_words(paint.painter, view.item.id, &layout.galley, origin, &words, geo.opacity);
+    }
     layout.paint(paint.painter, origin, geo.opacity);
-    mark_broken_links(paint, &layout, origin);
+    let exists = |link: &LinkTarget| link_exists(paint.ws, paint.board, paint.doc, link);
+    strike_broken_links(paint.painter, &layout, origin, exists);
 }
 
 fn paint_bars(painter: &egui::Painter, geo: &Geo, text: &CardText<'_>, measured: &RichLayout) {
@@ -181,16 +186,22 @@ fn paint_bars(painter: &egui::Painter, geo: &Geo, text: &CardText<'_>, measured:
     }
 }
 
-/// Draws a line through every internal link whose board or item no longer exists (DR6.8).
-fn mark_broken_links(paint: &CardPaint<'_>, layout: &RichLayout, origin: Pos2) {
-    for (rect, target) in layout.hit_regions() {
-        let HitTarget::Link(link) = target else { continue };
-        if link_exists(paint.ws, paint.board, paint.doc, link) {
+/// Draws a line through every internal link whose board or item no longer exists (DR6.8). `exists` says whether a
+/// link's target is there ([`link_exists`]); `origin` is where the layout is painted. Works on a card's text and on
+/// the large page editor's, which lays out in edit mode.
+pub fn strike_broken_links(
+    painter: &egui::Painter,
+    layout: &RichLayout,
+    origin: Pos2,
+    exists: impl Fn(&LinkTarget) -> bool,
+) {
+    for (rect, link) in layout.link_regions() {
+        if exists(link) {
             continue;
         }
         let rect = rect.translate(origin.to_vec2());
         let stroke = Stroke::new((BROKEN_LINK_STROKE * layout.scale).max(1.0), theme::danger());
-        paint.painter.line_segment([rect.left_center(), rect.right_center()], stroke);
+        painter.line_segment([rect.left_center(), rect.right_center()], stroke);
     }
 }
 
@@ -266,7 +277,10 @@ fn follow_link(app: &mut FrankApp, ctx: &egui::Context, link: &LinkTarget) {
             if *board != app.current {
                 app.open_board(*board);
             }
-            center_on_item(app, *item);
+            // A page of a project's documents board has no canvas to centre: the board stays as it is.
+            if *board == app.current {
+                center_on_item(app, *item);
+            }
             crate::page_editor::open(app, *board, *item);
         }
     }

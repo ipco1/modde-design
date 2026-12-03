@@ -72,9 +72,31 @@ impl Harness {
         self.app.dispatch(Command::ItemCreate(create)).unwrap().items[0]
     }
 
+    /// One frame like [`Harness::frame`], returning how many marks behind words the cards painted.
+    fn painted_marks(&mut self) -> usize {
+        self.time_secs += 1.0 / 60.0;
+        let input = egui::RawInput { screen_rect: Some(SCREEN), time: Some(self.time_secs), ..Default::default() };
+        let app = &mut self.app;
+        let mut output = self.ctx.run_ui(input, |ui| {
+            canvas::show(app, ui);
+            show(app, ui.ctx());
+        });
+        output.textures_delta.clear();
+        let mark_color = crate::theme::accent().gamma_multiply(0.3);
+        output.shapes.iter().map(|clipped| count_rects(&clipped.shape, mark_color)).sum()
+    }
+
     /// The world point at the middle of the canvas.
     fn view_center(&self) -> V2 {
         self.app.canvas.cam.to_world(self.app.canvas.rect, self.app.canvas.rect.center())
+    }
+}
+
+fn count_rects(shape: &egui::Shape, fill: egui::Color32) -> usize {
+    match shape {
+        egui::Shape::Rect(rect) => usize::from(rect.fill == fill),
+        egui::Shape::Vec(shapes) => shapes.iter().map(|inner| count_rects(inner, fill)).sum(),
+        _ => 0,
     }
 }
 
@@ -121,7 +143,7 @@ fn opening_a_result_on_another_board_centres_marks_and_selects_it() {
     let note = harness.note(cellar, "Hidden key", v2(900.0, 600.0));
     harness.frame(vec![]);
     let hit = answer(&mut harness.app, &SearchArgs::words("key")).hits.remove(0);
-    open_result(&mut harness.app, hit.board, hit.item, false);
+    open_result(&mut harness.app, hit.board, hit.item, false, vec!["key".to_owned()]);
     harness.frame(vec![]);
     assert_eq!(harness.app.current, cellar);
     assert_eq!(harness.app.sel.items, vec![note]);
@@ -176,4 +198,77 @@ fn the_camera_keeps_a_readable_zoom_and_never_blows_up_a_small_card() {
     let mut cam = canvas::Camera::default();
     mark::focus_camera(&mut cam, rect, huge);
     assert!(cam.zoom < 0.1, "a huge card fits");
+}
+
+#[test]
+fn the_find_bar_marks_its_words_inside_the_matching_cards_only() {
+    let mut harness = Harness::new("find-marks");
+    let board = harness.app.current;
+    let matching = harness.note(board, "ghost in the cellar", v2(0.0, 0.0));
+    let other = harness.note(board, "nothing here", v2(600.0, 0.0));
+    harness.key(Key::F, Modifiers::COMMAND);
+    harness.app.search_ui.find.as_mut().expect("Ctrl+F opens the find bar").query = "GHOST".into();
+    harness.frame(vec![]);
+    harness.frame(vec![]);
+    assert!(words_in(&harness.ctx, matching).is_some());
+    assert!(words_in(&harness.ctx, other).is_none(), "a card that doesn't match isn't marked");
+    assert_eq!(harness.painted_marks(), 1, "one mark behind the word");
+    harness.app.search_ui.find = None;
+    harness.frame(vec![]);
+    assert!(words_in(&harness.ctx, matching).is_none(), "closing the bar clears the marks");
+    assert_eq!(harness.painted_marks(), 0);
+}
+
+#[test]
+fn an_opened_result_marks_its_words_until_the_ring_fades() {
+    let mut harness = Harness::new("result-marks");
+    let board = harness.app.current;
+    let note = harness.note(board, "The hidden key and another key", v2(0.0, 0.0));
+    // Reduced motion keeps the mark solid, so its colour can be compared exactly.
+    harness.ctx.global_style_mut(|style| style.animation_time = 0.0);
+    harness.frame(vec![]);
+    open_result(&mut harness.app, board, Some(note), false, vec!["key".to_owned()]);
+    harness.frame(vec![]);
+    assert!(words_in(&harness.ctx, note).is_some());
+    assert_eq!(harness.painted_marks(), 2, "both words are marked");
+    for _ in 0..200 {
+        harness.frame(vec![]);
+    }
+    assert!(harness.app.search_ui.mark.is_none(), "the mark is over");
+    assert!(words_in(&harness.ctx, note).is_none());
+    assert_eq!(harness.painted_marks(), 0);
+}
+
+#[test]
+fn a_result_opened_without_a_query_marks_no_words() {
+    let mut harness = Harness::new("recent-marks");
+    let board = harness.app.current;
+    let note = harness.note(board, "Anything", v2(0.0, 0.0));
+    harness.frame(vec![]);
+    open_result(&mut harness.app, board, Some(note), false, Vec::new());
+    harness.frame(vec![]);
+    assert!(words_in(&harness.ctx, note).is_none());
+}
+#[test]
+fn a_document_result_opens_the_page_editor_and_the_documents_board_is_not_a_result() {
+    let mut harness = Harness::new("document");
+    let project = harness.app.current;
+    let create = fc_core::project_pages::ProjectPageCreate {
+        project,
+        title: Some("Foggy plot".into()),
+        content: None,
+    };
+    let created = fc_core::project_info::ProjectCommand::PageCreate(create);
+    let outcome = harness.app.dispatch(Command::Project(created)).unwrap();
+    let (pages, page) = (outcome.boards[0], outcome.items[0]);
+    harness.frame(vec![]);
+    let by_board_name = answer(&mut harness.app, &SearchArgs::words("documents"));
+    assert!(by_board_name.hits.iter().all(|hit| hit.board != pages), "the hidden board has no canvas to open");
+    let hit = answer(&mut harness.app, &SearchArgs::words("foggy")).hits.remove(0);
+    assert_eq!((hit.board, hit.item), (pages, Some(page)));
+    open_result(&mut harness.app, hit.board, hit.item, false, vec!["foggy".to_owned()]);
+    harness.frame(vec![]);
+    assert!(crate::page_editor::is_open(&harness.app));
+    assert_eq!(harness.app.current, project, "the documents board is never opened as a canvas");
+    assert!(harness.app.sel.items.is_empty(), "no card of the project's canvas gets selected");
 }

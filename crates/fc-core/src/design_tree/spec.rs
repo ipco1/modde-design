@@ -15,6 +15,10 @@ use serde::{Deserialize, Serialize};
 pub enum NodeType {
     /// A box that holds other nodes, clips them and can lay them out (auto layout).
     Frame,
+    /// Titled, non-clipping free-placement container; its boundary is editor chrome.
+    Section,
+    /// Axis-aligned export region, never visible artwork and never a parent.
+    Slice,
     Text,
     Rect,
     Ellipse,
@@ -244,6 +248,9 @@ pub struct NodeProps {
     /// 0..1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opacity: Option<f32>,
+    /// Replace the layer's 3D settings; `null` removes them. Omit to keep the current settings.
+    #[serde(default, deserialize_with = "crate::patch::clearable", skip_serializing_if = "Option::is_none")]
+    pub projection: Option<Option<crate::projection::Projection>>,
     /// `true`, `false`, or a boolean variable `"$show-icon"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visible: Option<BoolValue>,
@@ -365,7 +372,7 @@ pub struct NodeSpec {
     pub key: Option<String>,
     #[serde(flatten)]
     pub props: NodeProps,
-    /// Child nodes, back to front (in auto layout: first to last). Frames and groups only.
+    /// Child nodes, back to front (in auto layout: first to last). Frames, sections and groups only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<NodeSpec>,
     /// What a `component`, `component_set` or `instance` node adds.

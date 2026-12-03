@@ -41,6 +41,8 @@ pub struct BoardSettings {
     /// project's first mode.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub variable_mode: Option<String>,
+    #[serde(default, skip_serializing_if = "crate::design_pages::PageSettings::is_default")]
+    pub page: crate::design_pages::PageSettings,
 }
 
 impl Default for BoardSettings {
@@ -53,6 +55,7 @@ impl Default for BoardSettings {
             start_zoom: None,
             guides: Vec::new(),
             variable_mode: None,
+            page: Default::default(),
         }
     }
 }

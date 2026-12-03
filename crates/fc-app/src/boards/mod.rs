@@ -6,12 +6,16 @@
 //! through a `Command` (`Command::Board` in `fc_core::board`, `ItemCreate` for shortcuts); navigation goes through
 //! `app.open_board`. Code that has no `&mut FrankApp` (the inspector, the project tree) asks with [`request`].
 
+pub mod deep_link;
 mod history;
 pub mod icon;
 mod library;
 mod picker;
 mod settings;
 pub mod space_card;
+pub mod tabs;
+
+pub use deep_link::open_link;
 
 pub use icon::{IconStyle, paint as paint_icon, paint_library};
 
@@ -21,8 +25,9 @@ use crate::shortcuts::{Binding, Group, Keys, Scope};
 use crate::widgets::{self, MenuRowKind, TooltipExt};
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers, PointerButton};
 use fc_core::board::{BoardCommand, BoardDuplicate, BoardMoveItems};
-use fc_core::board_info::{board_link, parse_board_link};
+use fc_core::board_info::board_link;
 use fc_core::command::ItemCreate;
+use fc_core::remote::DocumentTabs;
 use fc_core::{BoardId, Command, Id, ItemKind, V2, v2};
 use history::NavHistory;
 use std::collections::HashSet;
@@ -57,6 +62,7 @@ const REQUESTS_KEY: &str = "fc-board-requests";
 #[derive(Debug, Default)]
 pub struct BoardsState {
     history: NavHistory,
+    document_tabs: Vec<BoardId>,
     /// The board whose settings window is open.
     settings: Option<BoardId>,
     /// The board whose icon picker is open, and what the user typed in its search field.
@@ -76,6 +82,8 @@ pub enum BoardRequest {
     OpenIconPicker(BoardId),
     Duplicate(BoardId),
     CopyLink(BoardId),
+    /// A board's row in the project tree: open it in a new tab (`tabs.rs`).
+    OpenInTab(BoardId),
 }
 
 /// What a copied image becomes once it is in the project's assets.
@@ -98,7 +106,7 @@ pub fn request(ctx: &egui::Context, request: BoardRequest) {
     ctx.data_mut(|data| data.get_temp_mut_or_default::<Vec<BoardRequest>>(key).push(request));
 }
 
-/// Runs this frame's requests, records navigation, applies a first visit's start zoom and draws the open windows.
+/// Runs this frame's requests, records navigation and applies a first visit's start zoom.
 pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     for board_request in take_requests(ctx) {
         run_request(app, ctx, board_request);
@@ -129,6 +137,7 @@ fn run_request(app: &mut FrankApp, ctx: &egui::Context, board_request: BoardRequ
         BoardRequest::OpenIconPicker(board) => open_icon_picker(app, board),
         BoardRequest::Duplicate(board) => duplicate_board(app, board),
         BoardRequest::CopyLink(board) => copy_link(app, ctx, board),
+        BoardRequest::OpenInTab(board) => tabs::run(app, DocumentTabs::Open { board }),
     }
 }
 
@@ -278,6 +287,10 @@ pub fn menu_section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
         app.open_board(board);
         return ControlFlow::Break(());
     }
+    if row(ui, Icon::ArrowSquareOut, "Open in new tab").clicked() {
+        ui.close();
+        tabs::run(app, DocumentTabs::Open { board });
+    }
     if row(ui, Icon::GearSix, "Board settings\u{2026}").clicked() {
         ui.close();
         app.boards_ui.settings = Some(board);
@@ -317,6 +330,7 @@ pub fn tree_menu(ui: &mut egui::Ui, board: BoardId, is_project: bool) {
     let entries = [
         (Icon::GearSix, "Board settings\u{2026}", BoardRequest::OpenSettings(board)),
         (Icon::Smiley, "Change icon\u{2026}", BoardRequest::OpenIconPicker(board)),
+        (Icon::ArrowSquareOut, "Open in new tab", BoardRequest::OpenInTab(board)),
         (Icon::Link, "Copy link", BoardRequest::CopyLink(board)),
     ];
     for (icon, label, board_request) in entries {
@@ -333,39 +347,12 @@ pub fn tree_menu(ui: &mut egui::Ui, board: BoardId, is_project: bool) {
     }
 }
 
-/// The board a deep link on the command line opens: `fc://board/<id>/<slug>` or `--board <id>`. The other
-/// arguments are left for the caller (the project folder).
-pub fn board_from_args(args: &[String]) -> Option<BoardId> {
-    let mut iter = args.iter();
-    while let Some(arg) = iter.next() {
-        if arg == "--board" {
-            return iter.next().and_then(|id| id.parse().ok());
-        }
-        if let Some(board) = parse_board_link(arg) {
-            return Some(board);
-        }
-    }
-    None
-}
-
-/// The arguments that aren't a deep link (see [`board_from_args`]).
-pub fn args_without_link(args: &[String]) -> Vec<String> {
-    let mut kept = Vec::new();
-    let mut iter = args.iter();
-    while let Some(arg) = iter.next() {
-        if arg == "--board" {
-            iter.next();
-            continue;
-        }
-        if parse_board_link(arg).is_none() {
-            kept.push(arg.clone());
-        }
-    }
-    kept
-}
-
 /// Copies a picked image into the project's assets on a worker thread; [`poll_import`] uses it when it is done.
 fn start_import(app: &mut FrankApp, board: BoardId, image_use: ImageUse) {
+    if let Some(error) = crate::present::local_edit_refusal(app, Some(board)) {
+        app.status = error.to_string();
+        return;
+    }
     if app.boards_ui.import.is_some() {
         return;
     }
@@ -426,6 +413,7 @@ fn update_board(app: &mut FrankApp, update: fc_core::board_settings::BoardUpdate
 mod tests {
     use super::*;
     use fc_core::BoardKind;
+    use fc_core::board_info::LinkOpen;
 
     fn app(name: &str) -> FrankApp {
         let dir = std::env::temp_dir().join(format!("fc-boards-{name}-{}", std::process::id()));
@@ -459,14 +447,24 @@ mod tests {
     }
 
     #[test]
-    fn a_deep_link_or_board_flag_names_the_board_and_leaves_the_folder() {
-        let args: Vec<String> = ["/tmp/fc", "fc://board/12/the-cellar"].map(String::from).to_vec();
-        assert_eq!(board_from_args(&args), Some(12));
-        assert_eq!(args_without_link(&args), vec!["/tmp/fc".to_owned()]);
-        let flag: Vec<String> = ["--board", "7", "/tmp/fc"].map(String::from).to_vec();
-        assert_eq!(board_from_args(&flag), Some(7));
-        assert_eq!(args_without_link(&flag), vec!["/tmp/fc".to_owned()]);
-        assert_eq!(board_from_args(&["/tmp/fc".to_owned()]), None);
+    fn invalid_activation_preserves_the_view_and_item_activation_replaces_startup_fit() {
+        let mut app = app("activation");
+        let board = app.current;
+        let item = note(&mut app, v2(5000.0, 600.0));
+        app.canvas.startup_frames = 2;
+        app.sel.clear();
+        let missing = LinkOpen { url: format!("fc://item/{board}/9999") };
+        assert!(open_link(&mut app, &missing).is_err());
+        assert_eq!(app.current, board);
+        assert!(app.sel.items.is_empty());
+        assert_eq!(app.canvas.startup_frames, 2);
+        assert!(!app.canvas.view.fit_selection_requested);
+
+        let link = LinkOpen { url: format!("fc://item/{board}/{item}") };
+        open_link(&mut app, &link).unwrap();
+        assert_eq!(app.sel.single(), Some(item));
+        assert_eq!(app.canvas.startup_frames, 0);
+        assert!(app.canvas.view.fit_selection_requested);
     }
 
     #[test]

@@ -100,8 +100,32 @@ pub fn world_corners(bounds: Aabb) -> [V2; 4] {
     [bounds.min, v2(bounds.max.x, bounds.min.y), bounds.max, v2(bounds.min.x, bounds.max.y)]
 }
 
+pub(super) fn scale_corners(
+    app: &FrankApp,
+    bounds: Aabb,
+    anchor: V2,
+    rect: Rect,
+) -> impl Iterator<Item = Pos2> {
+    world_corners(bounds).into_iter().zip(selection_corners(app, bounds, rect))
+        .filter_map(move |(world, screen)| (world != anchor).then_some(screen))
+}
+
 /// Paints the handles of the selection, while the Select tool is active and nothing is being edited.
 pub fn paint(app: &FrankApp, painter: &Painter, rect: Rect) {
+    if app.tool == Tool::Scale {
+        if let Some(selection) = crate::design::scale::selection(app) {
+            let pivot = app.design_ui.scale.pivot(selection.bounds);
+            let outer = selection_corners(app, selection.bounds, rect);
+            let outline = Rect::from_two_pos(outer[0], outer[2]);
+            let ink = theme::selection_box();
+            painter.rect_stroke(outline, 0.0, Stroke::new(1.0, ink), StrokeKind::Middle);
+            for corner in scale_corners(app, selection.bounds, pivot, rect) {
+                paint_corner(painter, corner);
+            }
+            painter.circle(app.canvas.cam.to_screen(rect, pivot), 3.0, knob_fill(), Stroke::new(1.0, ink));
+        }
+        return;
+    }
     if let Some(bounds) = selection_box(app) {
         paint_selection_box(app, painter, rect, bounds);
         return;

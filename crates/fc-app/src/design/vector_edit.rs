@@ -144,6 +144,25 @@ fn select(app: &mut FrankApp, index: usize) {
     }
 }
 
+/// Move the selected anchor through the same command as a handle drag.
+pub(crate) fn nudge_point(app: &mut FrankApp, delta: V2) -> bool {
+    let Some(state) = app.design_ui.vector_edit.as_ref() else { return false };
+    let Some(index) = state.selected.filter(|index| *index < state.points.len()) else { return true };
+    if state.grab.is_some() {
+        return true;
+    }
+    let mut points = state.points.clone();
+    points[index].p = points[index].p + delta;
+    let edit = VectorEdit { board: app.current, item: state.item, points, closed: Some(state.closed) };
+    let command = Command::Vector(VectorCommand::Edit(edit));
+    if app.dispatch(command).is_ok()
+        && let Some(state) = app.design_ui.vector_edit.as_mut()
+    {
+        state.points[index].p = state.points[index].p + delta;
+    }
+    true
+}
+
 /// Grabs the handle or point under `origin`, or adds a point on the segment there and grabs it. A press on empty
 /// space ends the mode and leaves the drag to the canvas.
 fn begin_drag(app: &mut FrankApp, origin: Pos2, rect: Rect, is_alt: bool) -> bool {

@@ -17,7 +17,7 @@ use super::spec::{
 use super::text;
 use crate::auto_layout::{AutoLayout, ChildLayout, Constraint, Direction, Distribution, FrameSizing, Place, Sizing};
 use crate::command::{CommandError, Outcome};
-use crate::kinds::frame::{self, Frame};
+use crate::kinds::frame::{self, Frame, FrameRole};
 use crate::kinds::{Icon, Polygon, icon};
 use crate::layers::LayerSlot;
 use crate::math::{V2, v2};
@@ -31,6 +31,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 mod components;
+mod frame_geometry;
+mod text_replace;
+pub use frame_geometry::{FitFrameOp, FrameSelectionOp, UngroupFrameOp};
+pub use text_replace::{ReplaceTextOp, replaceable_text};
 pub(crate) use components::{place_parts as place_component_parts, sync as sync_components};
 pub use components::{
     ComponentCombineOp, ComponentCreateOp, ComponentSpec, DetachOp, InstanceSetOp, ResetOverridesOp, variant_name,
@@ -72,6 +76,10 @@ impl DesignCommand {
         }
     }
 
+    pub(crate) fn ungroups_frames(&self) -> bool {
+        matches!(self, Self::Apply(batch) if batch.ops.iter().any(|op| matches!(op, DesignOp::UngroupFrame(_))))
+    }
+
     /// The existing nodes the command names (created ones come in the outcome).
     pub fn items(&self) -> Vec<Id> {
         let ops = match self {
@@ -85,17 +93,22 @@ impl DesignCommand {
         ops.iter()
             .filter_map(|op| match op {
                 DesignOp::Update(update) => named(&update.node),
+                DesignOp::ReplaceText(replace) => replace.node.as_ref().and_then(named),
                 DesignOp::Move(moved) => named(&moved.node),
                 DesignOp::Replace(replace) => named(&replace.node),
                 DesignOp::InstanceSet(set) => named(&set.node),
                 DesignOp::Detach(detach) => named(&detach.node),
                 DesignOp::ResetOverrides(reset) => named(&reset.node),
                 DesignOp::ComponentCreate(create) => named(&create.node),
+                DesignOp::FitFrame(fit) => named(&fit.node),
+                DesignOp::UngroupFrame(frame) => named(&frame.node),
                 DesignOp::Insert(_)
+                | DesignOp::Arrow(_)
                 | DesignOp::Delete(_)
                 | DesignOp::Copy(_)
                 | DesignOp::ComponentCombine(_)
                 | DesignOp::Flip(_)
+                | DesignOp::FrameSelection(_)
                 | DesignOp::Resize(_)
                 | DesignOp::Rotate(_) => None,
             })
@@ -119,7 +132,10 @@ pub struct DesignApply {
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum DesignOp {
     Insert(InsertOp),
+    Arrow(super::arrow::ArrowOp),
     Update(UpdateOp),
+    /// Replaces literal copy in unlocked plain-text layers.
+    ReplaceText(ReplaceTextOp),
     Move(MoveOp),
     Delete(DeleteOp),
     Copy(CopyOp),
@@ -140,6 +156,9 @@ pub enum DesignOp {
     Resize(super::transform::ResizeOp),
     /// Turns nodes around a point (a multi-selection's rotate handle).
     Rotate(super::transform::RotateOp),
+    FrameSelection(FrameSelectionOp),
+    FitFrame(FitFrameOp),
+    UngroupFrame(UngroupFrameOp),
 }
 
 /// Adds a node and its children inside `parent` (a frame or group; leave out for the board itself).
@@ -232,6 +251,19 @@ pub(crate) fn apply(
     cmd: &DesignCommand,
     palette: &Palette,
 ) -> std::result::Result<Outcome, CommandError> {
+    apply_with_fits(doc, cmd, palette, &mut FittedFrames::new(), None)
+}
+
+/// Frame boxes established by fitting, not by moving or resizing the contents.
+pub(crate) type FittedFrames = HashMap<Id, (V2, V2)>;
+
+pub(crate) fn apply_with_fits(
+    doc: &mut Document,
+    cmd: &DesignCommand,
+    palette: &Palette,
+    fitted_frames: &mut FittedFrames,
+    draft_frames: Option<&HashSet<Id>>,
+) -> std::result::Result<Outcome, CommandError> {
     let moves: Vec<DesignOp>;
     let ops: &[DesignOp] = match cmd {
         DesignCommand::Apply(apply) => &apply.ops,
@@ -244,7 +276,15 @@ pub(crate) fn apply(
         return Err(CommandError(format!("one call takes at most {MAX_OPS} operations")));
     }
     let mut scratch = doc.clone();
-    let mut run = Run { doc: &mut scratch, palette, keys: BTreeMap::new(), created: Vec::new(), scope: Vec::new() };
+    let mut run = Run {
+        doc: &mut scratch,
+        palette,
+        keys: BTreeMap::new(),
+        created: Vec::new(),
+        scope: Vec::new(),
+        fitted_frames: FittedFrames::new(),
+        draft_frames,
+    };
     for (index, op) in ops.iter().enumerate() {
         if let Err(error) = run.op(op) {
             return Err(CommandError(format!("op {index} ({}): {error}", describe(op))));
@@ -252,6 +292,7 @@ pub(crate) fn apply(
     }
     let names = std::mem::take(&mut run.keys);
     let created = std::mem::take(&mut run.created);
+    *fitted_frames = std::mem::take(&mut run.fitted_frames);
     *doc = scratch;
     Ok(Outcome { items: created, names, ..Default::default() })
 }
@@ -280,11 +321,13 @@ fn describe(op: &DesignOp) -> String {
         NodeRef::Key(key) => key.clone(),
     };
     match op {
+        DesignOp::Arrow(_) => "draw arrow".into(),
         DesignOp::Insert(insert) => {
             let label = insert.node.key.clone().or(insert.node.props.name.clone()).unwrap_or_default();
             format!("insert {:?} {label:?}", insert.node.node_type).to_lowercase()
         }
         DesignOp::Update(update) => format!("update {}", node(&update.node)),
+        DesignOp::ReplaceText(_) => "replace_text".into(),
         DesignOp::Move(moved) => format!("move {}", node(&moved.node)),
         DesignOp::Delete(delete) => format!("delete {}", node(&delete.node)),
         DesignOp::Copy(copy) => format!("copy {}", node(&copy.node)),
@@ -297,6 +340,9 @@ fn describe(op: &DesignOp) -> String {
         DesignOp::Flip(flip) => format!("flip {} nodes", flip.nodes.len()),
         DesignOp::Resize(resize) => format!("resize {} nodes", resize.nodes.len()),
         DesignOp::Rotate(rotate) => format!("rotate {} nodes", rotate.nodes.len()),
+        DesignOp::FrameSelection(selection) => format!("frame {} nodes", selection.nodes.len()),
+        DesignOp::FitFrame(fit) => format!("fit frame {}", node(&fit.node)),
+        DesignOp::UngroupFrame(frame) => format!("ungroup frame {}", node(&frame.node)),
     }
 }
 
@@ -326,11 +372,23 @@ struct Run<'a> {
     created: Vec<Id>,
     /// Keys of the components being inserted, outermost first (see `register`).
     scope: Vec<String>,
+    fitted_frames: FittedFrames,
+    draft_frames: Option<&'a HashSet<Id>>,
 }
 
 impl Run<'_> {
     fn op(&mut self, op: &DesignOp) -> Result<()> {
         match op {
+            DesignOp::Arrow(arrow) => {
+                if self.created.len() >= MAX_NEW_NODES {
+                    return Err(format!("a batch may create at most {MAX_NEW_NODES} nodes"));
+                }
+                let id = super::arrow::insert(self.doc, arrow)?;
+                self.created.push(id);
+                if let Some(key) = &arrow.key {
+                    self.register(key, id)?;
+                }
+            }
             DesignOp::Insert(insert) => {
                 let holder = self.holder_from(insert.parent.as_ref())?;
                 self.insert(holder, insert.index, &insert.node)?;
@@ -340,6 +398,7 @@ impl Run<'_> {
                 self.set_props(id, &update.props, false)?;
                 self.record_edit(id, &update.props);
             }
+            DesignOp::ReplaceText(replace) => self.replace_text(replace)?,
             DesignOp::Move(moved) => {
                 let id = self.resolve(&moved.node)?;
                 self.refuse_inside_instance(id, "move")?;
@@ -405,6 +464,9 @@ impl Run<'_> {
                 let ids = rotate.nodes.iter().map(|node| self.resolve(node)).collect::<Result<Vec<Id>>>()?;
                 super::transform::rotate(self.doc, &ids, rotate.center, rotate.angle)?;
             }
+            DesignOp::FrameSelection(selection) => self.frame_selection(selection)?,
+            DesignOp::FitFrame(fit) => self.fit_frame(fit)?,
+            DesignOp::UngroupFrame(frame) => self.ungroup_frame(frame)?,
         }
         crate::variables::resolve(self.doc, self.palette);
         Ok(())
@@ -457,7 +519,7 @@ impl Run<'_> {
         self.can_hold(id)?;
         let item = self.doc.item(id).expect("resolved");
         match item.kind {
-            ItemKind::Frame(_) => Ok(Holder::Frame(id)),
+            ItemKind::Frame(ref frame) if frame.role != FrameRole::Slice => Ok(Holder::Frame(id)),
             ItemKind::Group(_) => Ok(Holder::Group(id)),
             ref other => Err(format!("node {id} is a {}; only frames and groups hold nodes", other.label().to_lowercase())),
         }
@@ -542,8 +604,11 @@ impl Run<'_> {
             return Err(format!("one call creates at most {MAX_NEW_NODES} nodes"));
         }
         let kind = kind_for(spec)?;
+        if spec.node_type == NodeType::Slice && holder != Holder::Board {
+            return Err("slices must be on the page, not inside a layer".into());
+        }
         let can_hold =
-            matches!(spec.node_type, NodeType::Frame | NodeType::Group | NodeType::Component | NodeType::ComponentSet);
+            matches!(spec.node_type, NodeType::Frame | NodeType::Section | NodeType::Group | NodeType::Component | NodeType::ComponentSet);
         if !spec.children.is_empty() && !can_hold {
             return Err(format!("a {:?} node can't have children", spec.node_type).to_lowercase());
         }
@@ -688,12 +753,18 @@ impl Run<'_> {
     }
 
     fn move_node(&mut self, id: Id, holder: Holder, anchor: Anchor) -> Result<()> {
+        if holder != Holder::Board
+            && self.doc.item(id).is_some_and(|item| matches!(&item.kind, ItemKind::Frame(frame) if frame.role == FrameRole::Slice))
+        {
+            return Err("slices must be on the page, not inside a layer".into());
+        }
         if let Holder::Frame(target) | Holder::Group(target) = holder
             && self.is_under(target, id)
         {
             return Err(format!("can't put node {id} inside itself or a node inside it"));
         }
         let moved_ids: HashSet<Id> = self.subtree(id).into_iter().collect();
+        let previous_frame = self.doc.item(id).and_then(|item| item.frame);
         let mut moved: Vec<Item> = Vec::new();
         let mut kept: Vec<Item> = Vec::new();
         for item in self.doc.items.drain(..) {
@@ -709,8 +780,8 @@ impl Run<'_> {
                     Holder::Board | Holder::Frame(_) => None,
                 };
                 item.frame = new_frame;
-            } else if is_group && item.group.is_some() {
-                // Members of a moved group go to the group's new frame with it.
+            } else if is_group && item.group.is_some() && item.frame == previous_frame {
+                // Members travel with the group, except content of a frame nested in it.
                 item.frame = new_frame;
             }
         }
@@ -765,6 +836,8 @@ impl Run<'_> {
                 };
                 item.frame = if is_root { new_frame } else { item.frame.map(|frame| new_ids.get(&frame).copied().unwrap_or(frame)) };
                 if let ItemKind::Frame(data) = &mut item.kind {
+                    // A board has one cover frame (`frame_update` keeps it so); a copy is a plain frame.
+                    data.is_cover = false;
                     data.children = data
                         .children
                         .iter()
@@ -799,6 +872,14 @@ impl Run<'_> {
         let origin = self.origin(holder);
         let palette = self.palette;
         let item = self.doc.item_mut(id).expect("resolved");
+        if matches!(&item.kind, ItemKind::Frame(frame) if !frame.role.is_artboard())
+            && (props.clip == Some(true) || props.layout.is_some() || props.columns.is_some() || props.rows.is_some())
+        {
+            return Err("sections and slices do not use clipping or auto layout".into());
+        }
+        if let Some(projection) = props.projection {
+            crate::projection::set(item, projection).map_err(|error| error.0)?;
+        }
         set_content(item, props, palette)?;
         set_typography(item, props, palette)?;
         set_style(item, props, palette)?;
@@ -870,6 +951,8 @@ fn kind_for(spec: &NodeSpec) -> Result<ItemKind> {
         NodeType::Frame | NodeType::Component | NodeType::Instance => {
             ItemKind::Frame(Frame { clips_content: props.clip.unwrap_or(true), ..Frame::default() })
         }
+        NodeType::Section => ItemKind::Frame(Frame::section()),
+        NodeType::Slice => ItemKind::Frame(Frame::slice()),
         NodeType::ComponentSet => ItemKind::Frame(Frame { clips_content: false, ..Frame::default() }),
         NodeType::Text => ItemKind::Text { text: String::new(), font_size: DEFAULT_FONT_SIZE },
         NodeType::Rect => ItemKind::Rect { radius: 0.0 },
@@ -911,7 +994,7 @@ fn design_style(node_type: NodeType, kind_style: &Style) -> Style {
     let clear = Rgba::TRANSPARENT;
     let (fill, text_color) = match node_type {
         NodeType::Frame | NodeType::Component | NodeType::Instance => (FRAME_FILL, INK),
-        NodeType::ComponentSet => (clear, INK),
+        NodeType::ComponentSet | NodeType::Section | NodeType::Slice => (clear, INK),
         NodeType::Rect | NodeType::Ellipse | NodeType::Polygon => (SHAPE_FILL, INK),
         NodeType::Icon => (INK, INK),
         NodeType::Text | NodeType::Group => (clear, INK),

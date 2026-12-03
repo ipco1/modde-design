@@ -148,6 +148,9 @@ enum Action {
     Import,
     /// Open recent › a board.
     OpenBoard(fc_core::BoardId),
+    OpenDocumentTab,
+    OpenProject,
+    ToggleEditingLock,
     Undo,
     Redo,
     /// Preferences › Theme ›.
@@ -307,8 +310,9 @@ fn logo_menu(app: &mut FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
         let caret = Rect::from_center_size(caret_center, Vec2::splat(CARET_SIZE));
         icons::paint(painter, caret, Icon::CaretDown, palette.icon_secondary);
     }
-    let can_undo = app.journal.can_undo_own(&fc_core::Author::User);
-    let can_redo = app.journal.can_redo_own(&fc_core::Author::User);
+    let is_locked = crate::present::is_locked(app);
+    let can_undo = !is_locked && app.journal.can_undo_own(&fc_core::Author::User);
+    let can_redo = !is_locked && app.journal.can_redo_own(&fc_core::Author::User);
     let menu = Popup::menu(&response).frame(widgets::overlay::menu_frame()).style(widgets::overlay::menu_style());
     menu.width(MENU_WIDTH).show(|ui| {
         crate::canvas::menu::setup(ui);
@@ -316,9 +320,13 @@ fn logo_menu(app: &mut FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
         use crate::canvas::menu::submenu;
         submenu(ui, "New", true, |ui| {
             menu_entry(ui, actions, "New project…", "", Action::NewProject);
-            menu_entry(ui, actions, "Import files…", "", Action::Import);
+            ui.add_enabled_ui(!is_locked, |ui| {
+                menu_entry(ui, actions, "Import files…", "", Action::Import);
+            });
         });
         submenu(ui, "Open recent", true, |ui| open_recent_rows(app, ui, actions));
+        menu_entry(ui, actions, "Open project…", "", Action::OpenProject);
+        menu_entry(ui, actions, "Open current board in tab", "", Action::OpenDocumentTab);
         menu_separator(ui);
         ui.add_enabled_ui(can_undo, |ui| {
             menu_entry(ui, actions, "Undo", "Ctrl+Z", Action::Undo);
@@ -331,6 +339,9 @@ fn logo_menu(app: &mut FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
             let projects = if app.show_projects { "Hide the projects panel" } else { "Show the projects panel" };
             menu_entry(ui, actions, projects, "", Action::ToggleProjects);
             menu_entry(ui, actions, "Hide interface", "Ctrl+\\", Action::HideInterface);
+            // ponytail: the window menu also exposes the existing Draft control so Design can reach it.
+            let lock = if is_locked { "Unlock editing" } else { "Lock editing" };
+            menu_entry(ui, actions, lock, "", Action::ToggleEditingLock);
         });
         submenu(ui, "Preferences", true, |ui| preferences_rows(app, ui, actions));
         submenu(ui, "Help", true, |ui| help_rows(ui, actions));
@@ -645,10 +656,25 @@ fn apply(app: &mut FrankApp, ctx: &egui::Context, action: Action) {
     match action {
         Action::Home => crate::dashboard::open(app),
         Action::NewProject => crate::dashboard::apply(app, crate::dashboard::Action::NewProject),
-        Action::Import => crate::import::open_file_dialog(app),
+        Action::Import => {
+            if let Some(error) = crate::present::local_edit_refusal(app, None) {
+                app.status = error.to_string();
+            } else {
+                crate::import::open_file_dialog(app);
+            }
+        }
         Action::Undo => app.undo(),
         Action::Redo => app.redo(),
         Action::OpenBoard(board) => app.open_board(board),
+        Action::OpenProject => crate::boards::tabs::open_project(app),
+        Action::OpenDocumentTab => {
+            let board = app.current;
+            crate::boards::tabs::run(app, fc_core::remote::DocumentTabs::Open { board });
+        }
+        Action::ToggleEditingLock => {
+            let was_locked = crate::present::is_board_locked(app, app.current);
+            crate::present::set_locked(app, !was_locked);
+        }
         Action::Theme(MenuTheme::Light) => crate::prefs::set_theme(ctx, ThemeMode::Light),
         Action::Theme(MenuTheme::Dark) => crate::prefs::set_theme(ctx, ThemeMode::Dark),
         Action::Theme(MenuTheme::System) => {

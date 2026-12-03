@@ -131,12 +131,18 @@ pub const BINDINGS: &[Binding] = &[
 
 fn nudge(app: &mut FrankApp, x: f32, y: f32) {
     let step = crate::prefs::get().nudge_small_px;
-    move_selection_by(app, v2(x, y) * step);
+    nudge_by(app, v2(x, y) * step);
 }
 
 fn nudge_big(app: &mut FrankApp, x: f32, y: f32) {
     let step = crate::prefs::get().nudge_big_px;
-    move_selection_by(app, v2(x, y) * step);
+    nudge_by(app, v2(x, y) * step);
+}
+
+fn nudge_by(app: &mut FrankApp, delta: V2) {
+    if !crate::design::vector_edit::nudge_point(app, delta) {
+        move_selection_by(app, delta);
+    }
 }
 
 /// Moves the selected items by `delta` (world units) in one `items_move`. Cards stacked in a wall keep their place

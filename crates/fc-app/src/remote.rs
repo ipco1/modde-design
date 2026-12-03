@@ -24,10 +24,17 @@
 mod ask;
 mod clients;
 mod cursor;
+#[cfg(any(unix, windows))]
+mod wire;
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub use windows::send_startup_link;
 
 pub use clients::{AgentClient, ClientKey, ClientState, KnownAgent, ago as ago_label, order as order_clients};
 pub use cursor::AgentCursor;
-#[cfg(test)]
+// For the Settings tests that talk to the Unix socket.
+#[cfg(all(test, unix))]
 pub(crate) use {
     ask::NOT_ALLOWED,
     clients::{APP_VERSION, DISCONNECTED},
@@ -44,14 +51,13 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// How long a connection waits for the UI thread to answer.
-// ponytail: live mode listens on a Unix socket only, so on Windows nothing waits; a named pipe would bring it there.
-#[cfg_attr(not(unix), expect(dead_code, reason = "only the Unix socket waits for replies"))]
+#[cfg(any(unix, windows))]
 const REPLY_TIMEOUT: Duration = Duration::from_secs(10);
 /// Requests handled per frame; the rest wait for the next frame (which is requested right away).
 const MAX_PER_FRAME: usize = 64;
 
 /// The refusals agents read.
-#[cfg_attr(not(unix), expect(dead_code, reason = "only the Unix socket refuses requests"))]
+#[cfg(any(unix, windows))]
 const SERVER_STOPPED: &str = "the user stopped the server for agents in Settings › Agent and MCP; nothing was \
      applied. Ask them to start it there.";
 const READS_ONLY: &str = "agents can read this project but not change it: the user turned off \"Let agents edit\" \
@@ -151,6 +157,8 @@ pub struct RemoteServer {
     remembered: (u64, u64),
     #[cfg(unix)]
     _bound: Option<unix::Bound>,
+    #[cfg(windows)]
+    _windows_pipe: Option<windows::Bound>,
 }
 
 impl RemoteServer {
@@ -168,6 +176,8 @@ impl RemoteServer {
             remembered: (0, 0),
             #[cfg(unix)]
             _bound: None,
+            #[cfg(windows)]
+            _windows_pipe: None,
         };
         #[cfg(unix)]
         {
@@ -186,6 +196,20 @@ impl RemoteServer {
             let _ = (root, ctx, shared);
             server
         }
+    }
+
+    /// Starts Windows live mode only for a window that already owns the workspace writer lease.
+    /// Acquire it before loading the workspace, and keep this server through the last save.
+    #[cfg(windows)]
+    pub fn start_windows(writer: fc_core::project::WriterLease, ctx: egui::Context) -> Self {
+        let mut server = Self::start(writer.root(), ctx.clone());
+        let (bound, rx) = windows::bind(writer, ctx, server.shared.clone());
+        server._windows_pipe = Some(bound);
+        match rx {
+            Ok(rx) => server.rx = Some(rx),
+            Err(error) => server.note = Some(format!("MCP live mode is off: {error}")),
+        }
+        server
     }
 
     /// Whether this window answers MCP live requests.
@@ -310,6 +334,8 @@ fn changes_the_project(req: &Request) -> bool {
         Request::View { view } => match view {
             ViewCommand::RecentRemove(_) | ViewCommand::PrefsSet(_) => true,
             ViewCommand::BoardOpen(_)
+            | ViewCommand::LinkOpen(_)
+            | ViewCommand::DocumentTabs(_)
             | ViewCommand::SelectionSet(_)
             | ViewCommand::ViewSet(_)
             | ViewCommand::PageOpen(_)
@@ -427,9 +453,9 @@ fn handle(app: &mut FrankApp, ctx: &egui::Context, req: Request, from: Option<&C
             }
         }
         Request::History => Response::ok(app.journal.history()),
-        Request::VersionSave { name, client } => {
+        Request::VersionSave { name, client, board } => {
             let author = fc_core::Author::Agent { client };
-            match crate::versions::live_save(app, &name, author) {
+            match crate::versions::live_save(app, &name, board, author) {
                 Ok(info) => Response::ok(info),
                 Err(error) => Response::err(error),
             }
@@ -477,6 +503,19 @@ fn handle(app: &mut FrankApp, ctx: &egui::Context, req: Request, from: Option<&C
                 app.open_board(c.board);
                 Response::ok(status(app))
             }
+            ViewCommand::LinkOpen(link) => match crate::boards::open_link(app, &link) {
+                Ok(()) => {
+                    if from.is_none() {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                    }
+                    Response::ok(status(app))
+                }
+                Err(error) => Response::err(error),
+            },
+            ViewCommand::DocumentTabs(command) => match crate::boards::tabs::apply(app, command) {
+                Ok(tabs) => Response::ok(tabs),
+                Err(error) => Response::err(error),
+            },
             ViewCommand::SelectionSet(c) => {
                 if app.ws.board(c.board).is_none() {
                     return missing(c.board);
@@ -618,28 +657,22 @@ fn status(app: &FrankApp) -> Status {
         zoom: app.canvas.cam.zoom,
         theme: crate::theme::mode(),
         interface_hidden: crate::topbar::is_interface_hidden(app),
+        editing_locked: crate::present::is_board_locked(app, app.current),
     }
 }
 
 #[cfg(unix)]
 mod unix {
-    use super::{ClientKey, Pending, REPLY_TIMEOUT, SERVER_STOPPED, Shared, clients, hello_reply};
+    use super::{Pending, Shared, wire};
     use eframe::egui;
-    use fc_core::remote::{ASK_TIMEOUT, Request, RequestFrom, Response, socket_path};
-    use std::io::{BufRead, BufReader, Read, Write};
+    use fc_core::remote::socket_path;
     use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+    use std::sync::mpsc::{self, Receiver, Sender};
     use std::sync::Arc;
-    use std::time::{Duration, Instant};
-
-    /// Longest request line accepted (commands are small; media goes by file path).
-    const MAX_LINE: u64 = 64 * 1024 * 1024;
-    /// Extra wait on the connection side, so a request the UI started just before its deadline
-    /// still gets its real answer.
-    const GRACE: Duration = Duration::from_secs(1);
+    use std::time::Duration;
 
     pub(super) const OWNED: &str = "Another window has this project open; MCP live mode is off here";
 
@@ -717,7 +750,7 @@ mod unix {
                     // A connection that can't get a thread is dropped; the agent sees it close and retries.
                     let _ = std::thread::Builder::new()
                         .name("fc-remote-conn".into())
-                        .spawn(move || serve(stream, tx, ctx, &shared));
+                        .spawn(move || wire::serve(stream, &tx, &ctx, &shared));
                 }
                 // E.g. out of file descriptors: back off instead of spinning.
                 Err(_) => std::thread::sleep(Duration::from_millis(50)),
@@ -725,86 +758,6 @@ mod unix {
         }
     }
 
-    /// One connection: newline-delimited requests, answered in order.
-    fn serve(stream: UnixStream, tx: Sender<Pending>, ctx: egui::Context, shared: &Shared) {
-        let Ok(mut out) = stream.try_clone() else { return };
-        let mut reader = BufReader::new(stream);
-        let mut buf = Vec::new();
-        loop {
-            buf.clear();
-            match (&mut reader).take(MAX_LINE).read_until(b'\n', &mut buf) {
-                Ok(0) | Err(_) => return,
-                Ok(_) => {}
-            }
-            let too_long = buf.last() != Some(&b'\n') && buf.len() as u64 >= MAX_LINE;
-            if buf.iter().all(u8::is_ascii_whitespace) {
-                continue;
-            }
-            let resp = if too_long {
-                Response::err("request too long")
-            } else {
-                match serde_json::from_slice::<Request>(&buf) {
-                    Ok(req) => answer(req, &buf, &tx, &ctx, shared),
-                    Err(e) => Response::err(format!("invalid request: {e}")),
-                }
-            };
-            let unencodable = r#"{"ok":false,"error":"could not encode the response"}"#;
-            let mut line = serde_json::to_string(&resp).unwrap_or_else(|_| unencodable.to_owned());
-            line.push('\n');
-            if out.write_all(line.as_bytes()).is_err() || too_long {
-                return;
-            }
-        }
-    }
-
-    /// Answers one parsed request line: notes who sent it, answers hellos and refusals here, and hands the rest to
-    /// the UI thread.
-    fn answer(req: Request, line: &[u8], tx: &Sender<Pending>, ctx: &egui::Context, shared: &Shared) -> Response {
-        // The `from` beside the request; a line without one (or with a broken one) is anonymous.
-        let from = serde_json::from_slice::<RequestFrom>(line).ok().and_then(|line| line.from);
-        let from = from.map(fc_core::remote::ClientHello::capped);
-        let now_ms = fc_core::author::unix_ms_now();
-        let key = match shared.change_clients(|registry| registry.saw(from.as_ref(), &req, now_ms)) {
-            Ok(key) => key,
-            Err(clients::Disconnected) => return Response::err(clients::DISCONNECTED),
-        };
-        let is_accepting = shared.is_accepting.load(Ordering::Relaxed);
-        if req == Request::Hello {
-            return Response::ok(hello_reply(is_accepting));
-        }
-        if !is_accepting {
-            return Response::err(SERVER_STOPPED);
-        }
-        // A deletion may wait for the user ("Ask before an agent deletes"), but only from an fc-mcp that sends
-        // `from`, which waits as long.
-        let is_deletion =
-            matches!(&req, Request::Apply { command, .. } if fc_core::remote::deletion(command).is_some());
-        let timeout = if is_deletion && from.is_some() { ASK_TIMEOUT } else { REPLY_TIMEOUT };
-        ask_ui(req, key, tx, ctx, timeout)
-    }
-
-    fn ask_ui(
-        req: Request,
-        from: Option<ClientKey>,
-        tx: &Sender<Pending>,
-        ctx: &egui::Context,
-        timeout: Duration,
-    ) -> Response {
-        let (reply, answer) = mpsc::channel();
-        let deadline = Instant::now() + timeout;
-        if tx.send(Pending { req, reply, deadline, from }).is_err() {
-            return Response::err("the app is closing");
-        }
-        ctx.request_repaint();
-        match answer.recv_timeout(timeout + GRACE) {
-            Ok(r) => r,
-            Err(RecvTimeoutError::Timeout) => Response::err(format!(
-                "the app did not answer within {} s (is its window minimized?); nothing was applied",
-                timeout.as_secs()
-            )),
-            Err(RecvTimeoutError::Disconnected) => Response::err("the app is closing"),
-        }
-    }
 }
 
 #[cfg(all(test, unix))]
@@ -926,6 +879,28 @@ mod tests {
 
         drop(app);
         assert!(!fc_core::remote::socket_path(&dir).exists(), "socket removed on drop");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn link_open_answers_like_the_ui_does() {
+        use fc_core::board_info::LinkOpen;
+        let dir = temp_project("links");
+        let ctx = egui::Context::default();
+        let mut app = FrankApp::new(Some(dir.clone()));
+        let parent = app.current;
+        let create = |kind| BoardCreate { parent, name: "B".into(), kind, at: None, wall: None, index: None };
+        let cellar = app.dispatch(Command::BoardCreate(create(BoardKind::Board))).unwrap().boards[0];
+        let ask_view = |app: &mut FrankApp, view| handle(app, &ctx, Request::View { view }, None);
+
+        let link = LinkOpen { url: format!("fc://board/{cellar}/cellar") };
+        assert!(ask_view(&mut app, ViewCommand::LinkOpen(link)).ok);
+        assert_eq!(app.current, cellar);
+        let nonsense = LinkOpen { url: "https://example.com".into() };
+        assert!(!ask_view(&mut app, ViewCommand::LinkOpen(nonsense)).ok);
+        let search = LinkOpen { url: "fc://search?q=fog".into() };
+        assert!(ask_view(&mut app, ViewCommand::LinkOpen(search)).ok);
+        assert!(crate::search::covers_canvas(&app), "a search link opens the search box");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -17,6 +17,7 @@ use crate::canvas::paint::{
 use crate::icons::Icon;
 use crate::media::pdf::PdfPage;
 use crate::theme;
+use crate::widgets::{self, ButtonKind, ButtonSize};
 use eframe::egui::{self, Color32, Stroke, Vec2, epaint, vec2};
 use fc_core::kinds::file::{Attachment, FILE_ROW_HEIGHT, FileType, FileUpdate, PDF_PAGE_RATIO};
 use fc_core::kinds::FileCommand;
@@ -92,10 +93,13 @@ impl Card for FileCard {
         DoubleClick::Act
     }
 
-    /// An empty card asks for a file; a full one opens in the system's app.
+    /// An empty card asks for a file; a PDF opens in the page-by-page viewer when poppler is installed, else in the
+    /// system's app like any other file.
     fn act(&self, app: &mut FrankApp, item: Id) {
         let Some(ItemKind::File(attachment)) = app.doc.item(item).map(|found| &found.kind) else { return };
+        let is_pdf = attachment.file_type() == FileType::Pdf;
         match attachment.asset.clone() {
+            Some(_) if is_pdf && can_render_pdf(app) => crate::image_viewer::open_pdf(app, item),
             Some(asset) => crate::import::open_in_system(app, &asset),
             None => crate::import::choose_file_for(app, item),
         }
@@ -120,6 +124,10 @@ impl Card for FileCard {
         }
         ui.label(egui::RichText::new(meta_line(attachment)).color(theme::text_secondary()));
         if attachment.file_type() == FileType::Pdf {
+            if widgets::button(ui, ButtonKind::Secondary, ButtonSize::Small, None, "Open viewer").clicked() {
+                let target = crate::image_viewer::Target { board, item: item.id, index: 0 };
+                crate::image_viewer::request(ui.ctx(), crate::image_viewer::ViewerRequest::OpenPdf(target));
+            }
             let mut page = attachment.preview_page + 1;
             ui.horizontal(|ui| {
                 ui.label("Page shown");
@@ -167,7 +175,15 @@ fn paint_placeholder(paint: &CardPaint<'_>, geo: &Geo) {
 }
 
 /// The PDF page on top of the card (or a skeleton while it renders). Returns the height it takes (world units).
+/// Whether the page viewer can draw PDFs: `pdftoppm` is on this computer. While the first look is still running the
+/// answer is yes, and the viewer says what is missing.
+fn can_render_pdf(app: &mut FrankApp) -> bool {
+    app.media.tools.poll().is_none_or(|found| found.pdftoppm.is_some())
+}
+
 fn paint_pdf_page(paint: &mut CardPaint<'_>, geo: &Geo, asset: &str, page: u32) -> f32 {
+    // Starts the look for poppler while a PDF is on screen, so a double-click already knows (`can_render_pdf`).
+    paint.media.tools.poll();
     let painter = paint.painter;
     let width = geo.size.x;
     let display_px = width * DEFAULT_PAGE_RATIO * geo.scale * painter.ctx().pixels_per_point();

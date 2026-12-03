@@ -9,10 +9,12 @@
 //!
 //! MCP parity: `search` is the same query (live mode answers from this index), `search_open` opens the box with a
 //! search, `item_describe` is the description dialog's command, and opening a result is `board_open` + `view_set`
-//! (+ `selection_set`). Stepping through matches and the mark on the canvas are view feedback.
+//! (+ `selection_set`). Stepping through matches, the mark on the canvas and the marked words inside cards are view
+//! feedback.
 
 mod describe;
 mod find;
+mod highlight;
 mod mark;
 mod panel;
 mod results;
@@ -22,9 +24,10 @@ use crate::shortcuts::{Binding, Group, Keys, Scope, command};
 use eframe::egui::{self, Key};
 use fc_core::author::Author;
 use fc_core::search::{LastSeen, SearchArgs, SearchIndex, SearchResults};
-use fc_core::{BoardId, Id};
+use fc_core::{BoardId, BoardKind, Id};
 
 pub use describe::menu_section;
+pub use highlight::{paint_words, publish as publish_words, words_in};
 pub use mark::paint as paint_marks;
 
 /// Ctrl+K opens the search box (also over the page editor and the dashboard; in a text field Ctrl+K stays the
@@ -164,17 +167,21 @@ fn add_once(list: &mut Vec<&'static str>, value: &'static str) {
     }
 }
 
-/// Opens a result: its board, with the camera on the item, the item selected and marked (DR12.1.4). A recent
-/// document opens in the page editor, where it was opened.
-fn open_result(app: &mut FrankApp, board: BoardId, item: Option<Id>, opens_page_editor: bool) {
+/// Opens a result: its board, with the camera on the item, the item selected and marked (DR12.1.4), the words of
+/// the query (`terms`) marked inside its text. A recent document opens in the page editor, where it was opened. An
+/// item of the documents board has no canvas: it opens in the page editor and the board is never shown.
+fn open_result(app: &mut FrankApp, board: BoardId, item: Option<Id>, opens_page_editor: bool, terms: Vec<String>) {
     app.dashboard_ui.is_open = false;
+    let is_document = app.ws.board(board).is_some_and(|found| found.kind == BoardKind::Pages);
     match item {
+        Some(item) if is_document => crate::page_editor::open(app, board, item),
         Some(item) => {
-            mark::show_item(app, board, item);
+            mark::show_item(app, board, item, terms);
             if opens_page_editor {
                 crate::page_editor::open(app, board, item);
             }
         }
+        None if is_document => {}
         None => app.open_board(board),
     }
 }

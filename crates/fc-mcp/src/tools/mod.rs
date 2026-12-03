@@ -15,7 +15,9 @@ mod comment;
 mod core;
 mod design;
 mod design_tree;
+mod design_pages;
 mod design_output;
+mod draft_guide;
 mod drawing;
 mod file;
 mod font;
@@ -27,6 +29,7 @@ mod image_stack;
 mod items;
 mod kanban;
 mod layout;
+mod link_activation;
 mod links;
 mod map;
 mod motion;
@@ -48,6 +51,7 @@ mod trash;
 mod vector;
 mod versions;
 mod video;
+mod vision;
 
 use crate::Server;
 use fc_core::command::Command;
@@ -91,6 +95,11 @@ impl Tool {
             }
             obj.insert("type".into(), json!("object"));
             obj.entry("properties").or_insert_with(|| json!({}));
+            // Every tool takes the idempotency key; the server strips it before the tool runs (`limits.rs`).
+            if let Some(properties) = obj.get_mut("properties").and_then(Value::as_object_mut) {
+                let key = json!({ "type": ["string", "null"], "description": crate::limits::KEY_DESCRIPTION });
+                properties.entry(crate::limits::KEY_ARGUMENT).or_insert(key);
+            }
         }
         json!({ "name": self.name, "description": description, "inputSchema": schema })
     }
@@ -105,11 +114,13 @@ pub fn tools() -> Vec<Tool> {
         items::tools(),
         arrange::tools(),
         links::tools(),
+        link_activation::tools(),
         page::tools(),
         bookmark::tools(),
         map::tools(),
         file::tools(),
         image::tools(),
+        vision::tools(),
         image_stack::tools(),
         swatch::tools(),
         font::tools(),
@@ -133,7 +144,9 @@ pub fn tools() -> Vec<Tool> {
         image_bank::tools(),
         design::tools(),
         design_tree::tools(),
+        design_pages::tools(),
         design_output::tools(),
+        draft_guide::tools(),
         free_wall::tools(),
         output::tools(),
         layout::tools(),
@@ -219,6 +232,7 @@ pub fn tool_name(c: &Command) -> &'static str {
         Command::Vector(c) => vector::vector_tool_name(c),
         Command::Variables(c) => design_tree::variables_tool_name(c),
         Command::Design(c) => design_tree::design_tool_name(c),
+        Command::DesignPages(c) => design_pages::tool_name(c),
         Command::Motion(c) => motion::tool_name(c),
     }
 }

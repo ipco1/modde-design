@@ -1,8 +1,8 @@
-//! fc-mcp: Frankencanvas MCP server (stdio). OWNER: agent `mcp-server`.
+//! fc-mcp: Frankencanvas MCP server (stdio).
 //!
 //! stdout carries only protocol messages (one JSON-RPC message per line); logs go to stderr.
 
-use std::io::{BufRead, Write};
+use std::io::Write;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
@@ -23,18 +23,24 @@ fn main() -> ExitCode {
         cfg.root.display(),
         if cfg.force_offline { " (offline)" } else { "" }
     );
-    let mut server = fc_mcp::Server::new(cfg.root, cfg.force_offline);
-    let stdin = std::io::stdin();
+    let limits = fc_mcp::limits::Limits::from_env();
+    let mut server = fc_mcp::Server::with_limits(cfg.root, cfg.force_offline, limits);
+    let mut stdin = std::io::stdin().lock();
     let mut stdout = std::io::stdout().lock();
-    for line in stdin.lock().lines() {
-        let line = match line {
-            Ok(l) => l,
+    loop {
+        let line = match fc_mcp::limits::read_request_line(&mut stdin) {
+            Ok(Some(line)) => line,
+            Ok(None) => break,
             Err(e) => {
                 eprintln!("fc-mcp: stdin: {e}");
                 break;
             }
         };
-        if let Some(reply) = server.handle_line(&line)
+        let reply = match line {
+            fc_mcp::limits::Line::Text(text) => server.handle_line(&text),
+            fc_mcp::limits::Line::TooLong(bytes) => Some(fc_mcp::request_too_large(bytes)),
+        };
+        if let Some(reply) = reply
             && writeln!(stdout, "{reply}").and_then(|()| stdout.flush()).is_err()
         {
             break; // The client went away.

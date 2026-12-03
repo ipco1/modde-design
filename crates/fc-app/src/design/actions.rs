@@ -182,7 +182,7 @@ fn matching(query: &str) -> Vec<(String, String, Entry)> {
     };
     let is_design_tool = |tool: Tool| crate::toolbar::is_tool_on_bar(crate::toolbar::DESIGN_BAR, tool);
     let tools = TOOLS.iter().filter(|info| is_design_tool(info.tool) && is_match(info.name)).map(|info| {
-        let key = format!("{:?}", info.key);
+        let key = info.key_label();
         (format!("{} tool", info.name), key, Entry::Tool(info.tool))
     });
     let actions = ACTIONS

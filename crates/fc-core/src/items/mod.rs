@@ -1,9 +1,11 @@
-//! Edits to the common fields of several items at once (DR4): locking, pasting, pasting a style, synced copies.
+//! Edits to the common fields of several items at once (DR4): locking, pasting, pasting a style, synced copies, and
+//! creating many items in one call (DR16.5.2).
 //!
 //! [`ItemsCommand`] is wrapped by `Command::Items` and serialized as `{"type": "items", "op": "lock", ...}`. The
 //! MCP tool of an op is `items_<op>` (`items_lock`). To add an edit: a variant here, its arms in [`apply`],
 //! [`ItemsCommand::board`] and [`ItemsCommand::items`], and its tool in `fc-mcp/src/tools/items.rs`.
 //!
+//! - [`create`]: many items and the links between them in one call (`items_create`).
 //! - [`clip`]: copies of items that paste on any board keeping their relative positions (copy, cut, duplicate).
 //! - [`paste_text`]: what a text pasted from another app becomes (a note, a link card, a map).
 //! - [`sync`]: synced copies and how an edit reaches every copy.
@@ -12,12 +14,14 @@
 //! delete a locked item (DR4.8). Its content stays editable.
 
 pub mod clip;
+pub mod create;
 pub mod paste_text;
 pub mod sync;
 #[cfg(test)]
 mod tests;
 
 pub use clip::Clip;
+pub use create::{ItemRef, ItemsCreate, NewItem, NewLink};
 
 use crate::author::Stamp;
 use crate::board::BoardCommand;
@@ -40,24 +44,32 @@ const MAX_STROKE_WIDTH: f32 = 200.0;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum ItemsCommand {
+    Create(ItemsCreate),
     Lock(ItemsLock),
     Paste(ItemsPaste),
     PasteText(ItemsPasteText),
     PasteStyle(ItemsPasteStyle),
+    DesignPaste(clip::design::DesignPaste),
+    PasteProperties(clip::design::properties::PasteProperties),
     SyncedCopy(ItemsSyncedCopy),
     Unsync(ItemsUnsync),
+    Sync(ItemsSync),
 }
 
 impl ItemsCommand {
     /// The board the command changes. A synced copy changes the board its copies land on.
     pub fn board(&self) -> BoardId {
         match self {
+            ItemsCommand::Create(create) => create.board,
             ItemsCommand::Lock(lock) => lock.board,
             ItemsCommand::Paste(paste) => paste.board,
             ItemsCommand::PasteText(paste) => paste.board,
             ItemsCommand::PasteStyle(paste) => paste.board,
+            ItemsCommand::DesignPaste(paste) => paste.board,
+            ItemsCommand::PasteProperties(paste) => paste.board,
             ItemsCommand::SyncedCopy(copy) => copy.to.unwrap_or(copy.board),
             ItemsCommand::Unsync(unsync) => unsync.board,
+            ItemsCommand::Sync(sync) => sync.board,
         }
     }
 
@@ -66,8 +78,14 @@ impl ItemsCommand {
         match self {
             ItemsCommand::Lock(lock) => &lock.items,
             ItemsCommand::PasteStyle(paste) => &paste.items,
+            ItemsCommand::DesignPaste(paste) => paste.replacement_targets(),
+            ItemsCommand::PasteProperties(paste) => &paste.items,
             ItemsCommand::Unsync(unsync) => &unsync.items,
-            ItemsCommand::Paste(_) | ItemsCommand::PasteText(_) | ItemsCommand::SyncedCopy(_) => &[],
+            ItemsCommand::Sync(sync) => &sync.items,
+            ItemsCommand::Create(_)
+            | ItemsCommand::Paste(_)
+            | ItemsCommand::PasteText(_)
+            | ItemsCommand::SyncedCopy(_) => &[],
         }
     }
 }
@@ -141,15 +159,32 @@ pub struct ItemsUnsync {
     pub items: Vec<Id>,
 }
 
+/// Makes existing items synced copies of other items: `items[i]` joins the sync group of `with[i]` (a new group
+/// when `with[i]` has none) and takes its content (text, data, caption, style); position and size stay its own. The
+/// app uses it for "Make it a synced copy" after Ctrl+D. Items already synced with another group leave it. Board
+/// cards and drawings can't be synced. `items` and `with` have the same length and no item is in both lists.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ItemsSync {
+    pub board: BoardId,
+    /// The items that become synced copies.
+    pub items: Vec<Id>,
+    /// What each one becomes a copy of, in the same order.
+    pub with: Vec<Id>,
+}
+
 /// Applies an items command made at `stamp`. On error nothing is changed.
 pub(crate) fn apply(ws: &mut Workspace, command: &ItemsCommand, stamp: &Stamp) -> Result<Outcome, CommandError> {
     match command {
+        ItemsCommand::Create(create) => create::apply(ws, create, stamp),
         ItemsCommand::Lock(lock) => set_locked(doc_mut(ws, lock.board)?, lock),
         ItemsCommand::Paste(paste_items) => paste(ws, paste_items, stamp),
         ItemsCommand::PasteText(paste) => self::paste_text(ws, paste, stamp),
         ItemsCommand::PasteStyle(paste) => paste_style(doc_mut(ws, paste.board)?, paste),
+        ItemsCommand::DesignPaste(paste) => clip::design::paste(ws, paste, stamp),
+        ItemsCommand::PasteProperties(paste) => clip::design::properties::paste(ws, paste),
         ItemsCommand::SyncedCopy(copy) => sync::synced_copy(ws, copy, stamp),
         ItemsCommand::Unsync(unsync) => sync::unsync(ws, unsync),
+        ItemsCommand::Sync(sync) => sync::sync_with(ws, sync, stamp),
     }
 }
 
@@ -170,7 +205,7 @@ fn set_locked(doc: &mut Document, lock: &ItemsLock) -> Result<Outcome, CommandEr
 fn paste(ws: &mut Workspace, paste: &ItemsPaste, stamp: &Stamp) -> Result<Outcome, CommandError> {
     doc(ws, paste.board)?;
     check_point(paste.at)?;
-    let clip = checked_clip(ws, paste, stamp)?;
+    let clip = checked_clip(ws, paste.board, &paste.clip, stamp, false)?;
     let target = doc(ws, paste.board)?;
     let offset = match (paste.at, clip.center(), clip.top_left()) {
         (Some(at), Some(center), _) => at - center,
@@ -185,14 +220,16 @@ fn paste(ws: &mut Workspace, paste: &ItemsPaste, stamp: &Stamp) -> Result<Outcom
 
 /// The clip of a paste, checked like `item_create` checks a new item, without board cards, without labels the
 /// target project lacks, and without reactions or sync groups.
-fn checked_clip(ws: &Workspace, paste: &ItemsPaste, stamp: &Stamp) -> Result<Clip, CommandError> {
-    let mut clip = paste.clip.clone();
+fn checked_clip(
+    ws: &Workspace, board: BoardId, clip: &Clip, stamp: &Stamp, allows_design_structure: bool,
+) -> Result<Clip, CommandError> {
+    let mut clip = clip.clone();
     clip.items.retain(|item| !matches!(item.kind, ItemKind::BoardRef { .. }));
     let mut seen = HashSet::new();
     if let Some(repeated) = clip.items.iter().find(|item| !seen.insert(item.id)) {
         return Err(CommandError(format!("the clip has item {} twice", repeated.id)));
     }
-    let known_labels: HashSet<_> = ws.project_info(paste.board).labels.iter().map(|label| label.id).collect();
+    let known_labels: HashSet<_> = ws.project_info(board).labels.iter().map(|label| label.id).collect();
     for item in &mut clip.items {
         let transform = &item.transform;
         let is_placed = transform.pos.x.is_finite() && transform.pos.y.is_finite();
@@ -201,7 +238,7 @@ fn checked_clip(ws: &Workspace, paste: &ItemsPaste, stamp: &Stamp) -> Result<Cli
             return Err(CommandError(format!("item {} needs a finite position and a positive size", item.id)));
         }
         let as_new = ItemCreate {
-            board: paste.board,
+            board,
             kind: item.kind.clone(),
             pos: None,
             size: None,
@@ -210,7 +247,11 @@ fn checked_clip(ws: &Workspace, paste: &ItemsPaste, stamp: &Stamp) -> Result<Cli
             index: None,
         };
         command::check_references(ws, &Command::ItemCreate(as_new))?;
-        kinds::prepare_new(&mut item.kind, stamp)?;
+        let is_design_structure = matches!(&item.kind, ItemKind::Frame(frame) if !frame.role.is_artboard())
+            || matches!(item.kind, ItemKind::Group(_));
+        if !(allows_design_structure && is_design_structure) {
+            kinds::prepare_new(&mut item.kind, stamp)?;
+        }
         item.labels.retain(|label| known_labels.contains(label));
         item.reactions.clear();
         item.synced = None;
@@ -414,6 +455,7 @@ fn placed_items(cmd: &Command) -> Option<(BoardId, Vec<Id>)> {
         | C::Template(_)
         | C::Guide(_)
         | C::Frame(_)
-        | C::Layer(_) => None,
+        | C::Layer(_)
+        | C::DesignPages(_) => None,
     }
 }

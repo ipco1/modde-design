@@ -13,6 +13,31 @@ use fc_core::{BoardKind, Command, Id, ItemKind, PathPoint, Rgba, V2, command, v2
 /// Seconds between two clicks that egui must not read as a double-click.
 pub(super) const CLICK_PAUSE_SECS: f64 = 1.0;
 
+#[test]
+fn smart_reflow_canvas_drags_a_handle_but_ignores_outside_drops() {
+    let mut scene = Harness::new("smart-reflow-handle");
+    let make = |scene: &mut Harness, x: f32, y: f32| {
+        scene.create(ItemKind::Rect { radius: 0.0 }, v2(x + 24.0, y + 24.0), v2(48.0, 48.0))
+    };
+    let a = make(&mut scene, 0.0, 0.0);
+    let b = make(&mut scene, 64.0, 0.0);
+    let c = make(&mut scene, 0.0, 64.0);
+    let d = make(&mut scene, 64.0, 64.0);
+    let selection = vec![a, b, c, d];
+    scene.app.sel.items = selection.clone();
+    let order = |scene: &Harness| {
+        fc_core::arrange::tidy::smart_selection(&scene.app.doc, &selection).unwrap().unwrap().order
+    };
+    scene.drag(v2(34.0, 88.0), v2(140.0, 24.0));
+    assert_eq!(order(&scene), [a, b, c, d]);
+    scene.drag(v2(34.0, 88.0), v2(60.0, 24.0));
+    assert_eq!(order(&scene), [a, c, b, d]);
+    let before = scene.app.doc.item(a).unwrap().transform.pos;
+    scene.drag(v2(16.0, 24.0), v2(36.0, 56.0));
+    assert_eq!(order(&scene), [a, c, b, d]);
+    assert!(scene.app.doc.item(a).unwrap().transform.pos.y > before.y);
+}
+
 pub(super) struct Harness {
     pub ctx: egui::Context,
     pub app: FrankApp,
@@ -120,6 +145,112 @@ impl Harness {
             command::ItemCreate { board, kind, pos: Some(pos), size: Some(size), name: None, wall: None, index: None };
         self.app.dispatch(Command::ItemCreate(cmd)).unwrap().items[0]
     }
+}
+
+#[test]
+fn design_arrow_and_pencil_shortcuts_draw_on_the_page() {
+    use crate::tool::Tool;
+    use egui::Key;
+
+    let mut harness = Harness::new("design-arrow-pencil");
+    harness.key(Key::L, Modifiers::SHIFT);
+    assert_eq!(harness.app.tool, Tool::Arrow);
+    harness.drag(v2(-120.0, -80.0), v2(20.0, -40.0));
+    assert!(harness.app.doc.items.iter().any(|item| item.name == "Arrow" &&
+        matches!(&item.kind, ItemKind::Path { points, closed: false, .. } if points.len() == 5)));
+
+    harness.key(Key::P, Modifiers::SHIFT);
+    assert_eq!(harness.app.tool, Tool::Draw);
+    harness.drag(v2(-120.0, 40.0), v2(20.0, 80.0));
+    assert!(harness.app.doc.items.iter().any(|item| matches!(item.kind, ItemKind::Drawing(_))));
+}
+
+#[test]
+fn design_scale_tool_drags_one_layer_uniformly_around_its_center() {
+    let mut harness = Harness::new("design-scale");
+    let center = v2(-60.0, -30.0);
+    let item = harness.create(ItemKind::Rect { radius: 0.0 }, center, v2(40.0, 20.0));
+    harness.click(center);
+    harness.key(egui::Key::K, Modifiers::NONE);
+    assert_eq!(harness.app.tool, crate::tool::Tool::Scale);
+    harness.drag(center + v2(24.0, 14.0), center + v2(48.0, 28.0));
+    let transform = harness.app.doc.item(item).unwrap().transform;
+    assert_eq!(transform.pos, center);
+    assert!((transform.size - v2(80.0, 40.0)).length() < 0.01, "{:?}", transform.size);
+}
+
+#[test]
+fn design_section_drag_wraps_only_fully_contained_layers() {
+    let mut harness = Harness::new("design-section");
+    let inside = harness.create(ItemKind::Frame(Frame::default()), v2(-60.0, 0.0), v2(40.0, 40.0));
+    let crossing = harness.create(ItemKind::Rect { radius: 0.0 }, v2(100.0, 50.0), v2(80.0, 40.0));
+    harness.frame(vec![]);
+    harness.key(egui::Key::S, Modifiers::SHIFT);
+    assert_eq!(harness.app.tool, crate::tool::Tool::Section);
+    harness.drag(v2(-160.0, -100.0), v2(105.0, 100.0));
+    let section = harness.app.sel.single().unwrap();
+    assert!(matches!(&harness.app.doc.item(section).unwrap().kind, ItemKind::Frame(frame) if frame.role == fc_core::kinds::frame::FrameRole::Section));
+    assert_eq!(harness.app.doc.item(inside).unwrap().frame, Some(section));
+    assert_eq!(harness.app.doc.item(crossing).unwrap().frame, None);
+}
+
+#[test]
+fn keyboard_marquee_selects_layers_without_moving_them_and_escape_keeps_the_selection() {
+    let mut harness = Harness::new("keyboard-marquee");
+    let center = harness.app.canvas.cam.to_world(harness.app.canvas.rect, harness.app.canvas.rect.center());
+    let kind = || ItemKind::Rect { radius: 0.0 };
+    let first = harness.create(kind(), center, v2(8.0, 8.0));
+    let second_position = center + v2(48.0, 0.0);
+    let second = harness.create(kind(), second_position, v2(8.0, 8.0));
+    let other = harness.create(kind(), center + v2(90.0, 0.0), v2(8.0, 8.0));
+    harness.app.sel.set(other);
+    harness.key(egui::Key::F6, Modifiers::SHIFT);
+    for _ in 0..3 {
+        harness.key(egui::Key::ArrowRight, Modifiers::NONE);
+    }
+    harness.key(egui::Key::Enter, Modifiers::NONE);
+    assert_eq!(harness.app.sel.items, [first, second]);
+    assert_eq!(harness.app.doc.item(second).unwrap().transform.pos, second_position);
+    harness.key(egui::Key::F6, Modifiers::SHIFT);
+    harness.key(egui::Key::Escape, Modifiers::NONE);
+    assert_eq!(harness.app.sel.items, [first, second]);
+}
+
+#[test]
+fn design_snap_to_items_does_not_disable_ruler_guides_or_layout_tracks() {
+    use super::guides::{snap_move, snap_resized};
+    use fc_core::layout_guides::LayoutGuide;
+    use fc_core::ruler_guides::{GuideAxis, RulerGuideAdd, RulerGuideCommand};
+
+    let mut harness = Harness::new("design-snap-preference");
+    let frame = Frame { guides: vec![LayoutGuide { count: 1, margin: 20.0, ..Default::default() }], ..Default::default() };
+    harness.create(ItemKind::Frame(frame), V2::ZERO, v2(400.0, 400.0));
+    let rect = || ItemKind::Rect { radius: 0.0 };
+    let moving = harness.create(rect(), v2(-60.0, 0.0), v2(20.0, 20.0));
+    harness.create(rect(), v2(60.0, 40.0), v2(20.0, 20.0));
+    harness.frame(vec![]);
+
+    let app = &mut harness.app;
+    let transform = app.doc.item(moving).unwrap().transform;
+    let resize = |app: &FrankApp, right: f32| {
+        let center = v2((right - 70.0) * 0.5, 0.0);
+        let size = v2(right + 70.0, 20.0);
+        let (center, size) = snap_resized(app, moving, &transform, center, size, v2(1.0, 0.0));
+        center.x + size.x * 0.5
+    };
+    let drag = v2(82.0, 85.0);
+    app.canvas.view.prefs.snaps_to_items = true;
+    assert_eq!(snap_move(app, moving, drag), v2(80.0, 85.0));
+    assert_eq!(resize(app, 67.0), 70.0);
+
+    app.canvas.view.prefs.snaps_to_items = false;
+    assert_eq!(snap_move(app, moving, drag), drag);
+    assert_eq!(resize(app, 67.0), 67.0);
+    assert_eq!(resize(app, 177.0), 180.0);
+
+    let guide = RulerGuideAdd { board: app.current, axis: GuideAxis::Vertical, at: 80.0, id: None };
+    app.dispatch(Command::RulerGuide(RulerGuideCommand::Add(guide))).unwrap();
+    assert_eq!(snap_move(app, moving, v2(88.0, 85.0)), v2(90.0, 85.0));
 }
 
 #[test]

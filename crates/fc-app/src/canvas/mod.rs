@@ -30,8 +30,10 @@ pub(crate) mod hit;
 pub(crate) mod image_menu;
 mod index;
 mod ink;
+pub(crate) mod keyboard;
 pub(crate) mod items;
 mod links;
+mod comment_pins;
 mod lock_badge;
 mod media_controls;
 pub(crate) mod menu;
@@ -39,11 +41,13 @@ mod minimap;
 mod overlays;
 pub(crate) mod paint;
 mod pointer;
+pub(crate) mod projection;
 #[cfg(test)]
 mod rich_bench;
 mod rich_card;
 #[cfg(test)]
 mod rich_tests;
+mod smart_reflow;
 mod scrollbars;
 mod select;
 mod selection_keys;
@@ -64,11 +68,11 @@ pub use camera::Camera;
 pub use create::{PathEnd, finish_pen, place_with_tool, placed_size};
 pub use links::inspector as link_inspector;
 pub use pointer::pointer_world;
-pub use rich_card::{center_on_item, start_typing_on_selection};
+pub use rich_card::{center_on_item, link_exists, start_typing_on_selection, strike_broken_links};
 pub use selection_keys::BINDINGS as SELECTION_BINDINGS;
 pub use view::apply_view_set;
 pub use paint::{cover_uv, overdue_fill, overdue_text};
-pub use editor::ProjectChoices;
+pub use editor::{ProjectChoices, stop_editing};
 pub use format_bar::{BAR_GAP as FORMAT_BAR_GAP, BarFrame, layer as format_bar_layer, show as show_format_bar};
 
 use crate::app::FrankApp;
@@ -86,6 +90,22 @@ const STARTUP_FIT_FRAMES: u8 = 10;
 /// Enter is plain only: Shift+Enter and Ctrl+Enter create the next item (`selection_keys`). Shift+1 also matches
 /// `!`, because egui reports the typed character's key on layouts where Shift+1 types it.
 pub const BINDINGS: &[Binding] = &[
+    Binding {
+        id: "design.focus_toolbar",
+        name: "Focus the Design toolbar",
+        group: Group::Design,
+        keys: Keys::Consume(&[egui::KeyboardShortcut::new(egui::Modifiers::NONE, Key::F6)]),
+        scope: Scope::DesignCanvas,
+        run: keyboard::focus_toolbar,
+    },
+    Binding {
+        id: "design.keyboard_marquee",
+        name: "Start a keyboard marquee",
+        group: Group::Design,
+        keys: Keys::Consume(&[egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, Key::F6)]),
+        scope: Scope::DesignCanvas,
+        run: keyboard::begin_marquee,
+    },
     Binding {
         id: "edit.cancel",
         name: "Cancel and go back to Select",
@@ -173,6 +193,8 @@ pub struct Part {
 pub struct CanvasState {
     pub cam: Camera,
     drag: Drag,
+    pub(crate) focus_toolbar: bool,
+    keyboard_marquee: Option<keyboard::Marquee>,
     /// In-progress pen path, world space.
     pub pen: Vec<PathPoint>,
     pub editing: Option<(Id, Field)>,
@@ -198,6 +220,7 @@ pub struct CanvasState {
     pub(crate) sized: HashSet<(BoardId, Id)>,
     /// The board index, view preferences and view keys (DR3).
     pub view: view::ViewState,
+    projection: projection::Preview,
     /// Draw mode: pens, the open session, the stroke in progress (DR5.17).
     pub draw: draw_mode::DrawState,
     /// The line being drawn from a card's side handle or edited by its handles (DR5.16).
@@ -212,6 +235,8 @@ impl Default for CanvasState {
         CanvasState {
             cam: Camera::default(),
             drag: Drag::None,
+            focus_toolbar: false,
+            keyboard_marquee: None,
             pen: Vec::new(),
             editing: None,
             focus_edit: false,
@@ -226,6 +251,7 @@ impl Default for CanvasState {
             menu_world: V2::ZERO,
             sized: HashSet::new(),
             view: view::ViewState::default(),
+            projection: projection::Preview::default(),
             draw: draw_mode::DrawState::default(),
             connector: connectors::ConnectorState::default(),
             is_press_elsewhere: false,
@@ -237,6 +263,12 @@ impl CanvasState {
     /// The pointer drag in progress (`drag.rs`), for overlays outside the canvas module.
     pub(crate) fn drag(&self) -> &Drag {
         &self.drag
+    }
+
+    pub(crate) fn cancel_edit_gestures(&mut self) {
+        self.drag = Drag::None;
+        self.editing = None;
+        self.pen.clear();
     }
 
     pub fn remember_camera(&mut self, board: BoardId) {
@@ -272,9 +304,12 @@ impl CanvasState {
 }
 
 pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
+    crate::boards::tabs::show(app, ui);
     let (response, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
     let rect = response.rect;
     app.canvas.rect = rect;
+    // The words a search marks inside the cards, for the card painters below.
+    crate::search::publish_words(app, ui.ctx());
     let is_press_elsewhere = pointer::note_press(app, ui.ctx(), rect);
     app.canvas.was_board_clicked = response.clicked() && !is_press_elsewhere;
     let is_tool_dragging = !matches!(app.canvas.drag, Drag::None);
@@ -292,20 +327,26 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     grid::paint(app, &painter, rect);
 
     camera::navigate(app, ui, &response, rect);
-    // Space+drag pans instead of using the tool (`camera::navigate`). A board locked for editing only pans (DR13.4).
+    projection::refresh(app, ui.ctx());
+    // Space+drag pans instead of using the tool (`camera::navigate`). A locked board also allows inspection.
     let is_locked = crate::present::is_locked(app);
     if is_press_elsewhere {
         // A click on a menu row or in a window must not also select or create on the board under it; a card or a
         // tool dragged in from the tray or the toolbar still lands.
-        pointer::handle_drops(app, ui, &response, rect);
-    } else if !app.canvas.view.is_space_panning && !is_locked {
-        pointer::handle(app, ui, &response, rect);
-    } else if is_locked && response.dragged_by(egui::PointerButton::Primary) {
-        app.canvas.cam.offset += response.drag_delta();
+        if !is_locked {
+            pointer::handle_drops(app, ui, &response, rect);
+        }
+    } else if !app.canvas.view.is_space_panning {
+        if is_locked {
+            pointer::inspect(app, ui, &response, rect);
+        } else {
+            pointer::handle(app, ui, &response, rect);
+        }
     }
     menu::show(app, &response);
     view::refresh_index(app);
     crate::design::begin_frame(app);
+    projection::refresh(app, ui.ctx());
 
     let hovered = response
         .hover_pos()
@@ -313,21 +354,31 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
         .and_then(|pos| hit::hit_at(app, app.canvas.cam.to_world(rect, pos)));
 
     links::draw(app, &painter, rect);
-    items::draw(app, ui, &painter, rect, hovered);
+    let shows_outlines = crate::design::is_design_board(app) && app.canvas.view.shows_design_outlines;
+    if shows_outlines {
+        items::draw(app, ui, &painter, rect, hovered, items::Chrome::Outline);
+    } else if !crate::design::pixel_preview::paint(app, &painter, rect) {
+        items::draw(app, ui, &painter, rect, hovered, items::Chrome::Editor);
+    }
     template_preview::paint(app, &painter, rect);
+    smart_reflow::paint(app, &painter, rect);
     overlays::draw(app, ui, &painter, rect);
+    keyboard::paint(app, &painter, rect, &response);
     agent_cursor::paint(app, ui.ctx(), &painter, rect);
     crate::design::canvas_layer(app, ui, &painter, rect);
     crate::organise::badges::show(app, ui, &painter, rect);
+    comment_pins::show(app, ui, &painter, rect);
     minimap::show(app, ui, rect);
     scrollbars::show(app, ui, rect);
-    connectors::paint(app, ui, &painter, rect);
-    draw_mode::paint(app, ui, &painter, rect);
-    crate::design::vector_edit::paint(app, &painter, rect);
+    if !is_locked {
+        connectors::paint(app, ui, &painter, rect);
+        draw_mode::paint(app, ui, &painter, rect);
+        crate::design::vector_edit::paint(app, &painter, rect);
+        editor::show(app, ui, rect);
+        draw_mode::bar(app, ui);
+    }
     media_controls::show(app, ui, rect);
-    editor::show(app, ui, rect);
     overlays::empty_hint(app, &painter, rect);
-    draw_mode::bar(app, ui);
 }
 
 /// The canvas during a presentation or a board export (DR13, DR14.1): the board's background without the dot grid,
@@ -342,7 +393,8 @@ pub fn show_presentation(app: &mut FrankApp, ui: &mut egui::Ui) -> egui::Respons
     camera::navigate(app, ui, &response, rect);
     view::refresh_index(app);
     links::draw(app, &painter, rect);
-    items::draw(app, ui, &painter, rect, None);
+    projection::refresh(app, ui.ctx());
+    items::draw(app, ui, &painter, rect, None, items::Chrome::Artwork);
     response
 }
 
@@ -393,5 +445,14 @@ fn is_drawing_a_path(app: &FrankApp) -> bool {
 /// Dispatches a command whose outcome the canvas doesn't need. A refusal is not lost: `FrankApp::dispatch` puts
 /// its message on the status line.
 pub fn emit(app: &mut FrankApp, cmd: Command) {
+    if let Some(error) = crate::present::local_edit_refusal(app, cmd.board()) {
+        app.status = error.to_string();
+        return;
+    }
     let _ = app.dispatch(cmd);
+}
+
+pub fn begin_design_pencil(app: &mut FrankApp) {
+    app.canvas.draw.set_tool(draw_mode::DrawTool::Pencil);
+    app.set_tool(crate::tool::Tool::Draw);
 }

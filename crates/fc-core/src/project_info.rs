@@ -7,6 +7,7 @@
 //! Colours and fonts are project resources so Design can turn them into styles later (§0.4.5).
 
 use crate::assets::AssetId;
+use crate::author::Stamp;
 use crate::color::{Color16, ColorRef};
 use crate::command::{CommandError, Outcome};
 use crate::ids::{ColorId, FontId, LabelId, PersonId};
@@ -30,6 +31,10 @@ pub struct ProjectInfo {
     pub cover: Option<AssetId>,
     #[serde(default)]
     pub status: ProjectStatus,
+    /// Filed under Home's Drafts section, independently of the workflow status.
+    // ponytail: Drafts is workspace organization, not a private role or a separate on-disk format.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub is_draft: bool,
     /// Every colour of the project. Swatches point here.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub colors: Vec<ProjectColor>,
@@ -199,6 +204,8 @@ pub enum ProjectCommand {
     Duplicate(ProjectDuplicate),
     /// A project from a project archive (DR14.4, `project_archive.rs`).
     Import(crate::project_archive::ProjectImport),
+    /// A document outside any board, in the project's documents (DR5.3.8, `project_pages.rs`).
+    PageCreate(crate::project_pages::ProjectPageCreate),
 }
 
 impl ProjectCommand {
@@ -213,6 +220,8 @@ impl ProjectCommand {
             ProjectCommand::FontEmbed(embed) => Some(embed.project),
             ProjectCommand::Duplicate(_) => None,
             ProjectCommand::Import(_) => None,
+            // The page goes on the project's hidden documents board, which the command may have to make first.
+            ProjectCommand::PageCreate(_) => None,
         }
     }
 }
@@ -229,6 +238,9 @@ pub struct ProjectUpdate {
     pub cover: Option<Option<AssetId>>,
     #[serde(default)]
     pub status: Option<ProjectStatus>,
+    /// `true` moves the project to Drafts; `false` moves it back without changing its id or contents.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_draft: Option<bool>,
     /// Show `#word` in rich text as a tag (project settings, DR6.10).
     #[serde(default)]
     pub uses_hashtags: Option<bool>,
@@ -317,7 +329,7 @@ pub struct ProjectDuplicate {
 // ------------------------------------------------------------------ apply
 
 /// Applies a project command. On error nothing is changed.
-pub(crate) fn apply(ws: &mut Workspace, command: &ProjectCommand) -> Result<Outcome, CommandError> {
+pub(crate) fn apply(ws: &mut Workspace, command: &ProjectCommand, stamp: &Stamp) -> Result<Outcome, CommandError> {
     match command {
         ProjectCommand::Update(update) => project_update(ws, update),
         ProjectCommand::ColorCreate(create) => color_create(ws, create),
@@ -326,6 +338,7 @@ pub(crate) fn apply(ws: &mut Workspace, command: &ProjectCommand) -> Result<Outc
         ProjectCommand::FontEmbed(embed) => font_embed(ws, embed),
         ProjectCommand::Duplicate(duplicate) => project_duplicate(ws, duplicate),
         ProjectCommand::Import(import) => crate::project_archive::apply(ws, import),
+        ProjectCommand::PageCreate(create) => crate::project_pages::create(ws, create, stamp),
     }
 }
 
@@ -352,6 +365,7 @@ fn project_update(ws: &mut Workspace, update: &ProjectUpdate) -> Result<Outcome,
     patch::set(&mut info.description, &update.description);
     patch::set(&mut info.cover, &update.cover);
     patch::set(&mut info.status, &update.status);
+    patch::set(&mut info.is_draft, &update.is_draft);
     patch::set(&mut info.uses_hashtags, &update.uses_hashtags);
     if let Some(days) = update.trash_retention_days {
         info.trash_retention_days = Some(days);

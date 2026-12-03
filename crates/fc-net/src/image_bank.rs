@@ -59,6 +59,28 @@ pub struct BankImage {
 }
 
 impl BankImage {
+    /// Whether the licence allows commercial use: a Creative Commons licence with the NonCommercial term ("CC
+    /// BY-NC 2.0") doesn't. A picture with no licence isn't assumed free for it.
+    pub fn allows_commercial_use(&self) -> bool {
+        if self.license.is_empty() {
+            return false;
+        }
+        !self.license.split([' ', '-']).any(|term| term == "NC")
+    }
+
+    /// Whether the picture has the shape `wanted`. Always true while its size is unknown.
+    fn is_shaped(&self, wanted: Orientation) -> bool {
+        let (Some(width), Some(height)) = (self.width, self.height) else { return true };
+        if width == 0 || height == 0 {
+            return true;
+        }
+        match wanted {
+            Orientation::Landscape => width >= height,
+            Orientation::Portrait => height >= width,
+            Orientation::Square => (width as f32 / height as f32 - 1.0).abs() <= SQUARE_TOLERANCE,
+        }
+    }
+
     /// The credit the image's card keeps: author, "<source> via Openverse", licence, and the picture's page.
     pub fn origin(&self) -> Origin {
         let page_url = if self.page_url.is_empty() { self.url.clone() } else { self.page_url.clone() };
@@ -69,6 +91,71 @@ impl BankImage {
             author_url: self.author_url.clone(),
             license: self.license.clone(),
         }
+    }
+}
+
+/// The shape of a picture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Orientation {
+    /// Wider than tall.
+    Landscape,
+    /// Taller than wide.
+    Portrait,
+    /// About as wide as tall.
+    Square,
+}
+
+impl Orientation {
+    /// Openverse's `aspect_ratio` value for it.
+    fn aspect_ratio(self) -> &'static str {
+        match self {
+            Orientation::Landscape => "wide",
+            Orientation::Portrait => "tall",
+            Orientation::Square => "square",
+        }
+    }
+}
+
+/// How far from 1 the width over the height of a "square" picture may be.
+const SQUARE_TOLERANCE: f32 = 0.1;
+
+/// What a search leaves out (DR15.4). Openverse applies both filters itself; [`BankFilters::allows`] checks the
+/// answer again, so a result that slips through (a service that ignores a filter) is still dropped here.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct BankFilters {
+    /// Only images whose licence allows commercial use (no "NC" in the licence).
+    #[serde(default)]
+    pub commercial_use: bool,
+    /// Only pictures of this shape. `None`: any.
+    #[serde(default)]
+    pub orientation: Option<Orientation>,
+}
+
+impl BankFilters {
+    /// Whether any filter is on.
+    pub fn is_active(&self) -> bool {
+        self.commercial_use || self.orientation.is_some()
+    }
+
+    /// Whether `image` passes. A picture whose size isn't known passes the orientation filter: the service has
+    /// already applied it, and a missing size says nothing against it.
+    pub fn allows(&self, image: &BankImage) -> bool {
+        let is_commercial_ok = !self.commercial_use || image.allows_commercial_use();
+        is_commercial_ok && self.orientation.is_none_or(|wanted| image.is_shaped(wanted))
+    }
+
+    /// The query parameters Openverse reads these filters from, each starting with `&`.
+    fn query_parameters(&self) -> String {
+        let mut parameters = String::new();
+        if self.commercial_use {
+            parameters.push_str("&license_type=commercial");
+        }
+        if let Some(orientation) = self.orientation {
+            parameters.push_str("&aspect_ratio=");
+            parameters.push_str(orientation.aspect_ratio());
+        }
+        parameters
     }
 }
 
@@ -107,11 +194,11 @@ impl std::fmt::Display for BankError {
 
 impl std::error::Error for BankError {}
 
-/// One page of free images that match `query` (page 1 first).
-pub fn search(query: &str, page: u32) -> Result<BankPage, BankError> {
-    let url = search_url(query, page)?;
+/// One page of free images that match `query` and `filters` (page 1 first).
+pub fn search(query: &str, filters: &BankFilters, page: u32) -> Result<BankPage, BankError> {
+    let url = search_url(query, filters, page)?;
     let fetched = fetch(&url, answer_limits()).map_err(BankError::Fetch)?;
-    parse_page(&fetched.body, query.trim(), page)
+    parse_page(&fetched.body, query.trim(), filters, page)
 }
 
 /// The image with Openverse id `id`, read again from Openverse.
@@ -138,7 +225,7 @@ fn answer_limits() -> Limits {
     Limits { max_bytes: ANSWER_MAX_BYTES, ..Limits::default() }
 }
 
-fn search_url(query: &str, page: u32) -> Result<String, BankError> {
+fn search_url(query: &str, filters: &BankFilters, page: u32) -> Result<String, BankError> {
     let query = query.trim();
     if query.is_empty() {
         return Err(BankError::BadRequest("type what to search for".into()));
@@ -150,7 +237,8 @@ fn search_url(query: &str, page: u32) -> Result<String, BankError> {
         return Err(BankError::BadRequest(format!("page must be between 1 and {MAX_PAGE}")));
     }
     let encoded = percent_encode(query);
-    Ok(format!("{API}?q={encoded}&page={page}&page_size={PAGE_SIZE}&mature=false"))
+    let filter_parameters = filters.query_parameters();
+    Ok(format!("{API}?q={encoded}&page={page}&page_size={PAGE_SIZE}&mature=false{filter_parameters}"))
 }
 
 fn checked_id(id: &str) -> Result<&str, BankError> {
@@ -216,9 +304,10 @@ impl RawImage {
     }
 }
 
-fn parse_page(body: &[u8], query: &str, page: u32) -> Result<BankPage, BankError> {
+fn parse_page(body: &[u8], query: &str, filters: &BankFilters, page: u32) -> Result<BankPage, BankError> {
     let raw: RawPage = serde_json::from_slice(body).map_err(|error| BankError::BadAnswer(error.to_string()))?;
-    let images = raw.results.into_iter().filter_map(RawImage::into_image).collect();
+    let results = raw.results.into_iter().filter_map(RawImage::into_image);
+    let images = results.filter(|image| filters.allows(image)).collect();
     let page_count = raw.page_count.min(MAX_PAGE);
     Ok(BankPage { query: query.to_owned(), page, page_count, result_count: raw.result_count, images })
 }
@@ -260,6 +349,8 @@ fn license_name(code: &str, version: Option<&str>) -> String {
 mod tests {
     use super::*;
 
+    const NO_FILTERS: BankFilters = BankFilters { commercial_use: false, orientation: None };
+
     const ANSWER: &str = r#"{
         "result_count": 240, "page_count": 120, "page_size": 2, "page": 1,
         "results": [
@@ -279,7 +370,7 @@ mod tests {
 
     #[test]
     fn a_search_page_keeps_the_images_with_a_web_picture_and_names_source_and_licence() {
-        let page = parse_page(ANSWER.as_bytes(), "haunted house", 1).unwrap();
+        let page = parse_page(ANSWER.as_bytes(), "haunted house", &NO_FILTERS, 1).unwrap();
         assert_eq!(page.result_count, 240);
         assert_eq!(page.page_count, MAX_PAGE, "deep pages can't be read without a key");
         assert_eq!(page.images.len(), 2, "the file:// picture is dropped");
@@ -295,7 +386,7 @@ mod tests {
 
     #[test]
     fn a_bank_image_s_credit_names_author_source_licence_and_page() {
-        let page = parse_page(ANSWER.as_bytes(), "haunted house", 1).unwrap();
+        let page = parse_page(ANSWER.as_bytes(), "haunted house", &NO_FILTERS, 1).unwrap();
         let origin = page.images[0].origin();
         assert_eq!(origin.attribution(), "Leonard J Matthews · Flickr via Openverse · CC BY-NC-SA 2.0");
         assert_eq!(origin.link(), Some("https://www.flickr.com/photos/67953162@N00/927551160"));
@@ -306,26 +397,94 @@ mod tests {
 
     #[test]
     fn bad_searches_and_ids_are_refused_before_any_request() {
-        assert!(matches!(search("   ", 1), Err(BankError::BadRequest(_))));
-        assert!(matches!(search(&"é".repeat(MAX_QUERY_CHARS + 1), 1), Err(BankError::BadRequest(_))));
-        assert!(matches!(search("cat", 0), Err(BankError::BadRequest(_))));
-        assert!(matches!(search("cat", MAX_PAGE + 1), Err(BankError::BadRequest(_))));
+        assert!(matches!(search("   ", &NO_FILTERS, 1), Err(BankError::BadRequest(_))));
+        assert!(matches!(search(&"é".repeat(MAX_QUERY_CHARS + 1), &NO_FILTERS, 1), Err(BankError::BadRequest(_))));
+        assert!(matches!(search("cat", &NO_FILTERS, 0), Err(BankError::BadRequest(_))));
+        assert!(matches!(search("cat", &NO_FILTERS, MAX_PAGE + 1), Err(BankError::BadRequest(_))));
         assert!(matches!(image("../../etc"), Err(BankError::BadRequest(_))));
         assert!(matches!(image(""), Err(BankError::BadRequest(_))));
     }
 
     #[test]
     fn a_search_is_sent_percent_encoded() {
-        let url = search_url(" haunted house & fog ", 2).unwrap();
+        let url = search_url(" haunted house & fog ", &NO_FILTERS, 2).unwrap();
         assert_eq!(url, format!("{API}?q=haunted%20house%20%26%20fog&page=2&page_size={PAGE_SIZE}&mature=false"));
     }
 
     #[test]
     fn an_answer_that_isnt_openverse_json_is_an_error_not_a_panic() {
         for body in ["", "<html>", "{\"results\": 3}", "\u{0}\u{1}"] {
-            assert!(matches!(parse_page(body.as_bytes(), "x", 1), Err(BankError::BadAnswer(_))), "{body:?}");
+            let parsed = parse_page(body.as_bytes(), "x", &NO_FILTERS, 1);
+            assert!(matches!(parsed, Err(BankError::BadAnswer(_))), "{body:?}");
         }
-        assert!(parse_page(b"{}", "x", 1).unwrap().images.is_empty(), "no results is an empty page");
+        assert!(parse_page(b"{}", "x", &NO_FILTERS, 1).unwrap().images.is_empty(), "no results is an empty page");
+    }
+
+    fn image_of(license: &str, size: Option<(u32, u32)>) -> BankImage {
+        let page = parse_page(ANSWER.as_bytes(), "x", &NO_FILTERS, 1).unwrap();
+        BankImage {
+            license: license.to_owned(),
+            width: size.map(|(width, _)| width),
+            height: size.map(|(_, height)| height),
+            ..page.images[0].clone()
+        }
+    }
+
+    #[test]
+    fn the_filters_become_openverse_parameters() {
+        let commercial = BankFilters { commercial_use: true, orientation: None };
+        let url = search_url("fog", &commercial, 1).unwrap();
+        assert!(url.ends_with("&mature=false&license_type=commercial"), "{url}");
+        let portrait = BankFilters { commercial_use: false, orientation: Some(Orientation::Portrait) };
+        assert!(search_url("fog", &portrait, 1).unwrap().ends_with("&aspect_ratio=tall"));
+        let landscape = BankFilters { commercial_use: true, orientation: Some(Orientation::Landscape) };
+        assert!(search_url("fog", &landscape, 1).unwrap().ends_with("&license_type=commercial&aspect_ratio=wide"));
+        let square = BankFilters { commercial_use: false, orientation: Some(Orientation::Square) };
+        assert!(search_url("fog", &square, 1).unwrap().ends_with("&aspect_ratio=square"));
+        assert!(!search_url("fog", &NO_FILTERS, 1).unwrap().contains("license_type"), "no filter, nothing sent");
+    }
+
+    #[test]
+    fn a_noncommercial_licence_does_not_allow_commercial_use() {
+        for license in ["CC BY 2.0", "CC0 1.0", "CC BY-SA 4.0", "CC BY-ND 2.0", "Public Domain Mark 1.0"] {
+            assert!(image_of(license, None).allows_commercial_use(), "{license}");
+        }
+        for license in ["CC BY-NC 2.0", "CC BY-NC-SA 2.0", "CC BY-NC-ND 4.0", "", "something unknown NC"] {
+            assert!(!image_of(license, None).allows_commercial_use(), "{license:?}");
+        }
+    }
+
+    #[test]
+    fn the_filters_also_drop_what_the_service_let_through() {
+        let commercial = BankFilters { commercial_use: true, orientation: None };
+        assert!(commercial.allows(&image_of("CC BY 2.0", None)));
+        assert!(!commercial.allows(&image_of("CC BY-NC 2.0", None)));
+        let landscape = BankFilters { commercial_use: false, orientation: Some(Orientation::Landscape) };
+        assert!(landscape.allows(&image_of("CC0 1.0", Some((1024, 820)))));
+        assert!(!landscape.allows(&image_of("CC0 1.0", Some((820, 1024)))));
+        let portrait = BankFilters { commercial_use: false, orientation: Some(Orientation::Portrait) };
+        assert!(portrait.allows(&image_of("CC0 1.0", Some((820, 1024)))));
+        assert!(!portrait.allows(&image_of("CC0 1.0", Some((1024, 820)))));
+        let square = BankFilters { commercial_use: false, orientation: Some(Orientation::Square) };
+        assert!(square.allows(&image_of("CC0 1.0", Some((1000, 1050)))));
+        assert!(!square.allows(&image_of("CC0 1.0", Some((1000, 1500)))));
+    }
+
+    #[test]
+    fn a_picture_without_a_size_or_with_a_zero_side_passes_the_orientation_filter() {
+        let portrait = BankFilters { commercial_use: false, orientation: Some(Orientation::Portrait) };
+        assert!(portrait.allows(&image_of("CC0 1.0", None)));
+        assert!(portrait.allows(&image_of("CC0 1.0", Some((0, 0)))));
+        assert!(portrait.allows(&image_of("CC0 1.0", Some((10, 0)))));
+    }
+
+    #[test]
+    fn a_page_keeps_only_the_images_that_pass_the_filters() {
+        let landscape = BankFilters { commercial_use: true, orientation: Some(Orientation::Landscape) };
+        let page = parse_page(ANSWER.as_bytes(), "haunted house", &landscape, 1).unwrap();
+        // The first image is CC BY-NC-SA 2.0 (not commercial); the second is CC0 with no size.
+        let ids: Vec<&str> = page.images.iter().map(|image| image.id.as_str()).collect();
+        assert_eq!(ids, vec!["bb"]);
     }
 
     #[test]
@@ -342,9 +501,17 @@ mod tests {
     #[test]
     #[ignore = "needs the internet"]
     fn a_real_search_finds_images_and_one_downloads_with_its_credit() {
-        let page = search("haunted house", 1).unwrap();
+        let page = search("haunted house", &NO_FILTERS, 1).unwrap();
         println!("{} results, {} pages", page.result_count, page.page_count);
         assert!(!page.images.is_empty());
+        let portrait = BankFilters { commercial_use: true, orientation: Some(Orientation::Portrait) };
+        let filtered = search("haunted house", &portrait, 1).unwrap();
+        println!("{} portrait, commercial results", filtered.images.len());
+        assert!(!filtered.images.is_empty());
+        for image in &filtered.images {
+            assert!(image.allows_commercial_use(), "{}", image.license);
+            assert!(image.width.zip(image.height).is_none_or(|(width, height)| height >= width), "{image:?}");
+        }
         let again = image(&page.images[0].id).unwrap();
         assert_eq!(again.url, page.images[0].url);
         let thumb = thumbnail(&again).unwrap();

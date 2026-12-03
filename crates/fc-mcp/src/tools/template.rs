@@ -5,6 +5,7 @@ use super::{Desc, Tool, kind_tool, parse};
 use crate::Server;
 use fc_core::remote::Request;
 use fc_core::templates::query::{self, TemplateListArgs, TemplateQuery, TemplateReadArgs};
+use fc_core::templates::suggest::TemplateSuggestArgs;
 use fc_core::templates::{
     TemplateApply, TemplateCommand, TemplateDelete, TemplateSave, TemplateSuggestionsSet, TemplateUpdate,
 };
@@ -28,6 +29,12 @@ pub(super) fn tools() -> Vec<Tool> {
             desc: Desc::Schema("Reads a template's content."),
             schema: || schemars::schema_for!(TemplateReadArgs),
             run: |s, args| ask(s, TemplateQuery::Read(parse::<TemplateReadArgs>(args)?)),
+        },
+        Tool {
+            name: "template_suggest",
+            desc: Desc::Schema("Suggests the templates the app offers on an empty board, chosen from its name and your own templates."),
+            schema: || schemars::schema_for!(TemplateSuggestArgs),
+            run: |s, args| ask(s, TemplateQuery::Suggest(parse::<TemplateSuggestArgs>(args)?)),
         },
     ]
 }

@@ -30,6 +30,7 @@
 //! | Code block | ```` ```lang ```` … ```` ``` ```` |
 //! | Toggle (documents) | `::: Summary` (closed) or `:::+ Summary` (open) … `:::` |
 //! | Table (documents) | GitHub pipe table: header, `\| --- \| :---: \|`, rows |
+//! | Video (documents) | `![caption](asset:<file>)` or `![caption](fc://item/<board>/<item>)` alone on a line |
 //! | Indent | two spaces per level before the marker, up to [`MAX_INDENT`] |
 //! | Centred | ` {.center}` at the end of a text line (Pandoc attribute syntax) |
 //!
@@ -73,7 +74,7 @@ pub use command::{RichTextCheckToggle, RichTextCommand, RichTextFoldToggle, rich
 pub use serialize::to_markdown;
 pub use tree::{
     Align, Block, BlockKind, BulletMarker, CalloutTone, ColumnAlign, HeadingLevel, LinkTarget, MAX_INDENT, RichText,
-    Span, SpanContent, SpanStyle, Table, TextSize, normalize_spans,
+    Span, SpanContent, SpanStyle, Table, TextSize, VideoSource, normalize_spans,
 };
 
 impl RichText {
@@ -124,6 +125,7 @@ fn push_plain_lines(blocks: &[Block], lines: &mut Vec<String>) {
         match &block.kind {
             BlockKind::Code { code, .. } => lines.push(code.clone()),
             BlockKind::Divider => lines.push(String::new()),
+            BlockKind::Video { caption, .. } => lines.push(caption.clone()),
             BlockKind::Toggle { summary, children, .. } => {
                 lines.push(spans_text(summary));
                 push_plain_lines(children, lines);

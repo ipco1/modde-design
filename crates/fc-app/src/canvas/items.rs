@@ -7,7 +7,7 @@ use super::{camera::Camera, emit};
 use crate::app::FrankApp;
 use crate::theme;
 use eframe::egui::{self, Painter, Rect, Stroke, StrokeKind, epaint, vec2};
-use fc_core::{Command, Document, Id, Item, Transform, V2, command};
+use fc_core::{Command, Document, Id, Item, ItemKind, Transform, V2, command};
 use std::collections::{HashMap, HashSet};
 
 /// Items whose screen box is this close to the canvas are still painted, so shadows and outlines don't pop in.
@@ -25,7 +25,14 @@ const LOADING_SINCE_MEMORY: &str = "fc-canvas-loading-since";
 /// The "Start" pill of a story is hidden below this zoom.
 const START_PILL_MIN_ZOOM: f32 = 0.3;
 
-pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, hovered: Option<Id>) {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Chrome {
+    Editor,
+    Outline,
+    Artwork,
+}
+
+pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, hovered: Option<Id>, chrome: Chrome) {
     let cam = app.canvas.cam;
     let time = app.time;
     let story_current = app.story.as_ref().map(|story| story.current);
@@ -47,6 +54,7 @@ pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, ho
     let marks = StoryMarks { current: story_current, start: story_start };
     let has_literal_colors = crate::design::is_design_board(app);
     let shown_only = crate::present::shown_only(&app.present_ui, &app.export_ui);
+    let are_comments_hidden = app.canvas.view.are_comments_hidden;
     let frames = app.design_ui.frames.refresh(&app.doc, app.current, app.doc_revision);
     let masks = app.design_ui.masks.refresh(&app.doc, app.current, app.doc_revision);
     let clip_painters = frame_clip_painters(&app.doc, frames, &cam, painter, rect, time);
@@ -74,16 +82,34 @@ pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, ho
         fetching: &app.web.fetching,
         commands: Vec::new(),
         date_format: crate::prefs::get().date_format,
+        helpers: crate::prefs::helpers(),
     };
     let mut resizes: Vec<(Id, V2)> = Vec::new();
+    let has_projection = app.canvas.projection.is_active();
 
     for &index in order {
+        if has_projection
+            && let id = app.doc.items[index].id
+            && let Some(root) = app.canvas.projection.root_of(id)
+        {
+            if root == id && shown_only.is_none_or(|only| only.contains(&id)) {
+                app.canvas.projection.paint(root, &cam, painter, rect);
+            }
+            continue;
+        }
         if near_view.as_ref().is_some_and(|mask| !mask[index]) {
             continue;
         }
         let item = &app.doc.items[index];
+        if chrome == Chrome::Artwork
+            && matches!(&item.kind, fc_core::ItemKind::Frame(frame) if !frame.role.is_artboard())
+        {
+            continue;
+        }
         let is_left_out = shown_only.is_some_and(|only| !only.contains(&item.id));
-        if item.is_hidden || frames.is_hidden_by_frame(item.id) || masks.is_mask(item.id) || is_left_out {
+        let is_hidden_comment = are_comments_hidden && matches!(item.kind, ItemKind::Comment(_));
+        let is_hidden = item.is_hidden || is_hidden_comment || frames.is_hidden_by_frame(item.id);
+        if is_hidden || masks.is_mask(item.id) || is_left_out {
             continue;
         }
         let transform = app.doc.transform_at(item, time);
@@ -96,6 +122,10 @@ pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, ho
             paint.painter = masked;
         }
         let geo = Geo::new(&cam, rect, &transform);
+        if chrome == Chrome::Outline {
+            crate::design::overlay::paint_outline(paint.painter, item, &geo);
+            continue;
+        }
         let field = editing.filter(|(id, _)| *id == item.id).map(|(_, field)| field);
         let view = CardView { item, transform: &transform, geo: &geo, editing: field, has_literal_colors };
         let card = cards::card(&item.kind);

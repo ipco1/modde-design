@@ -84,10 +84,10 @@ crates/
 docs/
   research/   Milanote, StoryFlow Editor, storyflow.so, Pen
   design/     briefs and exports of the Pencil frames
-kiroween thing.pen   Pencil design file (v1 bi8Au, v2 qRWlK / gdhY3 / Nufg1, v3 T0uGix, icon sheet x2tmo)
+modde ui.pen   Pencil design file (v1 bi8Au, v2 qRWlK / gdhY3 / Nufg1, v3 T0uGix, icon sheet x2tmo)
 ```
 
-The visual reference for the mood board is the v3 frame `T0uGix` in `kiroween thing.pen`
+The visual reference for the mood board is the v3 frame `T0uGix` in `modde ui.pen`
 (export: `docs/design/frankencanvas-v3.png`).
 
 ## Third-party assets

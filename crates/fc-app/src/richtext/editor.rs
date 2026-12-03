@@ -76,6 +76,16 @@ pub struct EditorOutput {
     pub changed: bool,
     /// Height of the text in world units, for cards whose height follows their text (DR5.1.2).
     pub height: f32,
+    /// The layout this frame drew and where its top-left corner is on screen, so the caller can paint on the text
+    /// (a video's poster, a line through a broken link).
+    pub drawn: Option<DrawnText>,
+}
+
+/// The text as the editor drew it this frame.
+pub struct DrawnText {
+    pub layout: Arc<RichLayout>,
+    /// Screen position of the layout's origin (points).
+    pub origin: egui::Pos2,
 }
 
 /// The editor widget. Show it where the card's text is; the caller turns `changed` into a model command.
@@ -214,7 +224,8 @@ impl<'a> RichEditor<'a> {
                 ctx.request_repaint();
             }
         }
-        EditorOutput { response: output.response.response, changed, height }
+        let drawn = laid_out.map(|layout| DrawnText { layout, origin: output.galley_pos });
+        EditorOutput { response: output.response.response, changed, height, drawn }
     }
 }
 

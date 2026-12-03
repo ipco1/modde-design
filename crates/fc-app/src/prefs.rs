@@ -21,7 +21,9 @@
 
 use crate::theme::{self, ThemeMode};
 use eframe::egui;
-pub use fc_core::remote::{DateFormat, Language, ReduceMotion, ShortcutSet, StartPlace, WeekStart};
+pub use fc_core::remote::{
+    DateFormat, KeyboardLayout, Language, ReduceMotion, ShortcutSet, SlideTransition, StartPlace, WeekStart,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -94,6 +96,8 @@ pub struct Prefs {
     /// The shortcut set in use: the default (After Effects) or the user's custom set.
     #[serde(default)]
     pub shortcut_set: ShortcutSet,
+    #[serde(default)]
+    pub keyboard_layout: KeyboardLayout,
     /// The custom set's keys, by shortcut id: every chord that fires it ("Ctrl+J"); an empty list means no keys.
     /// Shortcuts not named keep their defaults.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -116,12 +120,36 @@ pub struct Prefs {
     /// Moved items snap to the edges and centres of the items around them.
     #[serde(default = "is_on")]
     pub snaps_to_items: bool,
+    #[serde(default)]
+    pub snaps_to_pixels: bool,
+    #[serde(default = "is_on")]
+    pub shows_pixel_grid: bool,
+    #[serde(default)]
+    pub shows_pixel_preview: bool,
+    #[serde(default)]
+    pub shows_design_outlines: bool,
+    #[serde(default = "is_on")]
+    pub highlights_design_layers: bool,
+    #[serde(default)]
+    pub opens_context_menu_on_ctrl_click: bool,
     /// Double-clicking empty canvas adds a note.
     #[serde(default = "is_on")]
     pub double_click_adds_note: bool,
     /// A creation tool stays picked after it adds something.
     #[serde(default)]
     pub keeps_tool_after_use: bool,
+    /// Growing cards push the cards below them, and a dropped wall opens its row (DR4.13).
+    #[serde(default = "is_on")]
+    pub avoids_overlaps: bool,
+    /// Helpers (DR18): a note past `PAGE_SUGGESTION_WORDS` words offers to become a page (DR5.1.3).
+    #[serde(default = "is_on")]
+    pub suggests_page_for_long_notes: bool,
+    /// Helpers: an untitled to-do list shows a title made from its tasks (DR5.13.3).
+    #[serde(default = "is_on")]
+    pub suggests_todo_title: bool,
+    /// Helpers: a to-do list's title row has a bin that deletes its done tasks (DR5.13.4).
+    #[serde(default = "is_on")]
+    pub shows_done_tasks_bin: bool,
     /// One arrow key moves the selection this far (world units), [`MIN_NUDGE`]–[`MAX_NUDGE`].
     #[serde(default = "default_nudge_small")]
     pub nudge_small_px: f32,
@@ -182,6 +210,20 @@ pub struct Prefs {
     /// The first day of the calendar's weeks.
     #[serde(default)]
     pub week_start: WeekStart,
+
+    // -- Draft: duplicating, drawing and presenting --
+    /// Helpers: duplicating items offers to make them synced copies (DR4.6).
+    #[serde(default = "is_on")]
+    pub offers_synced_copy_on_duplicate: bool,
+    /// Draw mode starts with the ink effect on (DR5.17.2).
+    #[serde(default = "is_on")]
+    pub draws_with_ink_effect: bool,
+    /// Draw mode starts with the magnet on (DR5.17.5).
+    #[serde(default = "is_on")]
+    pub draws_with_magnet: bool,
+    /// How a presentation moves between slides (DR13.3).
+    #[serde(default)]
+    pub slide_transition: SlideTransition,
 }
 
 impl Default for Prefs {
@@ -206,6 +248,7 @@ impl Default for Prefs {
 
             // -- Keyboard shortcuts --
             shortcut_set: ShortcutSet::default(),
+            keyboard_layout: KeyboardLayout::default(),
             custom_shortcuts: BTreeMap::new(),
             shortcuts_off: BTreeSet::new(),
             shortcuts: Vec::new(),
@@ -214,8 +257,18 @@ impl Default for Prefs {
             shows_minimap: true,
             new_board_snaps_to_grid: true,
             snaps_to_items: true,
+            snaps_to_pixels: false,
+            shows_pixel_grid: true,
+            shows_pixel_preview: false,
+            shows_design_outlines: false,
+            highlights_design_layers: true,
+            opens_context_menu_on_ctrl_click: false,
             double_click_adds_note: true,
             keeps_tool_after_use: false,
+            avoids_overlaps: true,
+            suggests_page_for_long_notes: true,
+            suggests_todo_title: true,
+            shows_done_tasks_bin: true,
             nudge_small_px: default_nudge_small(),
             nudge_big_px: default_nudge_big(),
             max_playing_videos: default_max_playing_videos(),
@@ -237,6 +290,12 @@ impl Default for Prefs {
             language: Language::default(),
             date_format: DateFormat::default(),
             week_start: WeekStart::default(),
+
+            // -- Draft: duplicating, drawing and presenting --
+            offers_synced_copy_on_duplicate: true,
+            draws_with_ink_effect: true,
+            draws_with_magnet: true,
+            slide_transition: SlideTransition::default(),
         }
     }
 }
@@ -287,6 +346,39 @@ pub fn update(change: impl FnOnce(&mut Prefs)) {
     };
     CONTEXT_IS_STALE.store(true, Ordering::Relaxed);
     save_in_background(saved);
+}
+
+/// The helpers of Settings › Canvas › Helpers (DR18): small suggestions the board makes while you work. Cards read
+/// them once per frame (`CardPaint::helpers`), so a switch costs no lock per card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Helpers {
+    /// A long note offers to become a page (format bar, item menu).
+    pub suggests_page_for_long_notes: bool,
+    /// An untitled to-do list shows a title made from its tasks.
+    pub suggests_todo_title: bool,
+    /// A to-do list's title row has a bin for its done tasks.
+    pub shows_done_tasks_bin: bool,
+}
+
+impl Default for Helpers {
+    fn default() -> Self {
+        Helpers::of(&Prefs::default())
+    }
+}
+
+impl Helpers {
+    pub fn of(prefs: &Prefs) -> Self {
+        Helpers {
+            suggests_page_for_long_notes: prefs.suggests_page_for_long_notes,
+            suggests_todo_title: prefs.suggests_todo_title,
+            shows_done_tasks_bin: prefs.shows_done_tasks_bin,
+        }
+    }
+}
+
+/// The helpers in use, without copying the rest of the preferences.
+pub fn helpers() -> Helpers {
+    current().lock().map_or_else(|_| Helpers::default(), |prefs| Helpers::of(&prefs))
 }
 
 /// Puts `family` first in the recently used fonts (the font picker). Like every preference, it stays on this
@@ -424,13 +516,24 @@ pub(crate) fn patch(prefs: &mut Prefs, set: &fc_core::remote::PrefsSet) {
 
     // -- Keyboard shortcuts --
     crate::shortcuts::user_set::patch(prefs, set);
+    fc_core::patch::set(&mut prefs.keyboard_layout, &set.keyboard_layout);
 
     // -- Canvas, Media, Storage --
     fc_core::patch::set(&mut prefs.shows_minimap, &set.shows_minimap);
     fc_core::patch::set(&mut prefs.new_board_snaps_to_grid, &set.new_board_snaps_to_grid);
     fc_core::patch::set(&mut prefs.snaps_to_items, &set.snaps_to_items);
+    fc_core::patch::set(&mut prefs.snaps_to_pixels, &set.snaps_to_pixels);
+    fc_core::patch::set(&mut prefs.shows_pixel_grid, &set.shows_pixel_grid);
+    fc_core::patch::set(&mut prefs.shows_pixel_preview, &set.shows_pixel_preview);
+    fc_core::patch::set(&mut prefs.shows_design_outlines, &set.shows_design_outlines);
+    fc_core::patch::set(&mut prefs.highlights_design_layers, &set.highlights_design_layers);
+    fc_core::patch::set(&mut prefs.opens_context_menu_on_ctrl_click, &set.opens_context_menu_on_ctrl_click);
     fc_core::patch::set(&mut prefs.double_click_adds_note, &set.double_click_adds_note);
     fc_core::patch::set(&mut prefs.keeps_tool_after_use, &set.keeps_tool_after_use);
+    fc_core::patch::set(&mut prefs.avoids_overlaps, &set.avoids_overlaps);
+    fc_core::patch::set(&mut prefs.suggests_page_for_long_notes, &set.suggests_page_for_long_notes);
+    fc_core::patch::set(&mut prefs.suggests_todo_title, &set.suggests_todo_title);
+    fc_core::patch::set(&mut prefs.shows_done_tasks_bin, &set.shows_done_tasks_bin);
     fc_core::patch::set(&mut prefs.nudge_small_px, &set.nudge_small_px);
     fc_core::patch::set(&mut prefs.nudge_big_px, &set.nudge_big_px);
     fc_core::patch::set(&mut prefs.max_playing_videos, &set.max_playing_videos);
@@ -451,6 +554,12 @@ pub(crate) fn patch(prefs: &mut Prefs, set: &fc_core::remote::PrefsSet) {
     fc_core::patch::set(&mut prefs.language, &set.language);
     fc_core::patch::set(&mut prefs.date_format, &set.date_format);
     fc_core::patch::set(&mut prefs.week_start, &set.week_start);
+
+    // -- Draft: duplicating, drawing and presenting --
+    fc_core::patch::set(&mut prefs.offers_synced_copy_on_duplicate, &set.offers_synced_copy_on_duplicate);
+    fc_core::patch::set(&mut prefs.draws_with_ink_effect, &set.draws_with_ink_effect);
+    fc_core::patch::set(&mut prefs.draws_with_magnet, &set.draws_with_magnet);
+    fc_core::patch::set(&mut prefs.slide_transition, &set.slide_transition);
 }
 
 /// The start zooms a board accepts (`board_update`'s range).

@@ -40,6 +40,11 @@ pub trait CompletionSource {
     fn boards(&self) -> Vec<LinkChoice>;
     /// The items to link to (the open board's). Called once, when the list opens.
     fn items(&self) -> Vec<LinkChoice>;
+    /// The video cards a document can show (`/Video`, DR5.3.3); each choice's `source` is the video block. Called
+    /// once, when the list opens. Texts that are not documents never ask.
+    fn videos(&self) -> Vec<LinkChoice> {
+        Vec::new()
+    }
 }
 
 /// One board or item to link to.
@@ -57,6 +62,8 @@ pub struct LinkChoice {
 pub enum PendingKind {
     LinkBoard,
     LinkItem,
+    /// The video cards to put in a document.
+    Video,
     Emoji,
 }
 
@@ -289,6 +296,7 @@ fn slash_choices(query: &str, is_document: bool) -> Vec<Choice> {
                 SlashAction::Emoji => ChoiceAction::Open(PendingKind::Emoji),
                 SlashAction::LinkBoard => ChoiceAction::Open(PendingKind::LinkBoard),
                 SlashAction::LinkItem => ChoiceAction::Open(PendingKind::LinkItem),
+                SlashAction::Video => ChoiceAction::Open(PendingKind::Video),
                 SlashAction::Date => ChoiceAction::Insert(Snippet::new(date_text(now_unix_secs()))),
                 SlashAction::Insert { .. } | SlashAction::Mention => {
                     ChoiceAction::Insert(command.snippet().unwrap_or_else(|| Snippet::new("")))
@@ -313,6 +321,7 @@ fn link_choices(links: &[LinkChoice], query: &str, kind: PendingKind) -> Vec<Cho
     let empty_label = match kind {
         PendingKind::LinkBoard => "No board matches",
         PendingKind::LinkItem | PendingKind::Emoji => "No item matches",
+        PendingKind::Video => "No video card matches",
     };
     if ranked.is_empty() {
         return vec![Choice { label: empty_label.into(), detail: String::new(), action: ChoiceAction::Nothing }];
@@ -470,6 +479,7 @@ fn apply_pick(state: &mut PopupState, frame: &PopupFrame<'_>, request: &Request,
             state.links = match kind {
                 PendingKind::LinkBoard => Arc::from(frame.source.boards()),
                 PendingKind::LinkItem => Arc::from(frame.source.items()),
+                PendingKind::Video => Arc::from(frame.source.videos()),
                 PendingKind::Emoji => Arc::from(Vec::new()),
             };
             state.pending = Some(Pending { kind, start: request.start });
@@ -479,7 +489,20 @@ fn apply_pick(state: &mut PopupState, frame: &PopupFrame<'_>, request: &Request,
     if is_pending {
         state.pending = None;
     }
+    let snippet = match request.kind {
+        RequestKind::Pending(PendingKind::Video) => on_its_own_line(frame.text, request.start, snippet),
+        RequestKind::Pending(_) | RequestKind::Trigger(_) => snippet,
+    };
     Some(complete::replace_trigger(frame.text, &trigger, frame.caret, &snippet))
+}
+
+/// A video block must sit alone on its line: a line break goes before it unless the command was typed at the start
+/// of a line, and another after it.
+fn on_its_own_line(text: &str, start: usize, snippet: Snippet) -> Snippet {
+    let is_line_start = start == 0 || text.get(..start).is_some_and(|before| before.ends_with('\n'));
+    let lead = if is_line_start { "" } else { "\n" };
+    let source = format!("{lead}{}\n", snippet.text);
+    Snippet { caret: source.len(), text: source }
 }
 
 #[cfg(test)]
@@ -545,6 +568,14 @@ mod tests {
         let edited = apply_pick(&mut state, &popup_frame, &opened, pick).unwrap();
         assert_eq!(edited.text, "[Moodboard](fc://board/7)");
         assert_eq!(state.pending, None);
+    }
+
+    #[test]
+    fn a_picked_video_goes_on_a_line_of_its_own() {
+        let video = || Snippet::new("![](fc://item/1/5)");
+        assert_eq!(on_its_own_line("intro /vid", 6, video()).text, "\n![](fc://item/1/5)\n");
+        assert_eq!(on_its_own_line("intro\n/vid", 6, video()).text, "![](fc://item/1/5)\n");
+        assert_eq!(on_its_own_line("/vid", 0, video()).text, "![](fc://item/1/5)\n");
     }
 
     #[test]

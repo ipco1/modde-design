@@ -127,6 +127,8 @@ pub enum Command {
     Vector(crate::vector::VectorCommand),
     Variables(crate::variables::VariablesCommand),
     Design(crate::design_tree::DesignCommand),
+    #[serde(rename = "design_page")]
+    DesignPages(crate::design_pages::PagesCommand),
     Motion(crate::motion::MotionCommand),
 }
 
@@ -399,6 +401,8 @@ pub struct LinkCreate {
 pub struct LinkUpdate {
     pub board: BoardId,
     pub link: Id,
+    /// The label as Markdown (rich text): `**bold**`, links and project colours work, and a plain label that starts
+    /// like markup (`- step`, `1. there`) needs its first character escaped with `\`.
     pub label: String,
 }
 
@@ -516,6 +520,30 @@ pub struct Outcome {
     /// Motion property animates).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
+    /// The parts of a batch that were refused, each with its reason (`items_create`). The rest was applied.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skipped: Vec<Skipped>,
+}
+
+/// One refused part of a batch command, and why. Partial success is data: the other parts were applied.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Skipped {
+    /// `item` or `link`.
+    pub part: SkippedPart,
+    /// Its position in the call's `items` or `links` list, from 0.
+    pub index: usize,
+    /// The item's `key`, when the call gave it one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    pub reason: String,
+}
+
+/// Which list of a batch a [`Skipped`] entry comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SkippedPart {
+    Item,
+    Link,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -536,6 +564,26 @@ fn err<T>(msg: impl Into<String>) -> Result<T, CommandError> {
 // ------------------------------------------------------------------ apply
 
 impl Command {
+    /// Workspace and shared-content commands can change boards other than [`Self::board`].
+    pub(crate) fn can_change_other_boards(&self, ws: &Workspace) -> bool {
+        use Command::*;
+        if matches!(self, Board(_) | BoardRename(_) | BoardDelete(_) | BoardMove(_) | ItemsDelete(_)
+            | Project(_) | DesignPages(_) | Place(_) | Label(_) | Trash(_) | Template(_) | Variables(_)
+            | Todo(_) | Kanban(_) | Task(_)
+            | Items(items::ItemsCommand::SyncedCopy(_) | items::ItemsCommand::Unsync(_)))
+        {
+            return true;
+        }
+        if !items::sync::changes_content(self) {
+            return false;
+        }
+        let Some(doc) = self.board().and_then(|board| ws.board(board)).map(|board| &board.doc) else { return false };
+        let edited = self.edited_items();
+        doc.items.iter().any(|item| item.synced.is_some() && edited.contains(&item.id)
+            || matches!(self, ItemUpdate(update) if update.name.is_some() && update.item == item.id
+                && matches!(item.kind, ItemKind::BoardRef { .. })))
+    }
+
     /// The board a command acts on, if it is board-local (used by the app to pick the canvas).
     pub fn board(&self) -> Option<BoardId> {
         use Command::*;
@@ -611,6 +659,7 @@ impl Command {
             Vector(c) => c.board(),
             Variables(c) => c.board(),
             Design(c) => c.board(),
+            DesignPages(c) => c.board(),
             Motion(c) => c.board(),
         })
     }
@@ -668,7 +717,7 @@ impl Command {
             | LinkDelete(_) | Project(_) | Board(_) | LineCreate(_) | FrameCreate(_) | LinkStyle(_) | ImageStackCreate(_)
             | ImageStackSplit(_) | Link(_) => Vec::new(),
             SwatchCreate(_) | People(_) | Reaction(_) | Favourite(_) | Trash(_) | Template(_) => Vec::new(),
-            Variables(_) | Motion(_) => Vec::new(),
+            Variables(_) | Motion(_) | DesignPages(_) => Vec::new(),
         }
     }
 
@@ -689,12 +738,15 @@ impl Command {
 /// On error nothing is changed.
 pub fn apply(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<Outcome, CommandError> {
     check_references(ws, cmd)?;
+    crate::project_pages::check_documents_board(ws, cmd)?;
     items::check_unlocked(ws, cmd)?;
     let outcome = apply_unstamped(ws, cmd, stamp)?;
     kinds::free_wall::after_apply(ws, cmd, &outcome);
     // Deletes and other workspace-level commands change members too: every group fits its members again.
     if let Some(doc) = cmd.board().and_then(|board| ws.board_mut(board)).map(|board| &mut board.doc) {
         kinds::group::refit(doc);
+        // Anchored comment threads follow their item (DR10.5.1).
+        kinds::comment::follow_anchors(doc);
     }
     crate::tasks::sync_after(ws, cmd, &outcome, stamp);
     items::propagate_synced(ws, cmd, stamp);
@@ -702,15 +754,16 @@ pub fn apply(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<Outcome
     Ok(outcome)
 }
 
-fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<Outcome, CommandError> {
+pub(crate) fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<Outcome, CommandError> {
     use Command as C;
     match cmd {
         C::ProjectCreate(create) => {
             let project = ws.add_project(non_empty(&create.name, "Untitled project"));
             Ok(Outcome { boards: vec![project], ..Default::default() })
         }
-        C::Project(project) => project_info::apply(ws, project),
+        C::Project(project) => project_info::apply(ws, project, stamp),
         C::Board(board) => board::apply(ws, board, stamp),
+        C::DesignPages(pages) => crate::design_pages::apply(ws, pages),
         C::Items(items) => items::apply(ws, items, stamp),
         C::Place(place) => place::apply(ws, place, stamp),
         C::SwatchCreate(create) => kinds::swatch::create(ws, create),
@@ -774,6 +827,12 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
         _ => {
             let board = cmd.board().expect("board-local command");
             let palette = crate::variables::Palette::of(ws, board);
+            let draft_frames = matches!(cmd, C::Design(design) if design.ungroups_frames()).then(|| {
+                ws.boards.values().flat_map(|board| &board.doc.items).filter_map(|item| match &item.kind {
+                    ItemKind::FramePreview(preview) if preview.board == board => Some(preview.frame),
+                    _ => None,
+                }).collect()
+            });
             let doc = doc_mut(ws, board)?;
             // Drawings stuck to an item follow it, whatever command moved it (DR5.17.5). So does a frame's content,
             // first, so drawings stuck to that content follow it too.
@@ -788,14 +847,17 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
                 _ => crate::components::Before::note(doc),
             };
             let mut deleted_compositions = Vec::new();
+            let mut fitted_frames = crate::design_tree::apply::FittedFrames::new();
             let outcome = match cmd {
-                C::Design(design) => crate::design_tree::apply::apply(doc, design, &palette)?,
+                C::Design(design) => {
+                    crate::design_tree::apply::apply_with_fits(doc, design, &palette, &mut fitted_frames, draft_frames.as_ref())?
+                }
                 C::Motion(motion) => {
                     let (outcome, deleted) = crate::motion::apply::apply(doc, motion, &palette)?;
                     deleted_compositions = deleted;
                     outcome
                 }
-                _ => apply_doc(doc, cmd, stamp)?,
+                _ => apply_doc(doc, cmd, stamp, &palette)?,
             };
             // Bound values first, so a gap or padding variable is in place for the layout.
             crate::variables::resolve(doc, &palette);
@@ -808,12 +870,12 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
                 walled.follow(doc);
             }
             if let Some(framed) = framed {
-                framed.follow(doc);
+                framed.follow(doc, &fitted_frames);
             }
             // Instances follow their mains, keeping what the command changed in them (`components.rs`).
             crate::design_tree::apply::sync_components(doc, &palette, component_edits);
             // Auto layout and constraints after the frames' content followed them (`auto_layout.rs`).
-            laid_out.reflow(doc, frame_adoption(cmd));
+            laid_out.reflow_with_fits(doc, frame_adoption(cmd), fitted_frames);
             crate::design_tree::apply::place_component_parts(doc);
             // A frame's mode reaches the items that joined it.
             crate::variables::resolve(doc, &palette);
@@ -827,6 +889,9 @@ fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<O
 /// How a board command's new and moved items find their frame: by where they land (gestures and the older tools),
 /// or only as the command says (explicit Design edits). See `kinds/frame.rs`.
 fn frame_adoption(cmd: &Command) -> kinds::frame::Adoption {
+    if matches!(cmd, Command::Arrange(ArrangeCommand::SmartReflow(_) | ArrangeCommand::Tidy(_))) {
+        return kinds::frame::Adoption::Explicit;
+    }
     if matches!(cmd, Command::Design(_) | Command::Motion(_)) {
         return kinds::frame::Adoption::Explicit;
     }
@@ -834,7 +899,9 @@ fn frame_adoption(cmd: &Command) -> kinds::frame::Adoption {
 }
 
 /// Board-local commands that only touch one canvas.
-fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome, CommandError> {
+fn apply_doc(
+    doc: &mut Document, cmd: &Command, stamp: &Stamp, palette: &crate::variables::Palette,
+) -> Result<Outcome, CommandError> {
     use Command as C;
     match cmd {
         C::ItemCreate(c) => {
@@ -1059,7 +1126,7 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
         C::Polygon(polygon) => kinds::polygon::apply(doc, polygon),
         C::Paint(paint) => crate::paint::apply(doc, paint),
         C::Vector(vector) => crate::vector::apply(doc, vector),
-        C::Arrange(arrange) => arrange::apply(doc, arrange, stamp),
+        C::Arrange(arrange) => arrange::apply(doc, arrange, stamp, palette),
         C::LinkUpdate(c) => {
             let Some(l) = doc.links.iter_mut().find(|l| l.id == c.link) else { return err(format!("link {} does not exist", c.link)) };
             l.label = c.label.clone();
@@ -1101,6 +1168,7 @@ fn apply_doc(doc: &mut Document, cmd: &Command, stamp: &Stamp) -> Result<Outcome
         | C::ItemUpdate(_)
         | C::Project(_)
         | C::Board(_)
+        | C::DesignPages(_)
         | C::Items(_)
         | C::Place(_)
         | C::SwatchCreate(_)
@@ -1155,6 +1223,7 @@ fn board_create(ws: &mut Workspace, c: &BoardCreate) -> Result<Outcome, CommandE
         BoardKind::Board => "Untitled board",
         BoardKind::Folder => "Untitled folder",
         BoardKind::Design => "Untitled design space",
+        BoardKind::Pages => return err("documents live in a project's hidden board; use project_page_create"),
     };
     let name = non_empty(&c.name, default_name);
     let Some(id) = ws.add_child(c.parent, name, c.kind, at) else { return err(format!("board {} does not exist", c.parent)) };
@@ -1465,9 +1534,10 @@ pub(crate) fn check_references(ws: &Workspace, cmd: &Command) -> Result<(), Comm
 /// Writes `stamp` on what `cmd` created (`created` and `edited`) and changed (`edited`), and as the
 /// last change of its board and that board's project.
 fn stamp_changes(ws: &mut Workspace, cmd: &Command, outcome: &Outcome, stamp: &Stamp) {
-    // Restored boards keep who created them; `trash::apply` stamps where they landed.
-    let is_restore = matches!(cmd, Command::Trash(_));
-    for board in outcome.boards.iter().filter(|_| !is_restore) {
+    // Restored boards keep who created them; `trash::apply` stamps where they landed. A new document may reuse its
+    // project's documents board, which `project_pages::create` stamps itself when it makes it.
+    let keeps_board_stamps = matches!(cmd, Command::Trash(_) | Command::Project(ProjectCommand::PageCreate(_)));
+    for board in outcome.boards.iter().filter(|_| !keeps_board_stamps) {
         if let Some(created) = ws.board_mut(*board) {
             created.created = Some(stamp.clone());
             created.changed = Some(stamp.clone());

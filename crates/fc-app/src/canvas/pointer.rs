@@ -12,12 +12,36 @@ use crate::tool::{DraggedTool, Tool};
 use eframe::egui::{self, CursorIcon, Order, PointerButton, Pos2, Rect};
 use fc_core::V2;
 
+/// A read-only click selects using the same picking rules as the Select tool; dragging only pans.
+pub(super) fn inspect(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect: Rect) {
+    if response.dragged_by(PointerButton::Primary) {
+        app.canvas.cam.offset += response.drag_delta();
+    }
+    if response.clicked()
+        && let Some(screen) = response.interact_pointer_pos()
+    {
+        let point = app.canvas.cam.to_world(rect, screen);
+        let held = ui.input(|input| Held::of(input.modifiers));
+        click_select(app, point, screen, rect, held);
+    }
+}
+
 pub fn handle(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect: Rect) {
+    if app.design_ui.vector_edit.is_none()
+        && opens_context_menu_on_ctrl_click(app, response)
+        && let Some(screen) = response.interact_pointer_pos()
+    {
+        target_context_menu(app, screen, rect);
+        return;
+    }
     // Draw mode, vector edit and the line handles take the pointer first when it is theirs.
     if super::draw_mode::handle(app, ui, response, rect)
         || crate::design::vector_edit::handle(app, ui, response, rect)
         || super::connectors::handle(app, ui, response, rect)
     {
+        return;
+    }
+    if super::smart_reflow::handle(app, response, rect) {
         return;
     }
     let cam = app.canvas.cam;
@@ -44,6 +68,10 @@ pub fn handle(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect
     if response.drag_stopped() && !matches!(app.canvas.drag, Drag::None) {
         drag::end(app, point);
     }
+    if response.secondary_clicked() {
+        target_context_menu(app, screen, rect);
+        return;
+    }
     // A click on a checkbox, toggle arrow or link in a card's text acts on it instead of selecting.
     if response.clicked()
         && !(app.tool == Tool::Select && !held.is_shift && rich_card::click(app, ui.ctx(), point, screen))
@@ -53,14 +81,26 @@ pub fn handle(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect
     if response.double_clicked() {
         double_click(app, point, screen, rect);
     }
-    if response.secondary_clicked() {
-        app.canvas.menu_world = point;
-        if let Some(id) = pick(app, point, screen, rect, Depth::Context)
-            && !app.sel.items.contains(&id)
-        {
-            app.sel.set(id);
-        }
+}
+
+fn target_context_menu(app: &mut FrankApp, screen: Pos2, rect: Rect) {
+    let point = app.canvas.cam.to_world(rect, screen);
+    app.canvas.menu_world = point;
+    if let Some(id) = pick(app, point, screen, rect, Depth::Context)
+        && !app.sel.items.contains(&id)
+    {
+        app.sel.set(id);
     }
+}
+
+pub(super) fn opens_context_menu_on_ctrl_click(app: &FrankApp, response: &egui::Response) -> bool {
+    crate::design::is_design_board(app)
+        && app.canvas.view.opens_context_menu_on_ctrl_click
+        && response.clicked_by(PointerButton::Primary)
+        && response.ctx.input(|input| {
+            let modifiers = input.modifiers;
+            modifiers.ctrl && !modifiers.shift && !modifiers.alt && !modifiers.mac_cmd
+        })
 }
 
 /// What was dragged onto the board from elsewhere and released over it: a card from the Unsorted tray, a tool
@@ -127,17 +167,20 @@ fn cursor(tool: Tool) -> Option<CursorIcon> {
         | Tool::Ellipse
         | Tool::Pen
         | Tool::Frame
+        | Tool::Section
+        | Tool::Slice
         | Tool::Line
+        | Tool::Arrow
         | Tool::Polygon
         | Tool::Star => Some(CursorIcon::Crosshair),
         Tool::Hand => Some(CursorIcon::Grab),
-        Tool::Select | Tool::Connect | Tool::Draw => None,
+        Tool::Select | Tool::Scale | Tool::Connect | Tool::Draw => None,
     }
 }
 
 fn click(app: &mut FrankApp, point: V2, screen: Pos2, rect: Rect, held: Held) {
     match app.tool {
-        Tool::Select | Tool::Connect | Tool::Draw => click_select(app, point, screen, rect, held),
+        Tool::Select | Tool::Scale | Tool::Connect | Tool::Draw => click_select(app, point, screen, rect, held),
         Tool::Note
         | Tool::Scene
         | Tool::Text
@@ -151,7 +194,7 @@ fn click(app: &mut FrankApp, point: V2, screen: Pos2, rect: Rect, held: Held) {
             place_with_tool(app, app.tool, point);
         }
         // A line needs a drag; a click draws nothing.
-        Tool::Line => {}
+        Tool::Line | Tool::Arrow | Tool::Section | Tool::Slice => {}
         Tool::Pen => {
             pen_add_point(app, point, screen, rect);
         }

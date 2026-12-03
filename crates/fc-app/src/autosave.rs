@@ -9,11 +9,15 @@
 //! - [`Autosave::flush`] writes the newest state and waits for it (Ctrl+S). [`Autosave::finish`] writes what is
 //!   queued and stops the thread (closing the window). Every write goes through the one thread, because two writers
 //!   would share `workspace.json.tmp`.
+//! - The operation record (`fc_core::journal::record`) goes through the same thread: [`Autosave::append_record`]
+//!   queues the transactions the journal closed, and the thread appends them to `.history/journal.jsonl`. A record
+//!   that fails to write is logged, not reported: it is the project's history, and the project itself is saved.
 //! - A failed write is reported by [`Autosave::take_failure`]; the app marks itself unsaved again, so the next
 //!   frame past the interval retries.
 //! - A project the app couldn't open (a newer build's file, a broken one) is never written over:
 //!   [`Autosave::refuse_writes`] turns automatic saves into nothing and Ctrl+S into an error that says why.
 
+use fc_core::journal::record::{self, RecordEntry};
 use fc_core::{Workspace, project};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -23,10 +27,12 @@ use std::time::{Duration, Instant};
 /// Least time between two automatic saves: the longest a change waits to reach the disk.
 pub const SAVE_INTERVAL: Duration = Duration::from_secs(1);
 
-/// A snapshot to write, numbered so `flush` knows when its own one has landed.
-struct Job {
-    generation: u64,
-    ws: Workspace,
+/// What the save thread is asked to write.
+enum Job {
+    /// A snapshot of the project, numbered so `flush` knows when its own one has landed.
+    Snapshot { generation: u64, ws: Workspace },
+    /// Closed transactions to append to the operation record.
+    Record(Vec<RecordEntry>),
 }
 
 /// The save thread's report on one write.
@@ -82,17 +88,33 @@ impl Autosave {
         if self.refusal.is_some() {
             return self.sent;
         }
-        let job = Job { generation: self.sent, ws };
+        let generation = self.sent;
         let Some(jobs) = &self.jobs else {
-            self.record(Written { generation: job.generation, result: project::save(&self.root, &job.ws) });
-            return job.generation;
+            self.record(Written { generation, result: project::save(&self.root, &ws) });
+            return generation;
         };
-        if let Err(mpsc::SendError(job)) = jobs.send(job) {
+        if let Err(mpsc::SendError(Job::Snapshot { ws, .. })) = jobs.send(Job::Snapshot { generation, ws }) {
             // The save thread is gone (it panicked): write here rather than lose the change.
             self.jobs = None;
-            self.record(Written { generation: job.generation, result: project::save(&self.root, &job.ws) });
+            self.record(Written { generation, result: project::save(&self.root, &ws) });
         }
-        self.sent
+        generation
+    }
+
+    /// Queues closed transactions for the operation record. Nothing is written for a folder that must not be
+    /// written (see [`Autosave::refuse_writes`]).
+    pub fn append_record(&mut self, entries: Vec<RecordEntry>) {
+        if entries.is_empty() || self.refusal.is_some() {
+            return;
+        }
+        let Some(jobs) = &self.jobs else {
+            append_logged(&self.root, &entries);
+            return;
+        };
+        if let Err(mpsc::SendError(Job::Record(entries))) = jobs.send(Job::Record(entries)) {
+            self.jobs = None;
+            append_logged(&self.root, &entries);
+        }
     }
 
     /// Writes `ws` and waits until it is on disk.
@@ -150,14 +172,29 @@ impl Drop for Autosave {
 
 /// The save thread: waits for a snapshot, skips to the newest one queued, writes it, and reports.
 fn save_loop(root: &Path, inbox: &Receiver<Job>, report: &Sender<Written>) {
-    while let Ok(mut job) = inbox.recv() {
-        while let Ok(newer) = inbox.try_recv() {
-            job = newer;
+    while let Ok(first) = inbox.recv() {
+        let mut newest_snapshot = None;
+        let mut closed = Vec::new();
+        for job in std::iter::once(first).chain(std::iter::from_fn(|| inbox.try_recv().ok())) {
+            match job {
+                Job::Snapshot { generation, ws } => newest_snapshot = Some((generation, ws)),
+                Job::Record(entries) => closed.extend(entries),
+            }
         }
-        let result = project::save(root, &job.ws);
-        if report.send(Written { generation: job.generation, result }).is_err() {
+        append_logged(root, &closed);
+        let Some((generation, ws)) = newest_snapshot else { continue };
+        let result = project::save(root, &ws);
+        if report.send(Written { generation, result }).is_err() {
             return;
         }
+    }
+}
+
+/// Appends to the operation record; a failure goes to the log, since the record is history and the project is
+/// saved on its own.
+fn append_logged(root: &Path, entries: &[RecordEntry]) {
+    if let Err(error) = record::append(root, entries) {
+        eprintln!("modde: could not save the operation record: {error}");
     }
 }
 
@@ -226,6 +263,31 @@ mod tests {
         let on_disk = std::fs::read_to_string(project::workspace_path(&root)).expect("still there");
         assert_eq!(on_disk, unreadable, "the file is untouched");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn closed_transactions_are_appended_to_the_record_and_a_refused_folder_gets_none() {
+        use fc_core::journal::TransactionInfo;
+        let entry = |transaction: u64| RecordEntry {
+            info: TransactionInfo { transaction: fc_core::ids::TransactionId(transaction), ..Default::default() },
+            operations: Vec::new(),
+            are_operations_dropped: false,
+        };
+        let root = temp_root("record");
+        let mut autosave = Autosave::start(root.clone());
+        autosave.append_record(vec![entry(1)]);
+        autosave.append_record(vec![entry(2), entry(3)]);
+        autosave.finish();
+        let saved = record::read(&root).expect("readable");
+        assert_eq!(saved.iter().map(|info| info.transaction.0).collect::<Vec<_>>(), vec![1, 2, 3]);
+        let _ = std::fs::remove_dir_all(&root);
+
+        let refused = temp_root("record-refused");
+        let mut autosave = Autosave::start(refused.clone());
+        autosave.refuse_writes("a newer file".into());
+        autosave.append_record(vec![entry(1)]);
+        autosave.finish();
+        assert!(!refused.exists(), "nothing is written for a refused folder");
     }
 
     #[test]

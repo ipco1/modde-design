@@ -19,6 +19,18 @@ pub fn socket_path(root: &Path) -> PathBuf {
     root.join(SOCKET_FILE)
 }
 
+/// Opaque Windows pipe identity; external links and MCP request payloads never supply this name.
+#[cfg(windows)]
+pub fn windows_pipe_key(root: &Path) -> std::io::Result<String> {
+    use std::os::windows::ffi::OsStrExt;
+    let canonical = root.canonicalize()?;
+    let mut hasher = blake3::Hasher::new();
+    for word in canonical.as_os_str().encode_wide() {
+        hasher.update(&word.to_le_bytes());
+    }
+    Ok(hasher.finalize().to_hex().to_string())
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 #[expect(clippy::large_enum_variant, reason = "one request at a time goes through the socket; boxing buys nothing")]
@@ -43,7 +55,13 @@ pub enum Request {
     /// `Journal::history` of the app (`history_list`).
     History,
     /// Saves the app's workspace as a named version (`version_save`); answers a `versions::VersionInfo`.
-    VersionSave { name: String, client: String },
+    VersionSave {
+        name: String,
+        client: String,
+        /// Save only this board (`version_save` `board`).
+        #[serde(default)]
+        board: Option<BoardId>,
+    },
     /// `versions::compare` of a version with the app's workspace (`version_compare`).
     VersionCompare { args: crate::versions::VersionCompare },
     /// Restores a version in the app, in the agent's turn (`version_restore`).
@@ -235,6 +253,7 @@ pub fn deletion(command: &Command) -> Option<Deletion> {
         | Command::Vector(_)
         | Command::Variables(_)
         | Command::Design(_)
+        | Command::DesignPages(_)
         | Command::Motion(_) => None,
     }
 }
@@ -253,6 +272,7 @@ pub struct AgentTurn {
 pub struct BoardOpen {
     pub board: BoardId,
 }
+
 
 /// Selects items on the open board (click, Shift+click, marquee). Live mode only.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -309,6 +329,11 @@ pub struct ViewSet {
     /// edit it. Kept in this window's view state, not in the project.
     #[serde(default)]
     pub editing_locked: Option<bool>,
+    /// Hide every comment thread and the comment marks on items (canvas menu, "Hide comments"; DR10.5.6). The
+    /// threads stay on the board and still count; they are only not drawn or clicked. Kept in this window's view
+    /// state, not in the project.
+    #[serde(default)]
+    pub comments_hidden: Option<bool>,
 }
 
 /// Starts, steers or stops a presentation (DR13.1–DR13.3; canvas menu "Present", Ctrl+Alt+P): full screen with no
@@ -324,6 +349,9 @@ pub struct PresentSet {
     /// The slide to show, 0 first. Out of range goes to the last one.
     #[serde(default)]
     pub slide: Option<usize>,
+    /// The free wall to present, for the `wall` mode (DR7.1.7; item menu "Present wall step by step").
+    #[serde(default)]
+    pub item: Option<Id>,
 }
 
 /// What a presentation shows.
@@ -336,6 +364,9 @@ pub enum PresentMode {
     Selection,
     /// The board's zone frames as slides, in their slide order (DR13.3, `zone_move`).
     Zones,
+    /// One free wall, step by step (DR7.1.7): the whole wall first, then each card in it in reading order (top to
+    /// bottom, left to right), with only the wall's content drawn. Pass the wall as `item`.
+    Wall,
     /// End the presentation.
     Stop,
 }
@@ -415,6 +446,9 @@ pub struct PrefsSet {
     /// is on and whether it has its default keys), to find the ids. Changes nothing.
     #[serde(default)]
     pub lists_shortcuts: Option<bool>,
+    /// Interpret app shortcuts using the system labels or the physical US key positions.
+    #[serde(default)]
+    pub keyboard_layout: Option<KeyboardLayout>,
 
     // -- Canvas, Media, Storage --
     /// The minimap shows in the board's corner (Settings › Canvas › Show the minimap). On by default. The toolbar's
@@ -430,6 +464,24 @@ pub struct PrefsSet {
     /// Snap to other items). On by default.
     #[serde(default)]
     pub snaps_to_items: Option<bool>,
+    /// Round Design moves and sizes to whole pixels instead of the board's dot-grid spacing.
+    #[serde(default)]
+    pub snaps_to_pixels: Option<bool>,
+    /// Show Design's pixel grid from 600% zoom. On by default.
+    #[serde(default)]
+    pub shows_pixel_grid: Option<bool>,
+    /// Rasterize the visible Design artwork at one pixel per world unit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shows_pixel_preview: Option<bool>,
+    /// Draw Design layers as outlines instead of their contents. Off by default.
+    #[serde(default)]
+    pub shows_design_outlines: Option<bool>,
+    /// Draw the hover outline in Design. On by default.
+    #[serde(default)]
+    pub highlights_design_layers: Option<bool>,
+    /// Open the Design canvas context menu on Ctrl+click. Off by default.
+    #[serde(default)]
+    pub opens_context_menu_on_ctrl_click: Option<bool>,
     /// Double-clicking empty canvas adds a note (Settings › Canvas › Double-click adds a note). On by default.
     #[serde(default)]
     pub double_click_adds_note: Option<bool>,
@@ -437,6 +489,23 @@ pub struct PrefsSet {
     /// (Settings › Canvas › Keep the tool after use). Off by default: the tool goes back to Select.
     #[serde(default)]
     pub keeps_tool_after_use: Option<bool>,
+    /// A card that grows (while you type in it) pushes the cards below it, and a wall dropped between cards opens
+    /// its row (Settings › Canvas › Avoid overlaps, also the item menu's Arrange › Avoid overlaps). On by default.
+    /// `view_set` `avoids_overlaps` changes it for the open window only.
+    #[serde(default)]
+    pub avoids_overlaps: Option<bool>,
+    /// A note longer than 150 words offers to become a page, in its format bar and its menu (Settings › Canvas ›
+    /// Helpers › Suggest a page for long notes). On by default.
+    #[serde(default)]
+    pub suggests_page_for_long_notes: Option<bool>,
+    /// An untitled to-do list shows a title made from its tasks, which Enter in the title fills in (Settings ›
+    /// Canvas › Helpers › Suggest a to-do list title). On by default.
+    #[serde(default)]
+    pub suggests_todo_title: Option<bool>,
+    /// A to-do list with done tasks shows a bin in its title row that deletes them (Settings › Canvas › Helpers ›
+    /// Bin for done tasks). On by default. The card's inspector keeps its "Delete completed tasks" button.
+    #[serde(default)]
+    pub shows_done_tasks_bin: Option<bool>,
     /// How far one arrow key moves the selection, in world units, 0.1–1000 (Settings › Canvas › Nudge, first
     /// field). 1 by default.
     #[serde(default)]
@@ -513,6 +582,24 @@ pub struct PrefsSet {
     /// week). `monday` by default.
     #[serde(default)]
     pub week_start: Option<WeekStart>,
+
+    // -- Draft: duplicating, drawing and presenting --
+    /// Duplicating items offers to make them synced copies instead (Settings › Canvas › Helpers › Offer a synced
+    /// copy when you duplicate). On by default.
+    #[serde(default)]
+    pub offers_synced_copy_on_duplicate: Option<bool>,
+    /// Draw mode starts with the ink effect on: the pencil thins as it speeds up (Settings › Canvas › Drawing ›
+    /// Ink effect). On by default. The draw bar's pen button still turns it on or off for the current drawing.
+    #[serde(default)]
+    pub draws_with_ink_effect: Option<bool>,
+    /// Draw mode starts with the magnet on: a new drawing sticks to the card under it (Settings › Canvas › Drawing ›
+    /// Magnet). On by default. The draw bar's magnet button still turns it on or off for the current drawing.
+    #[serde(default)]
+    pub draws_with_magnet: Option<bool>,
+    /// How a presentation moves from one slide to the next (Settings › Canvas › Presenting › Slide transition):
+    /// `glide` (default), `fade` or `cut`. Reduced motion always cuts.
+    #[serde(default)]
+    pub slide_transition: Option<SlideTransition>,
 }
 
 impl PrefsSet {
@@ -627,9 +714,14 @@ pub struct BoardExport {
     /// High quality: twice the pixels (PDF: a less compressed picture).
     #[serde(default)]
     pub is_high_quality: bool,
+    /// Replace the file at `path` when it already exists. Default false: an existing file is an error, and a path
+    /// inside the project folder is always refused.
+    #[serde(default)]
+    pub overwrite: bool,
 }
 
-/// The file type of a board export.
+/// The file type of a board export. The first three are pictures the app draws; the rest are documents and files
+/// made from the board's data (no drawing, so they work without the app too).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ExportFormat {
@@ -638,6 +730,38 @@ pub enum ExportFormat {
     Jpeg,
     /// One page holding the picture.
     Pdf,
+    /// The board's words in reading order, as Markdown (DR14.1.3).
+    Markdown,
+    /// The board's words in reading order, without markup.
+    PlainText,
+    /// The board's words in reading order, as a Word file.
+    Word,
+    /// Every file of the board (pictures, GIFs, videos, sounds, attachments) in one zip, under the cards' names
+    /// (DR14.1.4).
+    Zip,
+}
+
+impl ExportFormat {
+    /// Whether the app draws the board to make this file (pictures), as against writing it from the data.
+    pub fn is_picture(self) -> bool {
+        match self {
+            ExportFormat::Png | ExportFormat::Jpeg | ExportFormat::Pdf => true,
+            ExportFormat::Markdown | ExportFormat::PlainText | ExportFormat::Word | ExportFormat::Zip => false,
+        }
+    }
+
+    /// The file name extension, without the dot.
+    pub fn extension(self) -> &'static str {
+        match self {
+            ExportFormat::Png => "png",
+            ExportFormat::Jpeg => "jpg",
+            ExportFormat::Pdf => "pdf",
+            ExportFormat::Markdown => "md",
+            ExportFormat::PlainText => "txt",
+            ExportFormat::Word => "docx",
+            ExportFormat::Zip => "zip",
+        }
+    }
 }
 
 /// What a board export wrote.
@@ -657,14 +781,20 @@ pub enum ThemeMode {
     Dark,
 }
 
+mod document_tabs;
+pub use document_tabs::{DocumentTabs, DocumentTabsStatus};
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ViewCommand {
     BoardOpen(BoardOpen),
+    LinkOpen(crate::board_info::LinkOpen),
+    DocumentTabs(DocumentTabs),
     SelectionSet(SelectionSet),
     ViewSet(ViewSet),
     /// The large page editor (DR5.3.3).
     PageOpen(crate::kinds::page::PageOpen),
+
     /// The search box with a search in it (DR12).
     SearchOpen(Box<crate::search::SearchOpen>),
     /// Takes a project off the user's recent list (Home's project menu); answers a `view_state::RecentRemoved`.
@@ -688,6 +818,9 @@ pub struct Status {
     /// The interface is hidden (Ctrl+\): no top bar and no panels.
     #[serde(default)]
     pub interface_hidden: bool,
+    /// Editing is locked locally for this board, independently of agent access.
+    #[serde(default)]
+    pub editing_locked: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -757,6 +890,14 @@ pub fn call_from(
 
 // The preference types of Settings › Keyboard shortcuts (`PrefsSet`).
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum KeyboardLayout {
+    #[default]
+    System,
+    PhysicalUs,
+}
+
 /// A set of keyboard shortcuts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -770,6 +911,19 @@ pub enum ShortcutSet {
 }
 
 // The preference types of Settings › Canvas, Media and Storage (`PrefsSet`).
+
+/// How a presentation moves between slides.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SlideTransition {
+    /// The view glides from one slide to the next.
+    #[default]
+    Glide,
+    /// The view dims, jumps to the next slide and comes back.
+    Fade,
+    /// The next slide shows at once.
+    Cut,
+}
 
 /// When GIFs on the board move.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -902,6 +1056,19 @@ mod client_tests {
         let set: PrefsSet = serde_json::from_str(r#"{"agents_can_edit": true}"#).unwrap();
         assert_eq!(set.agents_can_edit, Some(true));
     }
+
+    #[test]
+    fn an_agent_sees_and_sets_avoid_overlaps_and_the_helpers() {
+        let schema = serde_json::to_value(schemars::schema_for!(PrefsSet)).unwrap();
+        let fields = ["avoids_overlaps", "suggests_page_for_long_notes", "suggests_todo_title", "shows_done_tasks_bin"];
+        for field in fields {
+            assert!(schema["properties"].get(field).is_some(), "{field} is in prefs_set's schema");
+        }
+        let json = r#"{"avoids_overlaps": false, "suggests_todo_title": false}"#;
+        let set: PrefsSet = serde_json::from_str(json).unwrap();
+        assert_eq!((set.avoids_overlaps, set.suggests_todo_title), (Some(false), Some(false)));
+        assert_eq!(set.shows_done_tasks_bin, None, "a field left out changes nothing");
+    }
 }
 
 #[cfg(test)]
@@ -952,5 +1119,6 @@ mod view_tests {
         let status: Status = serde_json::from_str(r#"{"current_board":1,"selection":[],"zoom":1.0}"#).unwrap();
         assert_eq!(status.theme, ThemeMode::Light);
         assert!(!status.interface_hidden);
+        assert!(!status.editing_locked);
     }
 }

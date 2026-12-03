@@ -362,6 +362,103 @@ fn breaking_the_sync_frees_the_copy_and_a_lone_original_too() {
 }
 
 #[test]
+fn syncing_a_duplicate_with_its_original_makes_them_one_group_and_edits_travel() {
+    let (mut ws, project, _) = two_boards();
+    let original = create(&mut ws, project, note("first draft"), V2::ZERO, None);
+    let duplicate = create(&mut ws, project, note("first draft"), v2(40.0, 40.0), None);
+    let sync = ItemsSync { board: project, items: vec![duplicate], with: vec![original] };
+    run(&mut ws, Command::Items(ItemsCommand::Sync(sync)));
+    let group = item(&ws, project, original).synced;
+    assert!(group.is_some());
+    assert_eq!(item(&ws, project, duplicate).synced, group);
+    assert_eq!(item(&ws, project, duplicate).transform.pos, v2(40.0, 40.0), "the duplicate keeps its place");
+
+    let edit = ItemUpdate { board: project, item: duplicate, text: Some("final".into()), ..Default::default() };
+    run(&mut ws, Command::ItemUpdate(edit));
+    assert_eq!(note_text(&ws, project, original), "final");
+}
+
+#[test]
+fn syncing_takes_the_originals_content_and_leaves_an_old_group_without_stranding_its_member() {
+    let (mut ws, project, _) = two_boards();
+    let first = create(&mut ws, project, note("one"), V2::ZERO, None);
+    let second = create(&mut ws, project, note("two"), v2(300.0, 0.0), None);
+    let copy_of_first = synced_copy(&mut ws, project, vec![first], None).items[0];
+    let sync = ItemsSync { board: project, items: vec![copy_of_first], with: vec![second] };
+    run(&mut ws, Command::Items(ItemsCommand::Sync(sync)));
+    assert_eq!(note_text(&ws, project, copy_of_first), "two", "the original's content wins");
+    assert_eq!(item(&ws, project, copy_of_first).synced, item(&ws, project, second).synced);
+    assert!(item(&ws, project, first).synced.is_none(), "a group of one is no sync");
+}
+
+#[test]
+fn a_refused_sync_changes_nothing() {
+    let (mut ws, project, cellar) = two_boards();
+    let original = create(&mut ws, project, note("a"), V2::ZERO, None);
+    let other = create(&mut ws, project, note("b"), v2(300.0, 0.0), None);
+    let card = ws.board(project).unwrap().doc.items.iter().find(|i| i.kind == ItemKind::BoardRef { board: cellar });
+    let card = card.unwrap().id;
+    let before = ws.clone();
+    let refused = [
+        ItemsSync { board: project, items: vec![], with: vec![] },
+        ItemsSync { board: project, items: vec![other], with: vec![] },
+        ItemsSync { board: project, items: vec![other, other], with: vec![original, original] },
+        ItemsSync { board: project, items: vec![original], with: vec![original] },
+        ItemsSync { board: project, items: vec![other], with: vec![card] },
+        ItemsSync { board: project, items: vec![other], with: vec![9_999] },
+    ];
+    for sync in refused {
+        assert!(apply(&mut ws, &Command::Items(ItemsCommand::Sync(sync.clone())), &user()).is_err(), "{sync:?}");
+    }
+    assert_eq!(ws, before);
+}
+
+#[test]
+fn syncing_refuses_items_of_different_kinds_and_changes_nothing() {
+    let (mut ws, project, _) = two_boards();
+    let text = create(&mut ws, project, note("words"), V2::ZERO, None);
+    let list = create(&mut ws, project, ItemKind::Todo(crate::kinds::TodoList::default()), v2(300.0, 0.0), None);
+    let before = ws.clone();
+    let sync = ItemsSync { board: project, items: vec![text], with: vec![list] };
+    let error = apply(&mut ws, &Command::Items(ItemsCommand::Sync(sync)), &user()).unwrap_err();
+    assert!(error.0.contains("same kind"), "{error}");
+    assert_eq!(ws, before);
+}
+
+/// An item of a kind the board owns the structure of; a group needs a member, and is made by `group_create`.
+fn structured_item(ws: &mut Workspace, board: BoardId, kind: &ItemKind, pos: V2) -> Id {
+    if !matches!(kind, ItemKind::Group(_)) {
+        return create(ws, board, kind.clone(), pos, None);
+    }
+    let member = create(ws, board, ItemKind::Rect { radius: 0.0 }, pos, None);
+    let group = crate::kinds::group::GroupCreate { board, items: vec![member], name: None, is_mask: false };
+    run(ws, Command::Group(crate::kinds::GroupCommand::Create(group))).items[0]
+}
+
+#[test]
+fn frames_groups_zones_and_free_walls_cant_be_synced_or_have_synced_copies() {
+    use crate::kinds::{Frame, FreeWall, Group, Zone};
+    let (mut ws, project, _) = two_boards();
+    let structured = [
+        ItemKind::Frame(Frame::default()),
+        ItemKind::Group(Group::default()),
+        ItemKind::Zone(Zone::default()),
+        ItemKind::FreeWall(FreeWall::default()),
+    ];
+    for kind in structured {
+        let label = kind.label();
+        let first = structured_item(&mut ws, project, &kind, V2::ZERO);
+        let second = structured_item(&mut ws, project, &kind, v2(2_000.0, 0.0));
+        let before = ws.clone();
+        let sync = ItemsSync { board: project, items: vec![second], with: vec![first] };
+        assert!(apply(&mut ws, &Command::Items(ItemsCommand::Sync(sync)), &user()).is_err(), "sync of a {label}");
+        let copy = ItemsSyncedCopy { board: project, items: vec![first], to: None, at: None };
+        assert!(apply(&mut ws, &Command::Items(ItemsCommand::SyncedCopy(copy)), &user()).is_err(), "copy of a {label}");
+        assert_eq!(ws, before, "{label}");
+    }
+}
+
+#[test]
 fn board_cards_and_drawings_cant_have_synced_copies() {
     let (mut ws, project, cellar) = two_boards();
     let card = ws.board(project).unwrap().doc.items.iter().find(|i| i.kind == ItemKind::BoardRef { board: cellar });
@@ -386,4 +483,55 @@ fn a_synced_wall_syncs_each_of_its_cards() {
     let insert = WallInsert { board: project, wall, items: vec![copies[1]], index: None };
     run(&mut ws, Command::WallInsert(insert));
     assert_eq!(note_text(&ws, project, card), "b", "moving a copy changes nothing else");
+}
+
+// ------------------------------------------------------------------ anchored comments
+
+/// A thread started on `target`.
+fn thread_on(ws: &mut Workspace, board: BoardId, target: Id) -> Id {
+    let start = crate::kinds::comment::CommentStart { board, item: target, text: "Darker?".into() };
+    run(ws, Command::Comment(crate::kinds::CommentCommand::Start(start))).items[0]
+}
+
+fn anchor_of(ws: &Workspace, board: BoardId, thread: Id) -> Option<Id> {
+    match &item(ws, board, thread).kind {
+        ItemKind::Comment(thread) => thread.anchor,
+        other => panic!("not a thread: {other:?}"),
+    }
+}
+
+#[test]
+fn duplicating_an_item_duplicates_its_threads_anchored_to_the_copy() {
+    let (mut ws, board, _) = two_boards();
+    let target = create(&mut ws, board, note("Bat"), v2(100.0, 100.0), None);
+    let thread = thread_on(&mut ws, board, target);
+    let duplicate = ItemsDuplicate { board, items: vec![target], offset: Some(v2(0.0, 300.0)) };
+    let copies = run(&mut ws, Command::ItemsDuplicate(duplicate)).items;
+    assert_eq!(copies.len(), 2, "the note and its thread");
+    assert_eq!(anchor_of(&ws, board, copies[1]), Some(copies[0]), "the copy of the thread is about the copy");
+    assert_eq!(anchor_of(&ws, board, thread), Some(target), "the original thread keeps its item");
+    let copy_top = item(&ws, board, copies[0]).transform.aabb().min.y;
+    let thread_top = item(&ws, board, copies[1]).transform.aabb().min.y;
+    assert_eq!(thread_top, copy_top, "the copied thread sits next to the copied note");
+}
+
+#[test]
+fn duplicating_a_thread_alone_makes_a_free_comment() {
+    let (mut ws, board, _) = two_boards();
+    let target = create(&mut ws, board, note("Bat"), v2(100.0, 100.0), None);
+    let thread = thread_on(&mut ws, board, target);
+    let duplicate = ItemsDuplicate { board, items: vec![thread], offset: None };
+    let copy = run(&mut ws, Command::ItemsDuplicate(duplicate)).items[0];
+    assert_eq!(anchor_of(&ws, board, copy), None, "a copy must not claim the old item");
+    assert_eq!(anchor_of(&ws, board, thread), Some(target));
+}
+
+#[test]
+fn pasting_a_thread_on_another_board_does_not_keep_an_anchor_that_means_something_else_there() {
+    let (mut ws, project, cellar) = two_boards();
+    let target = create(&mut ws, project, note("Bat"), v2(100.0, 100.0), None);
+    let thread = thread_on(&mut ws, project, target);
+    let clip = Clip::copy(&ws.board(project).unwrap().doc, &[target, thread]);
+    let pasted = run(&mut ws, Command::Items(ItemsCommand::Paste(ItemsPaste { board: cellar, clip, at: Some(V2::ZERO) })));
+    assert_eq!(anchor_of(&ws, cellar, pasted.items[1]), Some(pasted.items[0]));
 }

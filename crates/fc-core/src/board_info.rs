@@ -4,6 +4,10 @@
 //! A link is `fc://board/<id>/<slug>`. The id is what counts: the slug (from the name) is only there so the link
 //! reads well, and a link with an old slug or none still opens the board.
 
+mod activation;
+pub use activation::LinkOpen;
+pub(crate) use activation::{parse_decimal_id, parse_target};
+
 use crate::board_icon::{self, ShownIcon};
 use crate::color::ColorRef;
 use crate::model::{Document, Item, ItemKind};
@@ -37,6 +41,10 @@ pub struct BoardSummary {
 
 /// Which count of [`BoardSummary`] an item goes to, or `None` when it isn't counted.
 fn summary_bucket(item: &Item) -> Option<fn(&mut BoardSummary) -> &mut usize> {
+    // A hidden card isn't there for the reader (the project's documents board is one).
+    if item.is_hidden {
+        return None;
+    }
     let bucket: fn(&mut BoardSummary) -> &mut usize = match &item.kind {
         ItemKind::Wall { .. }
         | ItemKind::Drawing(_)

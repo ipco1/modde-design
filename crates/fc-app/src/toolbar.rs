@@ -140,7 +140,7 @@ pub const BAR_COMPACT: &[BarSlot] = &[
 const DESIGN_SPACE_ENTRY: &str = "New design space";
 
 /// The toolbar of a design space (kit G-13): the Move, Frame, Shapes, Pen and Text groups, each a button with a
-/// menu (`design/flyouts.rs`). Design has no More flyout and no Draw mode.
+/// menu (`design/flyouts.rs`), plus the comment placement button.
 pub const DESIGN_BAR: &[BarSlot] = &[
     BarSlot::Group(&crate::design::flyouts::MOVE),
     BarSlot::Divider,
@@ -148,6 +148,8 @@ pub const DESIGN_BAR: &[BarSlot] = &[
     BarSlot::Group(&crate::design::flyouts::SHAPES),
     BarSlot::Group(&crate::design::flyouts::PEN),
     BarSlot::Group(&crate::design::flyouts::TEXT),
+    BarSlot::Divider,
+    BarSlot::Add("New comment"),
 ];
 
 /// Where the floating islands go on a canvas (screen points). The minimap (`canvas/minimap.rs`) reads it too.
@@ -262,6 +264,14 @@ fn toolbar_buttons(app: &mut FrankApp, ui: &mut Ui, more_id: Id, bar: &'static [
     let row_size = vec2(bar_width(bar) - 2.0 * BAR_PADDING, theme::TOOL_BUTTON_SIZE);
     let (row, _) = ui.allocate_exact_size(row_size, Sense::hover());
     let armed = placing(ui.ctx()).map(|placing| placing.entry);
+    if std::mem::take(&mut app.canvas.focus_toolbar) && crate::design::is_design_board(app) {
+        let at = bar.iter().position(|slot| matches!(slot, BarSlot::Group(group) if group.holds(app.tool)));
+        let first = bar.iter().position(|slot| !matches!(slot, BarSlot::Divider));
+        if let Some(index) = at.or(first) {
+            let id = ui.scope_id().with(("slot", index));
+            ui.memory_mut(|memory| memory.request_focus(id));
+        }
+    }
     let mut x = row.left();
     for (index, slot) in bar.iter().enumerate() {
         let rect = Rect::from_min_size(pos2(x, row.top()), vec2(slot_width(*slot), row.height()));
@@ -644,6 +654,34 @@ mod tests {
             assert!(!is_tool_on_bar(BAR, info.tool) && !is_tool_on_bar(BAR_COMPACT, info.tool));
         }
         assert!(add_entry(DESIGN_SPACE_ENTRY).is_some(), "the design space button needs its add entry");
+    }
+
+    #[test]
+    fn design_comment_button_uses_the_existing_comment_placement() {
+        let mut app = test_app("design-comment");
+        let project = app.dispatch(Command::ProjectCreate(fc_core::command::ProjectCreate {
+            name: "Test".into(),
+        })).unwrap().boards[0];
+        let space = app.dispatch(Command::BoardCreate(fc_core::command::BoardCreate {
+            parent: project,
+            name: "Design".into(),
+            kind: fc_core::BoardKind::Design,
+            at: None,
+            wall: None,
+            index: None,
+        })).unwrap().boards[0];
+        app.open_board(space);
+        let comment = DESIGN_BAR.iter().find_map(|slot| match slot {
+            BarSlot::Add("New comment") => add_entry("New comment"),
+            _ => None,
+        }).expect("Design toolbar comment action");
+        let ctx = egui::Context::default();
+        arm(&mut app, &ctx, comment);
+        let point = v2(120.0, 80.0);
+        place_armed(&mut app, &ctx, point);
+        let item = app.doc.items.last().unwrap();
+        assert!(matches!(item.kind, ItemKind::Comment(_)));
+        assert_eq!(item.transform.pos, point);
     }
 
     #[test]

@@ -18,6 +18,11 @@
 //!
 //! Grabbing a frame (DR5.8.3) runs ffmpeg on a worker too, then places the image with `video::frame_create` and
 //! links it from the video, like MCP `video_frame_grab`.
+//!
+//! A dropped Word or Markdown file becomes a formatted page instead of a file card, read on the same worker, and a
+//! document card offers its text as a page or a PDF's pages as images ([`documents`], MCP `document_import`).
+
+pub mod documents;
 
 use crate::app::FrankApp;
 use crate::icons::{self, Icon};
@@ -62,6 +67,8 @@ const SHRINK_JPEG_QUALITY: u8 = 90;
 const MEDIA_EXTS: [&str; 10] = ["png", "jpg", "jpeg", "webp", "gif", "mp4", "mov", "webm", "mkv", "m4v"];
 /// Extensions offered by "Add sound…".
 const AUDIO_EXTS: [&str; 9] = ["mp3", "wav", "ogg", "opus", "flac", "m4a", "aac", "aif", "aiff"];
+/// Documents the picker offers: Word and Markdown become pages, a PDF a file card (`documents`).
+const DOCUMENT_EXTS: [&str; 4] = ["pdf", "docx", "md", "markdown"];
 /// Extensions offered by "Choose cover…".
 const IMAGE_EXTS: [&str; 5] = ["png", "jpg", "jpeg", "webp", "gif"];
 
@@ -77,6 +84,8 @@ pub struct ImportState {
     pending_exports: Vec<JoinHandle<Result<PathBuf, String>>>,
     /// The files the last import couldn't copy, for the error toast's Retry. A newer failure replaces them.
     retry: Option<RetryImport>,
+    /// Documents read into pages or page images, and the "Split into cards" offer.
+    documents: documents::DocumentsState,
 }
 
 /// Files to copy again, and where their cards go.
@@ -116,14 +125,22 @@ struct PendingImport {
     worker: JoinHandle<CopyResult>,
 }
 
-/// What a worker copied: the new assets in drop order, and what it skipped or couldn't copy.
+/// What a worker copied: the new assets and pages in drop order, and what it skipped or couldn't copy.
 #[derive(Default)]
 struct CopyResult {
-    imported: Vec<Imported>,
+    imported: Vec<Copied>,
     /// Inputs that aren't files (folders).
     skipped: usize,
-    /// The files that couldn't be read or written, kept for Retry.
+    /// The files that couldn't be copied, kept for Retry.
     failed: Vec<FailedCopy>,
+    /// Documents that couldn't be read as pages and were copied as file cards instead, with why.
+    unread_documents: Vec<String>,
+}
+
+/// One dropped file, ready for its card: an asset in `assets/`, or the page a Word or Markdown file made.
+enum Copied {
+    Asset(Imported),
+    Page(fc_core::kinds::Page),
 }
 
 /// A file the worker couldn't copy, and why.
@@ -144,8 +161,14 @@ pub enum Source {
 // XWayland) asks a drop only for `text/uri-list` and refuses every URI that isn't `file://`
 // (`platform_impl/linux/x11/dnd.rs`, `parse_data`), and a browser offers an image or a link as its `https://`
 // address, so winit drops the event before `dropped_files` or `hovered_files` see it. Native Wayland has no drops
-// at all in winit. The way in for web content is the clipboard: Ctrl+V of a copied link makes its card
-// (`web::add_url`) and of a copied image an image card (`handle_paste`). Revisit when winit delivers text drops.
+// at all in winit. On Windows winit 0.30's `IDropTarget` (`platform_impl/windows/drop_handler.rs`) reads only
+// `CF_HDROP`, so a browser's link (`CF_UNICODETEXT`, `UniformResourceLocatorW`) or image (a virtual file) is
+// refused at DragEnter. winit master has a data transfer API that reads text, URI lists and PNG on Windows
+// (`winit-win32/src/data_transfer.rs`), but it isn't in a release eframe uses (eframe 0.37 is on winit 0.30.13;
+// winit 0.31 is in beta). Our own Windows drop target would mean turning winit's off in `main.rs` and a hand-made
+// COM `IDropTarget` (unsafe, ~300 lines) that redoes file drops too. The way in for web content is the
+// clipboard: Ctrl+V of a copied link makes its card (`web::add_url`) and of a copied image an image card
+// (`handle_paste`). Revisit when eframe moves to a winit with the data transfer API.
 pub fn handle_os_drops(app: &mut FrankApp, ctx: &egui::Context) {
     let (hovering, dropped, pointer) =
         ctx.input(|i| (i.raw.hovered_files.len(), i.raw.dropped_files.clone(), i.pointer.latest_pos()));
@@ -183,6 +206,7 @@ pub fn open_upload_dialog(app: &mut FrankApp, at: V2) {
         .set_title("Upload files")
         .add_filter("All files", &["*"])
         .add_filter("Images, GIFs and videos", &with_upper(&MEDIA_EXTS))
+        .add_filter("Documents", &with_upper(&DOCUMENT_EXTS))
         .add_filter("Sound", &with_upper(&AUDIO_EXTS))
         .pick_files();
     if let Some(paths) = picked {
@@ -270,14 +294,21 @@ fn start_import(app: &mut FrankApp, sources: Vec<Source>, at: V2, pre_skipped: u
 
 /// Starts the worker that copies `sources` into the project; [`poll`] places the cards at `target`.
 fn start_copy(app: &mut FrankApp, sources: Vec<Source>, target: Target, pre_skipped: usize) {
+    if let Some(error) = crate::present::local_edit_refusal(app, Some(target.board)) {
+        app.status = error.to_string();
+        return;
+    }
     let assets_dir = project::assets_dir(&app.root);
     let image_import = crate::prefs::get().image_import;
+    // A file going into a card stays a file; a dropped document becomes a page only as a new card.
+    let reads_documents = target.fill.is_none();
     let total = sources.len();
     let copied = Arc::new(AtomicUsize::new(0));
     let worker_copied = Arc::clone(&copied);
-    let spawned = std::thread::Builder::new()
-        .name("fc-import".to_owned())
-        .spawn(move || copy_into_project(&assets_dir, sources, image_import, &worker_copied));
+    let spawned = std::thread::Builder::new().name("fc-import".to_owned()).spawn(move || {
+        let options = CopyOptions { image_import, reads_documents };
+        copy_into_project(&assets_dir, sources, options, &worker_copied)
+    });
     let worker = match spawned {
         Ok(worker) => worker,
         Err(error) => {
@@ -299,6 +330,7 @@ fn retry_failed(app: &mut FrankApp) {
 pub fn poll(app: &mut FrankApp, ctx: &egui::Context) {
     poll_frames(app, ctx);
     poll_exports(app, ctx);
+    documents::poll(app, ctx);
     if toast::take_clicked(ctx, RETRY_KEY) {
         retry_failed(app);
     }
@@ -329,16 +361,33 @@ pub fn progress(app: &FrankApp) -> Option<String> {
     Some(format!("{copied} of {total} {noun}"))
 }
 
+/// How the copy worker treats what it copies.
+struct CopyOptions {
+    image_import: crate::prefs::ImageImport,
+    /// Whether a Word or Markdown file becomes a page (a new card) instead of a file.
+    reads_documents: bool,
+}
+
 /// Copies each source into the project's assets folder, counting finished files in `copied`. Runs on a worker.
 fn copy_into_project(
     assets_dir: &Path,
     sources: Vec<Source>,
-    image_import: crate::prefs::ImageImport,
+    options: CopyOptions,
     copied: &AtomicUsize,
 ) -> CopyResult {
     let mut result = CopyResult::default();
     for source in sources {
-        let shrunk = match image_import {
+        let page = if options.reads_documents { documents::dropped_page(&source) } else { None };
+        match page {
+            Some(Ok(page)) => {
+                result.imported.push(Copied::Page(page));
+                copied.fetch_add(1, Ordering::Relaxed);
+                continue;
+            }
+            Some(Err(reason)) => result.unread_documents.push(reason),
+            None => {}
+        }
+        let shrunk = match options.image_import {
             crate::prefs::ImageImport::KeepOriginal => None,
             crate::prefs::ImageImport::ShrinkLarge => shrink_large_photo(&source),
         };
@@ -348,7 +397,7 @@ fn copy_into_project(
             (None, Source::Bytes { bytes, ext, name }) => import_any_bytes(assets_dir, bytes, ext, name),
         };
         match imported {
-            Ok(asset) => result.imported.push(asset),
+            Ok(asset) => result.imported.push(Copied::Asset(asset)),
             Err(AssetError::Unsupported(_)) => result.skipped += 1,
             Err(error @ (AssetError::Io(_) | AssetError::TooLarge { .. })) => {
                 result.failed.push(FailedCopy { source, reason: error.to_string() });
@@ -428,16 +477,18 @@ fn place_cards(app: &mut FrankApp, ctx: &egui::Context, import: PendingImport) {
     let mut failed: Vec<String> =
         copy.failed.iter().map(|file| format!("{}: {}", source_name(&file.source), file.reason)).collect();
     report_failed_copies(app, ctx, target, copy.failed);
-    if let (Some(card), [imported]) = (target.fill, copy.imported.as_slice()) {
+    if let (Some(card), [Copied::Asset(imported)]) = (target.fill, copy.imported.as_slice()) {
         fill_card(app, target.board, card, imported);
         return;
     }
-    let cards: Vec<(ItemKind, String)> = copy.imported.iter().map(imported_card).collect();
+    let cards: Vec<(ItemKind, String)> = copy.imported.iter().map(copied_card).collect();
     let sizes: Vec<V2> =
-        copy.imported.iter().zip(&cards).map(|(imported, (kind, _))| card_size(app, imported, kind)).collect();
+        copy.imported.iter().zip(&cards).map(|(copied, (kind, _))| card_size(app, copied, kind)).collect();
     let centers = grid_centers(&sizes, target.at, CARD_W, GRID_GAP);
     let mut ids = Vec::with_capacity(cards.len());
+    let mut pages = Vec::new();
     for (offset, (((kind, name), size), center)) in cards.into_iter().zip(sizes).zip(centers).enumerate() {
+        let is_page = matches!(kind, ItemKind::Page(_));
         let create = Command::ItemCreate(command::ItemCreate {
             board: target.board,
             kind,
@@ -448,6 +499,10 @@ fn place_cards(app: &mut FrankApp, ctx: &egui::Context, import: PendingImport) {
             index: target.first_index.map(|first| first + offset),
         });
         match app.dispatch(create) {
+            Ok(outcome) if is_page => {
+                pages.extend(outcome.items.iter().copied());
+                ids.extend(outcome.items);
+            }
             Ok(outcome) => ids.extend(outcome.items),
             Err(error) => failed.push(format!("{name}: {error}")),
         }
@@ -458,8 +513,23 @@ fn place_cards(app: &mut FrankApp, ctx: &egui::Context, import: PendingImport) {
         app.sel.items = ids;
         app.sel.link = None;
     }
+    let first_page = pages.first().and_then(|page| doc_of(app, target.board)?.item(*page));
+    let page_name = first_page.map(|item| item.name.clone()).unwrap_or_default();
+    documents::offer_split(app, ctx, target.board, pages, &page_name);
     let wall_name = target.wall.filter(|_| is_board_on_screen).and_then(|wall_id| wall_title(app, wall_id));
     app.status = status_line(added, copy.skipped + import.pre_skipped, &failed, wall_name);
+    // A document that couldn't be read as a page still landed, as a file card; the line says why.
+    if let Some(reason) = copy.unread_documents.first() {
+        app.status.push_str(&format!(" · added as a file, not a page ({reason})"));
+    }
+}
+
+/// The card a copied file makes: its media, audio or file card, or the page of a Word or Markdown file.
+fn copied_card(copied: &Copied) -> (ItemKind, String) {
+    match copied {
+        Copied::Asset(imported) => imported_card(imported),
+        Copied::Page(page) => (ItemKind::Page(page.clone()), page.title.clone()),
+    }
 }
 
 /// Keeps the files that couldn't be copied for Retry and raises the error toast (E-03): "Could not upload
@@ -507,6 +577,10 @@ fn fill_card(app: &mut FrankApp, board: BoardId, card: Id, imported: &Imported) 
 /// Starts grabbing the frame of `video` (on the board on screen) at `at_ms`. The image lands next to the video,
 /// linked from it, when [`poll`] sees ffmpeg finish.
 pub fn grab_video_frame(app: &mut FrankApp, video: Id, at_ms: u64) {
+    if let Some(error) = crate::present::local_edit_refusal(app, None) {
+        app.status = error.to_string();
+        return;
+    }
     let Some(ItemKind::Media { asset, media: MediaKind::Video }) = app.doc.item(video).map(|item| &item.kind) else {
         return;
     };
@@ -763,7 +837,8 @@ fn encode_png(w: u32, h: u32, rgba: Vec<u8>) -> Option<Vec<u8>> {
 }
 
 /// Clipboard text → file paths, if every line names an existing file. Accepts plain paths,
-/// `file://` URIs (text/uri-list, `#` comments) and GNOME's `copy`/`cut` first line.
+/// `file://` URIs (text/uri-list, `#` comments), GNOME's `copy`/`cut` first line and, on Windows, the
+/// double-quoted paths of Explorer's "Copy as path".
 pub fn parse_path_list(text: &str, exists: impl Fn(&Path) -> bool) -> Option<Vec<PathBuf>> {
     let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).peekable();
     if lines.peek().is_some_and(|l| *l == "copy" || *l == "cut") {
@@ -771,6 +846,11 @@ pub fn parse_path_list(text: &str, exists: impl Fn(&Path) -> bool) -> Option<Vec
     }
     let mut paths = Vec::new();
     for line in lines {
+        // A Windows file name can't hold `"`, so quotes around a line only wrap it. On Unix they can be the name's.
+        let line = match line.strip_prefix('"').and_then(|rest| rest.strip_suffix('"')) {
+            Some(inner) if cfg!(windows) => inner,
+            _ => line,
+        };
         let path = match line.strip_prefix("file://") {
             Some(rest) => uri_path(rest)?,
             None => PathBuf::from(line),
@@ -828,12 +908,13 @@ fn canvas_center(app: &FrankApp) -> V2 {
     app.canvas.cam.to_world(app.canvas.rect, app.canvas.rect.center())
 }
 
-/// Card size for an imported file: media cards by their pixel aspect ([`media_card_size`]), other cards their
-/// kind's default size.
-fn card_size(app: &mut FrankApp, imported: &Imported, kind: &ItemKind) -> V2 {
-    match imported {
-        Imported::Media(asset) => media_card_size(app, asset),
-        Imported::File(_) => kinds::file::imported_card_size(kind),
+/// Card size for a copied file: media cards by their pixel aspect ([`media_card_size`]), other cards (files,
+/// sounds, pages) their kind's default size.
+fn card_size(app: &mut FrankApp, copied: &Copied, kind: &ItemKind) -> V2 {
+    match copied {
+        Copied::Asset(Imported::Media(asset)) => media_card_size(app, asset),
+        Copied::Asset(Imported::File(_)) => kinds::file::imported_card_size(kind),
+        Copied::Page(_) => command::default_size(kind),
     }
 }
 
@@ -966,6 +1047,8 @@ mod tests {
         assert!(grid_centers(&[], v2(0.0, 0.0), 280.0, 16.0).is_empty());
     }
 
+    // `/tmp/…` is absolute only on Unix; Windows paths start with a drive.
+    #[cfg(unix)]
     #[test]
     fn parses_paths_and_uris() {
         let yes = |_: &Path| true;
@@ -973,6 +1056,21 @@ mod tests {
         assert_eq!(got, vec![PathBuf::from("/tmp/a b.png"), PathBuf::from("/tmp/c.gif")]);
         let gnome = parse_path_list("copy\nfile://localhost/tmp/x.mp4", yes).unwrap();
         assert_eq!(gnome, vec![PathBuf::from("/tmp/x.mp4")]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn parses_windows_paths_and_uris() {
+        let yes = |_: &Path| true;
+        let text = "file:///C:/Users/me/a%20b.png\r\n# comment\r\nC:\\Users\\me\\c.gif\r\n";
+        let got = parse_path_list(text, yes).unwrap();
+        assert_eq!(got, vec![PathBuf::from("C:/Users/me/a b.png"), PathBuf::from("C:\\Users\\me\\c.gif")]);
+        let localhost = parse_path_list("file://localhost/D:/x.mp4", yes).unwrap();
+        assert_eq!(localhost, vec![PathBuf::from("D:/x.mp4")]);
+        // Explorer's "Copy as path", one file or several.
+        let copied = parse_path_list("\"C:\\My files\\a.png\"\r\n\"C:\\b.gif\"", yes).unwrap();
+        assert_eq!(copied, vec![PathBuf::from("C:\\My files\\a.png"), PathBuf::from("C:\\b.gif")]);
+        assert!(parse_path_list("/tmp/a.png", yes).is_none(), "no drive: not a Windows file");
     }
 
     #[test]

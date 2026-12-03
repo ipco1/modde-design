@@ -3,7 +3,7 @@
 //! the layer sits halfway between two). A resized layer's moving edges snap to the same lines. The guides are
 //! drawn in the measurement red with the matched gaps' values (kit G-12).
 //!
-//! Ruler guides (`fc_core::ruler_guides`) are snap lines too, for moves and resizes.
+//! Ruler guides and visible tracks of the parent frame are snap lines too, for moves and resizes.
 //!
 //! The targets are the layer's siblings on screen (`tree.rs`), never the whole board, so a design space of
 //! hundreds of layers costs what its visible siblings do. Snapping only changes where the pointer puts things:
@@ -15,9 +15,12 @@ use crate::canvas::drag::Drag;
 use crate::canvas::snap::{Axis, Guide};
 use crate::theme;
 use eframe::egui::{Align2, Painter, Rect, Stroke, pos2, vec2};
+use fc_core::layout_guides::{GuideKind, LayoutGuide, tracks};
 use fc_core::ruler_guides::GuideAxis;
-use fc_core::{Aabb, Document, Id, V2, v2};
+use fc_core::{Aabb, Document, Id, ItemKind, V2, v2};
 use std::collections::HashSet;
+
+mod geometry;
 
 /// An edge, centre or gap this close to a target (screen points) snaps to it.
 const SNAP_DISTANCE: f32 = 6.0;
@@ -42,6 +45,9 @@ pub struct Targets {
     /// Ruler guides: world x of the vertical ones, world y of the horizontal ones.
     pub ruler_x: Vec<f32>,
     pub ruler_y: Vec<f32>,
+    /// Parent frame's visible layout-track edges in world coordinates.
+    track_x: Vec<f32>,
+    track_y: Vec<f32>,
 }
 
 impl Targets {
@@ -56,7 +62,16 @@ impl Targets {
             Axis::X => &self.ruler_x,
             Axis::Y => &self.ruler_y,
         };
-        self.boxes().flat_map(move |target| lines(*target, axis)).chain(rulers.iter().copied())
+        self.boxes().flat_map(move |target| lines(*target, axis))
+            .chain(rulers.iter().copied())
+            .chain(self.track_lines(axis).iter().copied())
+    }
+
+    fn track_lines(&self, axis: Axis) -> &[f32] {
+        match axis {
+            Axis::X => &self.track_x,
+            Axis::Y => &self.track_y,
+        }
     }
 }
 
@@ -75,7 +90,9 @@ pub fn snap_move(app: &FrankApp, item: Id, center: V2) -> V2 {
     let Some(half) = half_extent(app, item) else { return center };
     let targets = targets(app, item);
     let moved = Aabb { min: center - half, max: center + half };
-    center + snap_offset(moved, &targets, SNAP_DISTANCE / app.canvas.cam.zoom)
+    let threshold = SNAP_DISTANCE / app.canvas.cam.zoom;
+    let alignment = snap_offset(moved, &targets, threshold);
+    center + geometry::snap_move(app, item, moved, threshold).unwrap_or(alignment)
 }
 
 /// The resized box of `item` with its moving edges snapped to its siblings and parent. `moving` says which edges
@@ -83,6 +100,9 @@ pub fn snap_move(app: &FrankApp, item: Id, center: V2) -> V2 {
 fn snap_resize(app: &FrankApp, item: Id, bounds: Aabb, moving: V2) -> Aabb {
     let targets = targets(app, item);
     let threshold = SNAP_DISTANCE / app.canvas.cam.zoom;
+    if let Some(snapped) = geometry::snap_resize(app, item, bounds, moving, threshold) {
+        return snapped;
+    }
     let mut snapped = bounds;
     for axis in [Axis::X, Axis::Y] {
         let sign = component(moving, axis);
@@ -91,6 +111,10 @@ fn snap_resize(app: &FrankApp, item: Id, bounds: Aabb, moving: V2) -> Aabb {
         }
         let edge = if sign < 0.0 { component(bounds.min, axis) } else { component(bounds.max, axis) };
         let Some(offset) = nearest([edge].into_iter(), targets.lines(axis), threshold) else { continue };
+        let opposite = if sign < 0.0 { component(bounds.max, axis) } else { component(bounds.min, axis) };
+        if (edge + offset - opposite) * sign < fc_core::auto_layout::MIN_ITEM_SIZE {
+            continue;
+        }
         if sign < 0.0 {
             set_component(&mut snapped.min, axis, edge + offset);
         } else {
@@ -100,8 +124,9 @@ fn snap_resize(app: &FrankApp, item: Id, bounds: Aabb, moving: V2) -> Aabb {
     snapped
 }
 
-/// A resize's new box (`center`, `size` in world units) with its moving edges snapped, when the open board is a
-/// design space and the layer is upright and unscaled. `moving` is the grabbed handle's signs per axis.
+/// A resize's new box (`center`, `size` in world units) with its moving edges snapped, when the layer is upright
+/// and unscaled: to its siblings, parent and ruler guides in a design space, to the items on screen on a mood board
+/// (`canvas::snap`, DR3.5.3). `moving` is the grabbed handle's signs per axis.
 pub fn snap_resized(
     app: &FrankApp,
     item: Id,
@@ -111,11 +136,16 @@ pub fn snap_resized(
     moving: V2,
 ) -> (V2, V2) {
     let is_upright = transform.rotation == 0.0 && transform.scale == 1.0;
-    if !super::is_design_board(app) || !is_upright {
+    if !is_upright {
         return (center, size);
     }
     let half = size * 0.5;
-    let snapped = snap_resize(app, item, Aabb { min: center - half, max: center + half }, moving);
+    let bounds = Aabb { min: center - half, max: center + half };
+    let snapped = if super::is_design_board(app) {
+        snap_resize(app, item, bounds, moving)
+    } else {
+        crate::canvas::snap::snap_resized_to_items(app, bounds, moving)
+    };
     ((snapped.min + snapped.max) * 0.5, snapped.max - snapped.min)
 }
 
@@ -188,24 +218,58 @@ fn paint_gap(app: &FrankApp, painter: &Painter, rect: Rect, gap: Gap, stroke: St
 
 /// The boxes `item` lines up with: its siblings on screen that don't move with the selection, and its parent.
 pub fn targets(app: &FrankApp, item: Id) -> Targets {
-    let tree = &app.design_ui.tree;
-    let cam = app.canvas.cam;
-    let view = app.canvas.rect;
-    let visible = Aabb::from_points(cam.to_world(view, view.min), cam.to_world(view, view.max));
-    let selected: HashSet<Id> = app.sel.items.iter().copied().collect();
-    let siblings = tree
-        .siblings(item)
-        .iter()
-        .filter(|id| !selected.contains(id) && **id != item)
-        .filter_map(|id| bounds_of(&app.doc, tree, *id))
-        .filter(|bounds| bounds.intersects(&visible))
-        .collect();
-    let parent = tree.parent(item).and_then(|parent| bounds_of(&app.doc, tree, parent));
+    let mut targets = Targets::default();
+    if app.canvas.view.prefs.snaps_to_items {
+        let tree = &app.design_ui.tree;
+        let cam = app.canvas.cam;
+        let view = app.canvas.rect;
+        let visible = Aabb::from_points(cam.to_world(view, view.min), cam.to_world(view, view.max));
+        let selected: HashSet<Id> = app.sel.items.iter().copied().collect();
+        targets.siblings = tree
+            .siblings(item)
+            .iter()
+            .filter(|id| !selected.contains(id) && **id != item)
+            .filter_map(|id| bounds_of(&app.doc, tree, *id))
+            .filter(|bounds| bounds.intersects(&visible))
+            .collect();
+        targets.parent = tree.parent(item).and_then(|parent| bounds_of(&app.doc, tree, parent));
+    }
+    if let Some(frame) = app.doc.item(item).and_then(|item| item.frame).and_then(|id| app.doc.item(id))
+        && let ItemKind::Frame(data) = &frame.kind
+        && !frame.is_hidden
+        && frame.transform.rotation == 0.0
+        && frame.transform.scale == 1.0
+    {
+        append_track_lines(&mut targets, &data.guides, frame.transform.aabb());
+    }
     let guides = app.ws.board(app.current).map(|board| board.settings.guides.as_slice()).unwrap_or_default();
     let ruler_at = |axis: GuideAxis| guides.iter().filter(move |guide| guide.axis == axis).map(|guide| guide.at);
-    let ruler_x = ruler_at(GuideAxis::Vertical).collect();
-    let ruler_y = ruler_at(GuideAxis::Horizontal).collect();
-    Targets { siblings, parent, ruler_x, ruler_y }
+    targets.ruler_x = ruler_at(GuideAxis::Vertical).collect();
+    targets.ruler_y = ruler_at(GuideAxis::Horizontal).collect();
+    targets
+}
+
+fn append_track_lines(targets: &mut Targets, guides: &[LayoutGuide], frame: Aabb) {
+    // ponytail: existing smart-guide gestures use world X/Y; only upright, unscaled frame tracks participate.
+    for guide in guides.iter().filter(|guide| guide.is_visible) {
+        if matches!(guide.kind, GuideKind::Columns | GuideKind::Grid) {
+            append_axis_tracks(&mut targets.track_x, guide, frame.min.x, frame.max.x);
+        }
+        if matches!(guide.kind, GuideKind::Rows | GuideKind::Grid) {
+            append_axis_tracks(&mut targets.track_y, guide, frame.min.y, frame.max.y);
+        }
+    }
+}
+
+fn append_axis_tracks(lines: &mut Vec<f32>, guide: &LayoutGuide, min: f32, max: f32) {
+    let length = max - min;
+    for (start, end) in tracks(guide, length) {
+        for at in [start, end] {
+            if (0.0..=length).contains(&at) {
+                lines.push(min + at);
+            }
+        }
+    }
 }
 
 /// An item's box, found through the tree's index (a scan only if a command moved items since it was built).
@@ -292,6 +356,15 @@ fn alignment_guides(moved: Aabb, targets: &Targets, tolerance: f32) -> Vec<Guide
             for edge in lines(moved, axis) {
                 if lines(*other, axis).iter().any(|target| (target - edge).abs() <= tolerance) {
                     add_guide(&mut found, axis, edge, moved, *other);
+                }
+                if let Some(parent) = targets.parent {
+                    for axis in [Axis::X, Axis::Y] {
+                        for edge in lines(moved, axis) {
+                            if targets.track_lines(axis).iter().any(|target| (target - edge).abs() <= tolerance) {
+                                add_guide(&mut found, axis, edge, moved, parent);
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -471,5 +544,19 @@ mod tests {
         let resized = bounds((0.0, 0.0), (296.0, 50.0));
         let lines = targets.boxes().flat_map(|target| lines(*target, Axis::X));
         assert_eq!(nearest([resized.max.x].into_iter(), lines, threshold), Some(4.0));
+    }
+
+    #[test]
+    fn visible_parent_track_edges_snap_move_and_resize_at_world_coordinates() {
+        let frame = bounds((100.0, 100.0), (300.0, 300.0));
+        let mut targets = Targets { parent: Some(frame), ..Targets::default() };
+        let columns = LayoutGuide { count: 2, margin: 20.0, gutter: 20.0, ..Default::default() };
+        let hidden = LayoutGuide { kind: GuideKind::Rows, is_visible: false, ..columns.clone() };
+        append_track_lines(&mut targets, &[columns, hidden], frame);
+        assert_eq!(targets.track_x, [120.0, 190.0, 210.0, 280.0]);
+        assert!(targets.track_y.is_empty());
+        let moved = bounds((155.0, 118.0), (186.0, 145.0));
+        assert_eq!(snap_offset(moved, &targets, 6.0), v2(4.0, 0.0));
+        assert_eq!(nearest([moved.max.x].into_iter(), targets.lines(Axis::X), 6.0), Some(4.0));
     }
 }

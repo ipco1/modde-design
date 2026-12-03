@@ -16,7 +16,10 @@ use eframe::egui::{self, Align2, Key, RichText, vec2};
 use fc_core::search::args::MAX_LIMIT;
 use fc_core::search::{LastSeen, SearchArgs, SearchSort};
 use fc_core::{BoardId, Id};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+mod replace;
 
 /// Where the bar sits: below the breadcrumb row, at the right edge (points).
 /// From the canvas's top-right corner to the bar's (points).
@@ -36,16 +39,39 @@ pub struct Find {
     current: usize,
     /// The query, board and revision the matches were found for.
     found_for: Option<(String, BoardId, u64)>,
+    replace: replace::State,
+    /// The query's words (folded) and the matching items, for marking the words inside the cards (highlight.rs).
+    terms: Vec<String>,
+    matched: Arc<HashSet<Id>>,
 }
 
 impl Find {
     fn new() -> Find {
-        Find { query: String::new(), wants_focus: true, matches: Vec::new(), current: 0, found_for: None }
+        Find {
+            query: String::new(),
+            wants_focus: true,
+            matches: Vec::new(),
+            current: 0,
+            found_for: None,
+            replace: replace::State::default(),
+            terms: Vec::new(),
+            matched: Arc::default(),
+        }
     }
 
     /// Every match on the open board, with its index in `doc.items` when found.
     pub(super) fn matches(&self) -> &[(Id, usize)] {
         &self.matches
+    }
+
+    /// The query's words, folded.
+    pub(super) fn terms(&self) -> &[String] {
+        &self.terms
+    }
+
+    /// The ids of the matching items.
+    pub(super) fn matched(&self) -> Arc<HashSet<Id>> {
+        self.matched.clone()
     }
 
     /// The match the camera is on.
@@ -66,24 +92,50 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
         return;
     }
     let Some(mut find) = app.search_ui.find.take() else { return };
+    let is_design = crate::design::is_design_board(app);
+    if !is_design && find.replace.is_open {
+        find.replace.is_open = false;
+        find.found_for = None;
+    }
     if update_matches(app, &mut find) {
         find.current = 0;
         go_to_current(app, &find);
     }
     let mut step = Step::Stay;
     let mut is_closed = false;
+    let mut replace = None;
     // Over the canvas's top-right corner, clear of the top bar and the right panel.
     let corner = app.canvas.rect.right_top() + BAR_OFFSET;
     let area = egui::Area::new(egui::Id::unique("fc-find-bar")).pivot(Align2::RIGHT_TOP).fixed_pos(corner);
     area.show(ctx, |ui| {
-        widgets::popover_frame().show(ui, |ui| {
+        let frame = if is_design {
+            widgets::overlay::menu_style().apply(ui.style_mut());
+            widgets::overlay::menu_frame()
+        } else {
+            widgets::popover_frame()
+        };
+        frame.show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.set_height(BAR_ROW_HEIGHT);
                 bar_contents(ui, &mut find, &mut step, &mut is_closed);
+                if is_design && ui.selectable_label(find.replace.is_open, "Replace…").clicked() {
+                    find.replace.is_open = !find.replace.is_open;
+                    find.found_for = None;
+                }
             });
+            if find.replace.is_open {
+                replace = replace::controls(ui, &mut find, &mut is_closed);
+            }
         });
     });
     step_to(app, &mut find, step);
+    if let Some(action) = replace {
+        // The text field can change in the same frame as the action.
+        if update_matches(app, &mut find) {
+            find.current = 0;
+        }
+        replace::apply(app, &mut find, action);
+    }
     if !is_closed {
         app.search_ui.find = Some(find);
     }
@@ -119,7 +171,7 @@ fn bar_contents(ui: &mut egui::Ui, find: &mut Find, step: &mut Step, is_closed: 
     if has_escape && (response.has_focus() || response.lost_focus()) {
         *is_closed = true;
     }
-    ui.label(RichText::new(count_text(find)).font(theme::regular(TEXT_SIZE)).color(theme::text_secondary()));
+    ui.label(RichText::new(count_text(find)).font(theme::regular(TEXT_SIZE)).color(widgets::overlay::secondary_text(ui)));
     let has_matches = !find.matches.is_empty();
     if icon_button(ui, Icon::CaretLeft, "Previous match (Shift+Enter)", has_matches).clicked() {
         *step = Step::Previous;
@@ -134,7 +186,7 @@ fn bar_contents(ui: &mut egui::Ui, find: &mut Find, step: &mut Step, is_closed: 
 
 /// "3 of 12", "No matches", or nothing before typing.
 fn count_text(find: &Find) -> String {
-    if find.query.trim().is_empty() {
+    if find.query.is_empty() || (!find.replace.is_open && find.query.trim().is_empty()) {
         return String::new();
     }
     match find.matches.len() {
@@ -150,9 +202,17 @@ fn update_matches(app: &mut FrankApp, find: &mut Find) -> bool {
         return false;
     }
     let is_same_query = find.found_for.as_ref().is_some_and(|(query, board, _)| *query == key.0 && *board == key.1);
-    find.found_for = Some(key);
-    find.matches = if find.query.trim().is_empty() { Vec::new() } else { board_matches(app, &find.query) };
     let current = find.current_item();
+    find.found_for = Some(key);
+    find.matches = if find.replace.is_open {
+        replace::matches(app, &find.query)
+    } else if find.query.trim().is_empty() {
+        Vec::new()
+    } else {
+        board_matches(app, &find.query)
+    };
+    find.terms = fc_core::search::query_terms(&find.query);
+    find.matched = Arc::new(find.matches.iter().map(|(item, _)| *item).collect());
     find.current = find.current.min(find.matches.len().saturating_sub(1));
     // An edit on the board keeps the camera where it is; a new query jumps to its first match.
     if is_same_query {

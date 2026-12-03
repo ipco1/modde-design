@@ -14,6 +14,7 @@
 //! (`design_check`), and [`apply`] runs the edits of `design_apply`. Text measurement is [`text`].
 
 pub mod apply;
+pub mod arrow;
 pub mod check;
 pub mod find;
 pub mod flip;
@@ -25,6 +26,7 @@ pub mod transform;
 mod tests;
 
 pub use apply::{DesignApply, DesignCommand, DesignMove, DesignOp};
+pub use apply::{ReplaceTextOp, replaceable_text};
 pub use check::{Problem, ProblemKind};
 pub use spec::{NodeProps, NodeRef, NodeSpec, NodeType};
 
@@ -117,6 +119,8 @@ pub struct Node {
     pub children: Vec<Id>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub hidden: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projection: Option<crate::projection::Projection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style: Option<NodeStyle>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -212,7 +216,11 @@ pub struct NodeText {
 /// The node type of an item.
 pub fn node_type(kind: &ItemKind) -> NodeType {
     match kind {
-        ItemKind::Frame(_) => NodeType::Frame,
+        ItemKind::Frame(frame) => match frame.role {
+            crate::kinds::frame::FrameRole::Artboard => NodeType::Frame,
+            crate::kinds::frame::FrameRole::Section => NodeType::Section,
+            crate::kinds::frame::FrameRole::Slice => NodeType::Slice,
+        },
         ItemKind::Text { .. } => NodeType::Text,
         ItemKind::Rect { .. } => NodeType::Rect,
         ItemKind::Ellipse => NodeType::Ellipse,
@@ -356,6 +364,7 @@ fn node_of(doc: &Document, item: &Item, children: Vec<Id>) -> Node {
         sizing: sizing_of(doc, item),
         children,
         hidden: item.is_hidden,
+        projection: item.projection,
         style: None,
         layout: None,
         cell: None,

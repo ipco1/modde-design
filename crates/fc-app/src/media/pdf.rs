@@ -9,7 +9,6 @@
 use eframe::egui;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -272,46 +271,28 @@ fn run_job(job: PageJob) {
 
 /// Page `page` (from 0) of the PDF at `path`, its longest side scaled to `side` px. Blocking: runs on a worker.
 fn render_page(path: &Path, page: u32, side: u32) -> Result<egui::ColorImage, String> {
-    let page_number = (page + 1).to_string();
-    // With no output name, pdftoppm writes the PNG to stdout.
-    let output = Command::new("pdftoppm")
-        .args(["-f", &page_number, "-l", &page_number, "-png", "-scale-to", &side.to_string()])
-        .arg(path)
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .map_err(|error| format!("can't run pdftoppm (install poppler to preview PDFs): {error}"))?;
-    if output.stdout.is_empty() {
-        return Err("pdftoppm rendered nothing".to_owned());
-    }
-    let decoded = image::load_from_memory_with_format(&output.stdout, image::ImageFormat::Png)
+    let png = page_png(path, page, side)?;
+    let decoded = image::load_from_memory_with_format(&png, image::ImageFormat::Png)
         .map_err(|error| format!("pdftoppm's PNG: {error}"))?
         .to_rgba8();
     let size = [decoded.width() as usize, decoded.height() as usize];
     Ok(egui::ColorImage::from_rgba_unmultiplied(size, decoded.as_raw()))
 }
 
+/// Page `page` (from 0) of the PDF at `path` as PNG bytes, its longest side `side` px. Blocking: for workers
+/// (previews here, "Add pages as images" in `import/documents.rs`).
+pub fn page_png(path: &Path, page: u32, side: u32) -> Result<Vec<u8>, String> {
+    fc_render::poppler::page_png(path, page + 1, side)
+}
+
+/// The text of the PDF at `path` as `pdftotext` prints it (UTF-8, each page ended by a form feed), for "Import
+/// text as a page" (DR14.3.1). Output past `max_bytes` is not read: the text comes back that long, and the page
+/// refuses it as too large. Blocking: runs on a worker.
+pub fn text(path: &Path, max_bytes: usize) -> Result<String, String> {
+    fc_render::poppler::text(path, None, max_bytes)
+}
+
 /// The page count `pdfinfo` reports. Blocking: runs on a worker.
-fn page_count(path: &Path) -> Option<u32> {
-    let output = Command::new("pdfinfo").arg(path).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
-    parse_page_count(&String::from_utf8_lossy(&output.stdout))
-}
-
-/// The `Pages:` line of `pdfinfo`'s output.
-fn parse_page_count(info: &str) -> Option<u32> {
-    let line = info.lines().find_map(|line| line.strip_prefix("Pages:"))?;
-    line.trim().parse().ok().filter(|count| *count > 0)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_page_count_comes_from_the_pages_line() {
-        let info = "Title:           Pitch\nPages:           12\nEncrypted:       no\n";
-        assert_eq!(parse_page_count(info), Some(12));
-        assert_eq!(parse_page_count("Pages: 0"), None);
-        assert_eq!(parse_page_count("Syntax Error"), None);
-    }
+pub fn page_count(path: &Path) -> Option<u32> {
+    fc_render::poppler::page_count(path).ok()
 }

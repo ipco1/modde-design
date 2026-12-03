@@ -40,6 +40,16 @@ public static class Job {
 }
 "@
 
+# One build at a time across every checkout and worktree (owner, 2026-12-02): a machine-wide mutex, the twin of the
+# lock in cargo-limited.sh. A build that died while holding it leaves it abandoned, which still counts as acquired.
+$lock = New-Object System.Threading.Mutex($false, "Global\frankencanvas-cargo-build")
+try {
+    if (-not $lock.WaitOne(0)) {
+        Write-Host "cargo-limited: another build is running; waiting for it to finish..."
+        [void]$lock.WaitOne()
+    }
+} catch [System.Threading.AbandonedMutexException] { }
+
 $mb = if ($env:FC_BUILD_MEMORY_MB) { [uint64]$env:FC_BUILD_MEMORY_MB } else { 7168 }
 $cpus = if ($env:FC_BUILD_CPUS) { [int]$env:FC_BUILD_CPUS } else { 4 }
 [Job]::LimitSelf($mb * 1MB, $cpus)
@@ -53,7 +63,9 @@ foreach ($crate in "fc-core", "fc-app", "fc-mcp", "fc-net", "fc-fonts", "fc-rend
     $config += "profile.dev.package.$crate.debug='line-tables-only'"
 }
 & cargo @config @CargoArgs
-exit $LASTEXITCODE
+$code = $LASTEXITCODE
+$lock.ReleaseMutex()
+exit $code
 
 
 

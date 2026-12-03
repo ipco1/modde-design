@@ -4,6 +4,11 @@
 //! and width, the ink effect (the pen thins as it speeds up), the magnet, hide/show drawings, undo, Discard and
 //! Save. A pill at the top says how to leave. Shift while drawing makes a straight line.
 //!
+//! **Pen pressure.** A pen that reports pressure sets the width of each point (DR5.17.2). egui has no pressure on its
+//! pointer events; it comes as the `force` of touch events, which winit fills from Windows Ink (WM_POINTER, pen and
+//! touch). On Linux (X11, Wayland) and macOS winit reports no force for a pen, so there the ink effect is the only
+//! thinning. A point's pressure is the pen's when the frame has one, else the ink effect's.
+//!
 //! - **Session.** Entering draw mode closes the open undo step, and nothing is committed until draw mode ends,
 //!   so everything drawn in one session is one undo step (`FrankApp::at_rest` waits while a session is open).
 //!   Save (or Esc, or another tool) keeps it; Discard undoes it. The bar's undo takes back the session's strokes
@@ -167,6 +172,8 @@ pub struct DrawState {
     stroke: Option<StrokeInProgress>,
     /// Where the eraser was last frame (world units), while it is pressed.
     eraser_last: Option<V2>,
+    /// The finger or pen whose force sets the width while a stroke is drawn; the other touches are ignored.
+    pen_touch: Option<egui::TouchId>,
 }
 
 impl Default for DrawState {
@@ -180,6 +187,7 @@ impl Default for DrawState {
             session: None,
             stroke: None,
             eraser_last: None,
+            pen_touch: None,
         }
     }
 }
@@ -256,14 +264,17 @@ pub fn handle(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect
     let pointer = response.interact_pointer_pos();
     match (is_down, pointer) {
         (true, Some(screen)) if app.canvas.draw.pen().is_some() => {
-            let time_secs = ui.input(|i| i.time);
-            add_point(app, screen, rect, time_secs);
+            let mut pen_touch = app.canvas.draw.pen_touch;
+            let (time_secs, device_pressure) = ui.input(|i| (i.time, pen_pressure(&i.events, &mut pen_touch)));
+            app.canvas.draw.pen_touch = pen_touch;
+            add_point(app, screen, rect, time_secs, device_pressure);
         }
         (true, Some(screen)) => erase_at(app, screen, rect),
         _ => {
             let is_straight = ui.input(|i| i.modifiers.shift);
             finish_stroke(app, is_straight);
             app.canvas.draw.eraser_last = None;
+            app.canvas.draw.pen_touch = None;
         }
     }
     true
@@ -292,6 +303,11 @@ fn sync_session(app: &mut FrankApp) {
 fn begin_session(app: &mut FrankApp, target: Option<Id>) {
     // Close what came before, so the session is an undo step of its own.
     app.commit_history();
+    // The ink effect and the magnet start as the preferences say (Settings › Canvas › Drawing); the bar's buttons
+    // change them for this session only.
+    let prefs = crate::prefs::get();
+    app.canvas.draw.has_ink_effect = prefs.draws_with_ink_effect;
+    app.canvas.draw.has_magnet = prefs.draws_with_magnet;
     let session = Session { board: app.current, target, has_changes: false, added_strokes: Vec::new() };
     app.canvas.draw.session = Some(session);
 }
@@ -337,14 +353,36 @@ fn open_on_double_click(app: &mut FrankApp, response: &egui::Response, rect: Rec
     true
 }
 
-fn add_point(app: &mut FrankApp, screen: Pos2, rect: Rect, time_secs: f64) {
+/// The pressure a pen reports this frame (`MIN_INK_PRESSURE`..1), from the last event that has force of the active
+/// touch: the first one seen, until it ends (`active` keeps it between frames). A second finger on the screen
+/// doesn't change the width. `None` for a mouse, a trackpad and any platform whose pen gives no force. A pen that
+/// reports 0 at the first touch still draws a thin line instead of an invisible one.
+fn pen_pressure(events: &[egui::Event], active: &mut Option<egui::TouchId>) -> Option<f32> {
+    let mut pressure = None;
+    for event in events {
+        let egui::Event::Touch { id, phase, force, .. } = event else { continue };
+        if *active.get_or_insert(*id) != *id {
+            continue;
+        }
+        if let Some(force) = force.filter(|force| force.is_finite()) {
+            pressure = Some(force.clamp(0.0, 1.0).max(MIN_INK_PRESSURE));
+        }
+        if matches!(phase, egui::TouchPhase::End | egui::TouchPhase::Cancel) {
+            *active = None;
+        }
+    }
+    pressure
+}
+
+fn add_point(app: &mut FrankApp, screen: Pos2, rect: Rect, time_secs: f64, device_pressure: Option<f32>) {
     let world = app.canvas.cam.to_world(rect, screen);
     let draw = &mut app.canvas.draw;
     let has_ink_effect = draw.has_ink_effect && draw.tool == DrawTool::Pencil;
     let Some(stroke) = &mut draw.stroke else {
-        let first = StrokePoint { x: world.x, y: world.y, pressure: 1.0 };
+        let pressure = device_pressure.unwrap_or(1.0);
+        let first = StrokePoint { x: world.x, y: world.y, pressure };
         let stroke =
-            StrokeInProgress { points: vec![first], last_screen: screen, last_time_secs: time_secs, pressure: 1.0 };
+            StrokeInProgress { points: vec![first], last_screen: screen, last_time_secs: time_secs, pressure };
         draw.stroke = Some(stroke);
         return;
     };
@@ -353,7 +391,9 @@ fn add_point(app: &mut FrankApp, screen: Pos2, rect: Rect, time_secs: f64) {
         return;
     }
     let elapsed_secs = (time_secs - stroke.last_time_secs).max(1e-3) as f32;
-    if has_ink_effect {
+    if let Some(pressure) = device_pressure {
+        stroke.pressure = pressure;
+    } else if has_ink_effect {
         stroke.pressure = ink_pressure(distance / elapsed_secs, stroke.pressure);
     }
     stroke.points.push(StrokePoint { x: world.x, y: world.y, pressure: stroke.pressure });
@@ -541,6 +581,31 @@ pub fn paint(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect) {
     }
 }
 
+/// The picture area on screen of the cropped image a drawing is stuck to (DR5.17.6): its ink is cut there, as the
+/// crop cuts the picture. `None` for a drawing on anything else, or on an image shown whole (its strokes may run
+/// past the edges, as drawn).
+// ponytail: one look-up of the image per drawing stuck to a picture and on screen (`Document::item` scans the
+// board); a clip on a turned image is its upright box.
+pub fn cropped_picture(
+    doc: &fc_core::Document,
+    drawing: &Drawing,
+    cam: &super::camera::Camera,
+    rect: egui::Rect,
+) -> Option<egui::Rect> {
+    let image = doc.item(drawing.attached_to?)?;
+    if !matches!(image.kind, ItemKind::Media { .. }) {
+        return None;
+    }
+    let crop = image.image.as_ref().and_then(|edits| edits.crop)?;
+    if crop.is_full() {
+        return None;
+    }
+    let caption = if image.caption.is_empty() { 0.0 } else { fc_core::kinds::image::CAPTION_HEIGHT };
+    let geo = super::paint::Geo::new(cam, rect, &image.transform);
+    let picture = egui::vec2(image.transform.size.x, (image.transform.size.y - caption).max(0.0));
+    Some(geo.sub(egui::Vec2::ZERO, picture))
+}
+
 /// The ink of every shown drawing near the view, so it stays at full strength over the dimmed board. A sketch's
 /// ink is cut off at its frame, as its card does. Only the items near the view are visited (the board index);
 /// while the index is stale this frame, the ink stays dimmed.
@@ -560,6 +625,9 @@ fn paint_drawings_over_dim(app: &FrankApp, painter: &Painter, rect: Rect) {
         let clipped;
         let ink_painter = if drawing.has_frame {
             clipped = painter.with_clip_rect(geo.full().intersect(rect));
+            &clipped
+        } else if let Some(picture) = cropped_picture(&app.doc, drawing, &cam, rect) {
+            clipped = painter.with_clip_rect(picture.intersect(rect));
             &clipped
         } else {
             painter
@@ -773,6 +841,81 @@ mod tests {
             pressure = ink_pressure(INK_SLOW_SPEED * 0.5, pressure);
         }
         assert!((pressure - 1.0).abs() < 0.01, "{pressure}");
+    }
+
+    fn touch(force: Option<f32>) -> egui::Event {
+        touch_of(1, force)
+    }
+
+    fn touch_of(id: u64, force: Option<f32>) -> egui::Event {
+        egui::Event::Touch {
+            device_id: egui::TouchDeviceId(0),
+            id: egui::TouchId(id),
+            phase: egui::TouchPhase::Move,
+            pos: Pos2::ZERO,
+            force,
+        }
+    }
+
+    #[test]
+    fn a_pen_reports_the_pressure_of_the_last_touch_that_has_one() {
+        let mut active = None;
+        assert_eq!(pen_pressure(&[], &mut active), None, "a mouse has none");
+        assert_eq!(pen_pressure(&[touch(None)], &mut None), None, "a touch screen without force has none");
+        assert_eq!(pen_pressure(&[touch(Some(0.4)), touch(Some(0.6)), touch(None)], &mut None), Some(0.6));
+        assert_eq!(pen_pressure(&[touch(Some(3.0))], &mut None), Some(1.0), "clamped to 1");
+        assert_eq!(pen_pressure(&[touch(Some(f32::NAN))], &mut None), None, "a bad reading is no reading");
+    }
+
+    #[test]
+    fn a_pressure_of_zero_still_leaves_a_visible_line() {
+        assert_eq!(pen_pressure(&[touch(Some(0.0))], &mut None), Some(MIN_INK_PRESSURE));
+        assert_eq!(pen_pressure(&[touch(Some(-1.0))], &mut None), Some(MIN_INK_PRESSURE));
+    }
+
+    #[test]
+    fn only_the_first_touch_sets_the_pressure_until_it_ends() {
+        let mut active = None;
+        let events = [touch_of(7, Some(0.5)), touch_of(9, Some(1.0))];
+        assert_eq!(pen_pressure(&events, &mut active), Some(0.5), "the second finger is ignored");
+        assert_eq!(active, Some(egui::TouchId(7)));
+        assert_eq!(pen_pressure(&[touch_of(9, Some(0.9))], &mut active), None, "so it is next frame");
+        let end = egui::Event::Touch {
+            device_id: egui::TouchDeviceId(0),
+            id: egui::TouchId(7),
+            phase: egui::TouchPhase::End,
+            pos: Pos2::ZERO,
+            force: None,
+        };
+        assert_eq!(pen_pressure(&[end], &mut active), None);
+        assert_eq!(active, None, "the touch ended");
+    }
+
+    /// A draw session on a throwaway project, with a stroke moved over two points 20 screen points apart.
+    fn stroke_after_two_points(first: Option<f32>, second: Option<f32>, has_ink_effect: bool) -> Vec<f32> {
+        let dir = std::env::temp_dir().join(format!("fc-pen-pressure-{}-{first:?}-{second:?}", std::process::id()));
+        let mut app = FrankApp::new(Some(dir.clone()));
+        app.canvas.draw.has_ink_effect = has_ink_effect;
+        let rect = Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0));
+        add_point(&mut app, pos2(100.0, 100.0), rect, 0.0, first);
+        add_point(&mut app, pos2(120.0, 100.0), rect, 0.001, second);
+        let stroke = app.canvas.draw.stroke.take().expect("a stroke started");
+        let _ = std::fs::remove_dir_all(&dir);
+        stroke.points.iter().map(|point| point.pressure).collect()
+    }
+
+    #[test]
+    fn the_pens_pressure_sets_each_points_width_and_wins_over_the_ink_effect() {
+        let pressures = stroke_after_two_points(Some(0.3), Some(0.8), true);
+        assert_eq!(pressures, vec![0.3, 0.8], "20 points in a millisecond is fast, but the pen's pressure wins");
+    }
+
+    #[test]
+    fn without_a_pen_pressure_the_ink_effect_or_full_width_applies_as_before() {
+        let thinned = stroke_after_two_points(None, None, true);
+        assert_eq!(thinned[0], 1.0);
+        assert!(thinned[1] < 1.0, "a fast mouse stroke thins with the ink effect on: {thinned:?}");
+        assert_eq!(stroke_after_two_points(None, None, false), vec![1.0, 1.0], "with it off the width stays full");
     }
 
     #[test]

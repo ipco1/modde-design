@@ -42,12 +42,12 @@ pub(super) fn tools() -> Vec<Tool> {
         Tool {
             name: "item_create",
             desc: Desc::Schema("Applies `item_create`."),
-            schema: || schemars::schema_for!(cmd::ItemCreate),
+            schema: super::items::item_create_schema,
             run: |s, mut args| {
                 if let Some(kind) = args.get_mut("kind") {
                     normalise_kind(kind);
                 }
-                s.apply(fc_core::Command::ItemCreate(parse::<cmd::ItemCreate>(args)?)).and_then(to_json)
+                super::items::item_create(s, args)
             },
         },
         command_tool!("path_create", PathCreate, cmd::PathCreate),
@@ -128,19 +128,7 @@ pub(super) fn tools() -> Vec<Tool> {
                 s.history(true)
             },
         },
-        Tool {
-            name: "history_list",
-            desc: Desc::Hand(
-                "Lists the recent transactions, newest first, like the History panel: who made each one (the user or \
-                 an agent), when, how many operations and which commands. Undone ones wait for a redo; the open one \
-                 may still grow.",
-            ),
-            schema: || schemars::schema_for!(NoArgs),
-            run: |s, args| {
-                parse::<NoArgs>(args)?;
-                s.history_list()
-            },
-        },
+        super::versions::history_list_tool(),
         Tool {
             name: "history_transaction_undo",
             desc: Desc::Schema("Undoes one transaction by id."),

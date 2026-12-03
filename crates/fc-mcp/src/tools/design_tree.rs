@@ -224,14 +224,17 @@ fn design_render(server: &mut Server, args: Value) -> Result<Value, String> {
         None => doc
             .items
             .iter()
-            .filter(|item| item.parent.is_none() && design_tree::tree_parent(item).is_none())
+            .filter(|item| {
+                item.parent.is_none()
+                    && design_tree::tree_parent(item).is_none()
+                    && !matches!(&item.kind, fc_core::ItemKind::Frame(frame) if frame.role == fc_core::kinds::frame::FrameRole::Slice)
+            })
             .map(|item| item.id)
             .collect(),
     };
     let assets_dir = fc_core::project::assets_dir(server.root());
-    let read_asset = |id: &str| std::fs::read(fc_core::assets::asset_path(&assets_dir, id)).ok();
-    let export = fc_core::export::svg::export(&doc, &items, &read_asset).map_err(|error| error.to_string())?;
-    let png = fc_render::png(&export.svg, export.size, render.scale.unwrap_or(DEFAULT_RENDER_SCALE))?;
+    let scale = render.scale.unwrap_or(DEFAULT_RENDER_SCALE);
+    let (png, skipped) = fc_render::raster::design_png(&doc, &items, &assets_dir, scale)?;
     if let Some(path) = &save_to {
         if let Some(folder) = path.parent() {
             std::fs::create_dir_all(folder).map_err(|error| format!("can't create {}: {error}", folder.display()))?;
@@ -246,7 +249,7 @@ fn design_render(server: &mut Server, args: Value) -> Result<Value, String> {
         height: png.height,
         scale: png.scale,
         saved_to: save_to.map(|path| path.display().to_string()),
-        skipped: export.skipped,
+        skipped,
         image: crate::McpImage { data: crate::base64::encode(&png.bytes), mime_type: "image/png".into() },
     })
 }
@@ -372,6 +375,8 @@ One call holds many operations; it is one undo step and all or nothing. Insert w
 - `key` names a node; later ops (and later inserts' `parent`) use `"@key"`. The answer maps keys to ids.
 - `update` changes props, `move` re-parents (`parent`, `index`), `copy` duplicates a subtree with overrides
   (repeat a table row), `delete`, `replace`.
+- `frame_selection` wraps free siblings in a frame; `fit_frame` resizes the wrapper without moving its content;
+  `ungroup_frame` removes a free artboard and promotes its children in the same world positions and stack.
 - New shapes have no stroke; give `stroke` (and `stroke_width`) when you want one.
 
 ## 3. Check, then look (2 calls)

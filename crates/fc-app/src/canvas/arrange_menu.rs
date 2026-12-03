@@ -59,13 +59,17 @@ pub const DISTRIBUTE_CHOICES: [Choice<Axis>; 2] = [
     choice("Distribute vertically", Icon::ArrowsOutLineVertical, Axis::Vertical),
 ];
 
-/// Layouts (DR4.11).
-pub const LAYOUT_CHOICES: [Choice<LayoutShape>; 5] = [
+/// Layouts (DR4.11), and the graph layouts that follow the links between the items (DR16.5.8): a mind map growing
+/// right from the first selected item, and a flow chart from top to bottom along the arrows.
+// ponytail: share-network and flow-arrow stand in for a mind map and a flow chart; the kit has no icons for them.
+pub const LAYOUT_CHOICES: [Choice<LayoutShape>; 7] = [
     choice("Row", Icon::Columns, LayoutShape::Row),
     choice("Stack", Icon::Rows, LayoutShape::Stack),
     choice("Grid", Icon::GridFour, LayoutShape::Grid),
     choice("Masonry", Icon::Layout, LayoutShape::Masonry),
     choice("Orbit around the first selected", Icon::CirclesThree, LayoutShape::Orbit),
+    choice("Mind map from the first selected", Icon::ShareNetwork, LayoutShape::Tree),
+    choice("Flow chart", Icon::FlowArrow, LayoutShape::Flow),
 ];
 
 /// Connect patterns (DR4.15) and the fewest items each needs.
@@ -106,7 +110,8 @@ impl Targets {
         let touches = |end: Option<Id>| end.is_some_and(|id| all_ids.contains(&id));
         let has_links = app.doc.links.iter().any(|link| touches(link.from.item_id()) || touches(link.to.item_id()));
         let kinds: Vec<&ItemKind> = unlocked.iter().map(|item| &item.kind).collect();
-        let is_long_note = matches!(kinds[..], [ItemKind::Note { text }] if convert::suggests_page(text));
+        let is_long_note = crate::prefs::helpers().suggests_page_for_long_notes
+            && matches!(kinds[..], [ItemKind::Note { text }] if convert::suggests_page(text));
         Targets {
             unlocked: ids(&unlocked),
             free: ids(&free),
@@ -269,6 +274,10 @@ fn arrange_menu(app: &mut FrankApp, ui: &mut egui::Ui, targets: &Targets) {
         let command = targets.distribute(board, distribute.value);
         command_entry(app, ui, distribute.label, targets.can_distribute(), command);
     }
+    if crate::design::is_design_board(app) && fc_core::arrange::tidy::can_tidy(&app.doc, &targets.all) {
+        let args = fc_core::arrange::ItemsTidy { board, items: targets.all.clone(), gap: None, reorder: None };
+        command_entry(app, ui, "Tidy up", true, ArrangeCommand::Tidy(args));
+    }
     submenu(ui, "Layout", can_line_up, |ui| {
         let settings = layout_fields(ui);
         for layout in &LAYOUT_CHOICES {
@@ -281,10 +290,12 @@ fn arrange_menu(app: &mut FrankApp, ui: &mut egui::Ui, targets: &Targets) {
         ui.close();
     }
     divider(ui);
-    // The preference lives with the view preferences (session only, `view_set avoids_overlaps` over MCP).
-    let prefs = &mut app.canvas.view.prefs;
-    if toggle_entry(ui, prefs.avoids_overlaps, "Avoid overlaps") {
-        prefs.avoids_overlaps = !prefs.avoids_overlaps;
+    // A saved preference (Settings › Canvas › Avoid overlaps, `prefs_set avoids_overlaps` over MCP).
+    let avoids_overlaps = app.canvas.view.prefs.avoids_overlaps;
+    if toggle_entry(ui, avoids_overlaps, "Avoid overlaps") {
+        let set = fc_core::remote::PrefsSet { avoids_overlaps: Some(!avoids_overlaps), ..Default::default() };
+        crate::settings::apply(app, &set);
+        app.canvas.view.prefs.avoids_overlaps = !avoids_overlaps;
     }
 }
 
@@ -500,5 +511,27 @@ mod tests {
         assert_eq!(targets.free, vec![free]);
         assert_eq!(targets.all, vec![free, pinned], "connecting doesn't move, so locked items connect");
         assert_eq!(targets.converts_to, vec![ConvertTarget::Page, ConvertTarget::Todo]);
+    }
+
+    #[test]
+    fn the_layout_menu_offers_a_mind_map_and_a_flow_chart_along_the_links() {
+        let shapes: Vec<LayoutShape> = LAYOUT_CHOICES.iter().map(|layout| layout.value).collect();
+        assert!(shapes.contains(&LayoutShape::Tree) && shapes.contains(&LayoutShape::Flow));
+        let mut app = app("graph");
+        let root = note(&mut app, v2(0.0, 0.0), v2(100.0, 50.0));
+        let child = note(&mut app, v2(0.0, 400.0), v2(100.0, 50.0));
+        app.sel.items = vec![root, child];
+        let targets = Targets::of(&app);
+        app.dispatch(Command::Arrange(targets.connect(app.current, ConnectPattern::Chain))).unwrap();
+        let tree = targets.layout(app.current, LayoutShape::Tree, LayoutSettings::default());
+        app.dispatch(Command::Arrange(tree)).unwrap();
+        let root_box = app.doc.item(root).unwrap().transform.aabb();
+        let child_box = app.doc.item(child).unwrap().transform.aabb();
+        assert!(child_box.min.x > root_box.max.x, "the first selected is the root; its child goes to its right");
+        let flow = targets.layout(app.current, LayoutShape::Flow, LayoutSettings::default());
+        app.dispatch(Command::Arrange(flow)).unwrap();
+        let root_box = app.doc.item(root).unwrap().transform.aabb();
+        let child_box = app.doc.item(child).unwrap().transform.aabb();
+        assert!(child_box.min.y > root_box.max.y, "the flow chart follows the arrow down");
     }
 }

@@ -48,9 +48,9 @@ fn page_export_returns_markdown_or_plain_text_with_a_file_name() {
     let board = session.project();
     let page = session.create(board, json!({ "Page": { "title": "Act I", "content": "**Dark** hall" } }));
     let markdown = session.ok("page_export", json!({ "board": board, "item": page }));
-    assert_eq!(markdown, json!({ "file_name": "Act I.md", "text": "# Act I\n\n**Dark** hall\n" }));
+    assert_eq!(markdown, json!({ "file_name": "Act I.md", "text": "# Act I\n\n**Dark** hall\n", "bytes": 23 }));
     let plain = session.ok("page_export", json!({ "board": board, "item": page, "format": "plain_text" }));
-    assert_eq!(plain, json!({ "file_name": "Act I.txt", "text": "Act I\n\nDark hall\n" }));
+    assert_eq!(plain, json!({ "file_name": "Act I.txt", "text": "Act I\n\nDark hall\n", "bytes": 17 }));
 }
 
 #[test]
@@ -76,4 +76,64 @@ fn a_comment_thread_is_answered_resolved_and_reopened_over_mcp() {
     session.ok("comment_resolve", json!({ "board": board, "item": thread, "is_resolved": false }));
     let ItemKind::Comment(saved) = session.item(board, thread).kind else { panic!("not a comment") };
     assert!(!saved.is_resolved, "reopened");
+}
+
+#[test]
+fn an_agent_review_comment_is_anchored_to_an_item_signed_and_follows_it() {
+    let mut session = Session::new();
+    let board = session.project();
+    let image = session.create(board, json!({ "Note": { "text": "Hero shot" } }));
+    let text = "Too dark for the cover?";
+    let started = session.ok("comment_start", json!({ "board": board, "item": image, "text": text }));
+    let thread = started["items"][0].as_u64().unwrap();
+    let ItemKind::Comment(saved) = session.item(board, thread).kind else { panic!("not a comment") };
+    assert_eq!(saved.anchor, Some(image));
+    assert_eq!(saved.messages[0].posted.by, fc_core::Author::Agent { client: "kiro".into() }, "marked as the agent's");
+
+    let before = session.item(board, thread).transform.pos;
+    session.ok("items_move", json!({ "board": board, "moves": [{ "item": image, "pos": { "x": 500, "y": 40 } }] }));
+    let after = session.item(board, thread).transform.pos;
+    assert_ne!(before, after, "the thread follows its item");
+
+    session.ok("comment_anchor", json!({ "board": board, "item": thread }));
+    let ItemKind::Comment(saved) = session.item(board, thread).kind else { panic!("not a comment") };
+    assert_eq!(saved.anchor, None, "detached");
+    let error = session.fail("comment_start", json!({ "board": board, "item": thread, "text": "x" }));
+    assert!(error.contains("another comment"), "{error}");
+}
+
+#[test]
+fn comment_list_answers_threads_per_item_with_open_counts_and_who_started_them() {
+    let mut session = Session::new();
+    let board = session.project();
+    let image = session.create(board, json!({ "Note": { "text": "Hero shot" } }));
+    let other = session.create(board, json!({ "Note": { "text": "Palette" } }));
+    let first = session.ok("comment_start", json!({ "board": board, "item": image, "text": "Too dark, @Me?" }));
+    let first = first["items"][0].as_u64().unwrap();
+    session.ok("comment_start", json!({ "board": board, "item": image, "text": "Crop tighter" }));
+    session.ok("comment_start", json!({ "board": board, "item": other, "text": "Warmer" }));
+    session.ok("comment_resolve", json!({ "board": board, "item": first, "is_resolved": true }));
+
+    let all = session.ok("comment_list", json!({ "board": board }));
+    assert_eq!(all["threads"].as_array().unwrap().len(), 3);
+    assert_eq!(all["open_counts"], json!({ image.to_string(): 1, other.to_string(): 1 }));
+    let on_image = session.ok("comment_list", json!({ "board": board, "item": image, "open_only": true }));
+    let threads = on_image["threads"].as_array().unwrap();
+    assert_eq!(threads.len(), 1);
+    assert_eq!(threads[0]["first_message"], "Crop tighter");
+    assert_eq!(threads[0]["started"]["by"], json!({ "type": "agent", "client": "kiro" }), "marked as the agent's");
+    let resolved = session.ok("comment_list", json!({ "board": board, "item": image }));
+    assert_eq!(resolved["threads"][0]["mentions"], json!(["Me"]));
+    let error = session.fail("comment_list", json!({ "board": 99_999 }));
+    assert!(error.contains("does not exist"), "{error}");
+}
+#[test]
+fn a_comment_thread_takes_a_colour_through_item_style() {
+    let mut session = Session::new();
+    let board = session.project();
+    let note = session.create(board, json!({ "Note": { "text": "Hero shot" } }));
+    let started = session.ok("comment_start", json!({ "board": board, "item": note, "text": "Warmer?" }));
+    let thread = started["items"][0].as_u64().unwrap();
+    session.ok("item_style", json!({ "board": board, "item": thread, "fill": [255, 224, 130, 255] }));
+    assert_eq!(session.item(board, thread).style.fill, fc_core::Rgba([255, 224, 130, 255]));
 }

@@ -6,6 +6,8 @@
 //!   <id>.json          the whole workspace as it was (compact JSON)
 //! ```
 //!
+//! - A version holds the whole workspace, or one board (`VersionInfo::board`; `board_snapshot`): a workspace with just
+//!   that board's canvas and settings, so a board's history stays small and `restore_board` puts only it back.
 //! - The user names a version ("Save version"), and the app takes automatic ones: at most every
 //!   [`AUTO_EVERY_MS`] while the user edits, before an agent's big turn ([`wants_snapshot_before_turn`]) and before
 //!   a restore. Automatic versions are pruned to [`MAX_AUTO_VERSIONS`] and [`MAX_AUTO_BYTES`]; named ones stay until
@@ -74,9 +76,12 @@ pub struct VersionInfo {
     pub saved: Stamp,
     /// Size of its file.
     pub bytes: u64,
-    /// Projects it holds and how many items, to tell versions apart.
+    /// Projects it holds and how many items, to tell versions apart. A board's version lists the board's name.
     pub project_names: Vec<String>,
     pub item_count: usize,
+    /// The board it holds, for a version of one board (DR11.3); None for a version of the whole workspace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board: Option<BoardId>,
 }
 
 impl VersionInfo {
@@ -107,6 +112,57 @@ pub fn save(
     reason: VersionReason,
     stamp: &Stamp,
 ) -> Result<VersionInfo, String> {
+    write_version(root, ws, None, name, reason, stamp)
+}
+
+/// Saves `ws` as a version: the whole workspace, or `board` alone (`save_board` of its snapshot). A board that doesn't
+/// exist is an error.
+pub fn save_scoped(
+    root: &Path,
+    ws: &Workspace,
+    board: Option<BoardId>,
+    name: &str,
+    reason: VersionReason,
+    stamp: &Stamp,
+) -> Result<VersionInfo, String> {
+    let Some(board) = board else { return save(root, ws, name, reason, stamp) };
+    let snapshot = board_snapshot(ws, board).ok_or_else(|| format!("board {board} does not exist"))?;
+    save_board(root, &snapshot, board, name, reason, stamp)
+}
+
+/// Saves one board as a new version (DR11.3): `snapshot` is [`board_snapshot`] of `board`. Pruning and naming work as
+/// for [`save`].
+pub fn save_board(
+    root: &Path,
+    snapshot: &Workspace,
+    board: BoardId,
+    name: &str,
+    reason: VersionReason,
+    stamp: &Stamp,
+) -> Result<VersionInfo, String> {
+    write_version(root, snapshot, Some(board), name, reason, stamp)
+}
+
+/// A workspace holding only `board`: its canvas, settings and name, and the people list. `None` if the board doesn't
+/// exist. It is what a version of one board stores, so it weighs the board and nothing else.
+pub fn board_snapshot(ws: &Workspace, board: BoardId) -> Option<Workspace> {
+    let found = ws.board(board)?;
+    let mut snapshot = Workspace { next_id: ws.next_id, people: ws.people.clone(), ..Workspace::default() };
+    if found.parent.is_none() {
+        snapshot.projects.push(board);
+    }
+    snapshot.boards.insert(board, found.clone());
+    Some(snapshot)
+}
+
+fn write_version(
+    root: &Path,
+    ws: &Workspace,
+    board: Option<BoardId>,
+    name: &str,
+    reason: VersionReason,
+    stamp: &Stamp,
+) -> Result<VersionInfo, String> {
     if reason == VersionReason::Named && name.trim().is_empty() {
         return Err("a named version needs a name".into());
     }
@@ -119,19 +175,20 @@ pub fn save(
     }
     let json = serde_json::to_string(ws).expect("workspace is always serializable");
     write_atomically(&version_path(root, id), json.as_bytes())?;
+    // A project's version lists the projects in sidebar order; a board's version lists the board.
+    let held: Vec<BoardId> = match board {
+        Some(board) => vec![board],
+        None => ws.projects.clone(),
+    };
     let info = VersionInfo {
         id,
         name: name.trim().to_owned(),
         reason,
         saved: stamp.clone(),
         bytes: u64::try_from(json.len()).unwrap_or(u64::MAX),
-        project_names: ws
-            .projects
-            .iter()
-            .filter_map(|project| ws.board(*project))
-            .map(|root| root.name.clone())
-            .collect(),
+        project_names: held.iter().filter_map(|id| ws.board(*id)).map(|held| held.name.clone()).collect(),
         item_count: ws.boards.values().map(|board| board.doc.items.len()).sum(),
+        board,
     };
     index.push(info.clone());
     let pruned = prune(&mut index, MAX_AUTO_VERSIONS, MAX_AUTO_BYTES);
@@ -141,12 +198,18 @@ pub fn save(
     }
     Ok(info)
 }
-
 /// Every version, newest first. No history folder = no versions.
 pub fn list(root: &Path) -> Result<Vec<VersionInfo>, String> {
     let mut index = read_index(root)?;
     index.reverse();
     Ok(index)
+}
+
+/// The versions of one board, newest first (DR11.3): the ones saved for that board alone.
+pub fn list_board(root: &Path, board: BoardId) -> Result<Vec<VersionInfo>, String> {
+    let mut found = list(root)?;
+    found.retain(|version| version.board == Some(board));
+    Ok(found)
 }
 
 /// The workspace saved in a version.
@@ -322,6 +385,16 @@ pub fn compare(version: &Workspace, now: &Workspace, project: Option<BoardId>) -
         None => true,
         Some(project) => is_in_project(version, board, project) || is_in_project(now, board, project),
     };
+    compare_where(version, now, &in_project)
+}
+
+/// What changed from a version of one board (or any version holding it) to now, on that board only (DR11.3).
+pub fn compare_board(version: &Workspace, now: &Workspace, board: BoardId) -> VersionDiff {
+    compare_where(version, now, &|candidate| candidate == board)
+}
+
+fn compare_where(version: &Workspace, now: &Workspace, in_scope: &dyn Fn(BoardId) -> bool) -> VersionDiff {
+    let in_project = in_scope;
     let changes = history::diff(version, now);
     let mut result = VersionDiff::default();
     let name_in = |ws: &Workspace, board: BoardId| ws.board(board).map(|found| found.name.clone());
@@ -371,6 +444,15 @@ pub fn restore_project(
         return Err(CommandError(format!("board {project} isn't a project in that version")));
     }
     let restored = subtree(version, project);
+    let has_missing_board = restored.iter().filter_map(|id| version.board(*id)).any(|held| {
+        let refers_to_missing = |item: &crate::model::Item| {
+            matches!(&item.kind, ItemKind::BoardRef { board } if version.board(*board).is_none())
+        };
+        held.doc.items.iter().any(refers_to_missing)
+    });
+    if has_missing_board {
+        return Err(CommandError("that version holds one board only; restore the board instead".into()));
+    }
     let mut doomed: HashSet<BoardId> =
         if ws.board(project).is_some() { subtree(ws, project).into_iter().collect() } else { HashSet::new() };
     // Boards of this project that were moved to another project since come back here.
@@ -382,6 +464,9 @@ pub fn restore_project(
     for board in &restored {
         if let Some(found) = version.board(*board) {
             ws.boards.insert(*board, found.clone());
+        }
+        if let Some(inserted) = ws.board_mut(*board) {
+            crate::kinds::comment::follow_anchors(&mut inserted.doc);
         }
     }
     if !ws.projects.contains(&project) {
@@ -395,6 +480,46 @@ pub fn restore_project(
         }
     }
     Ok(restored)
+}
+
+/// Puts one board back as it was in `version` (DR11.3): its canvas and settings are replaced by the version's, and
+/// the board keeps its name, place in the tree and kind. Cards of boards that were deleted since go; cards of boards
+/// inside it that the version didn't have stay, so no board is left without its card. New items take ids after the
+/// ones in use now.
+pub fn restore_board(ws: &mut Workspace, version: &Workspace, board: BoardId) -> Result<(), CommandError> {
+    let Some(source) = version.board(board) else {
+        return Err(CommandError(format!("board {board} isn't in that version")));
+    };
+    if ws.board(board).is_none() {
+        return Err(CommandError(format!("board {board} is gone now; restore its project first")));
+    }
+    let exists: HashSet<BoardId> = ws.boards.keys().copied().collect();
+    let mut doc = source.doc.clone();
+    doc.items.retain(|item| match &item.kind {
+        ItemKind::BoardRef { board } => exists.contains(board),
+        _ => true,
+    });
+    let Some(current) = ws.board_mut(board) else {
+        return Err(CommandError(format!("board {board} is gone now; restore its project first")));
+    };
+    let has_card = |doc: &crate::model::Document, child: BoardId| {
+        doc.items.iter().any(|item| item.kind == (ItemKind::BoardRef { board: child }))
+    };
+    let kept_cards: Vec<_> = current
+        .doc
+        .items
+        .iter()
+        .filter(|item| matches!(&item.kind, ItemKind::BoardRef { board: child } if !has_card(&doc, *child)))
+        .cloned()
+        .collect();
+    doc.items.extend(kept_cards);
+    doc.next_id = doc.next_id.max(current.doc.next_id);
+    current.doc = doc;
+    current.settings = source.settings.clone();
+    crate::wall::layout(&mut current.doc);
+    crate::kinds::comment::follow_anchors(&mut current.doc);
+    ws.next_id = ws.next_id.max(version.next_id);
+    Ok(())
 }
 
 /// Puts one item back as it was in `version`, on the same board, with the same id: replaced if it exists, added at
@@ -431,6 +556,8 @@ pub fn restore_item(ws: &mut Workspace, version: &Workspace, board: BoardId, ite
     let max_id = doc.items.iter().map(|found| found.id).chain(doc.links.iter().map(|link| link.id)).max().unwrap_or(0);
     doc.next_id = doc.next_id.max(max_id + 1);
     crate::wall::layout(doc);
+    // The item may sit elsewhere than the threads about it (or the thread than its item) now.
+    crate::kinds::comment::follow_anchors(doc);
     Ok(())
 }
 
@@ -467,10 +594,22 @@ fn remove_card_on_parent(ws: &mut Workspace, board: BoardId, doomed: &HashSet<Bo
 
 // ------------------------------------------------------------------ MCP arguments
 
-/// Saves the project folder as a named version (History window, "Save version").
+/// Saves the project folder as a named version (History window, "Save version"), or just one board with `board`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct VersionSave {
     pub name: String,
+    /// Save only this board (its canvas and settings, not the boards inside it), so its history stays small and
+    /// `version_restore` can put just it back. Leave out to save the whole project folder.
+    #[serde(default)]
+    pub board: Option<BoardId>,
+}
+
+/// Lists versions (History window, Versions tab). Without `board`, the versions of the whole project folder.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct VersionList {
+    /// Only the versions saved for this board (`version_save` with `board`).
+    #[serde(default)]
+    pub board: Option<BoardId>,
 }
 
 /// Compares a version with the workspace now (History window, selecting a version): boards and items added,
@@ -481,18 +620,22 @@ pub struct VersionCompare {
     /// Only this project. Default: every project.
     #[serde(default)]
     pub project: Option<BoardId>,
+    /// Only this board (a version of one board compares only its board). Wins over `project`.
+    #[serde(default)]
+    pub board: Option<BoardId>,
 }
 
-/// Restores a version (History window, "Restore project" or an item's "Restore"): a whole `project`, or just the
-/// `item` on `board`. The workspace before the restore is saved as an automatic version first, and the restore
-/// undoes like any change.
+/// Restores a version (History window, "Restore project", "Restore board" or an item's "Restore"): a whole `project`,
+/// one `board`, or just the `item` on `board`. The workspace before the restore is saved as an automatic version
+/// first, and the restore undoes like any change.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct VersionRestore {
     pub version: VersionId,
     /// The project to restore (a top-level board of the version). Leave it out to restore one item.
     #[serde(default)]
     pub project: Option<BoardId>,
-    /// The board of the item to restore.
+    /// The board to restore, or the board of the item to restore. Without `item`, the board's whole canvas and
+    /// settings come back from the version (a version of that board, or any version holding it).
     #[serde(default)]
     pub board: Option<BoardId>,
     /// The item to restore, from `version_compare`.
@@ -510,8 +653,9 @@ pub struct VersionDelete {
 pub fn restore(ws: &mut Workspace, version: &Workspace, restore: &VersionRestore) -> Result<(), CommandError> {
     match (restore.project, restore.board, restore.item) {
         (None, Some(board), Some(item)) => restore_item(ws, version, board, item),
+        (None, Some(board), None) => restore_board(ws, version, board),
         (Some(project), None, None) => restore_project(ws, version, project).map(|_| ()),
-        _ => Err(CommandError("give either `project`, or `board` and `item`".into())),
+        _ => Err(CommandError("give `project`, or `board` (and `item` for one item)".into())),
     }
 }
 

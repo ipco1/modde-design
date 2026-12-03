@@ -1,4 +1,4 @@
-//! Shared chrome components from the interface kit (`kiroween thing.pen`, frame `03 · Componentes base`).
+//! Shared chrome components from the interface kit (`modde ui.pen`, frame `03 · Componentes base`).
 //!
 //! This file has buttons, icon and tool buttons, switch, badges, avatars, panel sections, property rows, menu rows,
 //! separators and the frames. The rest is split by topic and re-exported here, so every component is
@@ -20,6 +20,7 @@ mod choices;
 mod fields;
 mod hints;
 pub mod overlay;
+pub(crate) mod number_entry;
 mod surfaces;
 
 pub use choices::*;

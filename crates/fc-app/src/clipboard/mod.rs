@@ -12,15 +12,24 @@
 //! egui collects. Paste events are read by `import::handle_paste`, which asks [`paste_event`] first. Every change
 //! goes through a `Command` (MCP parity): `items_paste`, `items_paste_text`, `items_paste_style`,
 //! `items_synced_copy`, `items_unsync`, `items_lock`, `items_duplicate`, `items_delete`, `items_reorder`.
+//!
+//! **Duplicate offers a synced copy** (DR18 Helpers): after Ctrl+D or the menu's Duplicate, a toast says what was
+//! duplicated and offers "Make synced", which sends `items_sync` so the copies follow their originals. The offer
+//! lasts while the board is unchanged, and Settings › Canvas › Helpers turns it off.
 
 mod os;
+mod design;
+
+pub use design::menu as design_menu;
 
 use crate::app::FrankApp;
+use crate::toast::{self, Toast};
 use crate::shortcuts::{Binding, Group, Keys, Scope, command};
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
 use fc_core::command::{self, Order};
+use fc_core::items::sync::can_sync;
 use fc_core::items::{
-    Clip, ItemsCommand, ItemsLock, ItemsPaste, ItemsPasteStyle, ItemsPasteText, ItemsSyncedCopy, ItemsUnsync,
+    Clip, ItemsCommand, ItemsLock, ItemsPaste, ItemsPasteStyle, ItemsPasteText, ItemsSync, ItemsSyncedCopy, ItemsUnsync,
 };
 use fc_core::{BoardId, Command, Id, Outcome, V2};
 use std::collections::HashSet;
@@ -65,6 +74,14 @@ pub const BINDINGS: &[Binding] = &[
         run: paste_style,
     },
     Binding {
+        id: "edit.paste_replace",
+        name: "Paste to replace",
+        group: Group::Edit,
+        keys: Keys::Consume(&[KeyboardShortcut::new(COMMAND_SHIFT, Key::R)]),
+        scope: Scope::Canvas,
+        run: design::replace_selection,
+    },
+    Binding {
         id: "edit.bring_forward",
         name: "Bring forward",
         group: Group::Edit,
@@ -82,11 +99,29 @@ pub const BINDINGS: &[Binding] = &[
     },
 ];
 
-/// The last internal copy and the image the OS clipboard is still waiting for.
+/// Names the toast's "Make synced" action (`toast::take_clicked`).
+const SYNC_OFFER_KEY: &str = "duplicate-make-synced";
+
+/// The last internal copy, the image the OS clipboard is still waiting for, and the duplicate that can still
+/// become a synced copy.
 #[derive(Default)]
 pub struct ClipboardState {
     copied: Option<Copied>,
     image_job: Option<os::ImageJob>,
+    properties: Option<Box<fc_core::items::clip::design::properties::PropertyClip>>,
+    png_job: Option<design::PngJob>,
+    sync_offer: Option<SyncOffer>,
+}
+
+/// A duplicate made by Ctrl+D that can still become a synced copy: `copies[i]` is the duplicate of `originals[i]`.
+struct SyncOffer {
+    board: BoardId,
+    originals: Vec<Id>,
+    copies: Vec<Id>,
+    /// `FrankApp::doc_revision` right after the duplicate. Any later change to the board ends the offer, so
+    /// making the copies synced can never overwrite something the user did to them.
+    revision: u64,
+    is_announced: bool,
 }
 
 /// One copy or cut: a snapshot of the items, where they came from, and what went on the OS clipboard.
@@ -101,6 +136,8 @@ struct Copied {
 /// Copy and cut of the selection when the user pressed Ctrl+C or Ctrl+X on the canvas this frame.
 pub fn handle(app: &mut FrankApp, ctx: &egui::Context) {
     os::poll_image(app, ctx);
+    design::poll_png(app, ctx);
+    answer_sync_offer(app, ctx);
     // A focused text field copies its own text.
     if ctx.egui_wants_keyboard_input() {
         return;
@@ -145,6 +182,10 @@ pub fn cut_selection(app: &mut FrankApp, ctx: &egui::Context) {
     if !copy_selection(app, ctx) {
         return;
     }
+    if crate::design::is_design_board(app) && design::has_design_clip(app) {
+        design::cut_copied(app);
+        return;
+    }
     let count = app.clipboard_ui.copied.as_ref().map_or(0, |copied| copied.clip.items.len());
     if let Some(kept) = delete_unlocked(app) {
         app.status = format!("Cut {}{}", count_text(count), kept_note(kept));
@@ -161,7 +202,11 @@ pub fn paste_event(app: &mut FrankApp, event: &egui::Event, at: V2) -> bool {
         _ => false,
     };
     if is_ours {
-        paste_clip(app, at);
+        if crate::design::is_design_board(app) && design::has_design_clip(app) {
+            design::paste_auto(app);
+        } else {
+            paste_clip(app, at);
+        }
     }
     is_ours
 }
@@ -190,7 +235,11 @@ pub fn paste_at(app: &mut FrankApp, at: V2) {
         return;
     };
     if app.clipboard_ui.copied.as_ref().is_some_and(|copied| copied.fingerprint.matches(&content)) {
-        paste_clip(app, at);
+        if crate::design::is_design_board(app) && design::has_design_clip(app) {
+            design::paste_here(app, at);
+        } else {
+            paste_clip(app, at);
+        }
         return;
     }
     match content {
@@ -230,6 +279,10 @@ pub fn has_fresh_copy(app: &FrankApp) -> bool {
 
 /// Gives the selection the style of the first copied item (Ctrl+Alt+V).
 pub fn paste_style(app: &mut FrankApp) {
+    if crate::design::is_design_board(app) && app.clipboard_ui.properties.is_some() {
+        design::paste_properties(app, Default::default());
+        return;
+    }
     if app.sel.items.is_empty() {
         return;
     }
@@ -306,14 +359,75 @@ fn duplicate(app: &mut FrankApp, offset: Option<V2>) -> bool {
         None => crate::boards::space_card::duplicate_space_cards(app, &items),
         Some(_) => Vec::new(),
     };
+    let selected = items.clone();
     let duplicate = command::ItemsDuplicate { board: app.current, items, offset };
     match app.dispatch(Command::ItemsDuplicate(duplicate)) {
         Ok(mut outcome) if !outcome.items.is_empty() || !space_cards.is_empty() => {
+            if offset.is_none() && space_cards.is_empty() {
+                offer_synced_copy(app, &selected, &outcome.items);
+            }
             outcome.items.extend(space_cards);
             select_new(app, &outcome);
             true
         }
         Ok(_) | Err(_) => false,
+    }
+}
+
+/// Remembers that `created` (the duplicates of `selected`, in board order) can become synced copies, when the
+/// Helpers setting is on and every item can be synced. A selection with walls or attached drawings duplicates more
+/// items than were selected, so it pairs up no more and isn't offered. Design spaces never offer it: a layer there
+/// is a node of a tree, and Ctrl+D is a routine edit rather than a copy to keep in step.
+fn offer_synced_copy(app: &mut FrankApp, selected: &[Id], created: &[Id]) {
+    if !crate::prefs::get().offers_synced_copy_on_duplicate || crate::design::is_design_board(app) {
+        return;
+    }
+    let wanted: HashSet<Id> = selected.iter().copied().collect();
+    let originals: Vec<Id> = app.doc.items.iter().filter(|item| wanted.contains(&item.id)).map(|item| item.id).collect();
+    let can_all_sync = originals.iter().all(|id| app.doc.item(*id).is_some_and(|item| can_sync(&item.kind)));
+    if originals.len() != created.len() || originals.is_empty() || !can_all_sync {
+        return;
+    }
+    let offer = SyncOffer {
+        board: app.current,
+        originals,
+        copies: created.to_vec(),
+        revision: app.doc_revision,
+        is_announced: false,
+    };
+    app.clipboard_ui.sync_offer = Some(offer);
+}
+
+/// Once a frame: raises the offer's toast, makes the copies synced when "Make synced" was pressed, and drops an
+/// offer the board has moved past.
+fn answer_sync_offer(app: &mut FrankApp, ctx: &egui::Context) {
+    let was_pressed = toast::take_clicked(ctx, SYNC_OFFER_KEY);
+    let Some(offer) = &mut app.clipboard_ui.sync_offer else {
+        if was_pressed {
+            app.status = "Too late for that: use Synced copy in the item menu".to_owned();
+        }
+        return;
+    };
+    let is_current = offer.board == app.current && offer.revision == app.doc_revision;
+    if !is_current {
+        app.clipboard_ui.sync_offer = None;
+        if was_pressed {
+            app.status = "The board changed: use Synced copy in the item menu".to_owned();
+        }
+        return;
+    }
+    if was_pressed {
+        let sync = ItemsSync { board: offer.board, items: offer.copies.clone(), with: offer.originals.clone() };
+        app.clipboard_ui.sync_offer = None;
+        if app.dispatch(Command::Items(ItemsCommand::Sync(sync))).is_ok() {
+            app.status = "Now synced: editing one changes the other".to_owned();
+        }
+        return;
+    }
+    if !offer.is_announced {
+        offer.is_announced = true;
+        let message = format!("Duplicated {}", count_text(offer.copies.len()));
+        toast::push(ctx, Toast::info(message).with_action("Make synced", SYNC_OFFER_KEY));
     }
 }
 
@@ -392,8 +506,10 @@ pub fn reorder(app: &mut FrankApp, to: Order) {
 /// Selects what a command created, without the cards stacked in a created wall (they move with it).
 fn select_new(app: &mut FrankApp, outcome: &Outcome) {
     let created: HashSet<Id> = outcome.items.iter().copied().collect();
-    let is_in_created_wall = |id: &Id| app.doc.item(*id).and_then(|item| item.parent).is_some_and(|w| created.contains(&w));
-    let top_level: Vec<Id> = outcome.items.iter().copied().filter(|id| !is_in_created_wall(id)).collect();
+    let nested: HashSet<_> = app.doc.items.iter().filter(|item| {
+        item.parent.or(item.group).or(item.frame).is_some_and(|parent| created.contains(&parent))
+    }).map(|item| item.id).collect();
+    let top_level: Vec<Id> = outcome.items.iter().copied().filter(|id| !nested.contains(id)).collect();
     app.sel.items = top_level;
     app.sel.link = None;
 }

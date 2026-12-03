@@ -142,17 +142,35 @@ pub struct TreeNode {
     /// The last change on this board (on a project: anywhere inside it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub changed: Option<Stamp>,
+    /// Ordered pages on a Design space root, including the original canvas.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub design_pages: Vec<crate::design_pages::DesignPage>,
     pub children: Vec<TreeNode>,
+    /// On a project: its documents outside any board (DR5.3.8). Their hidden board is not a child.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub documents: Vec<crate::project_pages::DocumentNode>,
+}
+
+/// Whether the board is a project's hidden documents board, which the tree lists as documents instead.
+fn is_pages_board(ws: &Workspace, board: BoardId) -> bool {
+    ws.board(board).is_some_and(|found| found.kind == BoardKind::Pages)
 }
 
 /// Projects and the boards/folders inside them, like the sidebar.
 pub fn workspace_tree(ws: &Workspace) -> Vec<TreeNode> {
     fn node(ws: &Workspace, id: BoardId, depth: usize) -> Option<TreeNode> {
         let b = ws.board(id)?;
-        let children = if depth > 64 { Vec::new() } else { ws.children(id).into_iter().filter_map(|c| node(ws, c, depth + 1)).collect() };
-        let cards = b.doc.items.iter().filter(|i| !matches!(i.kind, ItemKind::Wall { .. })).count();
+        let children = if depth > 64 { Vec::new() } else { ws.children(id).into_iter().filter(|c| !is_pages_board(ws, *c)).filter_map(|c| node(ws, c, depth + 1)).collect() };
+        let cards = b.doc.items.iter().filter(|i| !matches!(i.kind, ItemKind::Wall { .. }) && !i.is_hidden).count();
         let status = b.project.as_ref().filter(|_| b.parent.is_none()).map(|info| info.status);
-        Some(TreeNode { id, name: b.name.clone(), kind: b.kind, cards, status, changed: b.changed.clone(), children })
+        let documents = if b.parent.is_none() { crate::project_pages::documents(ws, id) } else { Vec::new() };
+        let design_pages = if b.kind == BoardKind::Design && !b.settings.page.is_child {
+            crate::design_pages::read(ws, id).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let changed = b.changed.clone();
+        Some(TreeNode { id, name: b.name.clone(), kind: b.kind, cards, status, changed, design_pages, children, documents })
     }
     ws.projects.iter().filter_map(|p| node(ws, *p, 0)).collect()
 }

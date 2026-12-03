@@ -24,6 +24,7 @@ static EMPTY_PROJECT_INFO: ProjectInfo = ProjectInfo {
     description: String::new(),
     cover: None,
     status: crate::project_info::ProjectStatus::Todo,
+    is_draft: false,
     colors: Vec::new(),
     fonts: Vec::new(),
     labels: Vec::new(),
@@ -47,6 +48,8 @@ pub enum BoardKind {
     Folder,
     /// A design space (DR5.21): a board that opens in Design mode, with frames, layers and design properties.
     Design,
+    /// A project's documents outside any board (DR5.3.8, `project_pages.rs`). Never shown as a canvas or in the tree.
+    Pages,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -215,17 +218,34 @@ impl Workspace {
         Some(id)
     }
 
-    /// Direct child boards, in the order their cards appear on the parent canvas.
+    pub(crate) fn add_design_page(&mut self, space: BoardId, name: &str) -> BoardId {
+        let id = self.alloc_id();
+        let mut page = Board::new(id, name, BoardKind::Design, Some(space));
+        page.settings.page.is_child = true;
+        self.boards.insert(id, page);
+        id
+    }
+
+    /// Direct child boards in card order, followed by cardless Design pages.
     pub fn children(&self, id: BoardId) -> Vec<BoardId> {
         let Some(b) = self.board(id) else { return Vec::new() };
-        b.doc
+        let mut children: Vec<_> = b.doc
             .items
             .iter()
             .filter_map(|it| match it.kind {
                 ItemKind::BoardRef { board } if self.boards.contains_key(&board) => Some(board),
                 _ => None,
             })
-            .collect()
+            .collect();
+        if b.kind == BoardKind::Design && !b.settings.page.is_child {
+            let mut pages: Vec<_> = self.boards.values()
+                .filter(|page| page.kind == BoardKind::Design && page.parent == Some(id) && page.settings.page.is_child)
+                .map(|page| (page.settings.page.index, page.id))
+                .collect();
+            pages.sort_unstable();
+            children.extend(pages.into_iter().map(|(_, id)| id));
+        }
+        children
     }
 
     /// Path from the project down to `id` (inclusive), for breadcrumbs.
@@ -296,6 +316,9 @@ impl Workspace {
     /// Moves a board under a new parent (or to the top level with `None`).
     /// Refuses moves into its own subtree. Returns true on success.
     pub fn move_board(&mut self, id: BoardId, new_parent: Option<BoardId>, at: V2) -> bool {
+        if self.board(id).is_some_and(|board| board.settings.page.is_child) {
+            return false;
+        }
         if let Some(np) = new_parent
             && (self.is_descendant(np, id) || !self.boards.contains_key(&np))
         {

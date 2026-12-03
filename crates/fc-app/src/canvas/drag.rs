@@ -13,7 +13,7 @@
 use super::cards;
 use super::create::{CLICKED_SHAPE_SIZE, create_item, pen_add_point, place_with_tool};
 use super::handles::{
-    HANDLE_GRAB_SLOP, HANDLE_RADIUS, angle, handles, is_resizable, is_rotatable, selection_box, selection_corners,
+    HANDLE_GRAB_SLOP, HANDLE_RADIUS, angle, handles, is_resizable, is_rotatable, scale_corners, selection_box, selection_corners,
     world_corners,
 };
 use super::hit::hit;
@@ -79,9 +79,9 @@ pub enum Drag {
     GroupRotate { items: Vec<Id>, center: V2, start_angle: f32, applied: f32 },
     Create { id: Id, start: V2 },
     /// The Line tool: a straight line from `start` to the pointer, created as a pen path on release.
-    Line { start: V2, end: V2 },
-    /// The Text tool in a design space: a fixed-width text box from `start` to the pointer, made on release.
-    TextBox { start: V2, end: V2 },
+    Line { start: V2, end: V2, is_arrow: bool },
+    /// A Design text box, section or slice, made on release.
+    DesignBox { start: V2, end: V2, tool: Tool },
     Connect { from: Id },
     PenHandle,
 }
@@ -92,7 +92,8 @@ pub fn begin(app: &mut FrankApp, start: V2, screen_start: Pos2, rect: Rect, held
         Tool::Hand => Drag::Pan,
         // Draw mode's own pens took the pointer before; what reaches here is its Select tool.
         Tool::Select | Tool::Draw => begin_select(app, start, screen_start, rect, held),
-        Tool::Line => Drag::Line { start, end: start },
+        Tool::Scale => design_scale_drag(app, screen_start, rect),
+        Tool::Line | Tool::Arrow => Drag::Line { start, end: start, is_arrow: app.tool == Tool::Arrow },
         Tool::Rect | Tool::Ellipse | Tool::Frame | Tool::Polygon | Tool::Star => {
             let kind = shape_kind(app.tool);
             match create_item(app, kind, start, v2(1.0, 1.0), None) {
@@ -114,7 +115,8 @@ pub fn begin(app: &mut FrankApp, start: V2, screen_start: Pos2, rect: Rect, held
                 Drag::PenHandle
             }
         }
-        Tool::Text if crate::design::is_design_board(app) => Drag::TextBox { start, end: start },
+        Tool::Section | Tool::Slice => Drag::DesignBox { start, end: start, tool: app.tool },
+        Tool::Text if crate::design::is_design_board(app) => Drag::DesignBox { start, end: start, tool: Tool::Text },
         Tool::Note | Tool::Scene | Tool::Text | Tool::Wall | Tool::Board => {
             place_with_tool(app, app.tool, start);
             Drag::None
@@ -325,6 +327,18 @@ fn scale_drag(app: &FrankApp, bounds: Aabb, rect: Rect, screen: Pos2) -> Option<
     Some(Drag::Scale { items, anchor, grabbed, applied: 1.0 })
 }
 
+fn design_scale_drag(app: &FrankApp, screen: Pos2, rect: Rect) -> Drag {
+    let Some(selection) = crate::design::scale::selection(app) else { return Drag::None };
+    let anchor = app.design_ui.scale.pivot(selection.bounds);
+    if !scale_corners(app, selection.bounds, anchor, rect)
+        .any(|corner| corner.distance(screen) <= HANDLE_RADIUS + HANDLE_GRAB_SLOP)
+    {
+        return Drag::None;
+    }
+    let grabbed = app.canvas.cam.to_world(rect, screen);
+    Drag::Scale { items: selection.items, anchor, grabbed, applied: 1.0 }
+}
+
 /// Applies the drag with the pointer at world point `point` and the keys `held` now.
 pub fn update(app: &mut FrankApp, point: V2, held: Held) {
     let is_shift = held.is_shift;
@@ -375,8 +389,8 @@ pub fn update(app: &mut FrankApp, point: V2, held: Held) {
             emit(app, Command::ItemTransform(cmd));
         }
         Drag::Create { id, start } => update_create(app, *id, *start, point, is_shift),
-        Drag::Line { start, end } => *end = line_end(*start, point, is_shift),
-        Drag::TextBox { end, .. } => *end = point,
+        Drag::Line { start, end, .. } => *end = line_end(*start, point, is_shift),
+        Drag::DesignBox { end, .. } => *end = point,
         Drag::PenHandle => {
             if let Some(last) = app.canvas.pen.last_mut() {
                 last.handle = point - last.p;
@@ -485,7 +499,19 @@ fn update_resize(app: &mut FrankApp, resize: &Resize, point: V2, held: Held) {
     let center_local = if is_from_center { V2::ZERO } else { anchor + v2(corner.x * size.x, corner.y * size.y) * 0.5 };
     let mut center = original.local_to_world(center_local);
     if !keeps_aspect && !is_from_center && !snap::is_grid_snapping(app) {
-        (center, size) = crate::design::guides::snap_resized(app, id, original, center, size, corner);
+        // A width-only card (note, wall, ticket, kanban) grabbed by a corner snaps its side edge only.
+        let snap_corner = if rule == ResizeRule::WidthOnly { v2(corner.x, 0.0) } else { corner };
+        (_, size) = crate::design::guides::snap_resized(app, id, original, center, size, snap_corner);
+        // The snap can pull an edge past the minimum size (or past the other edge): clamp again and put the
+        // centre back from the edge that stays put.
+        size = size.max(v2(MIN_RESIZE, MIN_RESIZE));
+        if rule == ResizeRule::WidthOnly {
+            size.y = original.size.y;
+        }
+        if matches!(original_kind, ItemKind::Wall { .. }) {
+            size.x = size.x.max(cards::MIN_WALL_WIDTH);
+        }
+        center = original.local_to_world(anchor + v2(corner.x * size.x, corner.y * size.y) * 0.5);
     }
     // Text labels re-fit their box to the text every frame, so their font size is set from the
     // drag start instead of scaling relative to the current (auto-fitted) size.
@@ -621,8 +647,15 @@ pub fn end(app: &mut FrankApp, point: V2) {
             super::create::finish_tool_use(app);
         }
         Drag::Connect { from } => end_connect(app, from, point),
-        Drag::Line { start, end } => crate::design::create_line(app, start, end),
-        Drag::TextBox { start, end } => crate::design::text_tool::place_box(app, start, end),
+        Drag::Line { start, end, is_arrow: true } => crate::design::create_arrow(app, start, end),
+        Drag::Line { start, end, is_arrow: false } => crate::design::create_line(app, start, end),
+        Drag::DesignBox { start, end, tool: Tool::Section } => {
+            crate::design::create_region(app, start, end, fc_core::design_tree::NodeType::Section);
+        }
+        Drag::DesignBox { start, end, tool: Tool::Slice } => {
+            crate::design::create_region(app, start, end, fc_core::design_tree::NodeType::Slice);
+        }
+        Drag::DesignBox { start, end, .. } => crate::design::text_tool::place_box(app, start, end),
         Drag::None
         | Drag::Pan
         | Drag::Resize { .. }
@@ -715,7 +748,7 @@ pub fn paint(app: &FrankApp, painter: &Painter, rect: Rect) {
         | Drag::Rotate { .. }
         | Drag::Create { .. }
         | Drag::Line { .. }
-        | Drag::TextBox { .. }
+        | Drag::DesignBox { .. }
         | Drag::Connect { .. }
         | Drag::PenHandle => {}
     }

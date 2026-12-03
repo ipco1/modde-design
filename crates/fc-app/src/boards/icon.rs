@@ -63,6 +63,7 @@ pub fn kind_icon(kind: BoardKind) -> Icon {
         BoardKind::Board => Icon::SquaresFour,
         BoardKind::Folder => Icon::FolderSimple,
         BoardKind::Design => Icon::PenNib,
+        BoardKind::Pages => Icon::FileText,
     }
 }
 

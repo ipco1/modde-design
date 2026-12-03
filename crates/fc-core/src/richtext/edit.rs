@@ -117,7 +117,8 @@ pub fn hidden_prefix(line: &LineInfo) -> Range<usize> {
         | LineKind::ToggleEnd
         | LineKind::TableHeader
         | LineKind::TableDelimiter
-        | LineKind::TableRow => line.range.start..line.range.start + usize::from(line.indent) * INDENT_SPACES,
+        | LineKind::TableRow
+        | LineKind::Video => line.range.start..line.range.start + usize::from(line.indent) * INDENT_SPACES,
     }
 }
 

@@ -19,6 +19,8 @@
 use super::tree::DesignTree;
 use crate::app::FrankApp;
 use crate::canvas;
+use fc_core::arrange::selection::{self, SelectionRule};
+use fc_core::command::CommandError;
 use fc_core::kinds::frame::is_frame;
 use fc_core::{Document, Id, ItemKind};
 use std::collections::HashSet;
@@ -37,6 +39,14 @@ pub fn tree(app: &mut FrankApp) -> &DesignTree {
     let frames = app.design_ui.frames.refresh(&app.doc, app.current, app.doc_revision);
     app.design_ui.tree.refresh(&app.doc, frames, app.current, app.doc_revision);
     &app.design_ui.tree
+}
+
+/// Changes only the live selection; MCP resolves the same rule and then calls `selection_set`.
+pub fn select_by(app: &mut FrankApp, rule: SelectionRule) -> Result<(), CommandError> {
+    let items = selection::find(&app.doc, &app.sel.items, rule)?;
+    app.sel.items = items;
+    app.sel.link = None;
+    Ok(())
 }
 
 /// The layer a click on the item `hit` (the topmost item under the pointer) selects; `None` starts a marquee.

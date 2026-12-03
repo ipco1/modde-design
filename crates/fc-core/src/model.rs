@@ -25,7 +25,7 @@ pub type Id = u64;
 /// (`Item::frame`) instead of working it out from geometry (see `migrate.rs`); version 6 adds Motion (compositions,
 /// their output settings and render queue, frame preview cards). A build refuses a file newer than its own version
 /// instead of opening it and dropping what it doesn't know on the next save.
-pub const FILE_VERSION: u32 = 6;
+pub const FILE_VERSION: u32 = 7;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Rgba(pub [u8; 4]);
@@ -225,7 +225,11 @@ impl ItemKind {
             ItemKind::Comment(_) => "Comment",
             ItemKind::Audio(_) => "Audio",
             ItemKind::GuideStep(_) => "Guide step",
-            ItemKind::Frame(_) => "Frame",
+            ItemKind::Frame(frame) => match frame.role {
+                crate::kinds::frame::FrameRole::Artboard => "Frame",
+                crate::kinds::frame::FrameRole::Section => "Section",
+                crate::kinds::frame::FrameRole::Slice => "Slice",
+            },
             ItemKind::FreeWall(_) => "Free wall",
             ItemKind::Zone(_) => "Zone",
             ItemKind::Polygon(polygon) if polygon.is_star() => "Star",
@@ -400,6 +404,9 @@ pub struct Item {
     /// blend mode (`paint.rs`). `None` for items nobody styled this way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paint: Option<crate::paint::Paint>,
+    /// Optional Design projection. Unset items retain their ordinary 2D transform.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projection: Option<crate::projection::Projection>,
     /// A Design node's stable local name, given as `key` in `design_apply`. Component overrides find a node by it
     /// (else by its layer name). `None`: none given.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -447,6 +454,7 @@ impl Item {
             frame: None,
             tokens: None,
             paint: None,
+            projection: None,
             key: None,
             component: None,
         }

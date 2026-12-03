@@ -209,7 +209,11 @@ fn crumb_of(app: &FrankApp, id: BoardId) -> Option<Crumb> {
     let accent = board.settings.color.map(|color| color.fill(color_theme, project_colors));
     let is_current = id == app.current;
     let style = IconStyle { accent, ink: crumb_color(is_current), opacity: 1.0 };
-    Some(Crumb { id, name: board.name.clone(), kind: board.kind, icon, style })
+    let name = match fc_core::design_pages::page_name(&app.ws, id) {
+        Some(page) if is_current && page != board.name => format!("{} / {page}", board.name),
+        _ => board.name.clone(),
+    };
+    Some(Crumb { id, name, kind: board.kind, icon, style })
 }
 
 /// The icon of a hidden crumb in the "…" menu.
@@ -218,6 +222,7 @@ fn kind_icon(kind: BoardKind) -> Icon {
         BoardKind::Board => Icon::SquaresFour,
         BoardKind::Folder => Icon::FolderSimple,
         BoardKind::Design => Icon::PenNib,
+        BoardKind::Pages => Icon::FileText,
     }
 }
 

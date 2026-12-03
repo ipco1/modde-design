@@ -6,14 +6,17 @@
 //! on the other members of its group, so editing any copy updates all of them, and one undo takes the whole edit back.
 //!
 //! Board cards can't be synced (a board has one card), nor can drawings (they stick to an item on their own board).
+//! Nor can items whose structure belongs to the board they are on: a frame or a group (their children), a free wall
+//! (the items it hides while collapsed) and a zone (its place in the slide order). Writing such a kind on another
+//! item would make two items share one list of children.
 
 use super::clip::{Clip, OutsideWall};
-use super::{ItemsSyncedCopy, ItemsUnsync, check_exist, doc, doc_mut};
+use super::{ItemsSync, ItemsSyncedCopy, ItemsUnsync, check_exist, doc, doc_mut};
 use crate::author::Stamp;
 use crate::command::{Command, CommandError, Outcome, free_spot};
 use crate::ids::SyncGroupId;
 use crate::math::v2;
-use crate::model::{Id, Item, ItemKind, Style};
+use crate::model::{Document, Id, Item, ItemKind, Style};
 use crate::wall;
 use crate::workspace::{BoardId, Workspace};
 use std::collections::{HashMap, HashSet};
@@ -23,7 +26,15 @@ const SAME_BOARD_OFFSET: f32 = 24.0;
 
 /// Whether an item of this kind can have synced copies.
 pub fn can_sync(kind: &ItemKind) -> bool {
-    !matches!(kind, ItemKind::BoardRef { .. } | ItemKind::Drawing(_))
+    !matches!(
+        kind,
+        ItemKind::BoardRef { .. }
+            | ItemKind::Drawing(_)
+            | ItemKind::Frame(_)
+            | ItemKind::Group(_)
+            | ItemKind::FreeWall(_)
+            | ItemKind::Zone(_)
+    )
 }
 
 pub(crate) fn synced_copy(ws: &mut Workspace, copy: &ItemsSyncedCopy, stamp: &Stamp) -> Result<Outcome, CommandError> {
@@ -91,7 +102,12 @@ pub(crate) fn unsync(ws: &mut Workspace, unsync: &ItemsUnsync) -> Result<Outcome
             groups.insert(group);
         }
     }
-    // A group with a single member left is no longer a sync: that copy becomes independent too.
+    release_lone_members(ws, &groups);
+    Ok(Outcome::default())
+}
+
+/// A group with a single member left is no longer a sync: that copy becomes independent too.
+fn release_lone_members(ws: &mut Workspace, groups: &HashSet<SyncGroupId>) {
     let mut members: HashMap<SyncGroupId, usize> = HashMap::new();
     for item in ws.boards.values().flat_map(|board| &board.doc.items) {
         if let Some(group) = item.synced.filter(|group| groups.contains(group)) {
@@ -103,7 +119,65 @@ pub(crate) fn unsync(ws: &mut Workspace, unsync: &ItemsUnsync) -> Result<Outcome
             item.synced = None;
         }
     }
+}
+
+/// `items_sync`: `items[i]` joins `with[i]`'s group and takes its content. Checked first, so a refusal changes nothing.
+pub(crate) fn sync_with(ws: &mut Workspace, sync: &ItemsSync, stamp: &Stamp) -> Result<Outcome, CommandError> {
+    let board = doc(ws, sync.board)?;
+    if sync.items.is_empty() || sync.items.len() != sync.with.len() {
+        return Err(CommandError("items and with must be lists of the same length, not empty".into()));
+    }
+    check_exist(board, &sync.items)?;
+    check_exist(board, &sync.with)?;
+    let targets: HashSet<Id> = sync.items.iter().copied().collect();
+    if targets.len() != sync.items.len() || sync.with.iter().any(|id| targets.contains(id)) {
+        return Err(CommandError("an item can be synced once, and not with itself or another item of the list".into()));
+    }
+    let all_ids = sync.items.iter().chain(&sync.with);
+    if let Some(item) = all_ids.filter_map(|id| board.item(*id)).find(|item| !can_sync(&item.kind)) {
+        let label = item.kind.label();
+        return Err(CommandError(format!("item {} is a {label}; a {label} can't be synced", item.id)));
+    }
+    check_same_kinds(board, sync)?;
+    let mut left_groups = HashSet::new();
+    for (item_id, source_id) in sync.items.iter().zip(&sync.with) {
+        let Some(source) = doc(ws, sync.board)?.item(*source_id) else { continue };
+        let content = SharedContent::of(source);
+        let existing_group = source.synced;
+        let group = match existing_group {
+            Some(group) => group,
+            None => SyncGroupId(ws.alloc_id()),
+        };
+        for item in doc_mut(ws, sync.board)?.items.iter_mut() {
+            if item.id == *source_id {
+                item.synced = Some(group);
+            } else if item.id == *item_id {
+                left_groups.extend(item.synced.filter(|old| *old != group));
+                item.synced = Some(group);
+                content.write_on(item);
+                item.edited = Some(stamp.clone());
+            }
+        }
+    }
+    release_lone_members(ws, &left_groups);
     Ok(Outcome::default())
+}
+
+/// Refuses a pair of items of different kinds: the copy would turn into the other kind.
+fn check_same_kinds(board: &Document, sync: &ItemsSync) -> Result<(), CommandError> {
+    for (item_id, source_id) in sync.items.iter().zip(&sync.with) {
+        let (Some(item), Some(source)) = (board.item(*item_id), board.item(*source_id)) else { continue };
+        if std::mem::discriminant(&item.kind) != std::mem::discriminant(&source.kind) {
+            return Err(CommandError(format!(
+                "item {} is a {} and item {} is a {}; only items of the same kind can be synced",
+                item.id,
+                item.kind.label(),
+                source.id,
+                source.kind.label(),
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// The content synced copies share.
@@ -176,7 +250,7 @@ pub(crate) fn propagate(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) {
 
 /// Whether a command can change an item's shared content (kind data, caption, style), as opposed to its place,
 /// size, layer or lock.
-fn changes_content(cmd: &Command) -> bool {
+pub(crate) fn changes_content(cmd: &Command) -> bool {
     use Command as C;
     match cmd {
         C::ItemUpdate(_)
@@ -254,6 +328,7 @@ fn changes_content(cmd: &Command) -> bool {
         | C::Tray(_)
         | C::Reaction(_)
         | C::Favourite(_)
-        | C::Trash(_) => false,
+        | C::Trash(_)
+        | C::DesignPages(_) => false,
     }
 }

@@ -8,6 +8,7 @@
 
 pub mod analysis;
 pub mod export;
+pub mod section;
 
 use super::{error, kind_command, kind_mut, wrong_kind};
 use crate::assets::AssetId;
@@ -16,8 +17,9 @@ use crate::command::{CommandError, Outcome};
 use crate::model::{Document, Id, ItemKind};
 use crate::patch;
 use crate::richtext::lines::{LineInfo, LineKind, lines, table_cells};
-use crate::richtext::{self, HeadingLevel, RichText, parse_spans};
+use crate::richtext::{self, HeadingLevel, RichText, VideoSource, parse_spans};
 use crate::workspace::BoardId;
+pub use section::PageSectionReplace;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -121,14 +123,73 @@ fn reading_text(content: &str, info: &LineInfo) -> Option<String> {
         | LineKind::CodeFence { .. }
         | LineKind::CodeLine
         | LineKind::ToggleEnd
-        | LineKind::TableDelimiter => None,
+        | LineKind::TableDelimiter
+        | LineKind::Video => None,
     }
 }
 
 kind_command!(
-    /// Edits a page.
-    PageCommand { Update(PageUpdate) }
+    /// Edits a page: any of its fields, one section of its text, or a video put in its text.
+    PageCommand { Update(PageUpdate), SectionReplace(PageSectionReplace), VideoInsert(PageVideoInsert) }
 );
+
+/// Puts a video in a page's text on a line of its own (DR5.3.3): an uploaded file or a video card of the project
+/// (the page editor's `/Video` list and its "Upload a video" button).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PageVideoInsert {
+    pub board: BoardId,
+    pub item: Id,
+    /// The video: `{"type": "asset", "asset": "<hash>.mp4"}` (a file in the project's assets) or
+    /// `{"type": "item", "board": 3, "item": 45}` (a video card).
+    pub source: VideoSource,
+    /// Shown under the video. One line.
+    #[serde(default)]
+    pub caption: String,
+    /// Source line (counted from 0) the video goes before. Left out, or past the end: after the last line.
+    // ponytail: a line number is a position, which another replica's edit moves. Sync needs "after the line that
+    // starts with ..."; the page editor and agents send the number they just read until then.
+    #[serde(default)]
+    pub line: Option<usize>,
+}
+
+/// Refuses a caption with a line break, a file name that is not an asset id (it could name a path), and a video
+/// card on the page's own board that isn't a video. A card on another board can't be checked here; the editor shows
+/// it as missing if it isn't there.
+fn check_video(doc: &Document, insert: &PageVideoInsert) -> Result<(), CommandError> {
+    if insert.caption.contains('\n') {
+        return error("a video caption is one line");
+    }
+    if let VideoSource::Asset { asset } = &insert.source
+        && !crate::assets::is_asset_id(asset)
+    {
+        return error(format!("`{asset}` is not an asset id"));
+    }
+    if let VideoSource::Item { board, item } = insert.source
+        && board == insert.board
+    {
+        let is_video = matches!(
+            doc.item(item).map(|found| &found.kind),
+            Some(ItemKind::Media { media: crate::assets::MediaKind::Video, .. })
+        );
+        if !is_video {
+            return error(format!("item {item} on board {board} is not a video card"));
+        }
+    }
+    Ok(())
+}
+
+/// The page text with a video line put before source line `line` (or at the end).
+fn insert_video(content: &str, insert: &PageVideoInsert) -> String {
+    let block = richtext::Block::new(richtext::BlockKind::Video {
+        caption: insert.caption.clone(),
+        source: insert.source.clone(),
+    });
+    let video_line = richtext::to_markdown(&RichText { blocks: vec![block] });
+    let mut source_lines: Vec<&str> = if content.is_empty() { Vec::new() } else { content.split('\n').collect() };
+    let at = insert.line.unwrap_or(source_lines.len()).min(source_lines.len());
+    source_lines.insert(at, &video_line);
+    source_lines.join("\n")
+}
 
 /// Edits a page: title, Markdown content, side notes, cover, icon, or preview on the card (typing
 /// in the page editor, the card's inspector).
@@ -157,6 +218,9 @@ pub struct PageUpdate {
 
 pub(crate) fn apply(doc: &mut Document, cmd: &PageCommand) -> Result<Outcome, CommandError> {
     let item = cmd.item();
+    if let PageCommand::VideoInsert(insert) = cmd {
+        check_video(doc, insert)?;
+    }
     let page = match kind_mut(doc, item)? {
         ItemKind::Page(page) => page,
         other => return Err(wrong_kind(item, "page", other)),
@@ -173,6 +237,8 @@ pub(crate) fn apply(doc: &mut Document, cmd: &PageCommand) -> Result<Outcome, Co
             patch::set(&mut page.icon, &update.icon);
             patch::set(&mut page.shows_preview, &update.shows_preview);
         }
+        PageCommand::SectionReplace(replace) => page.content = section::replace(&page.content, replace)?,
+        PageCommand::VideoInsert(insert) => page.content = insert_video(&page.content, insert),
     }
     Ok(Outcome::default())
 }
@@ -229,6 +295,78 @@ mod tests {
         let update = PageUpdate { board: 1, item, content: Some("Once upon a time".into()), ..Default::default() };
         apply(&mut doc, &PageCommand::Update(update)).unwrap();
         assert_eq!((page_of(&doc, item).title.as_str(), page_of(&doc, item).word_count()), ("Plot", 4));
+    }
+
+    #[test]
+    fn section_replace_rewrites_only_that_section() {
+        let mut doc = Document::default();
+        let item = add_page(&mut doc, Page { content: "# A
+one
+# B
+two
+".into(), ..Default::default() });
+        let replace = PageSectionReplace { board: 1, item, heading: "A".into(), content: "uno".into(), ..Default::default() };
+        apply(&mut doc, &PageCommand::SectionReplace(replace)).unwrap();
+        assert_eq!(page_of(&doc, item).content, "# A
+uno
+
+# B
+two
+");
+    }
+
+    #[test]
+    fn video_insert_puts_a_video_line_before_the_given_line() {
+        let mut doc = Document::default();
+        let video = doc.add_item(
+            ItemKind::Media { asset: "ab12.mp4".into(), media: crate::assets::MediaKind::Video },
+            V2::ZERO,
+            v2(320.0, 180.0),
+        );
+        let item = add_page(&mut doc, Page { content: "# Act I\nThe hall".into(), ..Default::default() });
+        let source = VideoSource::Item { board: 1, item: video };
+        let insert = PageVideoInsert { board: 1, item, source: source.clone(), caption: "Walk [in]".into(), line: Some(1) };
+        apply(&mut doc, &PageCommand::VideoInsert(insert)).unwrap();
+        let content = page_of(&doc, item).content.clone();
+        assert_eq!(content, format!("# Act I\n![Walk [in\\]](fc://item/1/{video})\nThe hall"));
+        let blocks = RichText::parse(&content).blocks;
+        assert_eq!(blocks[1].kind, richtext::BlockKind::Video { caption: "Walk [in]".into(), source });
+        let upload = PageVideoInsert {
+            board: 1,
+            item,
+            source: VideoSource::Asset { asset: "cd34.webm".into() },
+            caption: String::new(),
+            line: None,
+        };
+        apply(&mut doc, &PageCommand::VideoInsert(upload)).unwrap();
+        assert!(page_of(&doc, item).content.ends_with("The hall\n![](asset:cd34.webm)"));
+    }
+
+    #[test]
+    fn video_insert_refuses_a_card_that_is_not_a_video() {
+        let mut doc = Document::default();
+        let item = add_page(&mut doc, Page::default());
+        let insert = PageVideoInsert { board: 1, item, source: VideoSource::Item { board: 1, item }, caption: String::new(), line: None };
+        assert!(apply(&mut doc, &PageCommand::VideoInsert(insert)).is_err());
+        assert_eq!(page_of(&doc, item).content, "");
+    }
+
+    #[test]
+    fn video_insert_refuses_a_file_name_that_could_be_a_path_and_a_caption_with_a_line_break() {
+        let mut doc = Document::default();
+        let item = add_page(&mut doc, Page { content: "keep".into(), ..Default::default() });
+        let insert = |source, caption: &str| PageVideoInsert {
+            board: 1,
+            item,
+            source,
+            caption: caption.into(),
+            line: None,
+        };
+        let path = VideoSource::Asset { asset: "../x.mp4".into() };
+        assert!(apply(&mut doc, &PageCommand::VideoInsert(insert(path, ""))).is_err());
+        let asset = VideoSource::Asset { asset: "ab12.mp4".into() };
+        assert!(apply(&mut doc, &PageCommand::VideoInsert(insert(asset, "two\nlines"))).is_err());
+        assert_eq!(page_of(&doc, item).content, "keep");
     }
 
     #[test]

@@ -16,7 +16,7 @@ on one infinite canvas, written in Rust.
   attention first; all three modes ship.
 - Research (read before designing a feature; local only, gitignored): `docs/research/milanote.md`, `storyflow.md` (StoryFlow Editor),
   `storyflow-so/storyflow-so.md` (storyflow.so, includes video frames), `pen.md`.
-- Visual direction: Pencil file `kiroween thing.pen` (the interface kit, light and dark). Foundations `kyKL4`, icons
+- Visual direction: Pencil file `modde ui.pen` (the interface kit, light and dark). Foundations `kyKL4`, icons
   `VxxJu`, base components `EtTVv`, Draft components `hqWmw`, Design components `KELfE`, bars and panels `WEDZ9`,
   screens Inicio `brMHZ`/`ftQbq`, Draft `zZiQ3`/`XDzPi`, Design `b3W41`/`VWmoM`, extra states `B0kVK`/`F0fk3`
   (light/dark). The page is laid out in labelled rows, top to bottom: kit (cover, foundations, icons), components
@@ -58,7 +58,8 @@ on one infinite canvas, written in Rust.
   without the project's history, and every feature built for the target load: 100+ images, 20–30+ videos, 40+ GIFs
   and lots of text on one board. Load the skill before writing or reviewing code.
 - Design rules come from `~/Documents/design-work/isaac-dsgn.md`. The parts that apply here:
-  - Chrome is grey. Colour only means something: content, people, state, plus **one** blue accent `#0070D6`.
+  - Chrome is grey. Colour only means something: content, people, state, plus **one** accent, Modde orange
+    `#F25B02` (`brand/orange`; it was blue `#0070D6` until 2026-12-02). Canvas selection stays blue.
     Light and dark themes; every colour is a token function in `theme.rs` named after its pen variable.
   - Icons: **Phosphor regular**, official SVGs, one weight. Never use emoji as icons.
   - Text contrast ≥ 4.5:1. Never use `#A1A1AA` for text on white.
@@ -80,7 +81,7 @@ on one infinite canvas, written in Rust.
 | App shell & state (lead only) | `crates/fc-app/src/app.rs`, `main.rs`, `crash.rs` (crash log), `build.rs` (Windows stack), both `Cargo.toml`s |
 | Canvas | `canvas/` (map and how-tos in `canvas/README.md`): view (`index.rs`, `camera.rs`, `grid.rs`, `minimap.rs`, `scrollbars.rs`, `snap.rs`), input (`pointer.rs`, `drag.rs`, `create.rs`, `select.rs`, `selection_keys.rs`), lines and ink (`links.rs`, `connectors.rs`, `draw_mode.rs`, `ink.rs`), menus (`menu.rs`, `selection_menu.rs`, `arrange_menu.rs`, `image_menu.rs`, `view_menu.rs`), text (`editor.rs`, `format_bar.rs`), item kinds in `canvas/cards/`, one file each |
 | Tools and shortcuts | `tool.rs` (the `TOOLS` table), `shortcuts.rs` (joins each area's `BINDINGS`; scopes `Always`, `App`, `Canvas`) |
-| Areas | `dashboard/` (DR1), `resume.rs` (reopen where you left off), `boards/` (DR2 settings, icons, back/forward), `clipboard/` (DR4.5), `page_editor.rs` (DR5.3), `image_viewer/` (DR5.5 viewer, crop, gallery), `swatch_font/` (DR5.11–5.12 palette, fonts, eyedropper), `my_tasks.rs` + `calendar.rs` (DR8.4–8.5 My tasks, calendar), `reminders.rs` (DR8.2 notices), `task_fields.rs` (assign someone new, shared task), `clock.rs` (local time), `color_picker.rs` (shared widget) |
+| Areas | `dashboard/` (DR1), `resume.rs` (reopen where you left off), `boards/` (DR2 settings, icons, back/forward; `deep_link.rs` opens `fc://` links, `instance.rs` hands a second launch's link to the running app, `scheme.rs` registers `fc://` with the OS, `window.rs` boards and pages in their own windows over `app/view_swap.rs`), `clipboard/` (DR4.5), `page_editor.rs` (DR5.3), `image_viewer/` (DR5.5 viewer, crop, gallery), `swatch_font/` (DR5.11–5.12 palette, fonts, eyedropper), `my_tasks.rs` + `calendar.rs` (DR8.4–8.5 My tasks, calendar), `reminders.rs` (DR8.2 notices), `task_fields.rs` (assign someone new, shared task), `clock.rs` (local time), `color_picker.rs` (shared widget) |
 | Inspector | `inspector.rs` (per-kind Content comes from the kind's card; `inspector/design.rs` in design spaces) |
 | Design mode | `design/` (`mod.rs` mode and navigation, `layers.rs` left panel, `frames.rs` containment cache, `empty.rs` G-01, `export.rs` SVG actions); core `kinds/frame.rs`, `layers.rs`, `typeface.rs`, `export/svg.rs`; tools `fc-mcp/src/tools/design.rs` |
 | Projects sidebar + breadcrumb | `projects.rs`, `breadcrumb.rs` |
@@ -101,7 +102,7 @@ on one infinite canvas, written in Rust.
 | Parked (not compiled) | `crates/fc-app/parked/` (Draft's old item-key timeline) |
 
 Rules for parallel agents:
-- At most **five** sub-agents run at the same time (owner, 2026-12-02).
+- At most **two** sub-agents run at the same time (owner, 2026-12-02, lowered from five).
 - **One build at a time, 5 cores, 8 GB** (owner, 2026-12-02). On the Linux machine every cargo command goes through
   `scripts/cargo-limited.sh` (`scripts/cargo-limited.sh build --workspace`, the same for `test`, `clippy` and `run`):
   a lock lets one build run while the others wait, and a systemd scope caps it at cores 0–4 and 8 GB. It builds into
@@ -150,6 +151,26 @@ cargo clippy --workspace --all-targets
 ```
 
 ## 3. Owner feedback log (newest first)
+
+- **2026-12-02 (fewer agents)**
+  - "Baja los agentes a 2." At most two sub-agents run at the same time; the rest of the work waits for one to
+    finish. This replaces "max 5 agentes" from earlier the same day.
+
+- **2026-12-02 (Modde brand in the Pencil kit)**
+  - "Implementa el logotipo y la paleta de marca en el archivo de diseño de Pen": the Modde logos
+    (`assets/` next to the repo) and the brand palette go into `modde ui.pen`.
+  - "Cambia el nombre del .pen como yo lo tengo, modde ui": the kit file is `modde ui.pen` (was
+    `kiroween thing.pen`; older HISTORY entries and backups keep the old name).
+  - Name: every "App name" and "Frankencanvas" string in the kit says **Modde**. Small places (bars, Sign in,
+    Settings · About) use the isotipo `brand/logo` (the gradient D, redrawn as a vector); the full logotipo
+    `brand/lockup` goes on the cover (black letters in light, white in dark, D in the gradient).
+  - Brand palette: amber `#FFA300`, orange `#F25B02`, wine `#B71A43`. Buttons and the accent use orange with
+    white text; the gradient stays in the logo and the cover, never on buttons. Inter stays the font for now.
+  - Modes get brand variations that stay easy to tell apart: Draft amber, Design orange, Motion wine (lighter in
+    dark). This replaces "The `mode/*` colours stay unused" (2026-11-22).
+  - Canvas selection stays blue. Error moves to a pure red `#DC2626` so it is not confused with the orange.
+  - "Cambia el color de aviso amarillo por uno más diferente al amarillo de la marca": `status/warning` is lemon
+    `#D4B106` (dark `#FFE14D`) instead of `#F2A60C`, everywhere. Foundations must not overflow.
 
 - **2026-12-02 (agents and builds)**
   - "Max 5 agentes, max 5 núcleos y 8 GB de RAM para compilar al tiempo, o sea solo 1 compilando." Up to five
@@ -258,7 +279,8 @@ cargo clippy --workspace --all-targets
 - **2026-11-22 (app interface in Pencil, brief `interfaz-kit/instrucciones-interfaz.md`)**
   - Icon library: **Phosphor regular** for every icon. The select/cursor icon must have no tail (like Lucide's
     `mouse-pointer-2`); use Phosphor `navigation-arrow`.
-  - Accent: **one accent for everything** (option A). The `mode/*` colours stay unused.
+  - Accent: **one accent for everything** (option A). The `mode/*` colours stay unused (replaced on 2026-12-02:
+    each mode has its brand colour).
   - Before moving on, fix anything that is not well fitted (overflowing rows) and look for similar problems.
 
 - **2026-11-22**

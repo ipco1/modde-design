@@ -20,6 +20,8 @@ const ALL_TOOLS: &[&str] = &[
     "wall_insert", "wall_detach", "link_create", "link_update", "link_delete", "key_set", "key_remove",
     "workspace_tree", "board_read", "board_search", "history_undo", "history_redo", "history_checkpoint",
     "media_import", "board_open", "selection_set", "view_set", "app_status",
+    "link_open",
+    "document_tabs",
     // Project fields, board settings, lines.
     "project_update", "project_color_create", "project_color_update", "project_font_create", "board_update",
     "line_create", "link_style", "link_reconnect",
@@ -29,12 +31,16 @@ const ALL_TOOLS: &[&str] = &[
     "board_move_items", "items_lock", "arrange_align",
     // Copy and paste, synced copies.
     "items_copy", "items_paste", "items_paste_text", "items_paste_style", "items_synced_copy", "items_unsync",
+    "items_design_paste", "items_copy_properties", "items_paste_properties",
     // Create next, scale together, same size, find by kind or label.
     "place_next", "place_scale", "place_match_size", "items_find",
     // Board duplicate, info and icon image.
     "board_duplicate", "board_info", "board_icon_suggest", "board_icon_upload",
     // Arranging: distribute, layouts, swap, make room, wrap, bulk connect, convert.
     "arrange_distribute", "arrange_layout", "arrange_swap", "arrange_make_room", "arrange_wrap", "arrange_connect",
+    "design_selection_find",
+    "arrange_tidy", "arrange_smart_reflow",
+    "arrange_smart_read",
     "arrange_disconnect", "arrange_convert",
     // Item kinds.
     "page_update", "bookmark_update", "map_update", "file_update", "image_stack_create", "image_stack_split",
@@ -52,7 +58,7 @@ const ALL_TOOLS: &[&str] = &[
     "kanban_ticket_add", "kanban_ticket_update", "kanban_ticket_move", "kanban_ticket_delete",
     "kanban_ticket_detach", "kanban_ticket_attach",
     "drawing_stroke_add", "drawing_strokes_erase", "drawing_erase", "drawing_update",
-    "comment_add", "comment_edit", "comment_delete", "comment_resolve",
+    "comment_add", "comment_edit", "comment_delete", "comment_resolve", "comment_start", "comment_anchor", "comment_list",
     "audio_update",
     // Web: URLs, link and map previews.
     "url_add", "bookmark_preview_fetch", "map_preview_fetch",
@@ -61,7 +67,7 @@ const ALL_TOOLS: &[&str] = &[
     // Rich text by structure.
     "rich_text_check_toggle", "rich_text_fold_toggle", "rich_text_read",
     // Files, video frames.
-    "file_import", "file_export", "video_frame_grab",
+    "file_import", "document_import", "file_export", "video_frame_grab",
     // Page editor reads and the live editor.
     "page_read", "page_export", "page_open",
     // The people list (assignees, mentions).
@@ -87,6 +93,10 @@ const ALL_TOOLS: &[&str] = &[
     "free_wall_create", "free_wall_collapse", "free_wall_update", "free_wall_theme", "zone_move",
     "present", "board_export", "project_export", "project_import", "board_card_remove", "board_copy_items",
     "prefs_set",
+    // Draft partials, track E: a design space's preview, an image with its drawings baked in.
+    "space_preview_read", "image_export",
+    // Draft, track C: pages as documents, a video in a page.
+    "pages_export", "page_video_insert",
     "text_typography", "layout_set", "layout_remove", "layout_child", "layout_wrap",
     "ruler_guide_add", "ruler_guide_move", "ruler_guide_remove",
     "group_create", "group_ungroup", "polygon_update", "paint_update", "vector_edit", "vector_flatten", "vector_boolean",
@@ -94,6 +104,7 @@ const ALL_TOOLS: &[&str] = &[
     // Design v2: the node tree, checks, renders, icons and variables.
     "design_apply", "design_move", "design_read", "design_check", "design_render", "design_guide", "icon_search",
     "variables_set", "variables_mode_set", "variables_read", "moodboard_read",
+    "design_page_create", "design_page_rename", "design_page_move", "design_page_set_separator", "design_pages_read",
     // Design output: code hand-off.
     "design_export_code",
     // Motion: compositions, styles, keys, layer timing, reads and frame renders.
@@ -107,6 +118,14 @@ const ALL_TOOLS: &[&str] = &[
     "render_queue_render", "frame_send_to_draft",
     // Motion: markers, the work area and a render queue item's range (MOA13).
     "marker_add", "marker_update", "marker_delete", "work_area_set", "render_queue_update",
+    // Agent tools for Draft: batch create, free space, page sections, pictures for agents that see (DR16).
+    "items_create", "place_find_space", "page_section_replace", "image_view", "board_render",
+    // Navigation and documents outside boards (DR2.3.5, DR5.3.8): a document in the project tree, an fc:// link.
+    "project_page_create",
+    // Draft track F: templates, slides, synced copy, preferences, calendar.
+    "template_suggest", "items_sync",
+    // Agent tools for Draft: read a file's text, how to work on a Draft board.
+    "file_read_text", "draft_guide",
 ];
 
 struct T {
@@ -421,8 +440,8 @@ fn cli_args() {
     let a = |v: &[&str]| parse_args(v.iter().map(|s| s.to_string()));
     let c = a(&["--project", "/x/p", "--offline"]).unwrap().unwrap();
     assert_eq!((c.root.to_str().unwrap(), c.force_offline), ("/x/p", true));
-    let home = std::env::var("HOME").unwrap();
-    assert_eq!(a(&["--project=~/fc"]).unwrap().unwrap().root, Path::new(&home).join("fc"));
+    let home = fc_mcp::media::home_dir().expect("a home folder: HOME, or USERPROFILE on Windows");
+    assert_eq!(a(&["--project=~/fc"]).unwrap().unwrap().root, home.join("fc"));
     assert_eq!(a(&[]).unwrap().unwrap().root, project::default_root());
     assert!(a(&["--help"]).unwrap().is_none());
     assert!(a(&["--bogus"]).is_err());
@@ -450,6 +469,7 @@ fn live_mode_forwards_requests_to_the_app() {
             let resp = match &req {
                 Request::Apply { .. } => Response::ok(json!({ "boards": [7], "items": [3] })),
                 Request::Status => Response::ok(Status {
+                    editing_locked: false,
                     current_board: 1,
                     selection: vec![3],
                     zoom: 1.0,

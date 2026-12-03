@@ -6,8 +6,9 @@
 //! through [`apply_view_set`].
 //!
 //! The view preferences start as the user's Settings › Canvas preferences (`prefs.rs`: `shows_minimap`,
-//! `double_click_adds_note`, `snaps_to_items`) and follow them whenever they change (the Settings window, the app
-//! menu, MCP `prefs_set`). The toolbar, the View menu and `view_set` change them for this session only.
+//! `double_click_adds_note`, `snaps_to_items`, `avoids_overlaps`) and follow them whenever they change (the Settings
+//! window, the app menu, the View menu's double-click row, Arrange › Avoid overlaps, MCP `prefs_set`). The toolbar's
+//! and the View menu's minimap toggle and `view_set` change them for this session only.
 
 use super::grid::DotCache;
 use super::index::BoardIndex;
@@ -30,6 +31,18 @@ pub struct ViewState {
     pub is_snap_toggled: bool,
     /// Space is held over the canvas and no drag of a tool is running: the primary button pans (DR3.2).
     pub is_space_panning: bool,
+    pub snaps_to_pixels: bool,
+    pub hides_pixel_grid: bool,
+    pub shows_pixel_preview: bool,
+    pub(crate) pixel_preview: crate::design::pixel_preview::Preview,
+    pub shows_design_outlines: bool,
+    pub hides_design_highlight: bool,
+    pub opens_context_menu_on_ctrl_click: bool,
+    /// Comment threads and the marks on items that have one aren't drawn or clicked (DR10.5.6, canvas menu
+    /// "Hide comments", `view_set comments_hidden`). Session only; the threads stay on the board.
+    pub are_comments_hidden: bool,
+    /// The open-comment count of each item, for the pins (comment_pins.rs).
+    pub pin_counts: super::comment_pins::PinCounts,
     pub dots: DotCache,
     pub minimap: MinimapState,
     pub scrollbars: ScrollbarState,
@@ -45,7 +58,6 @@ pub struct ViewPrefs {
     /// Moved items snap to the edges and centres of the items around them (DR3.5.3, `snap.rs`).
     pub snaps_to_items: bool,
     /// Growing cards push their neighbours and dropped walls open their row (DR4.13, `arrange_menu`).
-    // ponytail: kept for the session only; Settings has no row for it.
     pub avoids_overlaps: bool,
 }
 
@@ -66,6 +78,7 @@ struct SavedViewPrefs {
     shows_minimap: bool,
     double_click_adds_note: bool,
     snaps_to_items: bool,
+    avoids_overlaps: bool,
 }
 
 impl SavedViewPrefs {
@@ -74,6 +87,7 @@ impl SavedViewPrefs {
             shows_minimap: prefs.shows_minimap,
             double_click_adds_note: prefs.double_click_adds_note,
             snaps_to_items: prefs.snaps_to_items,
+            avoids_overlaps: prefs.avoids_overlaps,
         }
     }
 }
@@ -94,6 +108,12 @@ pub fn begin_frame(app: &mut FrankApp, ui: &egui::Ui, is_tool_dragging: bool) {
     let is_typing = ui.ctx().egui_wants_keyboard_input();
     let (is_space_down, is_command_down) = ui.input(|input| (input.key_down(Key::Space), input.modifiers.command));
     let view = &mut app.canvas.view;
+    view.snaps_to_pixels = prefs.snaps_to_pixels;
+    view.hides_pixel_grid = !prefs.shows_pixel_grid;
+    view.shows_pixel_preview = prefs.shows_pixel_preview;
+    view.shows_design_outlines = prefs.shows_design_outlines;
+    view.hides_design_highlight = !prefs.highlights_design_layers;
+    view.opens_context_menu_on_ctrl_click = prefs.opens_context_menu_on_ctrl_click;
     view.is_snap_toggled = is_command_down;
     view.is_space_panning = is_space_down && !is_typing && !is_tool_dragging;
 }
@@ -123,6 +143,9 @@ fn follow_saved_prefs(view: &mut ViewState, saved: SavedViewPrefs) {
     if last.is_none_or(|last| last.snaps_to_items != saved.snaps_to_items) {
         prefs.snaps_to_items = saved.snaps_to_items;
     }
+    if last.is_none_or(|last| last.avoids_overlaps != saved.avoids_overlaps) {
+        prefs.avoids_overlaps = saved.avoids_overlaps;
+    }
     view.synced = Some(saved);
 }
 
@@ -148,6 +171,9 @@ pub fn apply_view_set(app: &mut FrankApp, view_set: &ViewSet) {
     if let Some(avoids_overlaps) = view_set.avoids_overlaps {
         view.prefs.avoids_overlaps = avoids_overlaps;
     }
+    if let Some(are_hidden) = view_set.comments_hidden {
+        view.are_comments_hidden = are_hidden;
+    }
 }
 
 #[cfg(test)]
@@ -170,15 +196,35 @@ mod tests {
     }
 
     #[test]
+    fn view_set_hides_and_shows_comments_without_touching_the_board() {
+        let dir = std::env::temp_dir().join(format!("fc-view-comments-{}", std::process::id()));
+        let mut app = FrankApp::new(Some(dir));
+        assert!(!app.canvas.view.are_comments_hidden);
+        apply_view_set(&mut app, &ViewSet { comments_hidden: Some(true), ..Default::default() });
+        assert!(app.canvas.view.are_comments_hidden);
+        apply_view_set(&mut app, &ViewSet { minimap: Some(false), ..Default::default() });
+        assert!(app.canvas.view.are_comments_hidden, "another field leaves it");
+        apply_view_set(&mut app, &ViewSet { comments_hidden: Some(false), ..Default::default() });
+        assert!(!app.canvas.view.are_comments_hidden);
+    }
+
+    #[test]
     fn the_view_follows_each_changed_preference_and_keeps_a_session_toggle_until_then() {
         let mut view = ViewState::default();
-        let saved = SavedViewPrefs { shows_minimap: true, double_click_adds_note: true, snaps_to_items: true };
+        let saved = SavedViewPrefs {
+            shows_minimap: true,
+            double_click_adds_note: true,
+            snaps_to_items: true,
+            avoids_overlaps: true,
+        };
         follow_saved_prefs(&mut view, saved);
         view.prefs.is_minimap_shown = false;
         follow_saved_prefs(&mut view, saved);
         assert!(!view.prefs.is_minimap_shown, "the toolbar's toggle holds while the preference stays");
-        let changed = SavedViewPrefs { double_click_adds_note: false, snaps_to_items: false, ..saved };
+        let changed =
+            SavedViewPrefs { double_click_adds_note: false, snaps_to_items: false, avoids_overlaps: false, ..saved };
         follow_saved_prefs(&mut view, changed);
+        assert!(!view.prefs.avoids_overlaps, "avoid overlaps follows its saved preference");
         assert!(!view.prefs.is_minimap_shown, "another preference changing leaves the minimap's toggle");
         assert!(!view.prefs.double_click_creates_note);
         assert!(!view.prefs.snaps_to_items);

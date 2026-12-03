@@ -68,15 +68,18 @@ fn sections(app: &FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
         is_selected,
         is_enabled: true,
     };
-    let recent_count = listing::recent(app).len();
+    let (recent_count, all_count, draft_count) = listing::section_counts(app);
     let recent = section_row(Icon::Clock, "Recent", recent_count, section == HomeSection::Recent);
     if row(ui, &recent, None).clicked() {
         actions.push(Action::ShowSection(HomeSection::Recent));
     }
-    let all_count = app.ws.projects.len();
     let all = section_row(Icon::FolderSimple, "All projects", all_count, section == HomeSection::AllProjects);
     if row(ui, &all, None).clicked() {
         actions.push(Action::ShowSection(HomeSection::AllProjects));
+    }
+    let drafts = section_row(Icon::FileText, "Drafts", draft_count, section == HomeSection::Drafts);
+    if row(ui, &drafts, None).clicked() {
+        actions.push(Action::ShowSection(HomeSection::Drafts));
     }
     // ponytail: sharing needs accounts (DR10); the row is disabled with "Soon".
     let shared = Row {

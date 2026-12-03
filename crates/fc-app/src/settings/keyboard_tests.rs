@@ -40,16 +40,11 @@ fn shortcuts_page(name: &str) -> SectionHarness {
     SectionHarness::open_at(&format!("keyboard-{name}"), Section::Keyboard)
 }
 
-/// Where the search field is: the bar's left end, 16 px under the top of the page.
-fn search_field(harness: &SectionHarness) -> Pos2 {
-    let window = harness.window();
-    // 216 px list + 1 px line + 32 px padding; 48 px header + 1 px line + 8 + 16 px padding + half the field.
-    pos2(window.left() + 217.0 + 32.0 + 40.0, window.top() + 49.0 + 8.0 + 16.0 + 12.0)
-}
-
 /// Types `text` into the search field, replacing what is there.
 fn search(harness: &mut SectionHarness, text: &str) {
-    let field = search_field(harness);
+    let query = harness.app.settings.keyboard.query.clone();
+    let visible_text = if query.is_empty() { "Search shortcuts" } else { &query };
+    let field = harness.find_nth(visible_text, 0);
     harness.click(field);
     harness.key(Key::A, Modifiers::COMMAND);
     harness.key(Key::Backspace, Modifiers::NONE);

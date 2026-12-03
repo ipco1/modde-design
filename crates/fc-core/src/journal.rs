@@ -14,17 +14,25 @@
 //!   revert only what nobody changed since and report the rest ([`UndoReport::kept`]).
 //! - Changes made outside any transaction (derived layout) join the baseline without becoming a step.
 //!
-//! The log and the steps are in memory only, bounded by [`LogBudget`] and [`UndoBudget`]; the oldest go first.
-// ponytail: the log isn't saved with the project; board activity (DR10.8) will need it on disk.
+//! - Every closed transaction (and every undo or redo) also joins the operation record ([`record`]): its summary
+//!   and, while recent, its commands. The caller saves what [`Journal::take_unsaved`] hands over and loads the
+//!   saved record back with [`Journal::load_record`] when a project opens; [`Journal::activity`] reads both.
+//!
+//! The log and the steps are in memory only, bounded by [`LogBudget`] and [`UndoBudget`]; the oldest go first. The
+//! record is bounded by [`record::MAX_RECORD_TRANSACTIONS`].
+
+pub mod record;
 
 use crate::author::{Author, Stamp};
 use crate::command::{self, Command, CommandError, Outcome};
 use crate::history::{self, Changes, Kept};
 use crate::ids::{OperationId, TransactionId};
+use crate::model::Id;
 use crate::workspace::{BoardId, Workspace};
+use record::{ActivityFilter, RecordEntry};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 
 /// Operations the log keeps at most.
 pub const MAX_OPERATIONS: usize = 5_000;
@@ -38,6 +46,11 @@ pub const MAX_UNDO_STEPS: usize = 200;
 /// steps at ~20–40 MB; a typical session of moves and edits holds a few hundred. Deleting a project of 1 000 cards
 /// weighs ~2 000 (the cards, and the trash entry that holds them).
 pub const MAX_UNDO_WEIGHT: usize = 20_000;
+/// Items a transaction's summary lists at most; a bigger change lists its first ones (`TransactionInfo::items`).
+pub const MAX_TOUCHED_ITEMS: usize = 50;
+/// The name an undo and a redo have in the record and the activity.
+pub const UNDO_NAME: &str = "history_undo";
+pub const REDO_NAME: &str = "history_redo";
 
 /// One applied command.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -86,7 +99,7 @@ impl Default for UndoBudget {
 }
 
 /// What a transaction did, as the history panel and `history_list` show it.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct TransactionInfo {
     pub transaction: TransactionId,
     pub author: Author,
@@ -96,6 +109,19 @@ pub struct TransactionInfo {
     pub operation_count: usize,
     /// Its commands by name (`item_create`, `board_move_items`) and how many of each, most first.
     pub commands: Vec<CommandCount>,
+    /// Boards it changed. Known once it closes; an open transaction lists the boards of its commands.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub boards: Vec<BoardId>,
+    /// Items it changed, at most [`MAX_TOUCHED_ITEMS`]. Known once it closes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<TouchedItem>,
+}
+
+/// An item a transaction changed (created, edited, moved or deleted).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TouchedItem {
+    pub board: BoardId,
+    pub item: Id,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -149,6 +175,10 @@ pub struct HistoryRow {
     pub is_undone: bool,
     /// Still open: more operations may join it.
     pub is_open: bool,
+    /// It can be undone now (`history_transaction_undo`). Transactions saved by an earlier session, and undos,
+    /// can't: their undo steps aren't kept across restarts.
+    #[serde(default)]
+    pub is_undoable: bool,
 }
 
 struct OpenTransaction {
@@ -184,6 +214,10 @@ pub struct Journal {
     next_transaction: u64,
     /// Bumped on every change to the steps, so views of the history can cache.
     revision: u64,
+    /// Closed transactions of this session and the saved ones, oldest first, without their commands.
+    record: VecDeque<TransactionInfo>,
+    /// Closed transactions not handed to the caller for saving yet, with their commands.
+    unsaved: Vec<RecordEntry>,
 }
 
 impl Journal {
@@ -205,6 +239,8 @@ impl Journal {
             next_operation: 1,
             next_transaction: 1,
             revision: 0,
+            record: VecDeque::new(),
+            unsaved: Vec::new(),
         }
     }
 
@@ -234,6 +270,29 @@ impl Journal {
     ) -> Result<Outcome, CommandError> {
         self.join(ws, stamp, key);
         let outcome = command::apply(ws, cmd, stamp)?;
+        self.record(cmd, stamp);
+        Ok(outcome)
+    }
+
+    /// Applies a local command without allowing secondary changes to boards locked in the current window.
+    pub fn apply_outside_locked_boards(
+        &mut self, ws: &mut Workspace, cmd: &Command, stamp: &Stamp, key: TransactionKey, locked: &HashSet<BoardId>,
+    ) -> Result<Outcome, CommandError> {
+        if cmd.board().is_some_and(|board| locked.contains(&board)) {
+            return Err(CommandError("Editing is locked for this board".into()));
+        }
+        if locked.is_empty() || !cmd.can_change_other_boards(ws) {
+            return self.apply(ws, cmd, stamp, key);
+        }
+        // As with apply_all, stage effects that can go outside the command's board. Moves, resizes and
+        // ordinary Design gestures stay on the original no-copy path.
+        let mut next = ws.clone();
+        let outcome = command::apply(&mut next, cmd, stamp)?;
+        if locked.iter().any(|board| ws.board(*board) != next.board(*board)) {
+            return Err(CommandError("Editing is locked for a board this action changes".into()));
+        }
+        self.join(ws, stamp, key);
+        *ws = next;
         self.record(cmd, stamp);
         Ok(outcome)
     }
@@ -342,6 +401,7 @@ impl Journal {
         let undone = self.undone.remove(index);
         let applied = history::reapply(ws, &undone.step.changes);
         let report = report(&undone.step, &applied);
+        self.note_undo(REDO_NAME, author, &applied.changes);
         if !applied.changes.is_empty() {
             self.push_step(Step { info: undone.step.info, weight: applied.changes.weight(), changes: applied.changes });
         }
@@ -355,6 +415,11 @@ impl Journal {
 
     pub fn can_redo(&self) -> bool {
         !self.undone.is_empty()
+    }
+
+    /// The closed step this author would redo, for local view policy before applying it.
+    pub fn next_redo_step(&self, author: &Author) -> Option<&Step> {
+        self.undone.iter().rev().find(|undone| &undone.by == author).map(|undone| &undone.step)
     }
 
     /// Whether `author` has a transaction to undo (an open one counts).
@@ -390,18 +455,66 @@ impl Journal {
 
     /// The history, newest first: the open transaction, the undone ones waiting for a redo, then the steps.
     pub fn history(&self) -> Vec<HistoryRow> {
-        let open = self.open.iter().map(|open| HistoryRow { info: open.info.clone(), is_undone: false, is_open: true });
+        let open = self.open.iter().map(|open| HistoryRow {
+            info: self.open_info(open),
+            is_undone: false,
+            is_open: true,
+            is_undoable: true,
+        });
         let undone = self.undone.iter().rev().map(|undone| HistoryRow {
             info: undone.step.info.clone(),
             is_undone: true,
             is_open: false,
+            is_undoable: false,
         });
         let steps = self.steps.iter().rev().map(|step| HistoryRow {
             info: step.info.clone(),
             is_undone: false,
             is_open: false,
+            is_undoable: true,
         });
         open.chain(undone).chain(steps).collect()
+    }
+
+    /// The activity (DR10.8, `history_list`): this session's history and the saved record, newest first, filtered.
+    pub fn activity(&self, filter: &ActivityFilter) -> Vec<HistoryRow> {
+        record::activity(self.history(), self.record.iter(), filter)
+    }
+
+    /// Takes in the record saved by earlier sessions (oldest first), when a project opens. New transactions are
+    /// numbered after the saved ones. Transactions this session already closed stay (see [`record::identity`]).
+    pub fn load_record(&mut self, saved: Vec<TransactionInfo>) {
+        let newest_saved = saved.iter().map(|info| info.transaction.0).max().unwrap_or(0);
+        self.next_transaction = self.next_transaction.max(newest_saved + 1);
+        let in_session: Vec<TransactionInfo> = self.record.drain(..).collect();
+        // A saved transaction this session also closed, or one saved twice, counts once.
+        let mut seen: std::collections::HashSet<_> = in_session.iter().map(record::identity).collect();
+        let is_new: Vec<bool> = saved.iter().map(|info| seen.insert(record::identity(info))).collect();
+        let mut merged: Vec<TransactionInfo> = saved
+            .into_iter()
+            .zip(is_new)
+            .filter_map(|(info, is_new)| is_new.then_some(info))
+            .chain(in_session)
+            .collect();
+        merged.sort_by_key(|info| (info.ended_ms, info.transaction));
+        let extra = merged.len().saturating_sub(record::MAX_RECORD_TRANSACTIONS);
+        self.record = merged.into_iter().skip(extra).collect();
+        self.revision += 1;
+    }
+
+    /// The closed transactions not saved yet, with their commands, oldest first. The caller appends them to the
+    /// project's record (`record::append`).
+    pub fn take_unsaved(&mut self) -> Vec<RecordEntry> {
+        std::mem::take(&mut self.unsaved)
+    }
+
+    pub fn has_unsaved(&self) -> bool {
+        !self.unsaved.is_empty()
+    }
+
+    /// The record: closed transactions of this and earlier sessions, oldest first.
+    pub fn saved_record(&self) -> impl DoubleEndedIterator<Item = &TransactionInfo> {
+        self.record.iter()
     }
 
     /// The closed steps, oldest first.
@@ -419,6 +532,7 @@ impl Journal {
         self.steps_weight -= step.weight;
         let applied = history::revert(ws, &step.changes);
         let report = report(&step, &applied);
+        self.note_undo(UNDO_NAME, by, &applied.changes);
         if !applied.changes.is_empty() {
             let info = step.info;
             let redo = Step { info, weight: applied.changes.weight(), changes: applied.changes };
@@ -445,6 +559,8 @@ impl Journal {
             ended_ms: stamp.at_ms,
             operation_count: 0,
             commands: Vec::new(),
+            boards: Vec::new(),
+            items: Vec::new(),
         };
         self.open = Some(OpenTransaction { info, key });
         self.revision += 1;
@@ -464,8 +580,58 @@ impl Journal {
         let Some(open) = open else { return false };
         // A new step of an author ends their redo.
         self.undone.retain(|undone| undone.by != open.info.author);
-        self.push_step(Step { info: open.info, weight: changes.weight(), changes });
+        let mut info = open.info;
+        describe_changes(&mut info, &changes);
+        self.note_closed(&info);
+        self.push_step(Step { info, weight: changes.weight(), changes });
         true
+    }
+
+    /// The open transaction's info, with the boards its commands name so far.
+    fn open_info(&self, open: &OpenTransaction) -> TransactionInfo {
+        let mut info = open.info.clone();
+        let mut boards = std::collections::BTreeSet::new();
+        let ours = self.log.iter().rev().take_while(|logged| logged.operation.transaction == info.transaction);
+        boards.extend(ours.filter_map(|logged| logged.operation.command.board()));
+        info.boards = boards.into_iter().collect();
+        info
+    }
+
+    /// Adds a closed transaction to the record, with its operations (at the log's tail) unless they are too big.
+    fn note_closed(&mut self, info: &TransactionInfo) {
+        let ours = self.log.iter().rev().take_while(|logged| logged.operation.transaction == info.transaction);
+        let mut operations: Vec<Operation> = ours.map(|logged| logged.operation.clone()).collect();
+        operations.reverse();
+        let are_operations_dropped = record::operations_bytes(&operations) > record::MAX_ENTRY_OPERATION_BYTES;
+        if are_operations_dropped {
+            operations.clear();
+        }
+        self.push_record(RecordEntry { info: info.clone(), operations, are_operations_dropped });
+    }
+
+    /// Adds an undo or redo to the record as a transaction of its own (it can't be undone again from there).
+    fn note_undo(&mut self, name: &str, by: &Author, changes: &Changes) {
+        if changes.is_empty() {
+            return;
+        }
+        let at_ms = crate::author::unix_ms_now();
+        let transaction = TransactionId(self.next_transaction);
+        self.next_transaction += 1;
+        let mut info = TransactionInfo { transaction, author: by.clone(), started_ms: at_ms, ..Default::default() };
+        count_command(&mut info, name, at_ms);
+        describe_changes(&mut info, changes);
+        self.push_record(RecordEntry { info, operations: Vec::new(), are_operations_dropped: false });
+    }
+
+    fn push_record(&mut self, entry: RecordEntry) {
+        self.record.push_back(entry.info.clone());
+        while self.record.len() > record::MAX_RECORD_TRANSACTIONS {
+            self.record.pop_front();
+        }
+        self.unsaved.push(entry);
+        // Bounded too: a caller that never saves keeps only the newest.
+        let extra = self.unsaved.len().saturating_sub(record::MAX_RECORD_TRANSACTIONS);
+        self.unsaved.drain(..extra);
     }
 
     /// Takes changes made since the baseline into it without a step (after an undo or redo, derived layout).
@@ -540,6 +706,16 @@ fn command_name(json: &serde_json::Value) -> String {
         Some(op) => format!("{kind}_{op}"),
         None => kind.to_owned(),
     }
+}
+
+/// Writes the boards and the first items `changes` touched on `info`.
+fn describe_changes(info: &mut TransactionInfo, changes: &Changes) {
+    info.boards = changes.boards().into_iter().collect();
+    let items = changes.units.iter().filter_map(|change| match change.unit {
+        history::Unit::Item { board, item } => Some(TouchedItem { board, item }),
+        _ => None,
+    });
+    info.items = items.take(MAX_TOUCHED_ITEMS).collect();
 }
 
 fn count_command(info: &mut TransactionInfo, name: &str, at_ms: u64) {

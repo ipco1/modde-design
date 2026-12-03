@@ -29,7 +29,10 @@ pub mod layers;
 pub mod layout_guides;
 pub mod overlay;
 pub mod pick;
+pub(crate) mod pixel_preview;
 pub mod rulers;
+pub(crate) mod scale;
+pub mod space_list;
 pub mod styles;
 pub mod text_tool;
 pub mod tree;
@@ -40,6 +43,8 @@ pub mod vector_edit;
 mod canvas_tests;
 #[cfg(test)]
 mod ux_tests;
+#[cfg(test)]
+mod enter_tests;
 #[cfg(test)]
 mod bench;
 
@@ -64,6 +69,14 @@ const LINE_WIDTH: f32 = 2.0;
 /// Design's keys, Figma's and Pencil's: Shift+A adds auto layout, Ctrl+Shift+K places an image or video,
 /// Ctrl+Shift+4 shows or hides layout guides.
 pub const BINDINGS: &[Binding] = &[
+    Binding {
+        id: "design.pencil",
+        name: "Pencil",
+        group: Group::Design,
+        keys: Keys::Exact(&[KeyboardShortcut::new(Modifiers::SHIFT, Key::P)]),
+        scope: Scope::Canvas,
+        run: flyouts::pencil,
+    },
     Binding {
         id: "design.auto_layout",
         name: "Add auto layout",
@@ -106,7 +119,7 @@ pub fn add_auto_layout(app: &mut FrankApp) {
     if let Some(id) = app.sel.single()
         && let Some(ItemKind::Frame(frame)) = app.doc.item(id).map(|item| &item.kind)
     {
-        if frame.layout.is_none() {
+        if frame.role.is_artboard() && frame.layout.is_none() {
             let set = LayoutSet { board: app.current, item: id, ..Default::default() };
             canvas::emit(app, Command::Layout(LayoutCommand::Set(set)));
         }
@@ -150,6 +163,11 @@ pub struct DesignState {
     pub rename: keys::RenameState,
     /// The actions menu (Ctrl+/).
     pub actions: actions::ActionsState,
+    pub scale: scale::ScaleState,
+    /// The mode switcher's list of design spaces (DR5.21.15).
+    pub space_list: space_list::SpaceListState,
+    /// The board the canvas showed last frame, so entering a design space is noticed once (the cover frame).
+    pub entered: Option<BoardId>,
 }
 
 /// The tabs of a design space's left panel (kit G-02).
@@ -163,6 +181,7 @@ pub enum LeftTab {
 /// What Design draws and takes over a design space's canvas each frame, after the cards: the auto layout,
 /// measurement and pixel grid overlays, the rulers and guides, and assets dropped from the Assets tab.
 pub fn canvas_layer(app: &mut FrankApp, ui: &mut egui::Ui, painter: &egui::Painter, rect: egui::Rect) {
+    space_list::show(app, ui.ctx());
     if !is_design_board(app) {
         return;
     }
@@ -181,6 +200,7 @@ pub fn canvas_layer(app: &mut FrankApp, ui: &mut egui::Ui, painter: &egui::Paint
 
 /// Brings the design caches up to date at the start of the canvas's frame, before anything paints or picks.
 pub fn begin_frame(app: &mut FrankApp) {
+    go_to_cover_on_first_visit(app);
     if is_design_board(app) {
         pick::tree(app);
     }
@@ -225,12 +245,16 @@ pub fn offers_tool(app: &FrankApp, tool: Tool) -> bool {
         tool,
         Tool::Select
             | Tool::Hand
+        | Tool::Scale
             | Tool::Frame
+            | Tool::Section
+            | Tool::Slice
             | Tool::Rect
             | Tool::Ellipse
             | Tool::Polygon
             | Tool::Star
             | Tool::Line
+            | Tool::Arrow
             | Tool::Pen
             | Tool::Text
     )
@@ -257,25 +281,46 @@ pub fn back_to_draft(app: &mut FrankApp) {
     }
 }
 
-/// The first design space on the open Draft board, which the mode switcher's Design opens.
-pub fn design_space_here(app: &FrankApp) -> Option<BoardId> {
-    app.doc.items.iter().find_map(|item| match item.kind {
-        ItemKind::BoardRef { board } if is_design_space(&app.ws, board) => Some(board),
-        _ => None,
-    })
+/// The design spaces the open Draft board has cards of (its own cards and shortcuts), each once, in draw order.
+fn design_spaces_here(app: &FrankApp) -> Vec<BoardId> {
+    let mut spaces: Vec<BoardId> = Vec::new();
+    for item in &app.doc.items {
+        let (ItemKind::BoardRef { board } | ItemKind::BoardShortcut { board }) = item.kind else { continue };
+        if is_design_space(&app.ws, board) && !spaces.contains(&board) {
+            spaces.push(board);
+        }
+    }
+    spaces
 }
 
-/// The mode switcher's Design from a Draft board: opens the board's design space, or, when it has none, makes one
-/// (its card goes at the centre of the view) with a Desktop frame inside and opens it. Board and frame are created
-/// with `board_create` and `frame_create`, so an agent can do the same.
+/// The mode switcher's Design from a Draft board (DR5.21.15): opens the board's one design space; with cards of
+/// several spaces, or none while the project has spaces, it lists the project's spaces to pick from
+/// (`space_list.rs`); on a project without spaces it makes one (its card at the centre of the view) with a Desktop
+/// frame inside and opens it. Board and frame are created with `board_create` and `frame_create`, so an agent can
+/// do the same.
 pub fn open_or_create_design_space(app: &mut FrankApp) {
     if is_design_board(app) {
         return;
     }
-    if let Some(space) = design_space_here(app) {
-        open_design_space(app, space);
+    let here = design_spaces_here(app);
+    if let [space] = here.as_slice() {
+        open_design_space(app, *space);
         return;
     }
+    let project = app.ws.project_of(app.current);
+    let has_spaces = app.ws.boards.values().any(|board| {
+        board.kind == BoardKind::Design && app.ws.project_of(board.id) == project
+    });
+    if has_spaces {
+        space_list::open(app);
+        return;
+    }
+    create_design_space(app);
+}
+
+/// Makes a design space on the open Draft board (its card at the centre of the view) with a Desktop frame inside,
+/// and opens it on that frame.
+pub fn create_design_space(app: &mut FrankApp) {
     let rect = app.canvas.rect;
     let at = app.canvas.cam.to_world(rect, rect.center());
     let create = fc_core::command::BoardCreate {
@@ -304,6 +349,28 @@ pub fn open_design_space(app: &mut FrankApp, board: BoardId) {
     app.open_board(board);
 }
 
+/// The first time a design space is opened this session (no camera left there yet), with a cover frame set: the
+/// view goes straight to the cover (DR5.21.5) instead of framing everything, and the cover is selected. Later
+/// visits keep the camera the user left. Runs at the start of the canvas's frame, so every way in (the card's
+/// double-click, the switcher, back and forward, `board_open`) gets it.
+// ponytail: the cover wins only on the first visit (lead's judgment); always landing on it would undo the user's
+// place on every return.
+fn go_to_cover_on_first_visit(app: &mut FrankApp) {
+    if app.design_ui.entered == Some(app.current) {
+        return;
+    }
+    app.design_ui.entered = Some(app.current);
+    if !is_design_board(app) || app.canvas.cameras.contains_key(&app.current) {
+        return;
+    }
+    let Some(cover) = fc_core::kinds::frame::cover(&app.doc) else { return };
+    app.sel.set(cover);
+    // The cover replaces the first visit's "frame everything", including the app's first frames' fit.
+    app.canvas.fit_requested = false;
+    app.canvas.startup_frames = 0;
+    app.canvas.view.fit_selection_requested = true;
+}
+
 /// Creates the Line tool's line from `start` to `end` as a two-point pen path, and selects it.
 pub fn create_line(app: &mut FrankApp, start: V2, end: V2) {
     app.tool = Tool::Select;
@@ -324,6 +391,75 @@ pub fn create_line(app: &mut FrankApp, start: V2, end: V2) {
     };
     canvas::emit(app, Command::ItemStyle(style));
     app.sel.set(line);
+}
+
+pub fn create_arrow(app: &mut FrankApp, start: V2, end: V2) {
+    use fc_core::design_tree::{DesignApply, DesignCommand, DesignOp, arrow};
+
+    app.set_tool(Tool::Select);
+    if (end - start).length() < MIN_LINE_LENGTH {
+        return;
+    }
+    let op = DesignOp::Arrow(arrow::ArrowOp { start, end, key: None });
+    let command = Command::Design(DesignCommand::Apply(DesignApply { board: app.current, ops: vec![op] }));
+    if let Ok(outcome) = app.dispatch(command)
+        && let Some(&id) = outcome.items.first()
+    {
+        app.sel.set(id);
+    }
+}
+
+pub fn create_region(app: &mut FrankApp, start: V2, end: V2, node_type: fc_core::design_tree::NodeType) {
+    use fc_core::design_tree::apply::{InsertOp, MoveOp};
+    use fc_core::design_tree::spec::Dimension;
+    use fc_core::design_tree::{DesignApply, DesignCommand, DesignOp, NodeProps, NodeRef, NodeSpec, NodeType};
+
+    app.set_tool(Tool::Select);
+    let bounds = fc_core::Aabb::from_points(start, end);
+    let size = bounds.max - bounds.min;
+    if size.x < MIN_LINE_LENGTH || size.y < MIN_LINE_LENGTH {
+        return;
+    }
+
+    let key = "region";
+    let node = NodeSpec {
+        node_type,
+        key: Some(key.into()),
+        props: NodeProps {
+            x: Some(bounds.min.x),
+            y: Some(bounds.min.y),
+            width: Some(Dimension::Fixed(size.x)),
+            height: Some(Dimension::Fixed(size.y)),
+            ..Default::default()
+        },
+        children: Vec::new(),
+        component: Default::default(),
+    };
+    let mut ops = vec![DesignOp::Insert(InsertOp { parent: None, index: None, node })];
+    // ponytail: wrap only fully enclosed, visible, unlocked top-level layers; overlapping layers stay where they are.
+    for item in app.doc.items.iter().filter(|_| node_type == NodeType::Section) {
+        if item.parent.is_some() || item.frame.is_some() || item.group.is_some() || item.is_hidden || item.is_locked {
+            continue;
+        }
+        if matches!(&item.kind, ItemKind::Frame(data) if data.role == fc_core::kinds::frame::FrameRole::Slice) {
+            continue;
+        }
+        let item_bounds = item.transform.aabb();
+        if bounds.contains(item_bounds.min) && bounds.contains(item_bounds.max) {
+            ops.push(DesignOp::Move(MoveOp {
+                node: NodeRef::Id(item.id),
+                parent: Some(Some(NodeRef::Key(format!("@{key}")))),
+                index: None,
+                slot: None,
+            }));
+        }
+    }
+    let cmd = Command::Design(DesignCommand::Apply(DesignApply { board: app.current, ops }));
+    if let Ok(outcome) = app.dispatch(cmd)
+        && let Some(&id) = outcome.names.get(key)
+    {
+        app.sel.set(id);
+    }
 }
 
 /// Adds a frame of a preset's size right of the board's content (or at the centre of an empty board), selects it

@@ -133,6 +133,12 @@ pub fn take_clicked(ctx: &egui::Context, key: &str) -> bool {
     })
 }
 
+/// Presses the action named `key`, as a click on its button would (tests of the modules that raise toasts).
+#[cfg(test)]
+pub(crate) fn press_for_test(ctx: &egui::Context, key: &'static str) {
+    ctx.data_mut(|data| data.get_temp_mut_or_default::<Toasts>(memory_id()).clicked.push(key));
+}
+
 /// Where the lowest toast sits over `area` (the canvas, or the window on Home): its bottom centre, above the
 /// floating toolbar.
 pub fn board_anchor(area: Rect) -> egui::Pos2 {

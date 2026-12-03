@@ -37,6 +37,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 /// A frame's own data. Its title, fill and size are the item's.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Frame {
+    #[serde(default, skip_serializing_if = "FrameRole::is_artboard")]
+    pub role: FrameRole,
     /// Hide the parts of the items inside that fall outside the frame (Figma's "Clip content"). Default on.
     #[serde(default = "is_on")]
     pub clips_content: bool,
@@ -57,18 +59,54 @@ pub struct Frame {
     /// Layout guides drawn over the frame (columns, rows, grid; `layout_guides.rs`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub guides: Vec<crate::layout_guides::LayoutGuide>,
+    /// The design space's cover (DR5.21.4): its cards on Draft show this frame instead of the whole space, and
+    /// opening the space goes straight to it. At most one frame of a board is the cover (`frame_update`).
+    #[serde(default, skip_serializing_if = "is_off")]
+    pub is_cover: bool,
+}
+
+fn is_off(value: &bool) -> bool {
+    !*value
 }
 
 impl Default for Frame {
     fn default() -> Self {
         Frame {
+            role: FrameRole::Artboard,
             clips_content: true,
             layout: None,
             children: BTreeMap::new(),
             radius: 0.0,
             variable_mode: None,
             guides: Vec::new(),
+            is_cover: false,
         }
+    }
+}
+
+impl Frame {
+    pub fn section() -> Self {
+        // ponytail: sections reuse frame parent links for free placement and subtree transforms.
+        Self { role: FrameRole::Section, clips_content: false, ..Self::default() }
+    }
+
+    pub fn slice() -> Self {
+        Self { role: FrameRole::Slice, clips_content: false, ..Self::default() }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FrameRole {
+    #[default]
+    Artboard,
+    Section,
+    Slice,
+}
+
+impl FrameRole {
+    pub fn is_artboard(&self) -> bool {
+        *self == Self::Artboard
     }
 }
 
@@ -187,27 +225,78 @@ pub struct FrameUpdate {
     /// Hide what falls outside the frame (on) or let it show (off).
     #[serde(default)]
     pub clips_content: Option<bool>,
+    /// Make this frame the design space's cover (on), which its cards on Draft show and where opening the space
+    /// lands; the board's other frames stop being the cover. Off: the cards show the whole space again. In the
+    /// app: right-click a frame, "Set as cover" / "Remove as cover".
+    #[serde(default)]
+    pub is_cover: Option<bool>,
 }
 
 pub(crate) fn apply(doc: &mut Document, cmd: &FrameCommand) -> Result<Outcome, CommandError> {
     let item = cmd.item();
-    let frame = match kind_mut(doc, item)? {
-        ItemKind::Frame(frame) => frame,
-        other => return Err(wrong_kind(item, "frame", other)),
-    };
+    let kind = kind_mut(doc, item)?;
+    if !is_artboard(kind) {
+        return Err(wrong_kind(item, "frame", kind));
+    }
     match cmd {
         FrameCommand::Update(update) => {
+            if update.is_cover == Some(true) {
+                clear_cover(doc);
+            }
+            let ItemKind::Frame(frame) = kind_mut(doc, item)? else { return Ok(Outcome::default()) };
             if let Some(clips_content) = update.clips_content {
                 frame.clips_content = clips_content;
+            }
+            if let Some(is_cover) = update.is_cover {
+                frame.is_cover = is_cover;
             }
         }
     }
     Ok(Outcome::default())
 }
 
+/// Takes the cover mark off every frame of the board.
+fn clear_cover(doc: &mut Document) {
+    for item in &mut doc.items {
+        if let ItemKind::Frame(frame) = &mut item.kind {
+            frame.is_cover = false;
+        }
+    }
+}
+
+/// The board's cover frame (`Frame::is_cover`), if one is set and shown. Copies and new frames never carry the
+/// mark (`Clip::paste`, `prepare_new`), so `frame_update` keeps one per board.
+pub fn cover(doc: &Document) -> Option<Id> {
+    doc.items.iter().find_map(|item| match &item.kind {
+        ItemKind::Frame(Frame { is_cover: true, .. }) if !item.is_hidden => Some(item.id),
+        _ => None,
+    })
+}
+
 /// Whether the item is a frame.
 pub fn is_frame(kind: &ItemKind) -> bool {
-    matches!(kind, ItemKind::Frame(_))
+    matches!(kind, ItemKind::Frame(frame) if frame.role != FrameRole::Slice)
+}
+
+pub fn is_artboard(kind: &ItemKind) -> bool {
+    matches!(kind, ItemKind::Frame(frame) if frame.role.is_artboard())
+}
+
+/// Sections organize artboards without making them nested artwork.
+pub fn is_top_artboard(doc: &Document, item: &crate::Item) -> bool {
+    if item.parent.is_some() || !is_artboard(&item.kind) {
+        return false;
+    }
+    let mut parent = crate::design_tree::tree_parent(item);
+    for _ in 0..MAX_DEPTH {
+        let Some(id) = parent else { return true };
+        let Some(container) = doc.item(id) else { return false };
+        if !matches!(&container.kind, ItemKind::Frame(frame) if frame.role == FrameRole::Section) {
+            return false;
+        }
+        parent = crate::design_tree::tree_parent(container);
+    }
+    false
 }
 
 /// The frame each item is directly inside (`Item::frame`), for every item inside one. Empty when the board has no
@@ -339,7 +428,9 @@ fn adopt_by_geometry(doc: &mut Document, was: &HashMap<Id, V2>) {
     };
     let mut changes: Vec<(Id, Option<Id>)> = Vec::new();
     for item in &doc.items {
-        if item.parent.is_some() || item.group.is_some() {
+        if item.parent.is_some() || item.group.is_some()
+            || matches!(&item.kind, ItemKind::Frame(frame) if frame.role == FrameRole::Slice)
+        {
             continue;
         }
         let is_new = !was.contains_key(&item.id);
@@ -468,13 +559,13 @@ impl Contents {
     }
 
     /// Moves what the command left in place by the delta of its nearest frame that moved (see the module doc).
-    pub(crate) fn follow(self, doc: &mut Document) {
+    pub(crate) fn follow(self, doc: &mut Document, fitted: &crate::design_tree::apply::FittedFrames) {
         let moved_frames: HashMap<Id, V2> = doc
             .items
             .iter()
             .filter(|item| is_frame(&item.kind))
             .filter_map(|item| {
-                let (pos, size) = *self.before.get(&item.id)?;
+                let (pos, size) = *fitted.get(&item.id).or_else(|| self.before.get(&item.id))?;
                 let delta = item.transform.pos - pos;
                 let is_moved_not_resized = delta != V2::ZERO && item.transform.size == size;
                 if is_moved_not_resized { Some((item.id, delta)) } else { None }
@@ -665,14 +756,68 @@ mod tests {
     #[test]
     fn frame_update_turns_clipping_off_and_refuses_other_kinds() {
         let (mut workspace, board, frame, rect) = frame_with_a_rect();
-        let update = FrameUpdate { board, item: frame, clips_content: Some(false) };
+        let update = FrameUpdate { board, item: frame, clips_content: Some(false), is_cover: None };
         let cmd = Command::Frame(FrameCommand::Update(update));
         command::apply(&mut workspace, &cmd, &stamp()).unwrap();
         let kind = &workspace.board(board).unwrap().doc.item(frame).unwrap().kind;
         assert_eq!(kind, &ItemKind::Frame(Frame { clips_content: false, ..Frame::default() }));
-        let wrong = FrameUpdate { board, item: rect, clips_content: Some(true) };
+        let wrong = FrameUpdate { board, item: rect, clips_content: Some(true), is_cover: None };
         let wrong = Command::Frame(FrameCommand::Update(wrong));
         assert!(command::apply(&mut workspace, &wrong, &stamp()).is_err());
+    }
+
+    #[test]
+    fn a_board_has_one_cover_frame_at_most_and_it_can_be_removed() {
+        let mut workspace = Workspace::default();
+        let board = workspace.add_project("Design");
+        let add_frame = |workspace: &mut Workspace| {
+            let create = FrameCreate { board, preset: Some("Phone".into()), ..Default::default() };
+            command::apply(workspace, &Command::FrameCreate(create), &stamp()).unwrap().items[0]
+        };
+        let first = add_frame(&mut workspace);
+        let second = add_frame(&mut workspace);
+        let set_cover = |workspace: &mut Workspace, item: Id, is_cover: bool| {
+            let update = FrameUpdate { board, item, is_cover: Some(is_cover), ..Default::default() };
+            command::apply(workspace, &Command::Frame(FrameCommand::Update(update)), &stamp()).unwrap();
+        };
+        let doc = |workspace: &Workspace| workspace.board(board).unwrap().doc.clone();
+        assert_eq!(cover(&doc(&workspace)), None, "no cover until one is chosen");
+        set_cover(&mut workspace, first, true);
+        assert_eq!(cover(&doc(&workspace)), Some(first));
+        set_cover(&mut workspace, second, true);
+        assert_eq!(cover(&doc(&workspace)), Some(second), "choosing another frame moves the cover");
+        let covers = doc(&workspace)
+            .items
+            .iter()
+            .filter(|item| matches!(item.kind, ItemKind::Frame(Frame { is_cover: true, .. })))
+            .count();
+        assert_eq!(covers, 1);
+        set_cover(&mut workspace, second, false);
+        assert_eq!(cover(&doc(&workspace)), None);
+    }
+
+    #[test]
+    fn a_copy_of_the_cover_frame_is_a_plain_frame() {
+        let mut workspace = Workspace::default();
+        let board = workspace.add_project("Design");
+        let create = FrameCreate { board, preset: Some("Phone".into()), ..Default::default() };
+        let frame = command::apply(&mut workspace, &Command::FrameCreate(create), &stamp()).unwrap().items[0];
+        let update = FrameUpdate { board, item: frame, is_cover: Some(true), ..Default::default() };
+        command::apply(&mut workspace, &Command::Frame(FrameCommand::Update(update)), &stamp()).unwrap();
+        let duplicate = command::ItemsDuplicate { board, items: vec![frame], offset: None };
+        let copy =
+            command::apply(&mut workspace, &Command::ItemsDuplicate(duplicate), &stamp()).unwrap().items[0];
+        let doc = &workspace.board(board).unwrap().doc;
+        let is_cover = |id: Id| matches!(doc.item(id).unwrap().kind, ItemKind::Frame(Frame { is_cover: true, .. }));
+        assert!(is_cover(frame), "the original keeps the mark");
+        assert!(!is_cover(copy), "the copy is a plain frame");
+
+        let kind = ItemKind::Frame(Frame { is_cover: true, ..Frame::default() });
+        let create = ItemCreate { board, kind, pos: None, size: None, name: None, wall: None, index: None };
+        let created = command::apply(&mut workspace, &Command::ItemCreate(create), &stamp()).unwrap().items[0];
+        let doc = &workspace.board(board).unwrap().doc;
+        assert!(!matches!(doc.item(created).unwrap().kind, ItemKind::Frame(Frame { is_cover: true, .. })));
+        assert_eq!(cover(doc), Some(frame), "still one cover");
     }
 
     #[test]

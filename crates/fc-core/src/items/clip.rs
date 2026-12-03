@@ -1,9 +1,10 @@
 //! A clip: copies of items taken off a board, ready to be pasted on any board (DR4.5).
 //!
 //! Copy and cut (Ctrl+C, Ctrl+X), duplicate (Ctrl+D) and synced copies all go through a [`Clip`]. [`Clip::copy`]
-//! takes the items, the cards of copied walls, the drawings stuck to copied items, their animation tracks and the
-//! links between them. [`Clip::paste`] adds them to a board with fresh ids, all shifted by the same offset, so they
-//! keep their positions relative to each other on any board.
+//! takes the items, the cards of copied walls, the drawings and comment threads stuck to copied items, their
+//! animation tracks and the links between them. [`Clip::paste`] adds them to a board with fresh ids, all shifted by
+//! the same offset, so they keep their positions relative to each other on any board. A thread pasted with its item
+//! is anchored to the item's copy; pasted alone, it is a free comment.
 //!
 //! Board cards are never in a copied clip: a board has exactly one card, so a copy of it would point at the same
 //! board. Moving items to another board (`board::MoveItems`) takes a clip that keeps them ([`BoardCards::Carry`]),
@@ -16,6 +17,8 @@ use crate::motion::{Prop, Track};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+
+pub mod design;
 
 /// Items copied off a board, as `items_copy` returns them and `items_paste` takes them.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -92,7 +95,9 @@ impl Clip {
 
     fn bounds(&self) -> Option<(V2, V2)> {
         let in_clip: HashSet<Id> = self.items.iter().map(|item| item.id).collect();
-        let is_loose = |item: &&Item| item.parent.is_none_or(|wall| !in_clip.contains(&wall));
+        let is_loose = |item: &&Item| {
+            [item.parent, item.group, item.frame].into_iter().flatten().all(|id| !in_clip.contains(&id))
+        };
         let mut loose = self.items.iter().filter(is_loose).map(|item| item.transform.aabb());
         let first = loose.next()?;
         Some(loose.fold((first.min, first.max), |(min, max), bounds| (min.min(bounds.min), max.max(bounds.max))))
@@ -102,7 +107,19 @@ impl Clip {
     /// new item ids in clip order (each one at the index of its source in `self.items`) and the new link ids.
     /// The caller runs `wall::layout`.
     pub(crate) fn paste(&self, doc: &mut Document, offset: V2, outside_wall: OutsideWall) -> (Vec<Id>, Vec<Id>) {
-        let new_ids: HashMap<Id, Id> = self.items.iter().map(|item| (item.id, doc.alloc_id())).collect();
+        self.paste_mapped(doc, offset, outside_wall, None)
+    }
+
+    fn paste_mapped(
+        &self, doc: &mut Document, offset: V2, outside_wall: OutsideWall, replacement: Option<(Id, Id)>,
+    ) -> (Vec<Id>, Vec<Id>) {
+        let new_ids: HashMap<Id, Id> = self.items.iter().map(|item| {
+            let id = match replacement {
+                Some((source, target)) if source == item.id => target,
+                _ => doc.alloc_id(),
+            };
+            (item.id, id)
+        }).collect();
         let existing_walls: HashSet<Id> =
             doc.items.iter().filter(|item| matches!(item.kind, ItemKind::Wall { .. })).map(|item| item.id).collect();
         let mut items = Vec::with_capacity(self.items.len());
@@ -116,9 +133,28 @@ impl Clip {
             };
             // A member pasted without its group lands outside any group.
             item.group = source.group.and_then(|group| new_ids.get(&group).copied());
+            item.frame = source.frame.and_then(|frame| new_ids.get(&frame).copied());
+            if outside_wall == OutsideWall::Keep && item.frame.is_none() {
+                item.frame = source.frame;
+            }
+            if let ItemKind::Frame(frame) = &mut item.kind {
+                frame.children = frame.children.iter().filter_map(|(id, layout)| {
+                    Some((*new_ids.get(id)?, *layout))
+                }).collect();
+            }
+            Self::remap_component(&mut item, &new_ids);
             item.transform.pos = item.transform.pos + offset;
             if let ItemKind::Drawing(drawing) = &mut item.kind {
                 drawing.attached_to = drawing.attached_to.and_then(|target| new_ids.get(&target).copied());
+            }
+            // A thread follows the copy of its item; pasted without it, it is a free comment, since an id on
+            // another board (or the old item) would point at something it is not about.
+            if let ItemKind::Comment(thread) = &mut item.kind {
+                thread.anchor = thread.anchor.and_then(|target| new_ids.get(&target).copied());
+            }
+            // A board has one cover frame (`frame_update` keeps it so); a copy of the cover is a plain frame.
+            if let ItemKind::Frame(frame) = &mut item.kind {
+                frame.is_cover = false;
             }
             items.push(item.id);
             doc.items.push(item);
@@ -152,6 +188,34 @@ impl Clip {
         (items, links)
     }
 
+    fn remap_component(item: &mut Item, ids: &HashMap<Id, Id>) {
+        use crate::components::{ComponentRole, PropertyValue};
+        use crate::design_tree::NodeRef;
+        let remap = |id: Id| ids.get(&id).copied().unwrap_or(id);
+        let remap_value = |value: &mut PropertyValue| {
+            if let PropertyValue::Component(id) = value {
+                *id = remap(*id);
+            }
+        };
+        match &mut item.component {
+            Some(ComponentRole::Instance(instance)) => {
+                instance.main = remap(instance.main);
+                instance.source = instance.source.map(remap);
+                instance.properties.values_mut().for_each(remap_value);
+                for entry in instance.overrides.values_mut() {
+                    if let Some(NodeRef::Id(id)) = &mut entry.component {
+                        *id = remap(*id);
+                    }
+                    entry.properties.values_mut().for_each(remap_value);
+                }
+            }
+            Some(ComponentRole::Part(part)) => part.source = remap(part.source),
+            Some(ComponentRole::Main(main)) => main.properties.iter_mut().for_each(|prop| remap_value(&mut prop.default)),
+            Some(ComponentRole::Set(set)) => set.properties.iter_mut().for_each(|prop| remap_value(&mut prop.default)),
+            None => {}
+        }
+    }
+
     /// The text other apps get when the user copies these items: one block per item that has words, separated by
     /// a blank line. Media have no words here; the app adds their file paths.
     pub fn plain_text(&self) -> String {
@@ -160,27 +224,36 @@ impl Clip {
     }
 }
 
-/// `items` (in board order) plus the cards of copied walls and the drawings stuck to copied items. Missing ids are
-/// left out, and board cards too unless `board_cards` carries them.
+/// `items` (in board order) plus the cards of copied walls and the drawings and comment threads stuck to copied
+/// items. Missing ids are left out, and board cards too unless `board_cards` carries them.
 pub(crate) fn with_followers(doc: &Document, items: &[Id], board_cards: BoardCards) -> Vec<Id> {
     let asked: HashSet<Id> = items.iter().copied().collect();
     let is_board_card = |item: &Item| board_cards == BoardCards::Skip && matches!(item.kind, ItemKind::BoardRef { .. });
     let mut copied: HashSet<Id> =
         doc.items.iter().filter(|item| asked.contains(&item.id) && !is_board_card(item)).map(|item| item.id).collect();
-    // Members come after their group in the stacking order, so one pass also finds the members of copied groups,
-    // at every depth.
+    let mut children = HashMap::<Id, Vec<Id>>::new();
     for item in &doc.items {
-        let is_in_copied = |container: Option<Id>| container.is_some_and(|id| copied.contains(&id));
-        if (is_in_copied(item.parent) || is_in_copied(item.group)) && !is_board_card(item) {
-            copied.insert(item.id);
+        if !is_board_card(item) && let Some(parent) = item.parent.or(item.group).or(item.frame) {
+            children.entry(parent).or_default().push(item.id);
         }
     }
-    let stuck: Vec<Id> = doc
-        .items
-        .iter()
-        .filter(|item| matches!(&item.kind, ItemKind::Drawing(drawing) if drawing.attached_to.is_some_and(|target| copied.contains(&target))))
-        .map(|item| item.id)
-        .collect();
+    let mut pending: Vec<_> = copied.iter().copied().collect();
+    while let Some(parent) = pending.pop() {
+        for &child in children.get(&parent).into_iter().flatten() {
+            if copied.insert(child) {
+                pending.push(child);
+            }
+        }
+    }
+    let is_stuck = |item: &Item| {
+        let target = match &item.kind {
+            ItemKind::Drawing(drawing) => drawing.attached_to,
+            ItemKind::Comment(thread) => thread.anchor,
+            _ => None,
+        };
+        target.is_some_and(|target| copied.contains(&target))
+    };
+    let stuck: Vec<Id> = doc.items.iter().filter(|item| is_stuck(item)).map(|item| item.id).collect();
     copied.extend(stuck);
     doc.items.iter().filter(|item| copied.contains(&item.id)).map(|item| item.id).collect()
 }

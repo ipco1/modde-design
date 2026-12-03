@@ -66,8 +66,8 @@ pub fn run(index: &SearchIndex, args: &SearchArgs, seen: &LastSeen) -> SearchRes
     SearchResults { hits, total, is_recent: false, link: link::to_link(args) }
 }
 
-/// The folded words of a query, each once, at most [`MAX_TERMS`].
-pub(crate) fn terms(query: &str) -> Vec<String> {
+/// The folded words of a query, each once, at most [`MAX_TERMS`]. The app marks the same words inside a card.
+pub fn terms(query: &str) -> Vec<String> {
     let mut terms: Vec<String> = Vec::new();
     for word in fold(query).split_whitespace() {
         if terms.len() < MAX_TERMS && !terms.iter().any(|kept| kept == word) {
@@ -90,8 +90,8 @@ fn board_candidate<'a>(
     terms: &[String],
     seen: &LastSeen,
 ) -> Option<Candidate<'a>> {
-    // A board is found by its name, so a list by filters only holds items.
-    if terms.is_empty() || args.has_item_only_filters() || !is_kind_wanted(kinds, board.kind) {
+    // A board is found by its name, so a list by filters only holds items. The documents board is never a result.
+    if board.is_documents || terms.is_empty() || args.has_item_only_filters() || !is_kind_wanted(kinds, board.kind) {
         return None;
     }
     let stamps = Stamps { created: board.created.as_ref(), changed: board.changed.as_ref() };

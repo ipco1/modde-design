@@ -125,45 +125,45 @@ The rows below are from 2026-11-22 and not re-scored one by one. Since then, for
 
 ## A. File, interface and canvas
 
-Summary: 57 functions · [x] 13 · [~] 28 · [ ] 15 · n/a 1. Draft already gives Design a usable base: an infinite canvas with pan, zoom and fit, a background colour per board, a readable JSON project folder with autosave, projects on a dashboard, and nested boards that can stand in for pages. The biggest gaps are the view aids (pixel grid, rulers, guides, outlines, measuring), a command palette, a shortcut reference, find and replace, themes, read-only access and a preferences window.
+Summary: 57 functions · [x] 45 · [~] 6 · [ ] 3 · needs server 2 · n/a 1, following the [Design recount](function-recount.md#a-file-interface-and-canvas). Design has pages with separators, Sections, view aids, Find and Replace, workspace tabs, local edit locks and an agent cursor. Wider keyboard accessibility and server roles/presence remain open.
 
 ### A1 Files
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
 | A1.1 | Create a file | Figma + Pencil | [~] | Projects (`project_create`, new project dialog, DR1.1). There is no Design file of its own and no template choice (DR1.1.1) |
-| A1.2 | Drafts | Figma + Pencil | [~] | Every change autosaves when the user is at rest (`FrankApp::at_rest`, app.rs:298). There is no drafts area apart from projects |
+| A1.2 | Drafts | Figma + Pencil | [x] | Home has a Drafts area; projects keep their identity when filed or returned, and the draft flag survives reopen (`project_update`, `project_list`; DA-T6) |
 | A1.3 | File browser and Home | Figma + Pencil | [~] | Projects dashboard (DR1.4, Ctrl+Shift+H, `project_list`): grid with thumbnails, sortable table, kanban, Recent row, status filter. No search by name or content |
-| A1.4 | Open files and document tabs | Figma + Pencil | [~] | Projects open from the sidebar or dashboard; another folder opens from the command line (`-- <dir>`, `--board`). No open dialog, no tabs, no second window |
+| A1.4 | Open files and document tabs | Figma + Pencil | [x] | Document tabs open, focus and close within a workspace (`document_tabs`); Open Project picks another `workspace.json` and opens an independent window (DA-T6) |
 | A1.5 | Saving | Figma + Pencil | [x] | Ctrl+S plus autosave at rest; atomic write through a temp file and rename (`project::save`, fc-core/src/project.rs:63). No Save As |
 | A1.6 | Recovery copy | Pencil | [ ] | Autosave writes `workspace.json` directly; the atomic rename only prevents a half-written file. There is no separate recovery copy |
 | A1.7 | File name, location and menu | Figma + Pencil | [~] | Rename (`board_rename` on the root board, F2) and a project menu (details, status, duplicate, delete). The location is the folder chosen at start; it can't be moved from the app |
 | A1.8 | Duplicate a file | Figma | [x] | `project_duplicate` (DR1.5): boards, items and assets with fresh ids, internal links rewritten; leaves out comments and history like Figma |
 | A1.9 | Delete and restore files | Figma + Pencil | [~] | Delete a project with a confirmation, and undo brings it back (DR1.6). No trash, restore or permanent delete (DR11.4) |
-| A1.10 | File URL and links to nodes | Figma | [~] | `fc://board/<id>/<slug>` (DR2.3.5, `board_info`) and `fc://item/<board>/<item>` in rich text. The OS doesn't register the scheme; no link focuses an item |
-| A1.11 | Load pages on demand | Figma | [~] | Media decode only near the view, at screen size (DR3.1 index). All boards load at start from one `workspace.json` |
+| A1.10 | File URL and links to nodes | Figma | [~] | `link_open` focuses local boards and items. Windows has an opt-in reversible `fc:` handler; external activation of workspaces other than the startup workspace remains open (DA-T6) |
+| A1.11 | Load pages on demand | Figma | [~] | Media decodes near the view; all boards load at start. The versioned board-store decision is in [Design A/B decisions](design/ab-decisions.md) |
 | A1.12 | Document format | Figma + Pencil | [x] | Readable JSON (`workspace.json` + `assets/`), versioned with migrations for versions 1–4 (`fc-core/src/migrate.rs`). Like `.pen`, it is open and local |
 | A1.13 | Save a local copy and import it | Figma | [~] | The project folder is already local and can be copied by hand. No one-file export or import of a whole project (DR14.4) |
-| A1.14 | Working with Git | Pencil | [~] | JSON and hash-named assets can be committed. All projects share one `workspace.json`; nothing helps with merge conflicts |
+| A1.14 | Working with Git | Pencil | [~] | JSON and hash-named assets can be committed. A board-store split for more isolated diffs is a decision gate ([options](design/ab-decisions.md)) |
 | A1.15 | Editing inside the IDE | Pencil | n/a | Pencil's VS Code and Cursor extension. Agents reach us through fc-mcp and the live socket instead |
 | A1.16 | External resources of the document | Pencil | [x] | Images, videos, sounds and uploaded fonts are stored in `assets/` by hash and referenced by id (`assets.rs`, `font_import`) |
 
 ### A2 Pages
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| A2.1 | Multiple pages | Figma | [~] | Nested boards are separate canvases: `board_create`, `board_duplicate`, `board_rename`, `board_delete`, "Move to board", background per board. No flat page list, drag reorder or separators |
+| A2.1 | Multiple pages | Figma | [x] | Add, rename, reorder and open isolated pages; optional separators follow their page. DA11 reopened two pages with one separator on Windows. UI built, not tried by a person |
 
 ### A3 Canvas organisation
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| A3.1 | Sections | Figma | [~] | Walls are titled containers, and `arrange_wrap` wraps a selection in one, but they stack cards in a column. No free-placement section (DR7.1, DR7.6) |
+| A3.1 | Sections | Figma | [x] | Design Section wraps fully contained top-level items without moving or clipping them. Its child artboard exported in full in DA11. UI built, not tried by a person |
 | A3.2 | Sticky notes | Pencil | [x] | Note tool (N at the pointer, double-click on the background), rich text, fill colour through `item_style` |
 
 ### A4 Editor interface
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
 | A4.1 | General layout | Figma + Pencil | [x] | Projects sidebar on the left, canvas, inspector on the right, toolbar at the bottom, breadcrumb, zoom pill and minimap (app.rs:329-350) |
-| A4.2 | Toolbar | Figma + Pencil | [~] | Draft: `tool::TOOLS` (Select, Hand, Note, Wall, Board, Connect, Draw, Text; Scene, Rectangle, Ellipse, Pen under More; Upload). Design: the G-13 groups Move, Frame, Shapes (Rectangle, Line, Ellipse, Image or video), Pen, Text, each with its menu and keys (`design/flyouts.rs`). No Section, Arrow, Polygon, Star, Pencil (Design), Scale or Zoom tool |
-| A4.3 | Navigation bar and left sidebar | Figma + Pencil | [~] | The projects sidebar replaces the Layers panel in Draft; in a design space the left panel has Layers and Assets tabs (project colours, fonts, images; `design/assets.rs`). No Variables or Libraries tabs |
+| A4.2 | Toolbar | Figma + Pencil | [~] | Design adds Section, Arrow, Pencil, Comment, Slice and Scale to the G-13 groups. Pencil is freehand ink rather than an editable vector path. Text on path and a dedicated Zoom tool remain open |
+| A4.3 | Navigation bar and left sidebar | Figma + Pencil | [~] | Design adds a Pages tab, a page breadcrumb and local library source links in Assets. No Variables tab or component insertion across pages |
 | A4.4 | Properties panel (right sidebar) | Figma + Pencil | [~] | `inspector.rs`: per-kind content, style, transform, lock, author, multi-selection and link panels. Only swatch and font cards or `view_set` open it, and its board panel text is stale |
 | A4.5 | Minimize panels | Figma + Pencil | [~] | The projects sidebar hides and shows from buttons; `view_set` toggles both panels. No shortcut, and the inspector has no button |
 | A4.6 | Hide the whole interface | Figma + Pencil | [ ] | Nothing hides the chrome; Present mode (DR13.1) is not built |
@@ -171,9 +171,9 @@ Summary: 57 functions · [x] 13 · [~] 28 · [ ] 15 · n/a 1. Draft already give
 | A4.8 | Actions menu and command palette | Figma + Pencil | [x] | Ctrl+/ actions menu in design spaces (`design/actions.rs`): searches the Design tools and actions (auto layout, groups, booleans, flip, rename, align, export, variables, guides, zoom) by every word, Enter runs the first. Not used by a scenario yet |
 | A4.9 | In-app shortcut reference | Figma + Pencil | [~] | Tooltips and the hint line show keys (`toolbar.rs` `tooltip`). No shortcut panel ("? or /" is open in TODO appendix A); the inspector's list (inspector.rs:68-75) is stale |
 | A4.10 | Interface scale | Figma | [~] | Ctrl+= / Ctrl+- zoom the canvas (egui's `zoom_with_keyboard` is off, `theme::apply`); no interface scale setting |
-| A4.11 | Interface language | Pencil | [ ] | English only; ES and EN are planned (DR18) |
-| A4.12 | Read-only access | Figma + Pencil | [ ] | No viewers, public link or edit lock (DR10.1, DR10.4, DR13.4) |
-| A4.13 | Keyboard use | Figma | [~] | Tool keys place a card at the pointer (DR4.1.3), arrows nudge, Shift/Ctrl+Enter creates the next item. No toolbar focus, keyboard marquee or screen-reader mode |
+| A4.11 | Interface language | Pencil | [ ] | English only; the localization dependency is a decision gate ([options](design/ab-decisions.md)) |
+| A4.12 | Read-only access | Figma + Pencil | needs server | Local per-board Lock editing with a read-only inspector (`view_set.editing_locked`; DA-T6). Public viewers and shared roles need a server |
+| A4.13 | Keyboard use | Figma | [~] | F6 focuses the toolbar; Shift+F6 selects via keyboard marquee. Windows UI Automation found named Layers rows, a disclosure button and selected the exact layer over MCP. End-to-end keyboard and screen-reader navigation across the app remain unverified |
 
 ### A5 Canvas and navigation
 | Id | Function | Source | Status | What we have / what's missing |
@@ -186,13 +186,13 @@ Summary: 57 functions · [x] 13 · [~] 28 · [ ] 15 · n/a 1. Draft already give
 ### A6 View options
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| A6.1 | Pixel grid | Figma + Pencil | [~] | Dot grid per board (DR2.6.2, `grid.rs`); in a design space a 1 px pixel grid from 600 % zoom (`design/overlay.rs`). No Ctrl+' toggle |
-| A6.2 | Snap to pixel grid | Figma + Pencil | [~] | Grid snap per board for moves and sizes (DR2.6.3, `snap.rs`); Ctrl inverts it. The minimum cell is 4, so there is no 1 px rounding |
-| A6.3 | Snap to objects | Pencil | [~] | Smart guides snap to the edges and centres of items on screen when grid snap is off (DR3.5.3). No setting turns them off on their own; none while resizing |
-| A6.4 | Pixel preview | Figma | [ ] | Not built |
+| A6.1 | Pixel grid | Figma + Pencil | [x] | Design View or Ctrl+' toggles the 1 px grid visible from 600% |
+| A6.2 | Snap to pixel grid | Figma + Pencil | [x] | Independent 1 px rounding for Design moves and resizes, configurable in Canvas preferences |
+| A6.3 | Snap to objects | Pencil | [x] | `Snap to other items` controls sibling bounds, anchors and segments during moves and resizes; headless T4 checks keep ruler and layout-track snapping independent |
+| A6.4 | Pixel preview | Figma | [x] | View toggles a bounded 1× raster at high zoom; T4 verified a 4 × 4 pixel square at a negative origin |
 | A6.5 | Show or hide layout guides | Figma | [x] | Ctrl+Shift+4 shows or hides every layout guide (view state, `design/layout_guides.rs`); each guide has its own eye. DA9 |
-| A6.6 | Multiplayer cursors | Figma | [ ] | No real-time presence (DR10.6.2) |
-| A6.7 | Outlines view | Figma | [ ] | Not built |
+| A6.6 | Multiplayer cursors | Figma | needs server | Pencil agent cursor fed by authorized local live commands on the Unix socket or Windows named pipe. Other users and cursor chat need a server |
+| A6.7 | Outlines view | Figma | [x] | Design View or Ctrl+Y displays outlines; media and text use their bounds. Draft and Motion keep Ctrl+Y redo |
 | A6.8 | Rulers | Figma | [x] | Design spaces: rulers along the canvas's top and left edges in world units, with the selection's span marked (`design/rulers.rs`). No toggle (Shift+R) |
 | A6.9 | Guides | Figma | [~] | Ruler guides: drag out of a ruler, drag to move, drag back to remove; saved in the board settings (`ruler_guide_add`, `ruler_guide_move`, `ruler_guide_remove`). Items don't snap to them yet |
 
@@ -205,26 +205,26 @@ Summary: 57 functions · [x] 13 · [~] 28 · [ ] 15 · n/a 1. Draft already give
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
 | A8.1 | Find in the document | Figma + Pencil | [~] | The sidebar search finds boards by name (`board_search`); Select ▸ Every kind or label; `items_find` for agents. No find in board content or by id (DR12.1, DR12.2) |
-| A8.2 | Replace text | Figma | [ ] | Not built |
+| A8.2 | Replace text | Figma | [x] | Replace or Replace all in unlocked plain-text layers. DA-T4 verified three literal replacements and one undo |
 
 ### A9 Spell check
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| A9.1 | Spell checker | Figma | [ ] | The rich text editor (`richtext/editor.rs`) has no spell check or dictionary |
+| A9.1 | Spell checker | Figma | [ ] | No dictionary; offline spell checking is a decision gate ([options](design/ab-decisions.md)) |
 
 ### A10 Colour management
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| A10.1 | Document colour profiles | Figma | [ ] | Everything is sRGB (`color/convert.rs`); no Display P3, assign or convert |
+| A10.1 | Document colour profiles | Figma | [ ] | sRGB only; working-space conversion is a decision gate ([options](design/ab-decisions.md)) |
 
 ### A11 Preferences
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
 | A11.1 | Access and scope of preferences | Figma + Pencil | [~] | Session-only view toggles in the canvas menu (`ViewPrefs`: minimap, double-click note, avoid overlaps) and settings per board. No preferences window or file (DR18) |
-| A11.2 | Nudge amount | Figma + Pencil | [~] | Fixed 4 and 40 units (`NUDGE_STEP`, `NUDGE_BIG_STEP`, selection_keys.rs:19). Can't be changed, and it doesn't apply to path points |
-| A11.3 | Highlight layers on hover | Figma | [~] | Hover shows the lock badge and connector side handles, but no outline, and there is no setting |
-| A11.4 | Ctrl+click opens the context menu | Figma | [ ] | Ctrl+click adds to the selection; no preference |
-| A11.5 | Keyboard layout | Figma | [ ] | No layout choice; keys are egui logical keys |
+| A11.2 | Nudge amount | Figma + Pencil | [x] | Preferences set normal and large nudges; Design path anchors use the same amounts |
+| A11.3 | Highlight layers on hover | Figma | [x] | Canvas preference toggles Design canvas and Layers hover outlines |
+| A11.4 | Ctrl+click opens the context menu | Figma | [x] | Opt-in canvas preference, off by default to keep existing selection behavior |
+| A11.5 | Keyboard layout | Figma | [x] | System layout or physical US key positions for shortcuts; text input and native clipboard remain system-controlled |
 | A11.6 | Interface animations and effects | Pencil | [~] | The skeleton shimmer stops when egui `animation_time` is 0 (canvas/items.rs:27). No user setting |
 
 ### A12 File thumbnail
@@ -238,12 +238,12 @@ Summary: 57 functions · [x] 13 · [~] 28 · [ ] 15 · n/a 1. Draft already give
 
 ## B. Layers, selection and transformation
 
-Summary: 58 functions · [x] 18 · [~] 20 · [ ] 20 · n/a 0. Draft already covers selection, move, nudge, rotate, align, distribute, z-order, lock, duplicate, copy/paste and paste style, all with Commands and MCP tools. The biggest gaps are containers (no frames, groups, clip or masks), the layers panel, flip, constraints, layout guides and 3D.
+Summary: 58 functions · [x] 47 · [~] 10 · [ ] 0 · needs server 1 · n/a 0, following the [Design recount](function-recount.md#b-layers-selection-and-transformation). Frame fitting and ungrouping, variant-axis editing, page-wide matching, Sections, Slices, Scale, layout guides, smart spacing, clipboard placement and beta 3D exist; persistent flips, free-run reflow, full mask rendering and track-bound constraints are still open.
 
 ### B1 Layer types and basic properties
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| B1.1 | Layer types | Figma + Pencil | [~] | `ItemKind` has Text, Rect, Ellipse, Path, Media, Frame, Group, Polygon/Star (`kinds/polygon.rs`) and many cards (`model.rs`); no component; images are cards or image fills (`paint.rs`) |
+| B1.1 | Layer types | Figma + Pencil | [x] | Design has components plus Section and Slice roles (`kinds/frame.rs`). DA11 verified the section tree and the Slice crop. UI built, not tried by a person |
 | B1.2 | Common layer properties | Figma + Pencil | [~] | `Transform` (centre pos, size, rotation, scale, opacity), `name`, `Style` fill/stroke/width, design paint (`Item::paint`: fills, stroke style, effects, blend); properties sections per kind. No flip or per-property enable |
 
 ### B2 Layers panel and hierarchy
@@ -260,9 +260,9 @@ Summary: 58 functions · [x] 18 · [~] 20 · [ ] 20 · n/a 0. Draft already cove
 | B3.1 | Create frames | Figma + Pencil | [x] | `ItemKind::Frame` (`kinds/frame.rs`), Frame tool (F, drag or click), `item_create` with `{"Frame": {}}`. No "frame selection" (Ctrl+Alt+G) yet |
 | B3.2 | Frame presets | Figma | [x] | Desktop 1440×1024, Tablet 768×1024, Phone 390×844 (`FRAME_PRESETS`): empty space (G-01), properties panel, resize a frame to one. No social or custom list |
 | B3.3 | Frame properties and Clip content | Figma + Pencil | [x] | Title (name), fill, stroke, clip content (`frame_update`), content follows the frame, the title selects the frame. A rotated frame clips to its axis-aligned box: egui clips to rectangles only (ponytail in `canvas/items.rs`) |
-| B3.4 | Resize frames, fit to content | Figma + Pencil | [~] | Corner handles and W/H fields work on any item; walls hug their cards (`wall::layout`). No Resize to fit, no ungroup-frame |
+| B3.4 | Resize frames, fit to content | Figma + Pencil | [x] | Ctrl+Alt+G frames free siblings; Resize to fit refits a free frame; Ctrl+Shift+G ungroups it without moving its children. DA-T3 verified world positions and stack; protected frames are refused. UI built, not tried by a person |
 | B3.5 | Groups | Figma + Pencil | [x] | `ItemKind::Group` (`kinds/group.rs`); members point at it (`Item::group`). Ctrl+G / Ctrl+Shift+G (`group_create`, `group_ungroup`), a click picks the group, a double-click enters it, the layers panel nests it; moving, resizing and rotating it carries the members; delete, duplicate and copy take them along |
-| B3.6 | Frame vs group vs section | Figma + Pencil | [~] | Frames (clip, geometric content) and groups (explicit members) exist; no sections. Draft has stacking walls |
+| B3.6 | Frame vs group vs section | Figma + Pencil | [x] | Frames can clip; groups carry explicit members; sections organize freely placed roots without clipping or becoming artwork. DA11 passed; UI built, not tried by a person |
 
 ### B4 Selection
 | Id | Function | Source | Status | What we have / what's missing |
@@ -270,17 +270,17 @@ Summary: 58 functions · [x] 18 · [~] 20 · [ ] 20 · n/a 0. Draft already cove
 | B4.1 | Basic and nested selection | Figma + Pencil | [x] | Figma's rules (`design/pick.rs`): a click picks the top-level layer or a top-level frame's child, clicks stay at the selected depth, double-click goes deeper, Ctrl/⌘+click the deepest, Enter children, Shift+Enter parents, a marquee from a frame's empty area picks its children. Tab / Shift+Tab select the next and previous sibling (`design/keys.rs`); no Select layer menu |
 | B4.2 | Multi-select and marquee | Figma + Pencil | [x] | Shift/Ctrl+click toggles, marquee and Alt lasso touch rule (`select.rs`, DR4.2.2-3), `selection_set`. No Selection colors |
 | B4.3 | Select all and deselect | Figma + Pencil | [x] | Ctrl+A, Esc, click on empty canvas (`selection_keys.rs`, DR4.2.4) |
-| B4.4 | Invert and select by property | Figma | [~] | Select ▸ Every <kind> / Label (`selection_menu.rs`, `items_find`, DR4.2.5). No invert, no same fill/stroke/font |
-| B4.5 | Matching objects | Figma | [ ] | Nothing |
+| B4.4 | Invert and select by property | Figma | [x] | Design Select can invert or match fill, stroke and font among visible siblings (`design_selection_find`, `selection_set`). DA-T2 passed; UI built, not tried by a person |
+| B4.5 | Matching objects | Figma | [x] | Match equivalent siblings, counterparts in variants, or static layers and nested geometry anywhere on the page. DA-T2 found exactly two artboards and three leaves; hidden contexts were excluded. UI built, not tried by a person |
 | B4.6 | Selection colour by type | Pencil | [ ] | One accent outline for everything (`overlays.rs`); no components to tell apart |
-| B4.7 | Read-only selection | Figma | [ ] | No permission model; roles wait for cloud work (DR10) |
+| B4.7 | Read-only selection | Figma | needs server | Local Lock editing keeps canvas and Layers selection and inspection without accepting local edits (`selection_set`, `view_set`; DA-T6). Shared permission roles need a server |
 
 ### B5 Bulk editing
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| B5.1 | Edit many layers at once | Figma | [~] | Align, distribute, layout, lock, reorder, duplicate, delete, paste style and `place_scale` act on the selection. Multi-select inspector has only Duplicate/Lock/Delete; no per-parent actions |
-| B5.2 | Multi-edit text | Figma | [ ] | Nothing |
-| B5.3 | Multi-edit variants | Figma | [ ] | No variants |
+| B5.1 | Edit many layers at once | Figma | [~] | Common width, height, base fill and stroke show mixed values in the inspector and edit in one `design_apply` batch. Other paint and per-kind properties are not exposed in bulk |
+| B5.2 | Multi-edit text | Figma | [~] | Edit plain single-line text and font size for selected text layers in one undoable batch. Rich text, multiline edits and the rest of the type controls are not exposed in bulk |
+| B5.3 | Multi-edit variants | Figma | [x] | Switch all axes or edit one mixed axis for selected instances of one set; DA-T2 preserved other axes and proved rollback when a combination is missing. UI built, not tried by a person |
 
 ### B6 Position, size, rotation and scale
 | Id | Function | Source | Status | What we have / what's missing |
@@ -288,38 +288,38 @@ Summary: 58 functions · [x] 18 · [~] 20 · [ ] 20 · n/a 0. Draft already cove
 | B6.1 | X/Y position | Figma + Pencil | [x] | Inspector X/Y and drag (`item_transform`, `items_move`). X/Y are the item centre, not top-left; no parent-relative coordinates |
 | B6.2 | Keyboard nudge | Figma + Pencil | [x] | Arrows 4 units, Shift+arrows 40 (`selection_keys.rs`, DR4.3.2). Amounts not configurable |
 | B6.3 | Resize | Figma + Pencil | [x] | Four corners and four edges (`design/handles.rs`), Shift keeps the ratio, Alt from the centre, W × H label, per-kind rules (`place::resize_rule`); an auto-width text switches to fixed width when resized. No aspect-lock toggle |
-| B6.4 | Scale tool | Figma + Pencil | [~] | Multi-selection box scales items and text (`place_scale` with `anchor`); in Design its corners and edges resize it freely per axis (`design_apply` `resize`; texts get a fixed width, hugging frames stop hugging). Inspector Scale field. No K tool, no anchor grid or factor field |
+| B6.4 | Scale tool | Figma + Pencil | [x] | K / Move › Scale uses a nine-point pivot and numeric factor or a uniform corner drag (`place_scale`). DA11 verified 2× at the upper-left pivot. UI built, not tried by a person |
 | B6.5 | Rotation | Figma + Pencil | [x] | Rotate knob, Shift snaps 15° (`drag.rs`), degrees field, `item_transform rotation`. In Design a multi-selection rotates around its box's centre from just outside a corner (`design_apply` `rotate`); pivot fixed at the centre |
 | B6.6 | Flip | Figma + Pencil | [~] | Shift+H / Shift+V and the actions menu: `design_apply` `flip` mirrors positions, rotations and path points across the selection's centre. Text, icons and images move but aren't drawn mirrored (no flip flag) |
-| B6.7 | Equations and scrub in number fields | Figma | [~] | egui `DragValue` scrubs by dragging. No expressions, `Mixed+100` or `%` |
+| B6.7 | Equations and scrub in number fields | Figma | [~] | Single-layer X/Y/W/H accept arithmetic and percentages; mixed size and font size fields apply relative expressions per original value. Other numeric fields still use `DragValue` |
 
 ### B7 Align, distribute and snapping
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
 | B7.1 | Align | Figma + Pencil | [x] | Arrange ▸ Align six edges, `arrange_align` (DR4.10.1). No Alt+W/A/S/D keys, panel buttons or align to parent |
 | B7.2 | Distribute | Figma | [x] | Equal gaps, outer items fixed, `arrange_distribute` (DR4.10.2). No spacing field |
-| B7.3 | Tidy up | Figma | [~] | Arrange ▸ Layout row, stack, grid with gap (`arrange_layout`, DR4.11). Not automatic from current positions |
-| B7.4 | Snapping on move and resize | Figma + Pencil | [~] | Grid snap; in Design smart guides to siblings, the parent and ruler guides (edges, centres), equal spacing with gap values, resized edges snap too (`design/guides.rs`). No geometry snap |
+| B7.3 | Tidy up | Figma | [x] | Tidy up (`arrange_tidy`) infers rows and tracks from the current positions of free siblings. DA-T2 passed; UI built, not tried by a person |
+| B7.4 | Snapping on move and resize | Figma + Pencil | [x] | Design smart guides snap on move and resize; geometry targets include visible path anchors and straight segments (`design/guides/geometry.rs`), with curves limited to anchors. UI built, not tried by a person |
 
 ### B8 Smart selection
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| B8.1 | Create a smart selection | Figma | [ ] | Nothing |
-| B8.2 | Adjust spacing between layers | Figma | [ ] | Only by re-running Layout with a new gap (`arrange_layout`) |
-| B8.3 | Reorder layers | Figma | [~] | Swap two items (`arrange_swap`, DR4.12); drag cards within a wall. No drop indicator on free lists |
+| B8.1 | Create a smart selection | Figma | [x] | Aligned free rows and columns are recognized automatically (`arrange_smart_read`). DA-T2 passed; UI built, not tried by a person |
+| B8.2 | Adjust spacing between layers | Figma | [x] | The smart inspector changes a free row or column's gap in one `arrange_tidy` edit. DA-T2 passed at 16 → 8; UI built, not tried by a person |
+| B8.3 | Reorder layers | Figma | [~] | Drag to reorder a smart run with a drop indicator in the inspector. No canvas reorder or smart grid |
 | B8.4 | Duplicate, resize, delete inside | Figma | [~] | Inside a wall the stack reflows on add, delete and resize (`wall::layout`). Not for free rows or grids |
 
 ### B9 Copy, paste and duplicate
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
 | B9.1 | Copy, paste, cut, delete | Figma + Pencil | [x] | Ctrl+C/X/V, Delete (`items_copy`, `items_paste`, `items_delete`, DR4.5.2, DR4.7) |
-| B9.2 | Auto placement on paste | Figma | [~] | Pastes at the pointer keeping relative positions, default right of content (`ItemsPaste.at`). No container or viewport rules |
+| B9.2 | Auto placement on paste | Figma | [x] | Design paste uses the active viewport or an eligible selected container and preserves relative placement (`items_design_paste`; DA-T5) |
 | B9.3 | Duplicate | Figma + Pencil | [x] | Ctrl+D offset 24 (`items_duplicate`), Alt+drag copies (DR4.5.1). No repeat of the last transform |
-| B9.4 | Paste to replace | Figma + Pencil | [~] | Only Replace file on a media card (`image_replace`). No general Ctrl+Shift+R |
-| B9.5 | Paste over, paste here, multi-paste | Figma | [~] | Paste lands at the pointer (like Paste here). No paste over selection or into many frames |
+| B9.4 | Paste to replace | Figma + Pencil | [x] | Design layer action and `items_design_paste` replace a compatible layer without changing its ID or parent; locks and incompatible references refuse the batch (DA-T5) |
+| B9.5 | Paste over, paste here, multi-paste | Figma | [x] | Design actions paste over a selection, at the pointer, or into each selected container via `items_design_paste` (DA-T5) |
 | B9.6 | Paste images from clipboard | Figma | [x] | Pasted images go through the import and become media cards (`import.rs`, `media_import`, DR4.5.4) |
-| B9.7 | Copy as image | Figma + Pencil | [~] | Copying one image or GIF card puts its pixels on the OS clipboard (`clipboard/os.rs`). No render of a selection, no SVG |
-| B9.8 | Copy and paste properties | Figma | [~] | Paste style Ctrl+Alt+V: fill, stroke, width, text colour (`items_paste_style`, DR4.5.3). No per-section copy, no text runs |
+| B9.7 | Copy as image | Figma + Pencil | [x] | Copy as PNG uses the shared selection renderer (`design_render`; DA-T5). Copy as SVG remains available |
+| B9.8 | Copy and paste properties | Figma | [~] | Copy paint, layer typography, effects and tokens together and select sections when pasting (`items_copy_properties`, `items_paste_properties`; DA-T5). Copy by section and transferring run formatting are open |
 
 ### B10 Lock, hide and rename
 | Id | Function | Source | Status | What we have / what's missing |
@@ -341,14 +341,14 @@ Summary: 58 functions · [x] 18 · [~] 20 · [ ] 20 · n/a 0. Draft already cove
 | B12.1 | Constraints | Figma | [x] | Constraints per child of a frame without auto layout: left, right, left and right, centre, scale, and the same down (`layout_child`); applied when the frame is resized from the UI or MCP. No Ctrl to ignore them |
 | B12.2 | Layout guides: types and settings | Figma | [x] | Columns, rows or a square grid per frame, with count, gutter, margin, alignment (stretch, start, centre, end), size, colour (`fc_core::layout_guides`, `design_apply` `guides`). DA9 |
 | B12.3 | Manage layout guides | Figma | [x] | Layout guide section in the frame's properties (add, kind, count, gutter, margin, eye, remove); Ctrl+Shift+4 hides all; `design_read` lists them. DA9 |
-| B12.4 | Combine guides and constraints | Figma | [~] | A grid auto layout with the guide's columns and gutter puts cards on the guides (DA9 checks every card at 1440 and 1024); constraints don't snap to guide columns |
+| B12.4 | Combine guides and constraints | Figma | [~] | DA9 checks the auto-layout grid at 1440 and 1024. Moving and resizing can snap to visible tracks of upright, unscaled frames; constraints are still not bound to tracks |
 
 ### B13 3D transform and perspective
 | Id | Function | Source | Status | What we have / what's missing |
 |:--|:--|:--|:--|:--|
-| B13.1 | 3D transform effect | Figma | [ ] | Nothing; rotation is in-plane only |
-| B13.2 | Perspective effect | Figma | [ ] | Nothing |
-| B13.3 | Keep nested layers 3D, flat plane | Figma | [ ] | Nothing |
+| B13.1 | 3D transform effect | Figma | [x] | Beta X/Y rotation, Z and pivot (`design_apply.update.projection`), shared canvas and PNG compositor (DA-T7) |
+| B13.2 | Perspective effect | Figma | [x] | Beta perspective distance for a projected context; near/far geometry verified within 1 px (DA-T7) |
+| B13.3 | Keep nested layers 3D, flat plane | Figma | [x] | Preserve 3D resolves nested depth; Flatten composites descendants as a single plane. Unsupported effects and output formats report an error (DA-T7) |
 
 ## C. Shapes, vectors, drawing and illustration
 

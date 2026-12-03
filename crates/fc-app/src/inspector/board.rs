@@ -10,7 +10,7 @@ use crate::canvas::{self, menu};
 use crate::color_picker;
 use crate::icons::Icon;
 use crate::theme;
-use crate::widgets::{self, BadgeKind, IconButtonSize, TooltipExt};
+use crate::widgets::{self, IconButtonSize, TooltipExt};
 use eframe::egui;
 use fc_core::board::BoardCommand;
 use fc_core::board_settings::{Background, BoardUpdate, MAX_GRID_SIZE, MIN_GRID_SIZE};
@@ -37,9 +37,12 @@ pub(super) fn panel(app: &mut FrankApp, ui: &mut egui::Ui) {
     let Some(shown) = read(app) else { return };
     let subtitle = format!("{} · {}", kind_name(shown.kind), super::kind_count("Item", app.doc.items.len()));
     let mut updates: Vec<BoardUpdate> = Vec::new();
-    header(ui, &shown.name, &subtitle, |ui| board_menu(app, ui, shown.board));
-    section(ui, "Background", |ui| background_row(app, ui, &shown, &mut updates));
-    section(ui, "Grid", |ui| grid_rows(ui, &shown, &mut updates));
+    let is_locked = crate::present::is_locked(app);
+    ui.add_enabled_ui(!is_locked, |ui| {
+        header(ui, &shown.name, &subtitle, |ui| board_menu(app, ui, shown.board));
+        section(ui, "Background", |ui| background_row(app, ui, &shown, &mut updates));
+        section(ui, "Grid", |ui| grid_rows(ui, &shown, &mut updates));
+    });
     section(ui, "View", |ui| view_rows(app, ui));
     for update in updates {
         canvas::emit(app, Command::Board(BoardCommand::Update(update)));
@@ -66,6 +69,7 @@ fn kind_name(kind: BoardKind) -> &'static str {
         BoardKind::Board => "Board",
         BoardKind::Folder => "Folder",
         BoardKind::Design => "Design space",
+        BoardKind::Pages => "Documents",
     }
 }
 
@@ -165,17 +169,21 @@ fn grid_rows(ui: &mut egui::Ui, shown: &Shown, updates: &mut Vec<BoardUpdate>) {
     });
 }
 
-/// The view preferences (session only) and the board lock the kit shows, which the app doesn't have yet.
+/// The view preferences (the minimap for this session; double-click adds a note saved, like Settings › Canvas's
+/// row) and the window's board lock.
 fn view_rows(app: &mut FrankApp, ui: &mut egui::Ui) {
     let prefs = &mut app.canvas.view.prefs;
     widgets::switch(ui, &mut prefs.is_minimap_shown, "Minimap");
-    widgets::switch(ui, &mut prefs.double_click_creates_note, "Double-click adds a note");
-    // ponytail: the kit's "Lock editing" needs a board-level lock in the model (a Command every edit checks);
-    // shown disabled with a Soon badge until it exists.
-    ui.horizontal(|ui| {
-        let mut is_locked = false;
-        ui.add_enabled_ui(false, |ui| widgets::switch(ui, &mut is_locked, "Lock editing"));
-        widgets::badge(ui, BadgeKind::Soon, "Soon").tooltip("Locking a whole board is coming soon");
-    });
+    if widgets::switch(ui, &mut prefs.double_click_creates_note, "Double-click adds a note").changed() {
+        let set = fc_core::remote::PrefsSet {
+            double_click_adds_note: Some(prefs.double_click_creates_note),
+            ..Default::default()
+        };
+        crate::settings::apply(app, &set);
+    }
+    let mut is_locked = crate::present::is_board_locked(app, app.current);
+    if widgets::switch(ui, &mut is_locked, "Lock editing").changed() {
+        crate::present::set_locked(app, is_locked);
+    }
 }
 

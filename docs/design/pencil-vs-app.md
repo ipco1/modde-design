@@ -1,6 +1,6 @@
 # Pencil kit vs app: what the app does not have yet
 
-Audit of `kiroween thing.pen` against the code on `main` (`6c6be3b`, 2026-12-01), asked by the owner ("revisa el
+Audit of `modde ui.pen` against the code on `main` (`6c6be3b`, 2026-12-01), asked by the owner ("revisa el
 pencil por diseños que no tenemos en la app ahora"). Read-only: nothing was built or run, so "Present" means the
 code draws it, not that a person checked it. Light frames were compared; the dark copies mirror them. Four parts,
 one per area of the kit (A components, B Home/Draft/states/menus, C Design/Motion, D Settings/Account/Collaboration).
@@ -230,7 +230,7 @@ J · Home (3), K · playback (3), O (1: exit-fullscreen `corners-in`).
 
 ## Part B · Pencil vs app: Home (08), Draft (10), Extra states (30), Context menus and floating bars (07c)
 
-Read-only audit, 2026-12-01. Sources: `kiroween thing.pen` (frames `brMHZ`, `zZiQ3`, `B0kVK`, `eGS4e`; dark copies
+Read-only audit, 2026-12-01. Sources: `modde ui.pen` (frames `brMHZ`, `zZiQ3`, `B0kVK`, `eGS4e`; dark copies
 `ftQbq`, `XDzPi`, `F0fk3` have the same screen codes, none is dark-only), `docs/design/menus-and-bars.md`, and the
 code in `crates/fc-app/src`. Paths below are relative to `crates/fc-app/src` unless they start with `crates/`.
 Nothing was built or run; statuses come from reading the code.
@@ -330,7 +330,7 @@ Present: **E-05** Compact window: icon-only modes, the "⋮" menu, panels as she
 
 Audited against `main` at `6c6be3b` (2026-12-01 21:43, the merge of `feat/motion-moa8`, which landed during the
 audit). Read-only: nothing was built or run, so every status comes from reading the code. Pencil text comes from
-`kiroween thing.pen`, with instance overrides (`descendants`) resolved. Dark copies (VWmoM, lABwq, and the dark
+`modde ui.pen`, with instance overrides (`descendants`) resolved. Dark copies (VWmoM, lABwq, and the dark
 halves of the MOA frames) were not compared.
 
 Paths are relative to `crates/fc-app/src/` unless they start with `fc-core/`.
@@ -446,7 +446,7 @@ Scenario not run (`ROADMAP.md:103`). Nothing exists: no `work_area` or `marker` 
 ## Part D · Settings, Account, Collaboration: Pencil kit vs app
 
 Scope: Pencil frames `50 · Settings` (`x4w1M`), `51 · Account` (`tNvZS`), `52 · Collaboration` (`CrUcg`) in
-`kiroween thing.pen`, checked against the code (read-only audit, nothing built). Row texts come from the frames'
+`modde ui.pen`, checked against the code (read-only audit, nothing built). Row texts come from the frames'
 text nodes and ref overrides. Design doc: `docs/design/settings-account-collab.md`.
 
 What the app has today, for reference:

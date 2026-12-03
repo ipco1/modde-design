@@ -22,7 +22,7 @@ use crate::shortcuts::user_set::{self, UserKeys};
 use crate::theme;
 use crate::widgets::{self, ButtonKind, ButtonSize, SelectOption};
 use eframe::egui::{self, Event, Key, KeyboardShortcut, Sense, Ui, pos2, vec2};
-use fc_core::remote::{PrefsSet, ShortcutSet};
+use fc_core::remote::{KeyboardLayout, PrefsSet, ShortcutSet};
 use row::{RowAction, RowState, RowView};
 use std::collections::BTreeMap;
 
@@ -79,16 +79,18 @@ impl KeyboardState {
             self.recorded = None;
             return false;
         }
+        let layout = crate::prefs::get().keyboard_layout;
         ctx.input_mut(|input| {
             for event in &input.events {
-                let Event::Key { key, pressed: true, repeat: false, modifiers, .. } = event else { continue };
+                let Event::Key { key, physical_key, pressed: true, repeat: false, modifiers } = event else { continue };
                 if *key == Key::Escape {
                     self.recording = None;
                     self.recorded = None;
                     break;
                 }
-                if !chord::is_modifier_key(*key) && self.recorded.is_none() {
-                    self.recorded = Some(KeyboardShortcut::new(chord::normalized(*modifiers), *key));
+                let key = crate::shortcuts::shortcut_key(*key, *physical_key, layout);
+                if !chord::is_modifier_key(key) && self.recorded.is_none() {
+                    self.recorded = Some(KeyboardShortcut::new(chord::normalized(*modifiers), key));
                 }
             }
             input.events.retain(|event| {
@@ -103,6 +105,7 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     finish_recording(app);
     let prefs = crate::prefs::get();
     let keys = UserKeys::in_use(&prefs);
+    keyboard_layout(app, ui, prefs.keyboard_layout);
     toolbar(app, ui, &prefs);
     let query = app.settings.keyboard.query.trim().to_lowercase();
     let shown: Vec<&'static Entry> =
@@ -126,6 +129,20 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
         run_action(app, entry, action);
     }
     restore_confirm(app, ui.ctx(), &prefs);
+}
+
+fn keyboard_layout(app: &mut FrankApp, ui: &mut Ui, mut layout: KeyboardLayout) {
+    // ponytail: system labels or US key positions; text entry and native clipboard shortcuts still follow the OS.
+    let options = [
+        SelectOption { value: KeyboardLayout::System, label: "System layout" },
+        SelectOption { value: KeyboardLayout::PhysicalUs, label: "US key positions" },
+    ];
+    let changed = super::rows::row(ui, "Keyboard layout", "Applies to app shortcuts, not text entry.", |ui| {
+        widgets::select(ui, "fc-shortcut-layout", &mut layout, &options, SET_SELECT_WIDTH).changed()
+    });
+    if changed {
+        super::apply(app, &PrefsSet { keyboard_layout: Some(layout), ..Default::default() });
+    }
 }
 
 /// The search field, the set select and Restore defaults.

@@ -75,6 +75,90 @@ fn design_apply_refuses_the_whole_call_when_one_op_fails() {
 }
 
 #[test]
+fn design_apply_frame_geometry_wraps_in_layer_order_and_fits_the_content() {
+    let mut session = Session::new();
+    let board = design_space(&mut session);
+    let applied = session.ok("design_apply", json!({ "board": board, "ops": [
+        { "op": "insert", "node": { "type": "rect", "key": "a", "x": -20, "y": 5, "width": 20, "height": 10 } },
+        { "op": "insert", "node": { "type": "rect", "key": "b", "x": 40, "y": 5, "width": 20, "height": 10 } },
+        { "op": "frame_selection", "key": "frame", "nodes": ["@b", "@a"] }
+    ]}));
+    let names = &applied["names"];
+    let frame = names["frame"].as_u64().unwrap();
+    let (a, b) = (names["a"].as_u64().unwrap(), names["b"].as_u64().unwrap());
+    let tree = session.ok("design_read", json!({ "board": board, "ids": [frame] }));
+    assert_eq!(tree["nodes"][0]["children"], json!([a, b]));
+    let b_before = session.item(board, b).transform;
+    session.ok("design_apply", json!({ "board": board, "ops": [
+        { "op": "update", "node": a, "x": 32 },
+        { "op": "fit_frame", "node": frame }
+    ]}));
+    assert_eq!(session.item(board, frame).transform.size.x, 48.0);
+    assert_eq!(session.item(board, a).transform.pos.x, 22.0);
+    assert_eq!(session.item(board, b).transform, b_before);
+    let count = session.item_count(board);
+    let error = session.fail("design_apply", json!({ "board": board, "ops": [
+        { "op": "frame_selection", "nodes": [frame, a] }
+    ]}));
+    assert!(error.contains("sibling"), "{error}");
+    assert_eq!(session.item_count(board), count);
+    session.ok("design_apply", json!({ "board": board, "ops": [
+        { "op": "ungroup_frame", "node": frame }
+    ]}));
+    assert_eq!(session.item_count(board), count - 1);
+    assert_eq!(session.item(board, a).frame, None);
+    assert_eq!(session.item(board, b).frame, None);
+    assert_eq!(session.item(board, a).transform.pos.x, 22.0);
+    assert_eq!(session.item(board, b).transform, b_before);
+}
+
+#[test]
+fn design_apply_frame_geometry_preserves_a_nested_frames_membership() {
+    let mut session = Session::new();
+    let board = design_space(&mut session);
+    let applied = session.ok("design_apply", json!({ "board": board, "ops": [
+        { "op": "insert", "node": { "type": "group", "key": "outer_group", "children": [
+            { "type": "frame", "key": "inner_frame", "x": 20, "y": 40, "width": 100, "height": 80, "children": [
+                { "type": "group", "key": "inner_group", "children": [
+                    { "type": "rect", "key": "mark", "x": 5, "y": 10, "width": 20, "height": 15 }
+                ]}
+            ]}
+        ]}},
+        { "op": "frame_selection", "key": "wrapper", "nodes": ["@outer_group"] }
+    ]}));
+    let id = |key| applied["names"][key].as_u64().unwrap();
+    assert_eq!(session.item(board, id("outer_group")).frame, Some(id("wrapper")));
+    assert_eq!(session.item(board, id("inner_group")).frame, Some(id("inner_frame")));
+    assert_eq!(session.item(board, id("mark")).frame, Some(id("inner_frame")));
+    assert_eq!(session.item(board, id("mark")).transform.pos, fc_core::v2(35.0, 57.5));
+}
+
+#[test]
+fn design_replace_text_skips_locked_layers_and_undos_as_one_batch() {
+    let mut session = Session::new();
+    let board = design_space(&mut session);
+    let created = session.ok("design_apply", json!({"board": board, "ops": [
+        {"op": "insert", "node": {"type": "text", "key": "editable", "text": "Preview preview Preview"}},
+        {"op": "insert", "node": {"type": "text", "key": "locked", "text": "Preview"}},
+    ]}));
+    let editable = created["names"]["editable"].as_u64().unwrap();
+    let locked = created["names"]["locked"].as_u64().unwrap();
+    session.ok("items_lock", json!({"board": board, "items": [locked], "is_locked": true}));
+    session.ok("history_checkpoint", json!({}));
+    session.ok("design_apply", json!({"board": board, "ops": [
+        {"op": "replace_text", "find": "Preview", "replacement": "Review"},
+    ]}));
+    let text = |session: &mut Session, id| match session.item(board, id).kind {
+        fc_core::ItemKind::Text { text, .. } => text,
+        _ => panic!("expected a text layer"),
+    };
+    assert_eq!(text(&mut session, editable), "Review preview Review");
+    assert_eq!(text(&mut session, locked), "Preview");
+    session.ok("history_undo", json!({}));
+    assert_eq!(text(&mut session, editable), "Preview preview Preview");
+}
+
+#[test]
 fn design_check_finds_clipping_and_design_render_returns_a_png_image_block() {
     let mut session = Session::new();
     let space = design_space(&mut session);

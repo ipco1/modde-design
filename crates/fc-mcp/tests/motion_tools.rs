@@ -171,7 +171,8 @@ fn composition_export_writes_an_mp4_a_gif_and_a_png_sequence_from_one_call() {
         assert!(std::path::Path::new(file["path"].as_str().unwrap()).exists());
     }
     assert_eq!((files[0]["width"].as_u64(), files[0]["height"].as_u64()), (Some(200), Some(150)));
-    assert!(files[0]["path"].as_str().unwrap().ends_with("renders/Screen.mp4"));
+    // The path is the system's own (backslashes on Windows), as every tool reports it; compared by components.
+    assert!(std::path::Path::new(files[0]["path"].as_str().unwrap()).ends_with("renders/Screen.mp4"));
     assert!(session.root().join("renders/Screen-png/frame-00005.png").exists());
 }
 

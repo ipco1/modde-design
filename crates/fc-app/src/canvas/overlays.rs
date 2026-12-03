@@ -38,6 +38,10 @@ pub fn draw(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect) {
     let hover = ui.input(|i| i.pointer.hover_pos());
     paint_hover(app, ui, painter, rect, hover);
     paint_selection(app, painter, rect);
+    if crate::present::is_locked(app) {
+        crate::search::paint_marks(app, ui, painter, rect);
+        return;
+    }
     super::lock_badge::paint(app, ui, painter, rect);
     handles::paint(app, painter, rect);
     if let Some(hover) = hover {
@@ -50,17 +54,20 @@ pub fn draw(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect) {
     crate::search::paint_marks(app, ui, painter, rect);
 }
 
-/// Smart guides (DR3.5.3) while moving items: a line along every edge or centre of the dragged item that lines up
-/// with an item on screen.
+/// Smart guides (DR3.5.3) while moving or resizing items: a line along every edge or centre of the dragged item
+/// that lines up with an item on screen.
 fn paint_guides(app: &FrankApp, painter: &Painter, rect: Rect) {
-    let Drag::Move { origins, .. } = &app.canvas.drag else { return };
-    let Some((lead, _)) = origins.first() else { return };
-    let Some(item) = app.doc.item(*lead) else { return };
-    let center = app.doc.transform_at(item, app.time).pos;
+    let lead = match &app.canvas.drag {
+        Drag::Move { origins, .. } => origins.first().map(|(id, _)| *id),
+        Drag::Resize { id, .. } => Some(*id),
+        _ => None,
+    };
+    let Some(item) = lead.and_then(|lead| app.doc.item(lead)) else { return };
+    let moved = app.doc.transform_at(item, app.time).aabb();
     let cam = app.canvas.cam;
     let overhang = GUIDE_OVERHANG / cam.zoom;
     let stroke = Stroke::new(1.0, theme::accent());
-    for guide in snap::guides(app, *lead, center) {
+    for guide in snap::guides_around(app, moved) {
         let (start, end) = match guide.axis {
             Axis::X => (v2(guide.at, guide.from - overhang), v2(guide.at, guide.to + overhang)),
             Axis::Y => (v2(guide.from - overhang, guide.at), v2(guide.to + overhang, guide.at)),
@@ -152,7 +159,7 @@ fn paint_selection(app: &FrankApp, painter: &Painter, rect: Rect) {
 fn paint_drag(app: &FrankApp, painter: &Painter, rect: Rect, hover: Pos2) {
     let cam = app.canvas.cam;
     match &app.canvas.drag {
-        Drag::TextBox { start, end } => {
+        Drag::DesignBox { start, end, .. } => {
             let text_box = Rect::from_two_pos(cam.to_screen(rect, *start), cam.to_screen(rect, *end));
             painter.rect_stroke(text_box, 0.0, Stroke::new(1.0, theme::selection_box()), StrokeKind::Inside);
         }
@@ -180,10 +187,17 @@ fn paint_drag(app: &FrankApp, painter: &Painter, rect: Rect, hover: Pos2) {
         | Drag::GroupRotate { .. }
         | Drag::Create { .. }
         | Drag::PenHandle => {}
-        Drag::Line { start, end } => {
+        Drag::Line { start, end, is_arrow } => {
             let cam = app.canvas.cam;
-            let ends = [cam.to_screen(rect, *start), cam.to_screen(rect, *end)];
-            painter.line_segment(ends, Stroke::new(LINE_PREVIEW_WIDTH, theme::accent()));
+            let stroke = Stroke::new(LINE_PREVIEW_WIDTH, theme::accent());
+            if *is_arrow {
+                if let Some(points) = fc_core::design_tree::arrow::points(*start, *end) {
+                    painter.add(egui::Shape::line(points.map(|point| cam.to_screen(rect, point)).to_vec(), stroke));
+                }
+            } else {
+                let ends = [cam.to_screen(rect, *start), cam.to_screen(rect, *end)];
+                painter.line_segment(ends, stroke);
+            }
         }
     }
 }

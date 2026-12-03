@@ -13,8 +13,10 @@
 //! sound plays).
 
 pub mod audio;
+pub mod board_thumbnail;
 pub mod frame_preview;
 pub mod pdf;
+pub mod space_preview;
 pub mod still;
 pub mod tools;
 pub mod video;
@@ -92,6 +94,10 @@ pub struct MediaCache {
     pub pdf: pdf::PdfPreviews,
     /// Design frames sent to Draft, still or playing (MO28).
     pub frame_previews: frame_preview::FramePreviews,
+    /// Design space cards' pictures (DR5.21.4).
+    pub space_previews: space_preview::SpacePreviews,
+    /// Cached layouts of board thumbnails, shared by board cards and Home's project cards.
+    pub board_thumbnails: board_thumbnail::BoardThumbnails,
     /// Whether ffmpeg and pdftoppm are on this computer (Settings › Media).
     pub tools: tools::ToolsCheck,
 }
@@ -368,6 +374,8 @@ impl MediaCache {
             audio: audio::AudioPlayer::default(),
             pdf: pdf::PdfPreviews::default(),
             frame_previews: frame_preview::FramePreviews::new(assets_dir.clone()),
+            space_previews: space_preview::SpacePreviews::new(assets_dir.clone()),
+            board_thumbnails: board_thumbnail::BoardThumbnails::default(),
             tools: tools::ToolsCheck::default(),
             assets_dir,
         }
@@ -618,6 +626,8 @@ impl MediaCache {
         self.evict_gifs_over_budget();
         self.update_video_sound();
         self.pdf.end_frame();
+        self.space_previews.end_frame();
+        self.board_thumbnails.end_frame();
         self.audio.end_frame(self.ctx.as_ref());
         self.frame_no += 1;
         self.playing_now = 0;

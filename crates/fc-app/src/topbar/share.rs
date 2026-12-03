@@ -294,7 +294,13 @@ mod tests {
     #[test]
     fn the_mcp_config_runs_fc_mcp_on_the_absolute_project_folder_in_both_layouts() {
         use crate::settings::{ConfigLayout, mcp_config};
-        let root = Path::new("/tmp/fc-share \"quoted\"\nline");
+        // Already absolute on each system, so the config carries it as it is; the quotes, the line break and (on
+        // Windows) the backslashes must come out escaped and parse back.
+        #[cfg(unix)]
+        let path = "/tmp/fc-share \"quoted\"\nline";
+        #[cfg(windows)]
+        let path = "C:\\tmp\\fc-share \"quoted\"\nline";
+        let root = Path::new(path);
         let indented = mcp_config(root, ConfigLayout::Indented);
         let one_line = mcp_config(root, ConfigLayout::OneLine);
         assert!(indented.lines().count() > 1);
@@ -304,7 +310,7 @@ mod tests {
             let server = &parsed["mcpServers"]["frankencanvas"];
             assert_eq!(server["command"], "fc-mcp");
             assert_eq!(server["args"][0], "--project");
-            assert_eq!(server["args"][1], "/tmp/fc-share \"quoted\"\nline");
+            assert_eq!(server["args"][1], path);
         }
     }
 

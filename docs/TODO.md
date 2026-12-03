@@ -47,6 +47,15 @@ Legend: `[ ]` open · `[~]` partly done · `[x]` done · `(agent)` who owns it.
 Replaced on 2026-11-27 by the scenario order in `docs/ROADMAP.md` ("Order until the deadline"). The old function
 cut (mood board v3, operation log, collaboration, MCP for the demo, SVG export, story) is in git history.
 
+## Design A/B scenario evidence
+
+- [x] A2.1 Reopen and reorder isolated pages with their separators (DA11, MCP).
+- [x] B3.4 Frame, fit and ungroup without moving the children (DA-T3, MCP).
+- [x] B4.5 Match exact visible subtrees at different page positions (DA-T2, MCP).
+- [x] B5.3 Edit one variant axis without changing the others (DA-T2, MCP).
+- [x] B13.1–B13.3 Depth, perspective and nested flattening (DA-T7, MCP).
+- [ ] People passes for these scenarios; UI built, not tried by a person.
+
 ## Draft spec backlog (reference)
 
 Every function (`DRx.y`) and subfunction (`DRx.y.z`) of the spec has a line here, in the spec's order. A subfunction

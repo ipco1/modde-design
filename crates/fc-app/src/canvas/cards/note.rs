@@ -150,7 +150,7 @@ fn style(board: BoardId, item: Id) -> command::ItemStyle {
 }
 
 /// The palette colour whose light fill is `fill`, else `fill` as a custom colour.
-fn color_ref_of(fill: Rgba) -> ColorRef {
+pub(super) fn color_ref_of(fill: Rgba) -> ColorRef {
     let entry = PALETTE.iter().find(|entry| entry.light == fill);
     entry.map_or(ColorRef::Custom { rgba: fill }, |entry| ColorRef::Palette { name: entry.color })
 }
