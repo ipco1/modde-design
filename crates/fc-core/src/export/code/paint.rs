@@ -90,6 +90,11 @@ impl<'a> Builder<'a> {
             FillKind::Radial { stops } => {
                 format!("radial-gradient(ellipse farthest-side at 50% 50%, {})", stop_list(stops, tint))
             }
+            FillKind::Angular { angle_degrees, stops } => {
+                // Angular 0 points right and runs clockwise; `conic-gradient(from)` starts at the top.
+                let from = (angle_degrees + 90.0).rem_euclid(360.0);
+                format!("conic-gradient(from {}deg, {})", number(from), stop_list(stops, tint))
+            }
             FillKind::Image { asset, fit, scale } => {
                 return self.image_layer(item, asset, *fit, *scale, fill.opacity);
             }

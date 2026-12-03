@@ -26,8 +26,8 @@ fn landing() -> (Workspace, BoardId, Id) {
     let find = |name: &str| doc.items.iter().find(|item| item.name == name).unwrap().id;
     let (hero, card, photo, nav, title) = (find("Hero"), find("Card"), find("Photo"), find("Nav"), find("Title"));
     let stops = vec![
-        GradientStop { at: 0.0, color: Rgba::rgb(242, 91, 2) },
-        GradientStop { at: 1.0, color: Rgba::rgb(183, 26, 67) },
+        GradientStop::new(0.0, Rgba::rgb(242, 91, 2)),
+        GradientStop::new(1.0, Rgba::rgb(183, 26, 67)),
     ];
     let updates = [
         PaintUpdate {
@@ -49,6 +49,7 @@ fn landing() -> (Workspace, BoardId, Id) {
                         blur: 2.0,
                         spread: 0.0,
                         color: Rgba([255, 255, 255, 128]),
+                        variable: None,
                     }),
                     is_visible: true,
                 },
@@ -140,8 +141,8 @@ fn stacked_fills_are_layers_with_the_top_one_first_and_the_item_fill_under_them(
     let solid = |color: Rgba, opacity: f32| Fill { kind: FillKind::Solid { color }, opacity, is_visible: true };
     let radial = FillKind::Radial {
         stops: vec![
-            GradientStop { at: 0.0, color: Rgba::rgb(255, 255, 255) },
-            GradientStop { at: 1.0, color: Rgba([255, 255, 255, 0]) },
+            GradientStop::new(0.0, Rgba::rgb(255, 255, 255)),
+            GradientStop::new(1.0, Rgba([255, 255, 255, 0])),
         ],
     };
     update(&mut workspace, board, "Card", |update| {
@@ -169,8 +170,8 @@ fn an_angle_turns_from_the_panels_zero_at_the_right_to_css_zero_at_the_top() {
     let (mut workspace, board, root) = landing();
     for (angle, css) in [(0.0, "90deg"), (90.0, "180deg"), (-90.0, "0deg"), (180.0, "270deg")] {
         let stops = vec![
-            GradientStop { at: 0.25, color: Rgba::rgb(0, 0, 0) },
-            GradientStop { at: 0.0, color: Rgba::rgb(255, 255, 255) },
+            GradientStop::new(0.25, Rgba::rgb(0, 0, 0)),
+            GradientStop::new(0.0, Rgba::rgb(255, 255, 255)),
         ];
         let kind = FillKind::Linear { angle_degrees: angle, stops };
         update(&mut workspace, board, "Hero", |update| {
