@@ -16,7 +16,8 @@ use eframe::egui::{self, Align2, Key, RichText, vec2};
 use fc_core::search::args::MAX_LIMIT;
 use fc_core::search::{LastSeen, SearchArgs, SearchSort};
 use fc_core::{BoardId, Id};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 /// Where the bar sits: below the breadcrumb row, at the right edge (points).
 /// From the canvas's top-right corner to the bar's (points).
@@ -36,16 +37,37 @@ pub struct Find {
     current: usize,
     /// The query, board and revision the matches were found for.
     found_for: Option<(String, BoardId, u64)>,
+    /// The query's words (folded) and the matching items, for marking the words inside the cards (highlight.rs).
+    terms: Vec<String>,
+    matched: Arc<HashSet<Id>>,
 }
 
 impl Find {
     fn new() -> Find {
-        Find { query: String::new(), wants_focus: true, matches: Vec::new(), current: 0, found_for: None }
+        Find {
+            query: String::new(),
+            wants_focus: true,
+            matches: Vec::new(),
+            current: 0,
+            found_for: None,
+            terms: Vec::new(),
+            matched: Arc::default(),
+        }
     }
 
     /// Every match on the open board, with its index in `doc.items` when found.
     pub(super) fn matches(&self) -> &[(Id, usize)] {
         &self.matches
+    }
+
+    /// The query's words, folded.
+    pub(super) fn terms(&self) -> &[String] {
+        &self.terms
+    }
+
+    /// The ids of the matching items.
+    pub(super) fn matched(&self) -> Arc<HashSet<Id>> {
+        self.matched.clone()
     }
 
     /// The match the camera is on.
@@ -152,6 +174,8 @@ fn update_matches(app: &mut FrankApp, find: &mut Find) -> bool {
     let is_same_query = find.found_for.as_ref().is_some_and(|(query, board, _)| *query == key.0 && *board == key.1);
     find.found_for = Some(key);
     find.matches = if find.query.trim().is_empty() { Vec::new() } else { board_matches(app, &find.query) };
+    find.terms = fc_core::search::query_terms(&find.query);
+    find.matched = Arc::new(find.matches.iter().map(|(item, _)| *item).collect());
     let current = find.current_item();
     find.current = find.current.min(find.matches.len().saturating_sub(1));
     // An edit on the board keeps the camera where it is; a new query jumps to its first match.

@@ -14,10 +14,10 @@ use crate::icons::Icon;
 use crate::net::Job;
 use crate::theme;
 use crate::toast::{self, Toast};
-use crate::widgets::{self, ButtonKind, ButtonSize, TooltipExt};
+use crate::widgets::{self, ButtonKind, ButtonSize, Segment, SegmentContent, TooltipExt};
 use eframe::egui::{self, Color32, Key, RichText, Sense, Stroke, StrokeKind, vec2};
 use fc_core::{BoardId, V2, v2};
-use fc_net::image_bank::{BankImage, BankPage, MAX_PAGE};
+use fc_net::image_bank::{BankFilters, BankImage, BankPage, MAX_PAGE, Orientation};
 use std::collections::HashMap;
 
 /// Width of the window's content (points): four tiles and their gaps.
@@ -42,15 +42,25 @@ pub struct ImageBankState {
     window: Option<BankWindow>,
 }
 
+/// A search as it was sent: the words, the filters and the page. An answer is shown only for the search last sent.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Search {
+    pub query: String,
+    pub filters: BankFilters,
+    pub page: u32,
+}
+
 struct BankWindow {
     /// The board and point the first image goes to (world units).
     board: BoardId,
     at: V2,
     placed: usize,
     query: String,
+    /// Licence and shape filters, sent with every search (DR15.4).
+    filters: BankFilters,
     is_new: bool,
-    /// The search sent last, `(query, page)`; answers for any other search are stale and dropped.
-    asked: Option<(String, u32)>,
+    /// The search sent last; answers for any other search are stale and dropped.
+    asked: Option<Search>,
     page: Option<BankPage>,
     error: Option<String>,
     thumbnails: HashMap<String, Thumbnail>,
@@ -70,6 +80,7 @@ pub fn open(app: &mut FrankApp, at: V2) {
         at,
         placed: 0,
         query: String::new(),
+        filters: BankFilters::default(),
         is_new: true,
         asked: None,
         page: None,
@@ -80,9 +91,9 @@ pub fn open(app: &mut FrankApp, at: V2) {
 }
 
 /// A page of results came back from the worker.
-pub fn receive_page(app: &mut FrankApp, query: String, page: u32, result: Result<BankPage, String>) {
+pub fn receive_page(app: &mut FrankApp, search: Search, result: Result<BankPage, String>) {
     let Some(window) = &mut app.web.bank.window else { return };
-    if window.asked.as_ref() != Some(&(query, page)) {
+    if window.asked.as_ref() != Some(&search) {
         return;
     }
     window.thumbnails.clear();
@@ -143,6 +154,11 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
                 search = Some(1);
             }
             ui.add_space(SECTION_GAP);
+            if filter_row(ui, &mut window) && window.asked.is_some() {
+                // A filter changed after a search: look again, from the first page.
+                search = Some(1);
+            }
+            ui.add_space(SECTION_GAP);
             let hint = "Free images from Openverse (Creative Commons and public domain). Each keeps its credit.";
             ui.label(RichText::new(hint).font(theme::regular(theme::UI_SM)).color(theme::text_secondary()));
             ui.add_space(SECTION_GAP);
@@ -180,6 +196,23 @@ fn search_row(ui: &mut egui::Ui, window: &mut BankWindow) -> bool {
             widgets::button(ui, ButtonKind::Primary, ButtonSize::Medium, Some(Icon::MagnifyingGlass), "Search")
         });
         (button.inner.clicked() || pressed_enter) && can_search
+    })
+    .inner
+}
+
+// ponytail: the kit has no frame for the bank's filters yet; a checkbox and a segmented control from the kit's widgets,
+// under the search field.
+/// The licence and shape filters. True when one changed.
+fn filter_row(ui: &mut egui::Ui, window: &mut BankWindow) -> bool {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = SECTION_GAP;
+        let commercial = widgets::checkbox(ui, &mut window.filters.commercial_use, "Commercial use");
+        let any_shape = Segment::new(None, SegmentContent::Text("Any shape"));
+        let landscape = Segment::new(Some(Orientation::Landscape), SegmentContent::Text("Landscape"));
+        let portrait = Segment::new(Some(Orientation::Portrait), SegmentContent::Text("Portrait"));
+        let square = Segment::new(Some(Orientation::Square), SegmentContent::Text("Square"));
+        let shape = widgets::segmented(ui, &mut window.filters.orientation, &[any_shape, landscape, portrait, square]);
+        commercial.changed() || shape.changed()
     })
     .inner
 }
@@ -326,11 +359,12 @@ fn ui_pressed_escape(ctx: &egui::Context) -> bool {
 
 fn start_search(app: &mut FrankApp, window: &mut BankWindow, page: u32) {
     let query = window.query.trim().to_owned();
-    window.asked = Some((query.clone(), page));
+    let filters = window.filters;
+    window.asked = Some(Search { query: query.clone(), filters, page });
     window.page = None;
     window.error = None;
     window.thumbnails.clear();
-    super::submit(app, Job::BankSearch { query, page });
+    super::submit(app, Job::BankSearch { query, filters, page });
 }
 
 /// Downloads `image` for a new card at the window's point, a step further for each next one. The card appears
@@ -384,7 +418,7 @@ mod tests {
         window.query = " fog ".into();
         start_search(&mut app, &mut window, 1);
         app.web.bank.window = Some(window);
-        assert!(matches!(app.web.workers.held.as_deref(), Some([Job::BankSearch { query, page: 1 }]) if query == "fog"));
+        assert!(matches!(app.web.workers.held.as_deref(), Some([Job::BankSearch { query, page: 1, .. }]) if query == "fog"));
 
         let found = BankPage {
             query: "fog".into(),
@@ -393,10 +427,38 @@ mod tests {
             result_count: 50,
             images: vec![bank_image("a1"), bank_image("b2")],
         };
-        receive_page(&mut app, "fog".into(), 1, Ok(found.clone()));
+        let fog = Search { query: "fog".into(), filters: BankFilters::default(), page: 1 };
+        receive_page(&mut app, fog, Ok(found.clone()));
         assert_eq!(app.web.workers.held.as_ref().map(Vec::len), Some(3), "one thumbnail job per result");
-        receive_page(&mut app, "old search".into(), 1, Ok(found));
+        let old = Search { query: "old search".into(), filters: BankFilters::default(), page: 1 };
+        receive_page(&mut app, old, Ok(found));
         assert_eq!(app.web.workers.held.as_ref().map(Vec::len), Some(3), "a stale answer is dropped");
+    }
+
+    #[test]
+    fn the_filters_travel_with_the_search_and_an_answer_for_other_filters_is_dropped() {
+        let mut app = app();
+        open(&mut app, v2(0.0, 0.0));
+        let mut window = app.web.bank.window.take().unwrap();
+        window.query = "fog".into();
+        window.filters = BankFilters { commercial_use: true, orientation: Some(Orientation::Portrait) };
+        start_search(&mut app, &mut window, 1);
+        app.web.bank.window = Some(window);
+        let sent = BankFilters { commercial_use: true, orientation: Some(Orientation::Portrait) };
+        assert!(matches!(app.web.workers.held.as_deref(), Some([Job::BankSearch { filters, .. }]) if *filters == sent));
+
+        let found = BankPage {
+            query: "fog".into(),
+            page: 1,
+            page_count: 1,
+            result_count: 1,
+            images: vec![bank_image("a1")],
+        };
+        let without_filters = Search { query: "fog".into(), filters: BankFilters::default(), page: 1 };
+        receive_page(&mut app, without_filters, Ok(found.clone()));
+        assert_eq!(app.web.workers.held.as_ref().map(Vec::len), Some(1), "an answer to the unfiltered search is stale");
+        receive_page(&mut app, Search { query: "fog".into(), filters: sent, page: 1 }, Ok(found));
+        assert_eq!(app.web.workers.held.as_ref().map(Vec::len), Some(2), "the filtered answer queues its thumbnail");
     }
 
     #[test]

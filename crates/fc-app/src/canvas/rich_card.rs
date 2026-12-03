@@ -162,6 +162,9 @@ pub fn paint(paint: &CardPaint<'_>, view: &CardView<'_>, text: &CardText<'_>, me
         paint.painter.add(shape.with_opacity_factor(geo.opacity).with_angle(geo.rotation));
         return;
     }
+    if let Some(words) = crate::search::words_in(ctx, view.item.id) {
+        crate::search::paint_words(paint.painter, &layout.galley, origin, &words, geo.opacity);
+    }
     layout.paint(paint.painter, origin, geo.opacity);
     let exists = |link: &LinkTarget| link_exists(paint.ws, paint.board, paint.doc, link);
     strike_broken_links(paint.painter, &layout, origin, exists);

@@ -318,7 +318,10 @@ fn file_bar(app: &mut FrankApp, ui: &mut egui::Ui, item: Id, asset: Option<&Asse
             set_page(app, item, shown + 1);
         }
     }
-    if icons::icon_button(ui, Icon::Export, ICON, false).tooltip("Open").clicked() {
+    if is_pdf && icons::icon_button(ui, Icon::ArrowsOut, ICON, false).tooltip("Open viewer").clicked() {
+        crate::image_viewer::open_pdf(app, item);
+    }
+    if icons::icon_button(ui, Icon::Export, ICON, false).tooltip("Open in the system's app").clicked() {
         import::open_in_system(app, asset);
     }
     if icons::icon_button(ui, Icon::DownloadSimple, ICON, false).tooltip("Save a copy…").clicked() {

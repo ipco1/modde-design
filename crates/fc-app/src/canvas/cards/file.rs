@@ -92,10 +92,13 @@ impl Card for FileCard {
         DoubleClick::Act
     }
 
-    /// An empty card asks for a file; a full one opens in the system's app.
+    /// An empty card asks for a file; a PDF opens in the page-by-page viewer; any other file opens in the system's
+    /// app.
     fn act(&self, app: &mut FrankApp, item: Id) {
         let Some(ItemKind::File(attachment)) = app.doc.item(item).map(|found| &found.kind) else { return };
+        let is_pdf = attachment.file_type() == FileType::Pdf;
         match attachment.asset.clone() {
+            Some(_) if is_pdf => crate::image_viewer::open_pdf(app, item),
             Some(asset) => crate::import::open_in_system(app, &asset),
             None => crate::import::choose_file_for(app, item),
         }
@@ -120,6 +123,10 @@ impl Card for FileCard {
         }
         ui.label(egui::RichText::new(meta_line(attachment)).color(theme::text_secondary()));
         if attachment.file_type() == FileType::Pdf {
+            if ui.button("Open viewer").clicked() {
+                let target = crate::image_viewer::Target { board, item: item.id, index: 0 };
+                crate::image_viewer::request(ui.ctx(), crate::image_viewer::ViewerRequest::OpenPdf(target));
+            }
             let mut page = attachment.preview_page + 1;
             ui.horizontal(|ui| {
                 ui.label("Page shown");
