@@ -123,6 +123,9 @@ impl Run<'_> {
         if let Some(scale) = update.scale {
             composition.output.scale = crate::motion::output::check_scale(scale)?;
         }
+        if update.width.is_some() || update.height.is_some() {
+            self.resize_frame(index, update.width, update.height)?;
+        }
         if update.is_default {
             self.make_default(index)?;
         }

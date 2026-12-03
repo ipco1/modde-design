@@ -5,7 +5,8 @@
 //! Key values are relative to the design (`fc_core::motion::composition`): the panel shows design + key, and an
 //! edit writes the difference. Where a property is not animated and recording is off, a change edits the design
 //! instead, as in After Effects without the stopwatch (position, rotation and opacity, with `items_move` and
-//! `item_transform`); scale, size, radius and fill have no plain design edit here and always write a key.
+//! `item_transform`) and the size (Design's resize); scale, anchor, radius and fill have no plain design edit here
+//! and always write a key.
 
 pub mod markers;
 
@@ -271,7 +272,14 @@ fn edit_design(app: &mut FrankApp, node_id: Id, property: Property, number: f32)
             }
             app.dispatch(Command::ItemTransform(transform)).is_ok()
         }
-        Property::Scale | Property::Width | Property::Height | Property::Radius | Property::Fill => false,
+        Property::Width | Property::Height => super::handles::design_resize_by(app, node_id, property, number),
+        Property::Scale
+        | Property::Radius
+        | Property::Fill
+        | Property::AnchorX
+        | Property::AnchorY
+        | Property::ScaleX
+        | Property::ScaleY => false,
     }
 }
 

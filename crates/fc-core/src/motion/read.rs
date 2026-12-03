@@ -239,6 +239,11 @@ pub struct LayerView {
     /// The node it follows (`layer_update`'s `parent`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<NodeView>,
+    /// Its still anchor, pixels from the node's centre (`layer_anchor_set`); left out at the centre.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub anchor_x: f32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub anchor_y: f32,
 }
 
 /// A layer's track matte, its source named as tools take it.
@@ -462,6 +467,8 @@ fn layer_view(doc: &Document, composition: &Composition, layer: &TimeLayer, read
             is_source_shown: matte.is_source_shown,
         }),
         parent: layer.parent.map(|parent| node_view(doc, parent)),
+        anchor_x: layer.anchor_x,
+        anchor_y: layer.anchor_y,
     }
 }
 

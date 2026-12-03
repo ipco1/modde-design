@@ -253,6 +253,8 @@ fn moved_layer(
         // A matte or parent names nodes of the main: the instance's mirrors of them, else nothing.
         matte: layer.matte.and_then(|matte| Some(Matte { source: map_node(matte.source)?, ..matte })),
         parent: layer.parent.and_then(map_node),
+        anchor_x: layer.anchor_x,
+        anchor_y: layer.anchor_y,
     }
 }
 

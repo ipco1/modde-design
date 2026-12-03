@@ -6,6 +6,11 @@
 //! designed), and `fill` keys are colours. So "slide in from 24 px to the left" is the same keys on any node, no key
 //! repeats a coordinate, and the end of an entrance shows the design exactly.
 //!
+//! **Anchor and axis scale** (MO2.1.4, MO9.1). A node turns and scales around its *anchor*: a point in pixels from
+//! its centre, in the node's own axes (0, 0 = the centre, as designed). A layer holds a still anchor
+//! (`TimeLayer::anchor_x`, `anchor_y`) and `anchor_x` / `anchor_y` keys add to it. `scale_x` and `scale_y` keys
+//! multiply the node's size along its own axes on top of `scale`'s uniform factor, so a node can be squashed.
+//!
 //! **Time.** Composition time runs from 0 to `duration_ms`. A layer's keys are stored in *layer time*: composition
 //! time minus the layer's `offset_ms`, so moving a layer's bar (MO8.4.1, `layers_stagger`) shifts every key at once.
 //! Keys and layers may sit before 0 or after the end (spec §1.3): they are kept, and only what is inside renders.
@@ -164,6 +169,12 @@ pub struct TimeLayer {
     /// group that holds it in Design; its place in the Design tree doesn't change.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<Id>,
+    /// The still anchor (MO2.1.4): pixels from the node's centre, along its own axes, that scale and rotation
+    /// pivot on while `anchor_x` keys don't move it. 0 = the centre, as designed.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub anchor_x: f32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub anchor_y: f32,
 }
 
 /// A track matte (MO8.9): the source node's picture decides where the matted node shows.
@@ -238,10 +249,19 @@ pub enum Property {
     Radius,
     /// The fill colour (`#RRGGBB` or `#RRGGBBAA`), in place of the Design fill.
     Fill,
+    /// Pixels added to the layer's still anchor along the node's own x axis (0 = at the still anchor, the centre
+    /// unless `layer_anchor_set` moved it): the point scale and rotation pivot on (MO2.1.4).
+    AnchorX,
+    /// The same along the node's own y axis.
+    AnchorY,
+    /// Times the Design width, around the anchor, on top of `scale` (1 = as designed): squash and stretch.
+    ScaleX,
+    /// Times the Design height, around the anchor, on top of `scale` (1 = as designed).
+    ScaleY,
 }
 
 impl Property {
-    pub const ALL: [Property; 9] = [
+    pub const ALL: [Property; 13] = [
         Property::X,
         Property::Y,
         Property::Scale,
@@ -251,15 +271,24 @@ impl Property {
         Property::Height,
         Property::Radius,
         Property::Fill,
+        Property::AnchorX,
+        Property::AnchorY,
+        Property::ScaleX,
+        Property::ScaleY,
     ];
 
     /// The number that shows the node as designed; `None` for `fill`, whose keys are colours of their own.
     pub fn identity(self) -> Option<f32> {
         match self {
-            Property::Scale | Property::Opacity => Some(1.0),
-            Property::X | Property::Y | Property::Rotation | Property::Width | Property::Height | Property::Radius => {
-                Some(0.0)
-            }
+            Property::Scale | Property::Opacity | Property::ScaleX | Property::ScaleY => Some(1.0),
+            Property::X
+            | Property::Y
+            | Property::Rotation
+            | Property::Width
+            | Property::Height
+            | Property::Radius
+            | Property::AnchorX
+            | Property::AnchorY => Some(0.0),
             Property::Fill => None,
         }
     }
@@ -281,11 +310,15 @@ impl Property {
         }
         let (min, max) = match self {
             Property::Opacity => (0.0, 1.0),
-            Property::Scale => (0.0, MAX_SCALE),
+            Property::Scale | Property::ScaleX | Property::ScaleY => (0.0, MAX_SCALE),
             Property::Rotation => (-MAX_ROTATION_DEGREES, MAX_ROTATION_DEGREES),
-            Property::X | Property::Y | Property::Width | Property::Height | Property::Radius => {
-                (-MAX_OFFSET, MAX_OFFSET)
-            }
+            Property::X
+            | Property::Y
+            | Property::Width
+            | Property::Height
+            | Property::Radius
+            | Property::AnchorX
+            | Property::AnchorY => (-MAX_OFFSET, MAX_OFFSET),
             Property::Fill => return Ok(()),
         };
         if number < min || number > max {
@@ -306,6 +339,10 @@ impl Property {
             Property::Height => "height",
             Property::Radius => "radius",
             Property::Fill => "fill",
+            Property::AnchorX => "anchor_x",
+            Property::AnchorY => "anchor_y",
+            Property::ScaleX => "scale_x",
+            Property::ScaleY => "scale_y",
         }
     }
 }
@@ -474,6 +511,8 @@ impl TimeLayer {
             orient_along_path: false,
             matte: None,
             parent: None,
+            anchor_x: 0.0,
+            anchor_y: 0.0,
         }
     }
 
@@ -648,6 +687,10 @@ fn is_real_time(speed: &f32) -> bool {
 
 fn is_start(time_ms: &f32) -> bool {
     *time_ms == 0.0
+}
+
+fn is_zero(value: &f32) -> bool {
+    *value == 0.0
 }
 
 impl Composition {

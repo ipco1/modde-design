@@ -28,6 +28,8 @@ pub mod target;
 pub mod timing;
 pub mod variables;
 #[cfg(test)]
+mod anchor_tests;
+#[cfg(test)]
 mod spring_path_tests;
 #[cfg(test)]
 mod switches_tests;

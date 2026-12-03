@@ -173,6 +173,7 @@ pub enum Icon {
     StopCircle,
     BracketsCurly,
     HighlighterCircle,
+    CrosshairSimple,
     // toolbar
     TextH,
     LineSegment,
@@ -418,6 +419,7 @@ icon_table! {
     StopCircle => "stop-circle",
     BracketsCurly => "brackets-curly",
     HighlighterCircle => "highlighter-circle",
+    CrosshairSimple => "crosshair-simple",
     // toolbar
     TextH => "text-h",
     LineSegment => "line-segment",

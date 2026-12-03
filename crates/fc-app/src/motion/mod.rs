@@ -17,10 +17,14 @@
 //! animated nodes (`fc_core::motion::pose_cache::PosedBoard`); the timeline rows are rebuilt only when the board
 //! revision, the composition or the expanded rows change, and drawn through a virtualised scroll area.
 
+pub mod anchor_tool;
 pub mod bars;
 pub mod component;
+pub mod create_tools;
 pub mod browser;
 pub mod edit;
+pub mod handles;
+pub mod held_tool;
 pub mod keys;
 pub mod layer_section;
 pub mod lightbox;
@@ -36,6 +40,8 @@ pub mod transition;
 pub mod viewer;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod anchor_viewer_tests;
 #[cfg(test)]
 mod component_tests;
 #[cfg(test)]
@@ -80,6 +86,8 @@ pub enum MotionTool {
     Zoom,
     /// W: drag turns the selection around its centre.
     Rotate,
+    /// Y: drag moves the anchor point the selection scales and turns around, without moving the layer on screen.
+    Anchor,
 }
 
 /// The bottom panel's tab: a composition's timeline or the render queue (MO7.1.3).
