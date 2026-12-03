@@ -165,6 +165,7 @@ pub struct TrayAdd {
 pub struct TrayNewItem {
     /// What it is, as `item_create` takes it: `{"Note": {"text": "..."}}`, `{"Bookmark": {"url": "https://..."}}`,
     /// `{"Media": {"asset": "<file in assets>", "media": "Image"}}`. A note's text is Markdown.
+    #[schemars(schema_with = "clip_kind_schema")]
     pub kind: ItemKind,
     /// The card's name. Default: the kind's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -175,6 +176,29 @@ pub struct TrayNewItem {
     /// Where it came from, shown on the card as "From example.com". The page the clip was taken from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<Origin>,
+}
+
+/// The schema of [`TrayNewItem::kind`]: the six kinds a clip may be, in a few lines. `ItemKind`'s own schema lists
+/// every card there is and was 50 KB in `tray_add` alone, over a twentieth of everything a host loads into the
+/// model's context; the command refuses any other kind with a message that says which ones are allowed.
+fn clip_kind_schema(_generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({
+        "type": "object",
+        "description": "What the item is, as `item_create` takes `kind`: exactly one of `Note` (`{\"text\": \"...\"}`, \
+            Markdown), `Bookmark` (`{\"url\": \"https://...\"}`), `Media` (`{\"asset\": \"<file in assets>\", \
+            \"media\": \"Image\" | \"Gif\" | \"Video\"}`), `Map`, `Page` or `File`, with that kind's fields.",
+        "properties": {
+            "Note": { "type": "object" },
+            "Bookmark": { "type": "object" },
+            "Media": { "type": "object" },
+            "Map": { "type": "object" },
+            "Page": { "type": "object" },
+            "File": { "type": "object" }
+        },
+        "additionalProperties": false,
+        "minProperties": 1,
+        "maxProperties": 1
+    })
 }
 
 /// Reads a board's Unsorted tray (`tray_read`, the tray panel).
