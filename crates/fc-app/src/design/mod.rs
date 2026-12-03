@@ -16,6 +16,7 @@ pub mod components;
 pub mod code_export;
 pub mod empty;
 pub mod export;
+pub mod figma_keys;
 pub mod flow;
 pub mod flyouts;
 pub mod font_picker;
@@ -42,6 +43,8 @@ pub mod typefaces;
 pub mod vector_edit;
 #[cfg(test)]
 mod canvas_tests;
+#[cfg(test)]
+mod figma_keys_tests;
 #[cfg(test)]
 mod flow_tests;
 #[cfg(test)]

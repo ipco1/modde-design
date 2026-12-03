@@ -163,7 +163,6 @@ pub struct Binding {
 
 /// Every area's bindings on Draft and Design boards. A new area adds its list here once.
 pub(crate) const AREAS: &[&[Binding]] = &[
-    // Design takes Ctrl+Y before the cross-mode redo alias. Ctrl+Shift+Z still redoes in Design.
     crate::design::overlay::BINDINGS,
     app::BINDINGS,
     clipboard::BINDINGS,
@@ -183,6 +182,7 @@ pub(crate) const AREAS: &[&[Binding]] = &[
     crate::design::groups::BINDINGS,
     crate::design::components::BINDINGS,
     crate::design::keys::BINDINGS,
+    crate::design::figma_keys::BINDINGS,
     crate::design::actions::BINDINGS,
 ];
 
@@ -246,9 +246,29 @@ pub fn handle(app: &mut FrankApp, ctx: &egui::Context) {
             crate::tool::press_key(app, ctx, info.tool);
         }
     }
-    for binding in fired_bindings(ctx, &bindings(), keyboard, &user) {
+    let navigation_before = navigation_presses(ctx);
+    let fired = fired_bindings(ctx, &bindings(), keyboard, &user);
+    // A key a Design shortcut took (Tab picks the next layer) must not also move egui's focus into a widget, which
+    // would then own the arrows and every later key. On a Draft board Tab keeps moving through the widgets.
+    if is_design && navigation_presses(ctx) < navigation_before {
+        ctx.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
+    }
+    for binding in fired {
         (binding.run)(app);
     }
+}
+
+/// How many presses of the keys egui moves its focus with (Tab and the arrows, without Ctrl or Alt) are still in
+/// this frame's input. Fewer after the shortcuts ran means one of them was consumed.
+fn navigation_presses(ctx: &egui::Context) -> usize {
+    let is_navigation = |event: &egui::Event| match event {
+        egui::Event::Key { key, pressed: true, modifiers, .. } => {
+            let is_key = matches!(key, Key::Tab | Key::ArrowUp | Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight);
+            is_key && !modifiers.command && !modifiers.alt
+        }
+        _ => false,
+    };
+    ctx.input(|input| input.events.iter().filter(|event| is_navigation(event)).count())
 }
 
 /// Whether a key went down or a character was typed this frame (`*` on the numeric keypad is only a character).
@@ -520,26 +540,58 @@ mod tests {
         assert!(matches!(fired[0].keys, Keys::Consume(shortcuts) if shortcuts[0].modifiers.shift));
     }
 
+    /// The ids that fire for `key` with `modifiers` on a Design (or Draft) board.
+    fn fired_on_board(key: Key, modifiers: Modifiers, is_design: bool) -> Vec<&'static str> {
+        let ctx = egui::Context::default();
+        let mut ids = Vec::new();
+        let keyboard = Keyboard { is_design, ..Default::default() };
+        let mut output = ctx.run_ui(key_press(key, modifiers), |ui| {
+            ids = fired_bindings(ui.ctx(), &bindings(), keyboard, &UserKeys::default())
+                .into_iter()
+                .map(|binding| binding.id)
+                .collect();
+        });
+        output.textures_delta.clear();
+        ids
+    }
+
     #[test]
-    fn t4_design_outlines_takes_ctrl_y_only_in_design_and_preserves_shift_redo() {
-        let run = |key, modifiers, is_design| {
-            let ctx = egui::Context::default();
-            let mut ids = Vec::new();
-            let keyboard = Keyboard { is_design, ..Default::default() };
-            let mut output = ctx.run_ui(key_press(key, modifiers), |ui| {
-                ids = fired_bindings(ui.ctx(), &bindings(), keyboard, &UserKeys::default())
-                    .into_iter()
-                    .map(|binding| binding.id)
-                    .collect();
-            });
-            output.textures_delta.clear();
-            ids
-        };
-        assert_eq!(run(Key::Y, Modifiers::COMMAND, true), ["design.outlines"]);
-        assert_eq!(run(Key::Y, Modifiers::COMMAND, false), ["edit.redo"]);
-        assert_eq!(run(Key::Z, Modifiers::COMMAND | Modifiers::SHIFT, true), ["edit.redo"]);
-        assert_eq!(run(Key::Quote, Modifiers::COMMAND, true), ["design.pixel_grid"]);
-        assert!(run(Key::Quote, Modifiers::COMMAND, false).is_empty());
+    fn ctrl_y_redoes_on_the_design_canvas_and_outlines_has_figmas_key() {
+        assert_eq!(fired_on_board(Key::Y, Modifiers::COMMAND, true), ["edit.redo"]);
+        assert_eq!(fired_on_board(Key::Y, Modifiers::COMMAND, false), ["edit.redo"]);
+        assert_eq!(fired_on_board(Key::Z, Modifiers::COMMAND | Modifiers::SHIFT, true), ["edit.redo"]);
+        let outlines = Modifiers::COMMAND | Modifiers::SHIFT;
+        assert_eq!(fired_on_board(Key::O, outlines, true), ["design.outlines"]);
+        assert!(fired_on_board(Key::O, outlines, false).is_empty(), "outlines are Design's");
+        assert_eq!(fired_on_board(Key::O, Modifiers::COMMAND | Modifiers::ALT, true), ["design.outline_stroke"]);
+        assert_eq!(fired_on_board(Key::Quote, Modifiers::COMMAND, true), ["design.pixel_grid"]);
+        assert!(fired_on_board(Key::Quote, Modifiers::COMMAND, false).is_empty());
+    }
+
+    #[test]
+    fn figmas_align_distribute_and_stacking_keys_fire_on_the_design_canvas_only() {
+        let alt_shift = Modifiers::ALT | Modifiers::SHIFT;
+        let command_shift = Modifiers::COMMAND | Modifiers::SHIFT;
+        let cases: [(Key, Modifiers, &str); 11] = [
+            (Key::A, Modifiers::ALT, "design.align_left"),
+            (Key::D, Modifiers::ALT, "design.align_right"),
+            (Key::W, Modifiers::ALT, "design.align_top"),
+            (Key::S, Modifiers::ALT, "design.align_bottom"),
+            (Key::H, Modifiers::ALT, "design.align_horizontal_centres"),
+            (Key::V, Modifiers::ALT, "design.align_vertical_centres"),
+            (Key::H, alt_shift, "design.distribute_horizontal"),
+            (Key::V, alt_shift, "design.distribute_vertical"),
+            (Key::A, alt_shift, "design.remove_auto_layout"),
+            (Key::CloseCurlyBracket, command_shift, "design.bring_to_front"),
+            (Key::OpenCurlyBracket, command_shift, "design.send_to_back"),
+        ];
+        for (key, modifiers, id) in cases {
+            assert_eq!(fired_on_board(key, modifiers, true), [id], "{id}");
+            assert!(fired_on_board(key, modifiers, false).is_empty(), "{id} is Design's");
+        }
+        assert_eq!(fired_on_board(Key::CloseBracket, Modifiers::COMMAND, true), ["edit.bring_forward"]);
+        assert_eq!(fired_on_board(Key::OpenBracket, Modifiers::COMMAND, false), ["edit.send_backward"]);
+        assert_eq!(fired_on_board(Key::CloseBracket, command_shift, true), ["design.bring_to_front"]);
     }
 
     #[test]

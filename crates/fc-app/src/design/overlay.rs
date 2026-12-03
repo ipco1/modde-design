@@ -11,7 +11,7 @@
 
 use super::pick::{self, Depth};
 use crate::app::FrankApp;
-use crate::shortcuts::{Binding, Group, Keys, Scope, command};
+use crate::shortcuts::{Binding, Group, Keys, Scope, command, command_shift};
 use crate::theme;
 use eframe::egui::{self, Align2, Color32, Key, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, epaint, pos2, vec2};
 use fc_core::auto_layout::{AutoLayout, Direction, FrameSizing};
@@ -31,7 +31,8 @@ pub const BINDINGS: &[Binding] = &[
         id: "design.outlines",
         name: "Toggle outlines",
         group: Group::Design,
-        keys: Keys::Consume(&[command(Key::Y)]),
+        // Figma's key. Ctrl+Y stays Redo on every board.
+        keys: Keys::Consume(&[command_shift(Key::O)]),
         scope: Scope::DesignCanvas,
         run: toggle_outlines,
     },

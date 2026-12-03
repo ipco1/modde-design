@@ -85,7 +85,10 @@ pub const BINDINGS: &[Binding] = &[
         id: "edit.bring_forward",
         name: "Bring forward",
         group: Group::Edit,
-        keys: Keys::Consume(&[KeyboardShortcut::new(COMMAND_SHIFT, Key::ArrowUp)]),
+        keys: Keys::Consume(&[
+            KeyboardShortcut::new(COMMAND_SHIFT, Key::ArrowUp),
+            KeyboardShortcut::new(Modifiers::COMMAND, Key::CloseBracket),
+        ]),
         scope: Scope::Canvas,
         run: |app| reorder(app, Order::Forward),
     },
@@ -93,7 +96,10 @@ pub const BINDINGS: &[Binding] = &[
         id: "edit.send_backward",
         name: "Send backward",
         group: Group::Edit,
-        keys: Keys::Consume(&[KeyboardShortcut::new(COMMAND_SHIFT, Key::ArrowDown)]),
+        keys: Keys::Consume(&[
+            KeyboardShortcut::new(COMMAND_SHIFT, Key::ArrowDown),
+            KeyboardShortcut::new(Modifiers::COMMAND, Key::OpenBracket),
+        ]),
         scope: Scope::Canvas,
         run: |app| reorder(app, Order::Backward),
     },
