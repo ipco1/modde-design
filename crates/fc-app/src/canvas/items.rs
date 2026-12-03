@@ -84,8 +84,18 @@ pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, ho
         helpers: crate::prefs::helpers(),
     };
     let mut resizes: Vec<(Id, V2)> = Vec::new();
+    let has_projection = app.canvas.projection.is_active();
 
     for &index in order {
+        if has_projection
+            && let id = app.doc.items[index].id
+            && let Some(root) = app.canvas.projection.root_of(id)
+        {
+            if root == id && shown_only.is_none_or(|only| only.contains(&id)) {
+                app.canvas.projection.paint(root, &cam, painter, rect);
+            }
+            continue;
+        }
         if near_view.as_ref().is_some_and(|mask| !mask[index]) {
             continue;
         }

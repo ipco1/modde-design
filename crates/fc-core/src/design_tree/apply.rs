@@ -864,6 +864,9 @@ impl Run<'_> {
         {
             return Err("sections and slices do not use clipping or auto layout".into());
         }
+        if let Some(projection) = props.projection {
+            crate::projection::set(item, projection).map_err(|error| error.0)?;
+        }
         set_content(item, props, palette)?;
         set_typography(item, props, palette)?;
         set_style(item, props, palette)?;

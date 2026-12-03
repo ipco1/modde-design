@@ -84,6 +84,9 @@ pub fn export_range(
         return Err(CommandError(message));
     };
     let frame = composition.frame;
+    if !crate::projection::Scopes::new(doc).selected_roots(doc, &[frame]).is_empty() {
+        return Err(CommandError("Lottie does not support Design 3D projection; render a Design PNG instead".into()));
+    }
     let span = span.unwrap_or(TimeSpan { start_ms: 0.0, end_ms: composition.duration_ms });
     let Some(root) = doc.item(frame) else { return Err(CommandError(format!("frame {frame} is gone"))) };
     let Some(tree) = Tree::new(doc, frame) else { return Err(CommandError(format!("frame {frame} is gone"))) };

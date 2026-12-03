@@ -310,6 +310,8 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Clipboard: automatic placement, Paste here, Paste over selection, Paste into selected frames, Paste to replace | `items_copy`, `items_design_paste` | [x] (replacement refuses protected subtrees and composition roots) |
 | Copy as PNG (selected layers) | `design_render` (`items`; PNG output, never accesses the OS clipboard) | [x] |
 | Copy properties, Paste properties (all, paint, typography, effects) | `items_copy_properties`, `items_paste_properties` | [x] (whole-layer typography, not individual rich-text runs) |
+| Set or clear 3D transform, perspective and nested depth on a Design layer | `design_apply` (`update.projection`, `null` to clear); `design_read` (`projection`) | [x] (Beta; person scenario pending) |
+| Export a whole projected Design context or its containing artboard as PNG | `design_render` (`save_to`, same depth compositor as the canvas) | [x] (Beta; person scenario pending) |
 | Variables window (G-11): add, change, rename, remove, modes; a frame's or board's mode | `variables_set`, `variables_mode_set`, `variables_read` (read) | [x] (window: design-ux) |
 | Icon picker | `icon_search` (read) + an `icon` node / `item_create` `{"Icon": {"name": …}}` | [x] (picker: design-ux) |
 | — (agent help) | `design_guide` (read) | UI-only for agents: the workflow text |

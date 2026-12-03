@@ -12,6 +12,8 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
+pub mod projection;
+
 /// Most pixels one render has (4096 × 4096); a bigger request is scaled down to fit.
 pub const MAX_PIXELS: f32 = 16_777_216.0;
 /// Scales a render accepts.
@@ -70,14 +72,12 @@ pub struct Png {
     pub scale: f32,
 }
 
-/// Renders the selected Design layers through the same SVG, asset and font path for clipboard and MCP output.
+/// Renders the selected Design layers through the same flat or projected path for clipboard and MCP output.
 pub fn design_png(
     doc: &fc_core::Document, items: &[fc_core::Id], assets_dir: &Path, scale: f32,
 ) -> Result<(Png, Vec<fc_core::export::svg::SkippedItem>), String> {
     let read_asset = |id: &str| std::fs::read(fc_core::assets::asset_path(assets_dir, id)).ok();
-    let export = fc_core::export::svg::export(doc, items, &read_asset).map_err(|error| error.to_string())?;
-    let png = png(&export.svg, export.size, scale)?;
-    Ok((png, export.skipped))
+    projection::design_png(doc, items, &read_asset, scale)
 }
 
 /// Rasterizes `svg` (sized `size` world units) at `scale` pixels per world unit, within [`MAX_PIXELS`]. Only

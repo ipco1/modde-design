@@ -34,6 +34,9 @@ pub fn hit(doc: &Document, point: V2, time: f32) -> Option<Id> {
 
 /// [`hit`] on the open board, through its index (a full scan if a command changed the board earlier this frame).
 pub fn hit_at(app: &FrankApp, point: V2) -> Option<Id> {
+    if let Some(hit) = super::projection::hit(app, point) {
+        return hit;
+    }
     if !is_index_fresh(app) || app.design_ui.frames.has_hidden_content() {
         return hit(&app.doc, point, app.time);
     }
@@ -51,7 +54,7 @@ pub fn pick(app: &mut FrankApp, point: V2, screen: Pos2, rect: Rect, depth: Dept
     if let Some(frame) = crate::design::frames::title_at(app, screen, rect) {
         return Some(frame);
     }
-    let id = hit(&app.doc, point, app.time)?;
+    let id = super::projection::hit(app, point).unwrap_or_else(|| hit(&app.doc, point, app.time))?;
     if !crate::design::is_design_board(app) {
         return Some(id);
     }
