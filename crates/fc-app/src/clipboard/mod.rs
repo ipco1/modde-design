@@ -217,6 +217,10 @@ pub fn paste_text(app: &mut FrankApp, text: &str, at: V2) {
     if text.trim().is_empty() {
         return;
     }
+    if let Some(markup) = fc_core::svg::pasted_svg(text) {
+        paste_svg(app, markup, at);
+        return;
+    }
     if crate::web::looks_like_url(text) {
         crate::web::add_url(app, text, at);
         return;
@@ -226,6 +230,14 @@ pub fn paste_text(app: &mut FrankApp, text: &str, at: V2) {
         select_new(app, &outcome);
         app.status = "Pasted".to_owned();
     }
+}
+
+/// SVG markup copied as text (a drawing program's "Copy as SVG", a web page's source): imported like an `.svg` file,
+/// so it is sanitised, stored by its content and becomes the same image card (I7.3).
+fn paste_svg(app: &mut FrankApp, markup: &str, at: V2) {
+    let name = "Pasted SVG.svg".to_owned();
+    let source = crate::import::Source::Bytes { bytes: markup.as_bytes().to_vec(), ext: "svg".into(), name };
+    crate::import::import_sources(app, vec![source], at, 0);
 }
 
 /// "Paste" in the canvas menu: whatever the OS clipboard holds, at `at` (world units).

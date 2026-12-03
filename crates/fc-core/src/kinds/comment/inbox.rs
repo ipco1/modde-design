@@ -1,0 +1,269 @@
+//! The comment list (DR10.5, kit `52 · Collaboration`): which threads a person sees under All, Open, Unread, Mine and
+//! Resolved, what is unread for them, the link to a thread, and the agents that took part.
+//!
+//! What a person has read is local state (`view_state::CommentRead`, in `view-state.json`), never part of the
+//! project: the same thread can be read for one person and unread for another. A message is unread when it is newer
+//! than the person's read mark and someone else wrote it, so your own messages never count.
+
+use super::{Comment, CommentThread};
+use crate::author::{Author, Stamp};
+use crate::deep_link::DeepLink;
+use crate::ids::CommentId;
+use crate::model::{Document, Id, ItemKind};
+use crate::view_state::{CommentRead, PersonView};
+use crate::workspace::{BoardId, Workspace};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Characters of a thread's first message `comment_list` quotes.
+const SUMMARY_PREVIEW_CHARS: usize = 160;
+
+/// Which threads the comment list shows (its tabs).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ThreadFilter {
+    /// Every thread.
+    #[default]
+    All,
+    /// Threads that aren't resolved.
+    Open,
+    /// Threads with a message you haven't read, written by someone else.
+    Unread,
+    /// Threads you started or wrote in.
+    Mine,
+    Resolved,
+}
+
+/// What `comment_list` and the comments panel ask for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ThreadQuery {
+    /// Only the threads about this item.
+    pub anchor: Option<Id>,
+    pub filter: ThreadFilter,
+}
+
+/// The newest message id of `thread` that `reads` marks read, if any.
+pub fn read_up_to(reads: &[CommentRead], board: BoardId, thread: Id) -> Option<CommentId> {
+    reads
+        .iter()
+        .find(|read| read.board == board && read.thread == thread)
+        .map(|read| read.last_read)
+}
+
+/// How many messages of `thread` the person hasn't read: newer than `read_up_to`, and not their own.
+pub fn unread_count(thread: &CommentThread, read_up_to: Option<CommentId>) -> usize {
+    let is_unread = |message: &&Comment| message.posted.by != Author::User && Some(message.id) > read_up_to;
+    thread.messages.iter().filter(is_unread).count()
+}
+
+/// Whether the local person started `thread` or wrote in it. An empty thread is the person's own card.
+pub fn is_mine(thread: &CommentThread) -> bool {
+    thread.messages.is_empty() || thread.messages.iter().any(|message| message.posted.by == Author::User)
+}
+
+/// Whether the item `thread` is about is gone from the board (deleted, in the trash). A thread that isn't anchored
+/// has nothing to lose.
+pub fn anchor_is_deleted(doc: &Document, thread: &CommentThread) -> bool {
+    thread.anchor.is_some_and(|target| doc.item(target).is_none())
+}
+
+/// The link that opens `board` with the thread's card in the middle (`fc://item/<board>/<thread>`).
+pub fn thread_link(board: BoardId, thread: Id) -> String {
+    DeepLink::Item { board, item: thread }.to_link()
+}
+
+/// One thread of a board, as `comment_list` and the comments panel show it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ThreadSummary {
+    /// The thread's comment card.
+    pub thread: Id,
+    /// The item it is about; `None` for a free comment card.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub anchor: Option<Id>,
+    /// The item it was about is gone (deleted; it comes back with the item if it is restored from the trash).
+    pub anchor_is_deleted: bool,
+    pub is_resolved: bool,
+    /// Has a message by someone else that the local person hasn't read.
+    pub is_unread: bool,
+    pub unread_count: usize,
+    /// The local person started it or wrote in it.
+    pub is_mine: bool,
+    pub message_count: usize,
+    /// Images on all its messages.
+    pub attachment_count: usize,
+    /// Who started the thread and when (an agent's review comment says so here).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub started: Option<Stamp>,
+    /// The newest message's time, ms since the Unix epoch.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_message_at_ms: Option<u64>,
+    /// The first message without markup, cut at 160 characters.
+    pub first_message: String,
+    /// The names the thread mentions with `@`, as written, in order of first mention.
+    pub mentions: Vec<String>,
+    /// `fc://item/<board>/<thread>`: opens the board on the thread.
+    pub link: String,
+}
+
+/// Lists the comment threads of `board`, in board order, the way the comments panel does: `query` keeps the threads
+/// about one item and the ones its filter lets through. `reads` are the local person's read marks.
+pub fn list_threads(doc: &Document, board: BoardId, query: &ThreadQuery, reads: &[CommentRead]) -> Vec<ThreadSummary> {
+    let mut threads = Vec::new();
+    for item in &doc.items {
+        let ItemKind::Comment(thread) = &item.kind else {
+            continue;
+        };
+        if query.anchor.is_some() && thread.anchor != query.anchor {
+            continue;
+        }
+        let unread = unread_count(thread, read_up_to(reads, board, item.id));
+        if !passes(query.filter, thread, unread) {
+            continue;
+        }
+        threads.push(summarize(doc, board, item.id, thread, unread));
+    }
+    threads
+}
+
+fn passes(filter: ThreadFilter, thread: &CommentThread, unread: usize) -> bool {
+    match filter {
+        ThreadFilter::All => true,
+        ThreadFilter::Open => !thread.is_resolved,
+        ThreadFilter::Unread => unread > 0,
+        ThreadFilter::Mine => is_mine(thread),
+        ThreadFilter::Resolved => thread.is_resolved,
+    }
+}
+
+fn summarize(doc: &Document, board: BoardId, card: Id, thread: &CommentThread, unread: usize) -> ThreadSummary {
+    let first = thread.messages.first();
+    let preview: String = first
+        .map(|message| crate::richtext::plain_text(&message.text))
+        .unwrap_or_default();
+    let mut mentions: Vec<String> = Vec::new();
+    for message in &thread.messages {
+        for name in crate::people::mention_names(&message.text) {
+            if !mentions.iter().any(|known| known.to_lowercase() == name.to_lowercase()) {
+                mentions.push(name);
+            }
+        }
+    }
+    ThreadSummary {
+        thread: card,
+        anchor: thread.anchor,
+        anchor_is_deleted: anchor_is_deleted(doc, thread),
+        is_resolved: thread.is_resolved,
+        is_unread: unread > 0,
+        unread_count: unread,
+        is_mine: is_mine(thread),
+        message_count: thread.messages.len(),
+        attachment_count: thread.messages.iter().map(|message| message.attachments.len()).sum(),
+        started: first.map(|message| message.posted.clone()),
+        last_message_at_ms: thread.messages.last().map(|message| message.posted.at_ms),
+        first_message: preview.chars().take(SUMMARY_PREVIEW_CHARS).collect(),
+        mentions,
+        link: thread_link(board, card),
+    }
+}
+
+/// What a pin on an item shows: its open threads and whether one has messages the person hasn't read.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PinInfo {
+    pub open: usize,
+    pub has_unread: bool,
+}
+
+/// The pin of each item that exists on the board and has an open thread. Resolved threads and threads whose item is
+/// gone (in the trash) count for nothing; the same rule as `open_counts`, plus the unread mark.
+pub fn pin_info(doc: &Document, board: BoardId, reads: &[CommentRead]) -> BTreeMap<Id, PinInfo> {
+    let mut pins: BTreeMap<Id, PinInfo> = BTreeMap::new();
+    for item in &doc.items {
+        let ItemKind::Comment(thread) = &item.kind else {
+            continue;
+        };
+        let Some(target) = thread.anchor.filter(|_| !thread.is_resolved) else {
+            continue;
+        };
+        let pin = pins.entry(target).or_default();
+        pin.open += 1;
+        pin.has_unread |= unread_count(thread, read_up_to(reads, board, item.id)) > 0;
+    }
+    pins.retain(|target, _| doc.item(*target).is_some());
+    pins
+}
+
+/// Marks comment threads read for the local person (opening a thread, the panel's "Mark all as read"). Local view
+/// state, like `recent_remove`: it changes no board.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct CommentsRead {
+    pub board: BoardId,
+    /// The threads (comment cards) to mark. Leave out to mark every thread on the board.
+    #[serde(default)]
+    pub threads: Vec<Id>,
+}
+
+/// What `comment_read` answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CommentsMarked {
+    /// Threads whose read mark moved (threads already read, or without messages, don't count).
+    pub marked: usize,
+}
+
+/// Moves the read mark of each asked thread of `doc` to its newest message. Asking for something that isn't a
+/// thread of the board is an error, and then nothing is marked.
+pub fn mark_read(view: &mut PersonView, doc: &Document, args: &CommentsRead) -> Result<CommentsMarked, String> {
+    let cards: Vec<Id> = if args.threads.is_empty() {
+        doc.items
+            .iter()
+            .filter(|item| matches!(item.kind, ItemKind::Comment(_)))
+            .map(|item| item.id)
+            .collect()
+    } else {
+        args.threads.clone()
+    };
+    for card in &cards {
+        match doc.item(*card).map(|item| &item.kind) {
+            Some(ItemKind::Comment(_)) => {}
+            Some(other) => return Err(format!("item {card} is a {}, not a comment card", other.label())),
+            None => return Err(format!("item {card} does not exist on board {}", args.board)),
+        }
+    }
+    let mut marked = 0;
+    for card in cards {
+        let Some(ItemKind::Comment(thread)) = doc.item(card).map(|item| &item.kind) else {
+            continue;
+        };
+        let Some(newest) = thread.messages.iter().map(|message| message.id).max() else {
+            continue;
+        };
+        if view.mark_comment_read(args.board, card, newest) {
+            marked += 1;
+        }
+    }
+    Ok(CommentsMarked { marked })
+}
+
+/// The agents that wrote in a comment thread anywhere in the workspace, by client name, sorted: the agents the `@`
+/// list offers next to the people. `open` is the board on screen, whose document the workspace doesn't hold while
+/// it is open.
+pub fn agents_in_comments(ws: &Workspace, open: Option<&Document>) -> Vec<String> {
+    let mut clients: BTreeSet<String> = BTreeSet::new();
+    let documents = ws.boards.values().map(|board| &board.doc).chain(open);
+    for doc in documents {
+        for item in &doc.items {
+            let ItemKind::Comment(thread) = &item.kind else {
+                continue;
+            };
+            for message in &thread.messages {
+                if let Author::Agent { client } = &message.posted.by {
+                    clients.insert(client.clone());
+                }
+            }
+        }
+    }
+    clients.into_iter().collect()
+}
+
+#[cfg(test)]
+mod tests;

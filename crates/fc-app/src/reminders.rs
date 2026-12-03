@@ -922,7 +922,8 @@ mod tests {
         let thread = app.dispatch(Command::ItemCreate(create)).unwrap().items[0];
         rescan(&mut app, NoticeSwitches::default());
         let comment = |text: &str| {
-            let add = fc_core::kinds::comment::CommentAdd { board, item: thread, text: text.into() };
+            let text = text.into();
+            let add = fc_core::kinds::comment::CommentAdd { board, item: thread, text, ..Default::default() };
             Command::Comment(fc_core::kinds::CommentCommand::Add(add))
         };
         let agent = Author::Agent { client: "kiro".into() };

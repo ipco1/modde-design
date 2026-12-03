@@ -59,6 +59,7 @@ const ALL_TOOLS: &[&str] = &[
     "kanban_ticket_detach", "kanban_ticket_attach",
     "drawing_stroke_add", "drawing_strokes_erase", "drawing_erase", "drawing_update",
     "comment_add", "comment_edit", "comment_delete", "comment_resolve", "comment_start", "comment_anchor", "comment_list",
+    "comment_react", "comment_attach", "comment_read",
     "audio_update",
     // Web: URLs, link and map previews.
     "url_add", "bookmark_preview_fetch", "map_preview_fetch",
@@ -83,6 +84,7 @@ const ALL_TOOLS: &[&str] = &[
     // Undo per author and the version history.
     "history_list", "history_transaction_undo",
     "version_list", "version_save", "version_compare", "version_restore", "version_delete",
+    "version_duplicate", "version_rename",
     "task_update", "task_assign_new", "task_link", "task_unlink", "task_list",
     // Templates and guides.
     "template_save", "template_apply", "template_update", "template_delete", "template_suggestions_set",
@@ -483,6 +485,7 @@ fn live_mode_forwards_requests_to_the_app() {
                     zoom: 1.0,
                     theme: Default::default(),
                     interface_hidden: false,
+                    viewing_version: None,
                 }),
                 Request::View { .. } => Response::ok(json!({})),
                 Request::UndoOwn { .. } => Response::err("nothing to undo"),

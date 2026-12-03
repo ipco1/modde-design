@@ -13,7 +13,8 @@ use crate::canvas::{CanvasState, Camera};
 use eframe::egui;
 use fc_core::author::unix_ms_now;
 use fc_core::ids::PersonId;
-use fc_core::view_state::{self, BoardCamera, Recent, RecentRemoved, ViewState};
+use fc_core::kinds::comment::inbox::{self, CommentsMarked, CommentsRead};
+use fc_core::view_state::{self, BoardCamera, CommentRead, Recent, RecentRemoved, ViewState};
 use fc_core::{BoardId, Id};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Sender};
@@ -143,6 +144,27 @@ pub fn forget_recent_project(app: &mut FrankApp, project: BoardId) -> Result<Rec
         resume.save_at.get_or_insert_with(|| Instant::now() + SAVE_DELAY);
     }
     Ok(RecentRemoved { removed })
+}
+
+/// Marks comment threads of the open board or another board read for the local person (opening a thread, the
+/// comments panel, MCP `comment_read`). The file is written with the next save. Refuses a thread that isn't one.
+pub fn mark_comments_read(app: &mut FrankApp, read: &CommentsRead) -> Result<CommentsMarked, String> {
+    if app.ws.board(read.board).is_none() {
+        return Err(format!("board {} does not exist", read.board));
+    }
+    let doc = if read.board == app.current { Some(&app.doc) } else { app.ws.board(read.board).map(|board| &board.doc) };
+    let Some(doc) = doc else { return Err(format!("board {} does not exist", read.board)) };
+    let resume = &mut app.dashboard_ui.resume;
+    let marked = inbox::mark_read(resume.state.person_mut(PersonId::LOCAL), doc, read)?;
+    if marked.marked > 0 {
+        resume.save_at.get_or_insert_with(|| Instant::now() + SAVE_DELAY);
+    }
+    Ok(marked)
+}
+
+/// The local person's comment read marks, for the comments panel and the pins.
+pub fn comment_reads(resume: &ResumeState) -> &[CommentRead] {
+    resume.state.person(PersonId::LOCAL).map_or(&[], |person| person.comment_reads.as_slice())
 }
 
 /// The local person's recent boards and documents, newest first.

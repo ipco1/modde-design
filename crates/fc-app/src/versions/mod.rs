@@ -9,6 +9,7 @@
 //! [`live_compare`] and [`live_restore`]).
 
 mod changes;
+pub mod preview;
 mod snapshots;
 mod versions_tab;
 
@@ -90,6 +91,10 @@ pub struct VersionsState {
     /// What the Versions tab lists and saves: the project or the open board.
     scope: versions_tab::VersionScope,
     listed: Option<changes::Listed>,
+    /// An earlier version of the open board shown on the canvas (`preview.rs`).
+    preview: Option<preview::Preview>,
+    /// The version being renamed in the Versions tab and the name typed so far.
+    renaming: Option<(VersionId, String)>,
 }
 
 /// Opens or closes the window (sidebar button).
@@ -109,6 +114,7 @@ pub fn tick(app: &mut FrankApp, ctx: &egui::Context) {
 }
 
 pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
+    preview::bar(app, ctx);
     if !app.versions_ui.is_open {
         return;
     }
@@ -153,6 +159,11 @@ enum Action {
     RestoreBoard(VersionId, fc_core::BoardId),
     RestoreItem(VersionId, fc_core::BoardId, fc_core::Id),
     DeleteVersion(VersionId),
+    /// Show the version's state of the open board on the canvas, read only.
+    View { version: VersionId, title: String, saved_ms: u64 },
+    /// Add the version's board or project as a new one, named `name`.
+    Duplicate { version: VersionId, project: Option<fc_core::BoardId>, board: Option<fc_core::BoardId>, name: String },
+    Rename(VersionId, String),
 }
 
 fn contents(app: &mut FrankApp, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
@@ -178,16 +189,25 @@ fn run(app: &mut FrankApp, action: Action) {
             app.versions_ui.workers.load(&app.root, version);
         }
         Action::RestoreProject(version, project) => {
-            let request = VersionRestore { version, project: Some(project), board: None, item: None };
+            let request = VersionRestore { version, project: Some(project), ..Default::default() };
             restore_loaded(app, &request);
         }
         Action::RestoreBoard(version, board) => {
-            let request = VersionRestore { version, project: None, board: Some(board), item: None };
+            let request = VersionRestore { version, board: Some(board), ..Default::default() };
             restore_loaded(app, &request);
         }
         Action::RestoreItem(version, board, item) => {
-            let request = VersionRestore { version, project: None, board: Some(board), item: Some(item) };
+            let request = VersionRestore { version, board: Some(board), item: Some(item), ..Default::default() };
             restore_loaded(app, &request);
+        }
+        Action::View { version, title, saved_ms } => view_loaded(app, version, title, saved_ms),
+        Action::Duplicate { version, project, board, name } => {
+            let request = VersionRestore { version, project, board, item: None, duplicate_as: Some(name) };
+            duplicate_loaded(app, &request);
+        }
+        Action::Rename(version, name) => {
+            app.versions_ui.renaming = None;
+            app.versions_ui.workers.rename(&app.root, version, name);
         }
         Action::DeleteVersion(version) => {
             app.versions_ui.workers.delete(&app.root, version);
@@ -373,18 +393,20 @@ fn restore_loaded(app: &mut FrankApp, request: &VersionRestore) {
     );
     let result = restore_into(app, &version, request, Author::User, TransactionKey::Gesture);
     app.status = match result {
-        Ok(()) => "Restored from the version".to_owned(),
+        Ok(_) => "Restored from the version".to_owned(),
         Err(error) => error,
     };
 }
 
+/// Runs a restore (or a duplicate) in the journal, so it undoes like any change. Returns the boards it restored or
+/// added.
 fn restore_into(
     app: &mut FrankApp,
     version: &Workspace,
     request: &VersionRestore,
     author: Author,
     key: TransactionKey,
-) -> Result<(), String> {
+) -> Result<Vec<fc_core::BoardId>, String> {
     let stamp = Stamp::now(author);
     let result = app.with_history(|ws, journal| {
         let restore = |ws: &mut Workspace| versions::restore(ws, version, request);
@@ -394,6 +416,56 @@ fn restore_into(
 }
 
 // ------------------------------------------------------------------ live requests (MCP)
+
+/// "View this version": shows the loaded version's state of the open board on the canvas.
+fn view_loaded(app: &mut FrankApp, version: VersionId, title: String, saved_ms: u64) {
+    let Some((loaded, workspace)) = app.versions_ui.loaded.clone() else { return };
+    if loaded != version {
+        return;
+    }
+    if let Err(error) = preview::start(app, version, title, saved_ms, workspace) {
+        app.status = error;
+    }
+}
+
+/// "Duplicate as a new board/project" from the loaded version. Nothing is replaced, so no automatic version is taken;
+/// the new board opens.
+fn duplicate_loaded(app: &mut FrankApp, request: &VersionRestore) {
+    let Some((loaded, workspace)) = app.versions_ui.loaded.clone() else { return };
+    if loaded != request.version {
+        return;
+    }
+    duplicate_with(app, &workspace, request);
+}
+
+/// Duplicates the open `board` of `workspace` (a version) as a new board named `name`, and opens it.
+fn duplicate_as_board(
+    app: &mut FrankApp,
+    workspace: &Workspace,
+    version: VersionId,
+    board: fc_core::BoardId,
+    name: &str,
+) {
+    let duplicate_as = Some(name.to_owned());
+    let request = VersionRestore { version, board: Some(board), duplicate_as, ..Default::default() };
+    duplicate_with(app, workspace, &request);
+}
+
+fn duplicate_with(app: &mut FrankApp, workspace: &Workspace, request: &VersionRestore) {
+    if let Some(error) = crate::present::local_edit_refusal(app, request.board) {
+        app.status = error.to_string();
+        return;
+    }
+    match restore_into(app, workspace, request, Author::User, TransactionKey::Gesture) {
+        Ok(boards) => {
+            app.status = "Added the version as a new board".to_owned();
+            if let Some(&new_board) = boards.first() {
+                app.open_board(new_board);
+            }
+        }
+        Err(error) => app.status = error,
+    }
+}
 
 /// `version_save` from an agent while the app runs. Writes on the UI thread: agents save versions rarely.
 // ponytail: a large project blocks one frame (~10–50 ms per MB of JSON); move it to the worker if agents save often.
@@ -425,16 +497,16 @@ pub fn live_restore(
     app: &mut FrankApp,
     request: &VersionRestore,
     agent: fc_core::remote::AgentTurn,
-) -> Result<(), String> {
+) -> Result<Vec<fc_core::BoardId>, String> {
     let version = versions::load(&app.root, request.version)?;
     let author = Author::Agent { client: agent.client };
     let root = app.root.clone();
     let stamp = Stamp::now(author.clone());
     app.read_workspace(|ws| versions::save(&root, ws, "", VersionReason::BeforeRestore, &stamp))?;
     let key = TransactionKey::AgentTurn { turn: agent.turn };
-    restore_into(app, &version, request, author, key)?;
+    let boards = restore_into(app, &version, request, author, key)?;
     app.versions_ui.versions = None;
-    Ok(())
+    Ok(boards)
 }
 
 // ------------------------------------------------------------------ shared labels
@@ -520,6 +592,30 @@ mod tests {
         let created = created.expect("the change of the earlier session is listed");
         assert!(!created.is_undoable, "undo steps don't survive a restart");
         assert_eq!(created.info.author, Author::User);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn renaming_a_version_in_the_window_names_it_on_disk_and_makes_the_list_read_again() {
+        let dir = std::env::temp_dir().join(format!("fc-version-rename-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut app = FrankApp::new(Some(dir.clone()));
+        let stamp = Stamp::new(Author::User, 10);
+        let hourly = versions::save(&dir, &app.snapshot(), "", VersionReason::Hourly, &stamp).unwrap();
+        app.versions_ui.versions = Some(Vec::new());
+        run(&mut app, Action::Rename(hourly.id, "Before the fog".to_owned()));
+        for _ in 0..500 {
+            let finished = app.versions_ui.workers.poll();
+            let is_done = !finished.is_empty();
+            snapshots::apply_finished(&mut app.versions_ui, finished);
+            if is_done {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(app.versions_ui.versions.is_none(), "the list is read again");
+        let listed = versions::list(&dir).unwrap();
+        assert_eq!((listed[0].name.as_str(), listed[0].reason.is_automatic()), ("Before the fog", false));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -446,6 +446,11 @@ pub fn cancel_placing(ctx: &egui::Context) {
 /// Runs the armed entry at the clicked board point, or cancels it once the user picked another tool (Esc picks
 /// Select) or opened another board. Runs after the canvas, which ignored the click (Hand tool).
 fn place_on_click(app: &mut FrankApp, ctx: &egui::Context) {
+    if std::mem::take(&mut app.canvas.view.wants_comment_tool)
+        && let Some(entry) = add_entry("New comment")
+    {
+        arm(app, ctx, entry);
+    }
     let Some(armed) = placing(ctx) else { return };
     if app.tool != Tool::Hand || app.current != armed.board {
         disarm(ctx);
@@ -682,6 +687,48 @@ mod tests {
         let item = app.doc.items.last().unwrap();
         assert!(matches!(item.kind, ItemKind::Comment(_)));
         assert_eq!(item.transform.pos, point);
+    }
+
+    #[test]
+    fn c_in_a_design_space_arms_the_comment_tool_and_a_click_on_a_layer_anchors_a_thread_to_it() {
+        let mut app = test_app("design-comment-layer");
+        let project = app.dispatch(Command::ProjectCreate(fc_core::command::ProjectCreate {
+            name: "Test".into(),
+        })).unwrap().boards[0];
+        let space = app.dispatch(Command::BoardCreate(fc_core::command::BoardCreate {
+            parent: project,
+            name: "Design".into(),
+            kind: fc_core::BoardKind::Design,
+            at: None,
+            wall: None,
+            index: None,
+        })).unwrap().boards[0];
+        app.open_board(space);
+        let create = fc_core::command::ItemCreate {
+            board: space,
+            kind: ItemKind::Ellipse,
+            pos: Some(v2(300.0, 300.0)),
+            size: Some(v2(100.0, 100.0)),
+            name: Some("Moon".into()),
+            wall: None,
+            index: None,
+        };
+        let layer = app.dispatch(Command::ItemCreate(create)).unwrap().items[0];
+        let ctx = egui::Context::default();
+        crate::tool::press_key(&mut app, &ctx, Tool::Connect);
+        place_on_click(&mut app, &ctx);
+        assert!(armed_entry(&ctx).is_some(), "C arms the comment tool");
+        place_armed(&mut app, &ctx, v2(310.0, 310.0));
+        let thread = app.sel.single().expect("the new thread is selected");
+        let ItemKind::Comment(saved) = &app.doc.item(thread).unwrap().kind else { panic!("not a comment") };
+        assert_eq!(saved.anchor, Some(layer));
+        // A click on empty canvas adds a free comment instead.
+        app.canvas.view.wants_comment_tool = true;
+        place_on_click(&mut app, &ctx);
+        place_armed(&mut app, &ctx, v2(-500.0, -500.0));
+        let free = app.sel.single().unwrap();
+        let ItemKind::Comment(saved) = &app.doc.item(free).unwrap().kind else { panic!("not a comment") };
+        assert_eq!(saved.anchor, None);
     }
 
     #[test]

@@ -7,7 +7,7 @@
 //! Positions are world units. A camera is stored as the world point at the centre of the canvas and the zoom, so it
 //! means the same thing in any window size. The file is disposable: a missing or broken one reads as empty.
 
-use crate::ids::PersonId;
+use crate::ids::{CommentId, PersonId};
 use crate::math::V2;
 use crate::model::Id;
 use crate::workspace::{BoardId, Workspace};
@@ -20,6 +20,9 @@ pub const VIEW_STATE_FILE: &str = "view-state.json";
 pub const MAX_CAMERAS: usize = 500;
 /// Entries in the recent list per person (the dashboard shows the first few).
 pub const MAX_RECENT: usize = 24;
+/// Comment threads whose read mark is kept per person. A mark is ~50 bytes of JSON, so a full list is ~100 KB; past
+/// this the least recently read thread is forgotten and shows as unread again.
+pub const MAX_COMMENT_READS: usize = 2_000;
 
 pub fn view_state_path(root: &Path) -> PathBuf {
     root.join(VIEW_STATE_FILE)
@@ -57,6 +60,19 @@ pub struct PersonView {
     /// Boards and documents opened lately, newest first.
     #[serde(default)]
     pub recent: Vec<Recent>,
+    /// How far the person has read each comment thread, the least recently read first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comment_reads: Vec<CommentRead>,
+}
+
+/// How far a person has read one comment thread: every message up to `last_read` is read, later ones are unread
+/// (`kinds::comment::inbox`). Local state: it never travels with the project.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CommentRead {
+    pub board: BoardId,
+    /// The thread's comment card.
+    pub thread: Id,
+    pub last_read: CommentId,
 }
 
 /// Where a person left one project.
@@ -191,6 +207,22 @@ impl PersonView {
         self.cameras.iter().find(|camera| camera.board == board).copied()
     }
 
+    /// Records that the person has read `thread` of `board` up to message `last_read`. A mark never moves back, and
+    /// the list keeps at most [`MAX_COMMENT_READS`] marks. Returns whether anything changed.
+    pub fn mark_comment_read(&mut self, board: BoardId, thread: Id, last_read: CommentId) -> bool {
+        let known = self.comment_reads.iter().position(|read| read.board == board && read.thread == thread);
+        if let Some(index) = known {
+            if self.comment_reads[index].last_read >= last_read {
+                return false;
+            }
+            self.comment_reads.remove(index);
+        }
+        self.comment_reads.push(CommentRead { board, thread, last_read });
+        let overflow = self.comment_reads.len().saturating_sub(MAX_COMMENT_READS);
+        self.comment_reads.drain(..overflow);
+        true
+    }
+
     /// The board to open for `project`: the one left open last, if it still exists inside the project, else the
     /// project's root board.
     pub fn resume_board(&self, ws: &Workspace, project: BoardId) -> BoardId {
@@ -206,6 +238,10 @@ impl PersonView {
         self.last_project = self.last_project.filter(|project| exists(*project));
         self.projects.retain(|view| exists(view.project) && exists(view.last_board));
         self.cameras.retain(|camera| exists(camera.board));
+        let has_thread = |read: &CommentRead| {
+            ws.board(read.board).is_some_and(|board| board.doc.item(read.thread).is_some())
+        };
+        self.comment_reads.retain(has_thread);
         self.recent.retain(|recent| match recent.target {
             RecentTarget::Board { board } => exists(board),
             RecentTarget::Document { board, item } => ws.board(board).is_some_and(|b| b.doc.item(item).is_some()),

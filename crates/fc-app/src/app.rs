@@ -236,6 +236,8 @@ impl FrankApp {
     }
 
     fn put_doc(&mut self) {
+        // A version on screen is not the board: it ends before anything is written to the workspace.
+        crate::versions::preview::leave_for_change(self);
         if let Some(b) = self.ws.board_mut(self.current) {
             b.doc = std::mem::take(&mut self.doc);
         }
@@ -244,6 +246,11 @@ impl FrankApp {
     /// Applies a user action. The single path that changes the model (UI and MCP live mode).
     /// On error nothing changes and the message goes to the status line.
     pub fn dispatch(&mut self, cmd: Command) -> Result<Outcome, CommandError> {
+        if self.versions_ui.is_previewing() {
+            // No status: cards that fit their size to their text send commands while painting, and the bar over the
+            // canvas already says the version is read only.
+            return Err(CommandError("A version is on screen, read only. Restore it or go Back to edit".to_owned()));
+        }
         if let Some(error) = crate::present::local_edit_refusal(self, cmd.board()) {
             self.status = error.to_string();
             return Err(error);
@@ -354,6 +361,17 @@ impl FrankApp {
     /// moved into `ws` for the call and back out after. For reads that only need `&Workspace` (live MCP queries,
     /// comparing or saving a version). Doesn't bump `doc_revision`, since nothing changed.
     pub fn read_workspace<T>(&mut self, read: impl FnOnce(&Workspace) -> T) -> T {
+        // A version on screen stays: the read sees the board's own canvas, which waits aside.
+        if let Some(live) = self.versions_ui.take_live_doc() {
+            if let Some(board) = self.ws.board_mut(self.current) {
+                board.doc = live;
+            }
+            let result = read(&self.ws);
+            if let Some(board) = self.ws.board_mut(self.current) {
+                self.versions_ui.hold_live_doc(std::mem::take(&mut board.doc));
+            }
+            return result;
+        }
         self.put_doc();
         let result = read(&self.ws);
         if let Some(board) = self.ws.board_mut(self.current) {
@@ -366,8 +384,10 @@ impl FrankApp {
     /// version written by a worker). To only read it, use [`Self::read_workspace`].
     pub fn snapshot(&self) -> Workspace {
         let mut ws = self.ws.clone();
+        // While a version is shown in its place, the board's own canvas is what saves.
+        let board_doc = self.versions_ui.live_doc().unwrap_or(&self.doc);
         if let Some(b) = ws.board_mut(self.current) {
-            b.doc = self.doc.clone();
+            b.doc = board_doc.clone();
         }
         ws
     }
@@ -463,6 +483,10 @@ impl FrankApp {
     }
 
     fn local_history_blocked(&mut self, is_redo: bool) -> bool {
+        if self.versions_ui.is_previewing() {
+            self.status = "A version is on screen, read only. Go Back first".to_owned();
+            return true;
+        }
         if !crate::present::has_edit_locks(self) {
             return false;
         }

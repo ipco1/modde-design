@@ -4,6 +4,10 @@
 //! A message's author and date always come from the command's stamp, so an agent can't post as
 //! the user. Only a message's author can edit or delete it.
 //!
+//! A message can carry images ([`Comment::attachments`], asset ids) and emoji reactions ([`Comment::reactions`], one
+//! person can react with several emoji). [`inbox`] is the comment list: filters, what is unread for the local person,
+//! the link to a thread and the agents that took part.
+//!
 //! An anchored thread sits next to its item: its top-left corner [`ANCHOR_GAP`] right of the item's top-right
 //! corner. `command::apply` calls [`follow_anchors`] after every command on a board, so the thread follows the item
 //! when it moves or resizes; detach it ([`CommentAnchor`] with no target) to place it freely. When the item goes
@@ -15,11 +19,20 @@ use crate::command::{CommandError, Outcome};
 use crate::ids::{CommentId, PersonId, next_part_id};
 use crate::math::{V2, v2};
 use crate::model::{Document, Id, ItemKind};
+use crate::model::Reaction;
 use crate::project_info::Person;
 use crate::workspace::BoardId;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+
+pub mod inbox;
+pub use inbox::{ThreadFilter, ThreadQuery, ThreadSummary, list_threads};
+
+/// Images one message can carry. Four fit under a message in a 280-unit card as a row of thumbnails.
+pub const MAX_ATTACHMENTS: usize = 4;
+/// Different emoji one message can hold, so a message can't grow without end.
+pub const MAX_REACTION_EMOJI: usize = 12;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct CommentThread {
@@ -51,6 +64,12 @@ pub struct Comment {
     /// When it was last edited (ms since the Unix epoch).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub edited_at_ms: Option<u64>,
+    /// Images on the message, as asset ids (`assets/`), at most [`MAX_ATTACHMENTS`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<String>,
+    /// Emoji reactions on this message, in the order each emoji was first used. Set with `comment_react`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reactions: Vec<Reaction>,
 }
 
 impl CommentThread {
@@ -60,6 +79,8 @@ impl CommentThread {
             message.id = CommentId(u64::try_from(index).unwrap_or(u64::MAX - 1) + 1);
             message.posted = stamp.clone();
             message.edited_at_ms = None;
+            message.reactions.clear();
+            message.attachments.truncate(MAX_ATTACHMENTS);
         }
     }
 
@@ -99,6 +120,8 @@ kind_command!(
         Resolve(CommentResolve),
         Start(CommentStart),
         Anchor(CommentAnchor),
+        React(CommentReact),
+        Attach(CommentAttach),
     }
 );
 
@@ -132,6 +155,48 @@ pub struct CommentAdd {
     pub board: BoardId,
     pub item: Id,
     pub text: String,
+    /// Images to show under the message: asset ids of pictures already in the project (an image card's `asset`;
+    /// `media_import` adds files). At most four. A message may be only images, with empty `text`.
+    #[serde(default)]
+    pub attachments: Vec<String>,
+}
+
+/// Puts an emoji reaction on a message, or takes it off (the smiley under a message). Each person's reactions are
+/// kept apart, so the same call twice changes nothing the second time.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct CommentReact {
+    pub board: BoardId,
+    /// The comment card.
+    pub item: Id,
+    pub comment: CommentId,
+    /// One emoji, such as "👍".
+    pub emoji: String,
+    /// `true` puts the reaction on, `false` takes this person's off.
+    #[serde(default = "default_is_on")]
+    pub is_on: bool,
+    /// Who reacts. Default: the local user (`PersonId` 0, "Me"), for an agent too, as with `reaction_set`.
+    #[serde(default)]
+    pub person: Option<PersonId>,
+}
+
+fn default_is_on() -> bool {
+    true
+}
+
+/// Adds images to one of your own messages, or takes some off (the attach button under a message). Asset ids as in
+/// `comment_add`; the message keeps at most four.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct CommentAttach {
+    pub board: BoardId,
+    /// The comment card.
+    pub item: Id,
+    pub comment: CommentId,
+    /// Asset ids to add after the ones the message has.
+    #[serde(default)]
+    pub add: Vec<String>,
+    /// Asset ids to take off.
+    #[serde(default)]
+    pub remove: Vec<String>,
 }
 
 /// Edits one of your own messages.
@@ -172,12 +237,28 @@ pub(crate) fn apply(doc: &mut Document, cmd: &CommentCommand, stamp: &Stamp) -> 
     };
     match cmd {
         CommentCommand::Add(add) => {
-            if add.text.trim().is_empty() {
-                return error("a comment needs text");
+            if add.text.trim().is_empty() && add.attachments.is_empty() {
+                return error("a comment needs text or an image");
             }
+            check_attachments(&add.attachments)?;
             let id = CommentId(next_part_id(thread.messages.iter().map(|m| m.id.0)));
-            thread.messages.push(Comment { id, text: add.text.clone(), posted: stamp.clone(), edited_at_ms: None });
+            let message = Comment {
+                id,
+                text: add.text.clone(),
+                posted: stamp.clone(),
+                attachments: dedup(&add.attachments),
+                ..Default::default()
+            };
+            thread.messages.push(message);
             return Ok(Outcome { parts: vec![id.0], ..Default::default() });
+        }
+        CommentCommand::React(react) => {
+            let index = thread.index_of(react.comment)?;
+            react_on(&mut thread.messages[index], react)?;
+        }
+        CommentCommand::Attach(attach) => {
+            let index = thread.own_message(attach.comment, stamp)?;
+            attach_to(&mut thread.messages[index], attach)?;
         }
         CommentCommand::Edit(edit) => {
             let index = thread.own_message(edit.comment, stamp)?;
@@ -195,6 +276,67 @@ pub(crate) fn apply(doc: &mut Document, cmd: &CommentCommand, stamp: &Stamp) -> 
     Ok(Outcome::default())
 }
 
+/// Checks that every attachment names a file in the assets folder and that there are few enough.
+fn check_attachments(assets: &[String]) -> Result<(), CommandError> {
+    if dedup(assets).len() > MAX_ATTACHMENTS {
+        return error(format!("a message holds at most {MAX_ATTACHMENTS} images"));
+    }
+    assets.iter().try_for_each(|asset| super::image::check_asset_id(asset))
+}
+
+/// `assets` without repeats, in order.
+fn dedup(assets: &[String]) -> Vec<String> {
+    let mut kept: Vec<String> = Vec::with_capacity(assets.len());
+    for asset in assets {
+        if !kept.contains(asset) {
+            kept.push(asset.clone());
+        }
+    }
+    kept
+}
+
+fn attach_to(message: &mut Comment, attach: &CommentAttach) -> Result<(), CommandError> {
+    attach.add.iter().chain(&attach.remove).try_for_each(|asset| super::image::check_asset_id(asset))?;
+    let mut attachments = message.attachments.clone();
+    attachments.retain(|asset| !attach.remove.contains(asset));
+    attachments.extend(attach.add.iter().cloned());
+    let attachments = dedup(&attachments);
+    check_attachments(&attachments)?;
+    if attachments.is_empty() && message.text.trim().is_empty() {
+        return error("that would leave the message empty; delete it instead");
+    }
+    message.attachments = attachments;
+    Ok(())
+}
+
+fn react_on(message: &mut Comment, react: &CommentReact) -> Result<(), CommandError> {
+    let person = react.person.unwrap_or(PersonId::LOCAL);
+    let emoji = crate::reactions::checked_emoji(&react.emoji)?;
+    let known = message.reactions.iter().position(|reaction| reaction.emoji == emoji);
+    match (known, react.is_on) {
+        (Some(index), true) => {
+            let people = &mut message.reactions[index].people;
+            if !people.contains(&person) {
+                people.push(person);
+            }
+        }
+        (Some(index), false) => {
+            message.reactions[index].people.retain(|someone| *someone != person);
+            if message.reactions[index].people.is_empty() {
+                message.reactions.remove(index);
+            }
+        }
+        (None, true) => {
+            if message.reactions.len() >= MAX_REACTION_EMOJI {
+                return error(format!("a message holds at most {MAX_REACTION_EMOJI} different emoji"));
+            }
+            message.reactions.push(Reaction { emoji, people: vec![person] });
+        }
+        (None, false) => {}
+    }
+    Ok(())
+}
+
 /// Checks that `target` can carry a thread: it exists and isn't a comment card.
 fn check_anchor_target(doc: &Document, target: Id) -> Result<(), CommandError> {
     match doc.item(target).map(|item| &item.kind) {
@@ -210,7 +352,7 @@ fn start_thread(doc: &mut Document, start: &CommentStart, stamp: &Stamp) -> Resu
     let mut parts = Vec::new();
     if !start.text.trim().is_empty() {
         let id = CommentId(1);
-        thread.messages.push(Comment { id, text: start.text.clone(), posted: stamp.clone(), edited_at_ms: None });
+        thread.messages.push(Comment { id, text: start.text.clone(), posted: stamp.clone(), ..Default::default() });
         parts.push(id.0);
     }
     let card = doc.add_item(ItemKind::Comment(thread), V2::ZERO, NEW_THREAD_SIZE);
@@ -285,60 +427,6 @@ pub fn open_counts(doc: &Document) -> BTreeMap<Id, usize> {
     counts
 }
 
-/// Characters of a thread's first message `comment_list` quotes.
-const SUMMARY_PREVIEW_CHARS: usize = 160;
-
-/// One thread of a board, as `comment_list` shows it.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
-pub struct ThreadSummary {
-    /// The thread's comment card.
-    pub thread: Id,
-    /// The item it is about; `None` for a free comment card.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub anchor: Option<Id>,
-    pub is_resolved: bool,
-    pub message_count: usize,
-    /// Who started the thread and when (an agent's review comment says so here).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub started: Option<Stamp>,
-    /// The first message without markup, cut at 160 characters.
-    pub first_message: String,
-    /// The names the thread mentions with `@`, as written, in order of first mention.
-    pub mentions: Vec<String>,
-}
-
-/// Lists the comment threads on a board, in board order: `anchor` keeps only the threads about that item and
-/// `open_only` skips resolved ones.
-pub fn list_threads(doc: &Document, anchor: Option<Id>, open_only: bool) -> Vec<ThreadSummary> {
-    let mut threads = Vec::new();
-    for item in &doc.items {
-        let ItemKind::Comment(thread) = &item.kind else { continue };
-        if anchor.is_some() && thread.anchor != anchor || open_only && thread.is_resolved {
-            continue;
-        }
-        let first = thread.messages.first();
-        let preview: String = first.map(|message| crate::richtext::plain_text(&message.text)).unwrap_or_default();
-        let mut mentions: Vec<String> = Vec::new();
-        for message in &thread.messages {
-            for name in crate::people::mention_names(&message.text) {
-                if !mentions.iter().any(|known| known.to_lowercase() == name.to_lowercase()) {
-                    mentions.push(name);
-                }
-            }
-        }
-        threads.push(ThreadSummary {
-            thread: item.id,
-            anchor: thread.anchor,
-            is_resolved: thread.is_resolved,
-            message_count: thread.messages.len(),
-            started: first.map(|message| message.posted.clone()),
-            first_message: preview.chars().take(SUMMARY_PREVIEW_CHARS).collect(),
-            mentions,
-        });
-    }
-    threads
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -351,7 +439,7 @@ mod tests {
         let item = doc.add_item(ItemKind::Comment(CommentThread::default()), V2::ZERO, v2(240.0, 120.0));
         let user = Stamp::new(Author::User, 10);
         let agent = Stamp::new(Author::Agent { client: "kiro".into() }, 20);
-        let add = CommentCommand::Add(CommentAdd { board: 1, item, text: "Darker?".into() });
+        let add = CommentCommand::Add(CommentAdd { board: 1, item, text: "Darker?".into(), ..Default::default() });
         let comment = CommentId(apply(&mut doc, &add, &user).unwrap().parts[0]);
         let edit = CommentCommand::Edit(CommentEdit { board: 1, item, comment, text: "Lighter".into() });
         assert!(apply(&mut doc, &edit, &agent).is_err());
@@ -385,9 +473,9 @@ mod tests {
         let item = doc.add_item(ItemKind::Comment(CommentThread::default()), V2::ZERO, v2(240.0, 120.0));
         let user = Stamp::new(Author::User, 10);
         let agent = Stamp::new(Author::Agent { client: "kiro".into() }, 20);
-        let empty = CommentCommand::Add(CommentAdd { board: 1, item, text: "  \n".into() });
+        let empty = CommentCommand::Add(CommentAdd { board: 1, item, text: "  \n".into(), ..Default::default() });
         assert!(apply(&mut doc, &empty, &user).is_err());
-        let add = CommentCommand::Add(CommentAdd { board: 1, item, text: "Darker?".into() });
+        let add = CommentCommand::Add(CommentAdd { board: 1, item, text: "Darker?".into(), ..Default::default() });
         let comment = CommentId(apply(&mut doc, &add, &agent).unwrap().parts[0]);
         let delete = CommentCommand::Delete(CommentDelete { board: 1, item, comment });
         assert!(apply(&mut doc, &delete, &user).is_err());
@@ -495,9 +583,10 @@ mod tests {
         let thread = apply(&mut doc, &start, &agent).unwrap().items[0];
         let free = ItemKind::Comment(CommentThread::default());
         doc.add_item(free, v2(900.0, 0.0), NEW_THREAD_SIZE);
-        let all = list_threads(&doc, None, false);
+        let all = list_threads(&doc, 1, &ThreadQuery::default(), &[]);
         assert_eq!(all.len(), 2);
-        let on_note = list_threads(&doc, Some(note), true);
+        let query = ThreadQuery { anchor: Some(note), filter: ThreadFilter::Open };
+        let on_note = list_threads(&doc, 1, &query, &[]);
         assert_eq!(on_note.len(), 1);
         assert_eq!(on_note[0].thread, thread);
         assert_eq!(on_note[0].started.as_ref(), Some(&agent), "marked as the agent's");

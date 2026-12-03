@@ -159,7 +159,13 @@ impl Store {
     }
 
     /// Restores a version in the transaction `key`, after saving the project as it is as an automatic version.
-    pub fn version_restore(&mut self, restore: &VersionRestore, by: &Stamp, key: TransactionKey) -> Result<(), String> {
+    /// Returns the boards the version's content is in afterwards (the new copies for a duplicate).
+    pub fn version_restore(
+        &mut self,
+        restore: &VersionRestore,
+        by: &Stamp,
+        key: TransactionKey,
+    ) -> Result<Vec<BoardId>, String> {
         let version = versions::load(&self.root, restore.version)?;
         let root = self.root.clone();
         let _lock = Lock::take(&root)?;
@@ -167,7 +173,8 @@ impl Store {
         versions::save(&root, &c.ws, "", VersionReason::BeforeRestore, by)?;
         let before = c.ws.clone();
         let restored = |ws: &mut Workspace| versions::restore(ws, &version, restore);
-        c.journal.apply_change(&mut c.ws, versions::RESTORE_NAME, by, key, restored).map_err(|e| e.to_string())?;
+        let boards =
+            c.journal.apply_change(&mut c.ws, versions::RESTORE_NAME, by, key, restored).map_err(|e| e.to_string())?;
         if let Err(e) = project::save(&root, &c.ws) {
             c.ws = before;
             c.journal.reset(&c.ws);
@@ -175,7 +182,7 @@ impl Store {
         }
         c.stamp = stamp(&root);
         save_record(&root, &mut c.journal);
-        Ok(())
+        Ok(boards)
     }
 
     /// Saves the project as it was before the open agent turn when the turn is big (`versions::BIG_TURN_OPERATIONS`

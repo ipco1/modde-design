@@ -108,3 +108,20 @@ fn items_synced_copy_shares_edits_until_items_unsync() {
     assert_eq!(note_text(&session, board, original), "edited in the copy");
     assert!(session.item(board, original).synced.is_none());
 }
+
+#[test]
+fn items_paste_text_turns_svg_markup_into_the_sanitised_image_card_a_file_makes() {
+    let mut session = Session::new();
+    let board = session.project();
+    let markup = r#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20" onload="x()"><script>x()</script><rect width="40" height="20"/></svg>"#;
+    let pasted = session.ok("items_paste_text", json!({ "board": board, "text": markup, "at": { "x": 10, "y": 20 } }));
+    let card = pasted["items"][0].as_u64().expect("the new card");
+    let item = session.item(board, card);
+    let fc_core::ItemKind::Media { asset, media } = item.kind else { panic!("not an image card") };
+    assert_eq!(media, fc_core::MediaKind::Image);
+    let stored = std::fs::read_to_string(session.root().join("assets").join(&asset)).unwrap();
+    assert!(stored.contains("<rect") && !stored.contains("script") && !stored.contains("onload"), "{stored}");
+    let note = session.ok("items_paste_text", json!({ "board": board, "text": "<svg is not closed" }));
+    let note = note["items"][0].as_u64().unwrap();
+    assert!(matches!(session.item(board, note).kind, fc_core::ItemKind::Note { .. }), "other text is still a note");
+}

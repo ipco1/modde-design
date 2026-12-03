@@ -89,7 +89,7 @@ pub fn reaction_of(item: &Item, person: PersonId) -> Option<&str> {
 }
 
 /// An emoji: not empty, short, no spaces, and not plain ASCII (letters and digits aren't reactions).
-fn checked_emoji(emoji: &str) -> Result<String, CommandError> {
+pub(crate) fn checked_emoji(emoji: &str) -> Result<String, CommandError> {
     let emoji = emoji.trim();
     let count = emoji.chars().count();
     let has_space = emoji.chars().any(char::is_whitespace);

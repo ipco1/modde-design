@@ -545,8 +545,8 @@ impl Server {
         #[cfg(windows)]
         let _writer = fc_core::project::WriterLease::acquire(&self.root)?;
         let key = TransactionKey::AgentTurn { turn: turn.turn };
-        self.store.version_restore(&restore, &Stamp::now(self.author()), key)?;
-        Ok(json!({}))
+        let boards = self.store.version_restore(&restore, &Stamp::now(self.author()), key)?;
+        Ok(json!({ "boards": boards }))
     }
 
     /// The canvas of `board` and whether it came from the live app.

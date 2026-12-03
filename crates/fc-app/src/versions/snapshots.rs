@@ -19,6 +19,7 @@ pub(super) enum Finished {
     Listed(Result<Vec<VersionInfo>, String>),
     Loaded(VersionId, Result<Workspace, String>),
     Deleted(Result<(), String>),
+    Renamed(Result<VersionInfo, String>),
 }
 
 #[derive(Default)]
@@ -27,11 +28,13 @@ pub(super) struct Workers {
     listing: Option<JoinHandle<Result<Vec<VersionInfo>, String>>>,
     loading: Option<(VersionId, JoinHandle<Result<Workspace, String>>)>,
     deletes: Vec<JoinHandle<Result<(), String>>>,
+    renames: Vec<JoinHandle<Result<VersionInfo, String>>>,
 }
 
 impl Workers {
     pub(super) fn is_busy(&self) -> bool {
-        !self.saves.is_empty() || self.listing.is_some() || self.loading.is_some() || !self.deletes.is_empty()
+        let has_jobs = !self.saves.is_empty() || !self.deletes.is_empty() || !self.renames.is_empty();
+        has_jobs || self.listing.is_some() || self.loading.is_some()
     }
 
     pub(super) fn is_listing(&self) -> bool {
@@ -82,6 +85,12 @@ impl Workers {
         self.deletes.push(std::thread::spawn(move || versions::delete(&root, version)));
     }
 
+    /// Names a version (an automatic one then stays).
+    pub(super) fn rename(&mut self, root: &Path, version: VersionId, name: String) {
+        let root = root.to_owned();
+        self.renames.push(std::thread::spawn(move || versions::rename(&root, version, &name)));
+    }
+
     /// The jobs that finished since last frame.
     pub(super) fn poll(&mut self) -> Vec<Finished> {
         let mut finished = Vec::new();
@@ -90,6 +99,9 @@ impl Workers {
         }
         for delete in take_finished(&mut self.deletes) {
             finished.push(Finished::Deleted(joined(delete)));
+        }
+        for rename in take_finished(&mut self.renames) {
+            finished.push(Finished::Renamed(joined(rename)));
         }
         if self.listing.as_ref().is_some_and(JoinHandle::is_finished)
             && let Some(listing) = self.listing.take()
@@ -119,8 +131,10 @@ fn joined<T>(handle: JoinHandle<Result<T, String>>) -> Result<T, String> {
 pub(super) fn apply_finished(state: &mut VersionsState, finished: Vec<Finished>) {
     for job in finished {
         match job {
-            Finished::Saved(Ok(_)) | Finished::Deleted(Ok(())) => state.versions = None,
-            Finished::Saved(Err(error)) | Finished::Deleted(Err(error)) => state.error = Some(error),
+            Finished::Saved(Ok(_)) | Finished::Deleted(Ok(())) | Finished::Renamed(Ok(_)) => state.versions = None,
+            Finished::Saved(Err(error)) | Finished::Deleted(Err(error)) | Finished::Renamed(Err(error)) => {
+                state.error = Some(error);
+            }
             Finished::Listed(Ok(listed)) => state.versions = Some(listed),
             Finished::Listed(Err(error)) => {
                 state.versions = Some(Vec::new());

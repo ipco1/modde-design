@@ -32,6 +32,11 @@ fn text_of(ws: &Workspace, board: BoardId, item: Id) -> Option<String> {
     }
 }
 
+/// A restore of version 1 that asks for nothing yet.
+fn restore_nothing() -> VersionRestore {
+    VersionRestore { version: VersionId(1), ..Default::default() }
+}
+
 fn setup() -> (Workspace, BoardId) {
     let mut ws = Workspace::default();
     let project = ws.add_project("Manor");
@@ -194,7 +199,7 @@ fn a_restore_undoes_like_any_change() {
     let update = ItemUpdate { board: project, item, text: Some("new".into()), ..Default::default() };
     run(&mut ws, Command::ItemUpdate(update));
     let mut journal = Journal::new(&ws);
-    let request = VersionRestore { version: VersionId(1), project: None, board: Some(project), item: Some(item) };
+    let request = VersionRestore { board: Some(project), item: Some(item), ..restore_nothing() };
     journal
         .apply_change(&mut ws, RESTORE_NAME, &user_at(5), TransactionKey::Gesture, |ws| restore(ws, &version, &request))
         .unwrap();
@@ -342,9 +347,72 @@ fn restore_with_a_board_and_no_item_restores_the_board() {
     let (mut ws, project, _) = manor_with_cellar();
     let version = board_snapshot(&ws, project).unwrap();
     let extra = note(&mut ws, project, "later");
-    let request = VersionRestore { version: VersionId(1), project: None, board: Some(project), item: None };
+    let request = VersionRestore { board: Some(project), ..restore_nothing() };
     restore(&mut ws, &version, &request).unwrap();
     assert!(ws.board(project).unwrap().doc.item(extra).is_none());
-    let nothing = VersionRestore { version: VersionId(1), project: None, board: None, item: None };
+    let nothing = restore_nothing();
     assert!(restore(&mut ws, &version, &nothing).is_err());
+}
+fn duplicate_request(project: Option<BoardId>, board: Option<BoardId>, name: &str) -> VersionRestore {
+    VersionRestore { project, board, duplicate_as: Some(name.to_owned()), ..restore_nothing() }
+}
+
+#[test]
+fn a_version_of_a_board_duplicates_as_a_new_board_next_to_it_and_changes_nothing_else() {
+    let (mut ws, project, cellar) = manor_with_cellar();
+    let version = board_snapshot(&ws, cellar).unwrap();
+    let later = note(&mut ws, cellar, "added after the version");
+    let before = ws.board(cellar).unwrap().doc.clone();
+    let copies = restore(&mut ws, &version, &duplicate_request(None, Some(cellar), "Cellar, Tuesday")).unwrap();
+    let [copy] = copies[..] else { panic!("one new board, got {copies:?}") };
+    assert_ne!(copy, cellar);
+    let new_board = ws.board(copy).unwrap();
+    assert_eq!((new_board.name.as_str(), new_board.parent), ("Cellar, Tuesday", Some(project)));
+    assert_eq!(new_board.doc.items.len(), 1, "what the version held: one note");
+    assert!(new_board.doc.item(later).is_none());
+    assert_eq!(ws.board(cellar).unwrap().doc, before, "the current board is untouched");
+    let cards = &ws.board(project).unwrap().doc.items;
+    let has_card = |board: BoardId| cards.iter().any(|item| item.kind == ItemKind::BoardRef { board });
+    assert!(has_card(copy), "the new board has its card on the parent");
+}
+
+#[test]
+fn a_board_duplicate_without_a_name_says_it_is_an_earlier_version_and_a_deleted_board_is_refused() {
+    let (mut ws, _, cellar) = manor_with_cellar();
+    let version = board_snapshot(&ws, cellar).unwrap();
+    let copy = restore(&mut ws, &version, &duplicate_request(None, Some(cellar), " ")).unwrap()[0];
+    assert_eq!(ws.board(copy).unwrap().name, "Cellar (earlier version)");
+    ws.boards.remove(&cellar);
+    assert!(restore(&mut ws, &version, &duplicate_request(None, Some(cellar), "x")).is_err());
+}
+
+#[test]
+fn a_version_of_a_project_duplicates_as_a_new_project_with_fresh_board_ids() {
+    let (mut ws, project, cellar) = manor_with_cellar();
+    let version = ws.clone();
+    note(&mut ws, cellar, "later");
+    let boards_before = ws.boards.len();
+    let copies = restore(&mut ws, &version, &duplicate_request(Some(project), None, "Manor, before")).unwrap();
+    assert_eq!(copies.len(), 2, "the project and the cellar");
+    assert_eq!(ws.boards.len(), boards_before + 2);
+    assert!(copies.iter().all(|id| *id != project && *id != cellar), "ids are fresh");
+    assert_eq!(ws.projects, vec![project, copies[0]], "right after the original");
+    assert_eq!(ws.board(copies[0]).unwrap().name, "Manor, before");
+    let new_cellar = ws.children(copies[0]).into_iter().next().unwrap();
+    assert_eq!(ws.board(new_cellar).unwrap().doc.items.len(), 1, "the cellar as the version had it");
+    assert_eq!(ws.board(cellar).unwrap().doc.items.len(), 2, "the current cellar keeps its later note");
+}
+
+#[test]
+fn duplicating_refuses_an_item_a_one_board_version_of_a_project_and_a_missing_project() {
+    let (mut ws, project, cellar) = manor_with_cellar();
+    let item = note(&mut ws, cellar, "x");
+    let board_version = board_snapshot(&ws, project).unwrap();
+    let mut with_item = duplicate_request(None, Some(cellar), "x");
+    with_item.item = Some(item);
+    assert!(restore(&mut ws, &board_version, &with_item).is_err());
+    let error = restore(&mut ws, &board_version, &duplicate_request(Some(project), None, "x")).unwrap_err();
+    assert!(error.0.contains("one board only"), "{error}");
+    assert!(restore(&mut ws, &board_version, &duplicate_request(Some(9_999), None, "x")).is_err());
+    assert!(restore(&mut ws, &board_version, &duplicate_request(None, None, "x")).is_err());
 }

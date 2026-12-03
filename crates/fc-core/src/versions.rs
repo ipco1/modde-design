@@ -431,6 +431,17 @@ fn is_in_project(ws: &Workspace, board: BoardId, project: BoardId) -> bool {
 
 // ------------------------------------------------------------------ restore
 
+/// Whether a board of `boards` in `version` has a card for a board the version doesn't hold: the version was taken of
+/// one board only, not of the whole project.
+pub(crate) fn refers_to_missing_board(version: &Workspace, boards: &[BoardId]) -> bool {
+    boards.iter().filter_map(|id| version.board(*id)).any(|held| {
+        let refers_to_missing = |item: &crate::model::Item| {
+            matches!(&item.kind, ItemKind::BoardRef { board } if version.board(*board).is_none())
+        };
+        held.doc.items.iter().any(refers_to_missing)
+    })
+}
+
 /// Puts a whole project back as it was in `version`: every board inside it now is replaced by the version's
 /// boards, and a project that was deleted since comes back at its place in the sidebar. People the version
 /// mentions are added back to the people list. Returns the restored boards.
@@ -444,13 +455,7 @@ pub fn restore_project(
         return Err(CommandError(format!("board {project} isn't a project in that version")));
     }
     let restored = subtree(version, project);
-    let has_missing_board = restored.iter().filter_map(|id| version.board(*id)).any(|held| {
-        let refers_to_missing = |item: &crate::model::Item| {
-            matches!(&item.kind, ItemKind::BoardRef { board } if version.board(*board).is_none())
-        };
-        held.doc.items.iter().any(refers_to_missing)
-    });
-    if has_missing_board {
+    if refers_to_missing_board(version, &restored) {
         return Err(CommandError("that version holds one board only; restore the board instead".into()));
     }
     let mut doomed: HashSet<BoardId> =
@@ -627,8 +632,9 @@ pub struct VersionCompare {
 
 /// Restores a version (History window, "Restore project", "Restore board" or an item's "Restore"): a whole `project`,
 /// one `board`, or just the `item` on `board`. The workspace before the restore is saved as an automatic version
-/// first, and the restore undoes like any change.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+/// first, and the restore undoes like any change. With `duplicate_as` nothing is replaced: the version's project or
+/// board comes in as a new one (History window, a version's "Duplicate as a new board").
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct VersionRestore {
     pub version: VersionId,
     /// The project to restore (a top-level board of the version). Leave it out to restore one item.
@@ -641,6 +647,34 @@ pub struct VersionRestore {
     /// The item to restore, from `version_compare`.
     #[serde(default)]
     pub item: Option<Id>,
+    /// Put the version's `project` or `board` in as a new project or board with this name, next to the current one,
+    /// and leave everything as it is now. An empty name takes "<name> (earlier version)". Not for a single `item`.
+    #[serde(default)]
+    pub duplicate_as: Option<String>,
+}
+
+/// Duplicates a version as a new project or board (`version_restore` with `duplicate_as`; History window, a
+/// version's "Duplicate as a new board"). The current board or project stays as it is.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct VersionDuplicate {
+    pub version: VersionId,
+    /// The project of the version to copy as a new project. Leave out to copy one `board`.
+    #[serde(default)]
+    pub project: Option<BoardId>,
+    /// The board of the version to copy as a new board next to the current one.
+    #[serde(default)]
+    pub board: Option<BoardId>,
+    /// The new board's name. Default: "<name> (earlier version)".
+    #[serde(default)]
+    pub name: String,
+}
+
+/// Renames a version (History window, a version's "Rename"). Naming an automatic version keeps it from being pruned.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct VersionRename {
+    pub version: VersionId,
+    /// Not empty.
+    pub name: String,
 }
 
 /// Deletes a version for good (History window, a version's "Delete").
@@ -649,18 +683,28 @@ pub struct VersionDelete {
     pub version: VersionId,
 }
 
-/// Restores what `restore` asks from `version` into `ws`.
-pub fn restore(ws: &mut Workspace, version: &Workspace, restore: &VersionRestore) -> Result<(), CommandError> {
+/// Restores what `restore` asks from `version` into `ws`, or with `duplicate_as` copies it in as something new.
+/// Returns the boards the version's content is in afterwards: the restored ones, or the new copies.
+pub fn restore(
+    ws: &mut Workspace,
+    version: &Workspace,
+    restore: &VersionRestore,
+) -> Result<Vec<BoardId>, CommandError> {
+    if let Some(name) = &restore.duplicate_as {
+        return duplicate::duplicate(ws, version, restore, name);
+    }
     match (restore.project, restore.board, restore.item) {
-        (None, Some(board), Some(item)) => restore_item(ws, version, board, item),
-        (None, Some(board), None) => restore_board(ws, version, board),
-        (Some(project), None, None) => restore_project(ws, version, project).map(|_| ()),
+        (None, Some(board), Some(item)) => restore_item(ws, version, board, item).map(|()| vec![board]),
+        (None, Some(board), None) => restore_board(ws, version, board).map(|()| vec![board]),
+        (Some(project), None, None) => restore_project(ws, version, project),
         _ => Err(CommandError("give `project`, or `board` (and `item` for one item)".into())),
     }
 }
 
 /// The history's name of a restore.
 pub const RESTORE_NAME: &str = "version_restore";
+
+mod duplicate;
 
 #[cfg(test)]
 mod tests;

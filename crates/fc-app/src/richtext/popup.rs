@@ -36,6 +36,11 @@ const MAX_PENDING_QUERY: usize = 40;
 pub trait CompletionSource {
     /// Names of the project's people, for `@` (DR6.7).
     fn people(&self) -> Vec<String>;
+    /// Names of the agents that took part in the project (clients that wrote in a comment thread), for `@` after the
+    /// people. A person with the same name wins.
+    fn agents(&self) -> Vec<String> {
+        Vec::new()
+    }
     /// The boards to link to. Called once, when the list opens.
     fn boards(&self) -> Vec<LinkChoice>;
     /// The items to link to (the open board's). Called once, when the list opens.
@@ -257,7 +262,7 @@ fn close(state: &mut PopupState, request: &Request) {
 
 fn trigger_choices(ctx: &egui::Context, kind: TriggerKind, query: &str, frame: &PopupFrame<'_>) -> Vec<Choice> {
     match kind {
-        TriggerKind::Mention => mention_choices(&frame.source.people(), query),
+        TriggerKind::Mention => mention_choices(&frame.source.people(), &frame.source.agents(), query),
         TriggerKind::Slash => slash_choices(query, frame.is_document),
         TriggerKind::Emoji => emoji::search(ctx, query, emoji::MAX_RESULTS)
             .into_iter()
@@ -270,19 +275,24 @@ fn trigger_choices(ctx: &egui::Context, kind: TriggerKind, query: &str, frame: &
     }
 }
 
-fn mention_choices(people: &[String], query: &str) -> Vec<Choice> {
-    let mut ranked: Vec<(usize, &String)> = people
-        .iter()
-        .filter_map(|name| complete::match_rank(query, name, "").map(|rank| (rank, name)))
-        .collect();
-    ranked.sort_by_key(|(rank, _)| *rank);
+fn mention_choices(people: &[String], agents: &[String], query: &str) -> Vec<Choice> {
+    let is_known = |agent: &&String| !people.iter().any(|person| person.eq_ignore_ascii_case(agent));
+    let new_agents = agents.iter().filter(is_known);
+    let mut ranked: Vec<(usize, &String, &str)> = Vec::new();
+    for (name, detail) in people.iter().map(|name| (name, "")).chain(new_agents.map(|name| (name, "Agent"))) {
+        if let Some(rank) = complete::match_rank(query, name, "") {
+            ranked.push((rank, name, detail));
+        }
+    }
+    ranked.sort_by_key(|(rank, _, _)| *rank);
     // ponytail: everyone in the local people list has access; marking people without access and inviting them is
-    // cloud work (DR10), and so is the notification a mention sends (DR10.7).
+    // cloud work (DR10), and so is the notification a mention sends (DR10.7). An agent is offered once it has
+    // written in a thread; a mention of it is read by agents through `comment_list`'s `mentions`.
     ranked
         .into_iter()
-        .map(|(_, name)| Choice {
+        .map(|(_, name, detail)| Choice {
             label: name.clone(),
-            detail: String::new(),
+            detail: detail.to_owned(),
             action: ChoiceAction::Insert(Snippet::new(complete::mention_source(name))),
         })
         .collect()
@@ -540,10 +550,19 @@ mod tests {
     #[test]
     fn a_mention_lists_matching_people_and_inserts_their_handle() {
         let people = vec!["Ana".to_owned(), "Bruno Díaz".to_owned()];
-        let choices = mention_choices(&people, "bru");
+        let choices = mention_choices(&people, &[], "bru");
         assert_eq!(choices.len(), 1);
         let ChoiceAction::Insert(snippet) = &choices[0].action else { panic!("an insert") };
         assert_eq!(snippet.text, "@{Bruno Díaz} ");
+    }
+
+    #[test]
+    fn a_mention_offers_agents_after_the_people_and_marks_them() {
+        let people = vec!["Kiro Fan".to_owned()];
+        let agents = vec!["kiro".to_owned(), "kiro fan".to_owned()];
+        let choices = mention_choices(&people, &agents, "kir");
+        let labels: Vec<(&str, &str)> = choices.iter().map(|c| (c.label.as_str(), c.detail.as_str())).collect();
+        assert_eq!(labels, vec![("Kiro Fan", ""), ("kiro", "Agent")], "an agent named like a person is left out");
     }
 
     #[test]
