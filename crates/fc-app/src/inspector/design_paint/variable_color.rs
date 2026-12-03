@@ -3,8 +3,8 @@
 //! shows the variable's name in a pill, the drop button lists the project's colour variables to bind another, and
 //! "Detach variable" keeps the colour as a plain one. The binding is stored in the paint, so the row edits the
 //! paint's copy and the caller sends it as one `paint_update`.
-// ponytail: the plain colour picker is the egui one the other rows use until the new Design picker (track 4) lands.
 
+use crate::design::color::{self, Picked, PickerContext};
 use crate::icons::Icon;
 use crate::theme;
 use crate::widgets::{self, ColorFieldValue, IconButtonSize};
@@ -79,15 +79,19 @@ fn bind(color: &mut Rgba, variable: &mut Option<String>, choice: Option<String>,
     true
 }
 
-/// The colour picker under an unbound row's field. Returns the colour while it changes.
+/// The colour picker under an unbound row's field (Design's picker, kit G-07). Returns the colour while it changes.
+/// No Variables tab: the row's own button lists the variables, and a stop or a shadow has no layer to bind.
 fn color_picker(field: &egui::Response, color: Rgba) -> Option<Rgba> {
-    // Edited as unmultiplied HSVA, so a translucent colour keeps its RGB from edit to edit.
     let picked = super::super::popover(field, |ui| {
-        let mut edited = egui::ecolor::Hsva::from_srgba_unmultiplied(color.0);
-        let alpha = egui::color_picker::Alpha::OnlyBlend;
-        egui::color_picker::color_picker_hsva_2d(ui, &mut edited, alpha).then_some(edited)
+        let page_colors = color::current_page_colors(ui.ctx());
+        let picker =
+            PickerContext { id: field.id.with("picker"), page_colors: &page_colors, variables: None, text_contrast: None };
+        color::show(ui, &picker, color)
     });
-    picked.flatten().map(|edited| Rgba(edited.to_srgba_unmultiplied()))
+    match picked.flatten()? {
+        Picked::Color(color) => Some(color),
+        Picked::Variable(_) | Picked::CreateVariable => None,
+    }
 }
 
 /// The project's colour variables under `anchor`, each with its colour in the item's mode; a click binds it.
