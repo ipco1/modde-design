@@ -25,6 +25,8 @@ pub mod transform;
 #[cfg(test)]
 mod rich_text_tests;
 #[cfg(test)]
+mod contrast_tests;
+#[cfg(test)]
 mod tests;
 
 pub use apply::{DesignApply, DesignCommand, DesignMove, DesignOp};

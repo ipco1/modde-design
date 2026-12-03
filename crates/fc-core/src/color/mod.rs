@@ -5,6 +5,7 @@
 //!   the shared [`palette`] (DR6.1, which also gives it a dark-theme variant), a project colour
 //!   (DR5.11.4), or a custom value.
 //! - [`palette`]: the shared palette and the contrast rules.
+//! - [`css`]: CSS colour strings (`rgb()`, `hsl()`, names) and the picker's format field.
 //! - [`convert`]: HSL, CMYK and OKLab values of a [`Color16`] (what a swatch shows, perceptual distances).
 //! - [`names`]: the readable name proposed for a colour (DR5.11.1).
 //! - [`extract`]: the main colours of an image's pixels (DR5.11.3).
@@ -12,6 +13,7 @@
 //! Item `Style` colours stay plain [`Rgba`]; they are the inspector's direct values.
 
 pub mod convert;
+pub mod css;
 pub mod extract;
 pub mod names;
 pub mod palette;

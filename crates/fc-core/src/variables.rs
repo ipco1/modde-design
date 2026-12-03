@@ -26,6 +26,7 @@
 //! [`VariablesCommand`] is wrapped by `Command::Variables`: `variables_set` (add, change, remove variables and the
 //! mode list) and `variables_mode_set` (the mode of a board or a frame). `variables_read` (fc-mcp) reads them.
 
+use crate::author::Stamp;
 use crate::color::Color16;
 use crate::command::{CommandError, Outcome};
 use crate::kinds::frame;
@@ -35,6 +36,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+pub(crate) mod carry;
+pub mod css;
+mod from_color;
 mod paint_bindings;
 mod text_styles;
 #[cfg(test)]
@@ -43,6 +47,9 @@ mod paint_tests;
 mod system_tests;
 #[cfg(test)]
 mod text_style_tests;
+#[cfg(test)]
+mod token_tests;
+pub use from_color::{ColorField, VariableFromColor, suggest_color_name};
 pub use text_styles::{FontReplace, TextStyle, TextStyleSpec};
 
 /// The modes a project has before anyone sets them.
@@ -175,7 +182,12 @@ pub struct Palette {
 impl Palette {
     /// The palette of `board`'s project.
     pub fn of(ws: &Workspace, board: BoardId) -> Palette {
-        let info = ws.project_info(board);
+        let board_mode = ws.board(board).and_then(|board| board.settings.variable_mode.clone());
+        Palette::from_info(ws.project_info(board), board_mode)
+    }
+
+    /// The palette of a project's fields (what a board read carries), for a reader that has no `Workspace`.
+    pub fn from_info(info: &crate::project_info::ProjectInfo, board_mode: Option<String>) -> Palette {
         let variables = info.variables.iter().map(|variable| (variable.name.clone(), variable.clone())).collect();
         let collections = info
             .variable_collections
@@ -183,7 +195,6 @@ impl Palette {
             .map(|collection| (collection.name.clone(), collection.modes.clone()))
             .collect();
         let text_styles = info.text_styles.iter().map(|style| (style.name.clone(), style.clone())).collect();
-        let board_mode = ws.board(board).and_then(|board| board.settings.variable_mode.clone());
         Palette { variables, modes: modes_of(&info.variable_modes), collections, text_styles, board_mode }
     }
 
@@ -406,6 +417,8 @@ pub enum VariablesCommand {
     ModeSet(VariableModeSet),
     /// Swaps a font for another across a board and the project's text styles (the missing-fonts list).
     ReplaceFont(FontReplace),
+    /// A new colour variable from a layer's colour, bound to it.
+    FromColor(VariableFromColor),
 }
 
 impl VariablesCommand {
@@ -414,6 +427,7 @@ impl VariablesCommand {
             VariablesCommand::Set(set) => set.board,
             VariablesCommand::ModeSet(mode) => mode.board,
             VariablesCommand::ReplaceFont(replace) => replace.board,
+            VariablesCommand::FromColor(from) => from.board,
         }
     }
 }
@@ -508,16 +522,24 @@ pub struct VariableModeSet {
     pub mode: Option<String>,
 }
 
-pub(crate) fn apply(ws: &mut Workspace, cmd: &VariablesCommand) -> Result<Outcome, CommandError> {
-    match cmd {
-        VariablesCommand::Set(set) => set_variables(ws, set)?,
-        VariablesCommand::ModeSet(mode) => set_mode(ws, mode)?,
+pub(crate) fn apply(ws: &mut Workspace, cmd: &VariablesCommand, stamp: &Stamp) -> Result<Outcome, CommandError> {
+    let outcome = match cmd {
+        VariablesCommand::Set(set) => {
+            set_variables(ws, set)?;
+            Outcome::default()
+        }
+        VariablesCommand::ModeSet(mode) => {
+            set_mode(ws, mode)?;
+            Outcome::default()
+        }
         VariablesCommand::ReplaceFont(replace) => {
             text_styles::replace_font(ws, replace)?;
+            Outcome::default()
         }
-    }
+        VariablesCommand::FromColor(from) => from_color::apply(ws, from, stamp)?,
+    };
     resolve_project(ws, cmd.board());
-    Ok(Outcome::default())
+    Ok(outcome)
 }
 
 fn check_name(name: &str, what: &str) -> Result<String, CommandError> {

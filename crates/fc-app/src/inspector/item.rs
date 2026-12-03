@@ -9,6 +9,7 @@
 //! shortcuts and the context menu (`ItemsDuplicate`, `ItemsLock`, `ItemsReorder`, `ItemsDelete`...).
 
 use super::{collapsible_section, color_field, hex, hint, inset, organise, popover, section};
+use crate::design::color::{Picked, PickerContext};
 use crate::app::FrankApp;
 use crate::canvas::{self, cards, menu};
 use crate::clipboard;
@@ -208,14 +209,20 @@ pub(super) fn color_row(ui: &mut egui::Ui, label: &str, color: Rgba) -> Option<R
         let chip = egui::Color32::from_rgba_unmultiplied(red, green, blue, alpha);
         let percent = u8::try_from(u32::from(alpha) * 100 / 255).unwrap_or(100);
         let field = color_field(ui, chip, &hex(color), Some(percent), ui.available_width());
-        // Edited as unmultiplied HSVA, so a colour with low opacity keeps its RGB from edit to edit (a premultiplied
-        // 8-bit `Color32` would round it a little every time).
-        let picked = popover(&field, |ui| {
-            let mut edited = egui::ecolor::Hsva::from_srgba_unmultiplied(color.0);
-            let alpha = egui::color_picker::Alpha::OnlyBlend;
-            egui::color_picker::color_picker_hsva_2d(ui, &mut edited, alpha).then_some(edited)
-        });
-        picked.flatten().map(|edited| Rgba(edited.to_srgba_unmultiplied()))
+        // The Design picker (kit G-07). It edits unmultiplied HSVA, so a colour with low opacity keeps its RGB from
+        // edit to edit; page colours show only while the Design panel is the one drawing.
+        let page_colors = crate::design::color::current_page_colors(ui.ctx());
+        let picker = PickerContext {
+            id: field.id.with("picker"),
+            page_colors: &page_colors,
+            variables: None,
+            text_contrast: None,
+        };
+        let picked = popover(&field, |ui| crate::design::color::show(ui, &picker, color)).flatten();
+        match picked {
+            Some(Picked::Color(picked)) => Some(picked),
+            Some(Picked::Variable(_) | Picked::CreateVariable) | None => None,
+        }
     })
 }
 

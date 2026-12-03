@@ -520,3 +520,5 @@ fn count_text(count: usize) -> String {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod variable_tests;

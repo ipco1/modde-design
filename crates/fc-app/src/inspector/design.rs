@@ -130,7 +130,12 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
     let mut commands = Vec::new();
     let palette = design::variables::palette(app);
     let mode = design::variables::mode_of(app, id);
-    let tokens = TokenContext { board, palette: &palette, mode };
+    let page_colors = design::color::refresh_page_colors(ui.ctx(), &app.doc, board, app.doc_revision);
+    let text_contrast = match item.kind {
+        ItemKind::Text { .. } => fc_core::design_tree::check::text_contrast(&app.doc, id),
+        _ => None,
+    };
+    let tokens = TokenContext { board, palette: &palette, mode, page_colors, text_contrast };
     header(ui, item.kind.label(), item.name.trim(), |_| {});
     if matches!(&item.kind, ItemKind::Frame(data) if !data.role.is_artboard()) {
         section(ui, "Position", |ui| position_rows(ui, &item, board, frame, &mut commands));

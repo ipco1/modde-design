@@ -1,9 +1,8 @@
 //! What an agent (or the UI) writes to build and change Design nodes in `design_apply`: node types, sizes that
-//! can be a number, `"fill"` or `"hug"`, colours as hex, `[r, g, b, a]` or a variable (`"$surface"`), numbers or
+//! can be a number, `"fill"` or `"hug"`, colours as hex or any CSS colour, `[r, g, b, a]` or a variable (`"$surface"`), numbers or
 //! variables, padding shorthands, and references to nodes by id or by a local name (`"@sidebar"`).
 
 use crate::auto_layout::Padding;
-use crate::color::Color16;
 use crate::model::{Id, Rgba};
 use crate::typography::{TextAlign, VerticalAlign};
 use schemars::JsonSchema;
@@ -68,7 +67,8 @@ pub enum SizeMode {
     Hug,
 }
 
-/// A colour: `"#RRGGBB"`, `"#RRGGBBAA"`, `"none"`, a variable `"$surface"`, or `[r, g, b, a]`.
+/// A colour: `"#RRGGBB"`, `"#RRGGBBAA"`, `"rgb(240 140 46)"`, `"hsl(29 87% 55%)"`, a CSS name (`"tomato"`),
+/// `"none"`, a variable `"$surface"`, or `[r, g, b, a]`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub enum ColorValue {
@@ -94,9 +94,11 @@ impl ColorValue {
                 if text.eq_ignore_ascii_case("none") || text.eq_ignore_ascii_case("transparent") {
                     return Ok(ColorChoice::Plain(Rgba::TRANSPARENT));
                 }
-                match Color16::from_hex(text) {
-                    Some(color) => Ok(ColorChoice::Plain(Rgba::from(color))),
-                    None => Err(format!("`{text}` is not a colour; use #RRGGBB, #RRGGBBAA, none or $variable")),
+                match crate::color::css::parse(text) {
+                    Some(color) => Ok(ColorChoice::Plain(color)),
+                    None => Err(format!(
+                        "`{text}` is not a colour; use #RRGGBB, #RRGGBBAA, rgb(), hsl(), a CSS name, none or $variable"
+                    )),
                 }
             }
         }

@@ -21,6 +21,8 @@ const MIN_CONTRAST: f32 = 4.5;
 const MIN_CONTRAST_LARGE: f32 = 3.0;
 const LARGE_TEXT: f32 = 24.0;
 const LARGE_BOLD_TEXT: f32 = 18.66;
+/// Ratios within this of the minimum pass, so rounding in a shown ratio doesn't flag a colour that reads 4.50.
+const CONTRAST_SLACK: f32 = 0.005;
 /// Most siblings compared for overlaps in one frame (the check is pairwise).
 const MAX_OVERLAP_SIBLINGS: usize = 300;
 
@@ -182,27 +184,60 @@ fn intersection_area(a: &Aabb, b: &Aabb) -> f32 {
     if width <= 0.0 || height <= 0.0 { 0.0 } else { width * height }
 }
 
-/// Text contrast against what is drawn under its centre (white where nothing is).
-fn contrast_problem(doc: &Document, index: usize, item: &Item) -> Option<String> {
-    let ItemKind::Text { font_size, text: content } = &item.kind else { return None };
-    if content.trim().is_empty() {
-        return None;
+/// What a text must reach to be readable: the colour drawn under it and the WCAG ratio that asks for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TextContrast {
+    pub background: Rgba,
+    /// 4.5, or 3 for large text.
+    pub needed: f32,
+}
+
+impl TextContrast {
+    /// The contrast ratio of `text_color` (blended over the background when it is see-through).
+    pub fn ratio(&self, text_color: Rgba) -> f32 {
+        contrast(blend(text_color, self.background), self.background)
     }
+
+    /// Whether `text_color` is readable on the background.
+    pub fn is_met_by(&self, text_color: Rgba) -> bool {
+        self.ratio(text_color) + CONTRAST_SLACK >= self.needed
+    }
+}
+
+/// What text `id` must reach against what is drawn under it (the picker's contrast line). `None` when `id` isn't
+/// a text label.
+pub fn text_contrast(doc: &Document, id: Id) -> Option<TextContrast> {
+    let index = doc.items.iter().position(|item| item.id == id)?;
+    text_contrast_at(doc, index, &doc.items[index])
+}
+
+fn text_contrast_at(doc: &Document, index: usize, item: &Item) -> Option<TextContrast> {
+    let ItemKind::Text { font_size, .. } = &item.kind else { return None };
     let bounds = item.transform.aabb();
     let center = (bounds.min + bounds.max) * 0.5;
-    let background = background_at(doc, index, center);
-    let foreground = blend(item.style.text_color, background);
-    let ratio = contrast(foreground, background);
     let weight = item.typeface.as_ref().map_or(crate::typeface::DEFAULT_WEIGHT, |typeface| typeface.weight);
     let is_large = *font_size >= LARGE_TEXT || (*font_size >= LARGE_BOLD_TEXT && weight >= 600);
     let needed = if is_large { MIN_CONTRAST_LARGE } else { MIN_CONTRAST };
-    if ratio + 0.005 >= needed {
+    Some(TextContrast { background: background_at(doc, index, center), needed })
+}
+
+/// Text contrast against what is drawn under its centre (white where nothing is).
+fn contrast_problem(doc: &Document, index: usize, item: &Item) -> Option<String> {
+    let ItemKind::Text { text: content, .. } = &item.kind else { return None };
+    if content.trim().is_empty() {
         return None;
     }
+    let target = text_contrast_at(doc, index, item)?;
+    let foreground = blend(item.style.text_color, target.background);
+    if target.is_met_by(item.style.text_color) {
+        return None;
+    }
+    let ratio = target.ratio(item.style.text_color);
     Some(format!(
-        "contrast {ratio:.2}:1 of {} on {}, needs {needed}:1",
+        "contrast {ratio:.2}:1 of {} on {}, needs {}:1",
         super::hex(foreground),
-        super::hex(background)
+        super::hex(target.background),
+        target.needed
     ))
 }
 

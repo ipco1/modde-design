@@ -11,7 +11,9 @@ use fc_core::command::{Command, Outcome};
 use fc_core::design_tree::{self, DesignApply, DesignCommand, DesignMove, DesignRead, Node, Problem};
 use fc_core::query::BoardView;
 use fc_core::remote::Request;
-use fc_core::variables::{FontReplace, Variable, VariableModeSet, VariablesCommand, VariablesSet};
+use fc_core::variables::{
+    FontReplace, Variable, VariableFromColor, VariableModeSet, VariablesCommand, VariablesSet,
+};
 use fc_core::{BoardId, Id};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -68,6 +70,13 @@ pub(super) fn tools() -> Vec<Tool> {
         kind_tool!("variables_set", Variables, VariablesCommand::Set, VariablesSet),
         kind_tool!("variables_mode_set", Variables, VariablesCommand::ModeSet, VariableModeSet),
         kind_tool!("variables_replace_font", Variables, VariablesCommand::ReplaceFont, FontReplace),
+        kind_tool!("variables_from_color", Variables, VariablesCommand::FromColor, VariableFromColor),
+        Tool {
+            name: "variables_css",
+            desc: Desc::Schema("Writes variables as CSS custom properties."),
+            schema: || schemars::schema_for!(VariablesCss),
+            run: variables_css,
+        },
         Tool {
             name: "moodboard_read",
             desc: Desc::Schema("Reads a board's colours, images and fonts."),
@@ -97,6 +106,7 @@ pub(super) fn variables_tool_name(cmd: &VariablesCommand) -> &'static str {
         VariablesCommand::Set(_) => "variables_set",
         VariablesCommand::ModeSet(_) => "variables_mode_set",
         VariablesCommand::ReplaceFont(_) => "variables_replace_font",
+        VariablesCommand::FromColor(_) => "variables_from_color",
     }
 }
 
@@ -307,6 +317,30 @@ struct VariablesView {
     text_styles: Vec<fc_core::variables::TextStyle>,
 }
 
+/// "Copy as CSS" in the Variables window: the variables as CSS custom properties, the first mode in `:root` and the
+/// others in `[data-mode="…"]`. Nothing on the board changes.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct VariablesCss {
+    /// Any board of the project.
+    pub board: BoardId,
+    /// The variables to write, by name (with or without `$`). Default: every variable.
+    #[serde(default)]
+    pub names: Vec<String>,
+}
+
+fn variables_css(server: &mut Server, args: Value) -> Result<Value, String> {
+    let request = parse::<VariablesCss>(args)?;
+    let board = request.board;
+    let view = server.query(&Request::Read { board }, |ws| {
+        let view = fc_core::query::board_read(ws, board).ok_or_else(|| format!("board {board} does not exist"))?;
+        to_json(view)
+    })?;
+    let view: BoardView = serde_json::from_value(view).map_err(|error| format!("unexpected board view: {error}"))?;
+    let palette = fc_core::variables::Palette::from_info(&view.project, view.settings.variable_mode);
+    let css = fc_core::variables::css::to_css(&palette, &request.names).map_err(|error| error.0)?;
+    Ok(json!({ "css": css }))
+}
+
 fn variables_read(server: &mut Server, args: Value) -> Result<Value, String> {
     let read = parse::<VariablesRead>(args)?;
     let board = read.board;
@@ -349,7 +383,8 @@ nodes: frames hold children, children are drawn in order (first = bottom layer, 
 `variables_set` with every colour and number of your system, one value per mode:
 `{"board": B, "variables": [{"name": "surface", "values": {"light": "#FFFFFF", "dark": "#18181B"}},
 {"name": "gap", "value": 16}]}`. Reference them anywhere as `"$surface"`. A frame's `mode` ("dark") switches what
-is inside it.
+is inside it. Colours are `#rrggbb[aa]`, `rgb(…)`, `hsl(…)` or a CSS name. `variables_from_color` makes a variable
+from a layer's colour and binds the layer; `variables_css` writes variables as CSS custom properties.
 
 ## 2. Build with design_apply (a few calls)
 One call holds many operations; it is one undo step and all or nothing. Insert whole subtrees:

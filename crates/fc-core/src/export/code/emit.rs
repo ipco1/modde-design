@@ -20,8 +20,7 @@ pub(super) struct Page<'a> {
 
 /// A variable's name as a CSS custom property name (without `--`): letters, digits, `-` and `_`.
 pub(super) fn variable_name(name: &str) -> String {
-    let is_kept = |character: char| character.is_ascii_alphanumeric() || character == '_';
-    name.chars().map(|character| if is_kept(character) { character } else { '-' }).collect()
+    crate::variables::css::property_name(name)
 }
 
 /// `@font-face` rules, the tokens and the base rules every page needs.
