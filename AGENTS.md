@@ -102,7 +102,7 @@ on one infinite canvas, written in Rust.
 | Parked (not compiled) | `crates/fc-app/parked/` (Draft's old item-key timeline) |
 
 Rules for parallel agents:
-- At most **five** sub-agents run at the same time (owner, 2026-12-02).
+- At most **two** sub-agents run at the same time (owner, 2026-12-02, lowered from five).
 - **One build at a time, 5 cores, 8 GB** (owner, 2026-12-02). On the Linux machine every cargo command goes through
   `scripts/cargo-limited.sh` (`scripts/cargo-limited.sh build --workspace`, the same for `test`, `clippy` and `run`):
   a lock lets one build run while the others wait, and a systemd scope caps it at cores 0–4 and 8 GB. It builds into
@@ -151,6 +151,10 @@ cargo clippy --workspace --all-targets
 ```
 
 ## 3. Owner feedback log (newest first)
+
+- **2026-12-02 (fewer agents)**
+  - "Baja los agentes a 2." At most two sub-agents run at the same time; the rest of the work waits for one to
+    finish. This replaces "max 5 agentes" from earlier the same day.
 
 - **2026-12-02 (Modde brand in the Pencil kit)**
   - "Implementa el logotipo y la paleta de marca en el archivo de diseño de Pen": the Modde logos
