@@ -122,8 +122,12 @@ impl SpacePreviews {
             side,
             assets: self.assets_dir.clone(),
         });
-        if let Some(job) = job {
-            self.send(ctx, job);
+        if let Some(job) = job
+            && !self.send(ctx, job)
+            && let Some(entry) = self.entries.get_mut(&request.space)
+        {
+            // The worker was gone: forget this render so the next frame asks again.
+            entry.in_flight = None;
         }
         let Some(entry) = self.entries.get(&request.space) else { return SpacePicture::Loading };
         match (&entry.texture, &entry.missing) {
@@ -136,12 +140,14 @@ impl SpacePreviews {
         }
     }
 
-    fn send(&mut self, ctx: &egui::Context, job: Job) {
+    /// Hands a job to the worker; false when the worker is gone (the next request starts another).
+    fn send(&mut self, ctx: &egui::Context, job: Job) -> bool {
         let worker = self.worker.get_or_insert_with(|| start_worker(ctx.clone()));
         if worker.jobs.send(job).is_err() {
-            // The worker is gone (it panicked); the next request starts another.
             self.worker = None;
+            return false;
         }
+        true
     }
 
     /// Uploads what the worker finished.
@@ -268,18 +274,35 @@ fn start_worker(ctx: egui::Context) -> Worker {
     let (jobs, inbox) = mpsc::channel::<Job>();
     let (report, done) = mpsc::channel::<Done>();
     let spawned = std::thread::Builder::new().name("fc-space-previews".to_owned()).spawn(move || {
-        while let Ok(job) = inbox.recv() {
-            let result = render(&job);
-            if report.send(Done { space: job.space, generation: job.generation, result }).is_err() {
-                return;
+        while let Ok(first) = inbox.recv() {
+            for job in latest_per_space(first, &inbox) {
+                // A panic inside the renderer (a broken SVG, a font) must not leave the card waiting forever.
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| render(&job)))
+                    .unwrap_or_else(|_| Err("The preview could not be drawn".to_owned()));
+                if report.send(Done { space: job.space, generation: job.generation, result }).is_err() {
+                    return;
+                }
+                ctx.request_repaint();
             }
-            ctx.request_repaint();
         }
     });
     if spawned.is_err() {
         eprintln!("space previews: could not start the render thread");
     }
     Worker { jobs, done }
+}
+
+/// `first` plus every job already waiting, keeping only the newest one per space: zooming a board walks each card
+/// through 128, 256 and 512 px, and only the last of those renders is still wanted.
+fn latest_per_space(first: Job, inbox: &Receiver<Job>) -> Vec<Job> {
+    let mut jobs = vec![first];
+    while let Ok(job) = inbox.try_recv() {
+        match jobs.iter_mut().find(|queued| queued.space == job.space) {
+            Some(queued) => *queued = job,
+            None => jobs.push(job),
+        }
+    }
+    jobs
 }
 
 /// Renders a space's picture on the worker.

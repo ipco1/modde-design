@@ -264,11 +264,11 @@ fn clear_cover(doc: &mut Document) {
     }
 }
 
-/// The board's cover frame (`Frame::is_cover`), if one is set. A copy of the cover (duplicate, paste) carries the
-/// mark too until `frame_update` moves it; the first one in the draw order wins.
+/// The board's cover frame (`Frame::is_cover`), if one is set and shown. Copies and new frames never carry the
+/// mark (`Clip::paste`, `prepare_new`), so `frame_update` keeps one per board.
 pub fn cover(doc: &Document) -> Option<Id> {
     doc.items.iter().find_map(|item| match &item.kind {
-        ItemKind::Frame(Frame { is_cover: true, .. }) => Some(item.id),
+        ItemKind::Frame(Frame { is_cover: true, .. }) if !item.is_hidden => Some(item.id),
         _ => None,
     })
 }
@@ -794,6 +794,30 @@ mod tests {
         assert_eq!(covers, 1);
         set_cover(&mut workspace, second, false);
         assert_eq!(cover(&doc(&workspace)), None);
+    }
+
+    #[test]
+    fn a_copy_of_the_cover_frame_is_a_plain_frame() {
+        let mut workspace = Workspace::default();
+        let board = workspace.add_project("Design");
+        let create = FrameCreate { board, preset: Some("Phone".into()), ..Default::default() };
+        let frame = command::apply(&mut workspace, &Command::FrameCreate(create), &stamp()).unwrap().items[0];
+        let update = FrameUpdate { board, item: frame, is_cover: Some(true), ..Default::default() };
+        command::apply(&mut workspace, &Command::Frame(FrameCommand::Update(update)), &stamp()).unwrap();
+        let duplicate = command::ItemsDuplicate { board, items: vec![frame], offset: None };
+        let copy =
+            command::apply(&mut workspace, &Command::ItemsDuplicate(duplicate), &stamp()).unwrap().items[0];
+        let doc = &workspace.board(board).unwrap().doc;
+        let is_cover = |id: Id| matches!(doc.item(id).unwrap().kind, ItemKind::Frame(Frame { is_cover: true, .. }));
+        assert!(is_cover(frame), "the original keeps the mark");
+        assert!(!is_cover(copy), "the copy is a plain frame");
+
+        let kind = ItemKind::Frame(Frame { is_cover: true, ..Frame::default() });
+        let create = ItemCreate { board, kind, pos: None, size: None, name: None, wall: None, index: None };
+        let created = command::apply(&mut workspace, &Command::ItemCreate(create), &stamp()).unwrap().items[0];
+        let doc = &workspace.board(board).unwrap().doc;
+        assert!(!matches!(doc.item(created).unwrap().kind, ItemKind::Frame(Frame { is_cover: true, .. })));
+        assert_eq!(cover(doc), Some(frame), "still one cover");
     }
 
     #[test]

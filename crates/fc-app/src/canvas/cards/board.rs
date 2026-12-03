@@ -128,7 +128,9 @@ impl Card for BoardCard {
             board: found,
             doc: if board == paint.board { None } else { Some(&found.doc) },
         });
+        // Restore lives on shortcuts (`interact`); a plain board card to a deleted board keeps its old tile.
         if target.is_none()
+            && is_shortcut
             && let Some(trashed) = TrashedBoard::find(paint.ws, board)
         {
             paint_deleted(paint, view, &trashed);

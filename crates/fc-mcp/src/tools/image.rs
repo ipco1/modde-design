@@ -64,11 +64,12 @@ pub(super) fn tools() -> Vec<Tool> {
     ]
 }
 
-/// Saves the whole picture of an image card, at its own size, with the drawings stuck to the card drawn on it, as a
-/// PNG (the image viewer's "Download original" on an image you drew on, DR5.17.6). Strokes drawn on a cropped card
-/// land on the same spot of the uncropped picture. An image without drawings, a GIF, an SVG or a video has nothing
-/// to bake: copy its file from `image_info`'s `path` instead. Returns the file's pixel size; the PNG is also
-/// returned as an image.
+/// Saves the whole picture of an image card, at its own size (scaled down to 16 megapixels when larger; `width` and
+/// `height` give the size written), with the drawings stuck to the card drawn on it, as a PNG (the image viewer's
+/// "Download original" on an image you drew on, DR5.17.6). Strokes drawn on a cropped card land on the same spot
+/// of the uncropped picture. An image without drawings, a GIF, an SVG or a video has nothing to bake: copy its
+/// file from `image_info`'s `path` instead. Returns the file's pixel size and a copy of the picture no side longer
+/// than 1024 px, to look at.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ImageExportArgs {
     pub board: BoardId,
@@ -88,6 +89,9 @@ struct ImageExported {
     image: crate::McpImage,
 }
 
+/// Longest side of the copy `image_export` returns to look at (the size `image_view` uses by default).
+const PREVIEW_SIDE: u32 = 1024;
+
 fn export(server: &mut Server, args: ImageExportArgs) -> Result<Value, String> {
     let path = super::design_tree::check_png_path(&args.save_to)?;
     let (doc, _) = server.board_doc(args.board)?;
@@ -106,7 +110,8 @@ fn export(server: &mut Server, args: ImageExportArgs) -> Result<Value, String> {
         saved_to: path.display().to_string(),
         width: png.width,
         height: png.height,
-        image: crate::McpImage { data: crate::base64::encode(&png.bytes), mime_type: "image/png".into() },
+        // The full file can be tens of megabytes; the agent gets a small copy to look at, the file has the rest.
+        image: super::vision::small_copy(&png.bytes, PREVIEW_SIDE)?.0,
     })
 }
 
