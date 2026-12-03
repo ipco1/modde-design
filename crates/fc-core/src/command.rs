@@ -516,6 +516,30 @@ pub struct Outcome {
     /// Motion property animates).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
+    /// The parts of a batch that were refused, each with its reason (`items_create`). The rest was applied.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skipped: Vec<Skipped>,
+}
+
+/// One refused part of a batch command, and why. Partial success is data: the other parts were applied.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Skipped {
+    /// `item` or `link`.
+    pub part: SkippedPart,
+    /// Its position in the call's `items` or `links` list, from 0.
+    pub index: usize,
+    /// The item's `key`, when the call gave it one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    pub reason: String,
+}
+
+/// Which list of a batch a [`Skipped`] entry comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SkippedPart {
+    Item,
+    Link,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

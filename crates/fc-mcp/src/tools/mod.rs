@@ -48,6 +48,7 @@ mod trash;
 mod vector;
 mod versions;
 mod video;
+mod vision;
 
 use crate::Server;
 use fc_core::command::Command;
@@ -110,6 +111,7 @@ pub fn tools() -> Vec<Tool> {
         map::tools(),
         file::tools(),
         image::tools(),
+        vision::tools(),
         image_stack::tools(),
         swatch::tools(),
         font::tools(),

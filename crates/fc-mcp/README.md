@@ -78,6 +78,62 @@ and `disabled`.
 **Claude Desktop**: `claude_desktop_config.json` (macOS: `~/Library/Application Support/Claude/`, Windows: `%APPDATA%\Claude\`).
 It takes the same `mcpServers` block. Live mode needs Unix sockets, so on Windows only offline mode works.
 
+The clients below were set up from their official pages as read on 2026-12-02. Each says only what its page says;
+check the page when a client updates.
+
+**VS Code (GitHub Copilot)**, from <https://code.visualstudio.com/docs/copilot/chat/mcp-servers> and
+<https://code.visualstudio.com/docs/agents/reference/mcp-configuration>: Command Palette → **MCP: Add Server** →
+**Command (stdio)**, or write the file yourself. For yourself: `~/.copilot/mcp-config.json` (or
+`$COPILOT_HOME/mcp-config.json`); for one workspace: `.mcp.json` at its root (the page lists this one behind the
+experimental setting `chat.mcp.workspaceRootConfig.enabled`). Both take:
+
+```json
+{
+  "mcpServers": {
+    "frankencanvas": { "type": "stdio", "command": "fc-mcp", "args": ["--project", "~/Documents/Frankencanvas"] }
+  }
+}
+```
+
+The older editor files (`.vscode/mcp.json` and the profile's `mcp.json`) use a `servers` key instead of
+`mcpServers`; the page marks them deprecated and says not to use them for new setups.
+
+**Gemini CLI**, from <https://github.com/google-gemini/gemini-cli/blob/main/docs/tools/mcp-server.md>:
+
+```bash
+gemini mcp add frankencanvas fc-mcp -- --project ~/Documents/Frankencanvas
+```
+
+The command writes to the project's `.gemini/settings.json` by default (`-s user` for `~/.gemini/settings.json`).
+By hand, add to either file:
+
+```json
+{ "mcpServers": { "frankencanvas": { "command": "fc-mcp", "args": ["--project", "~/Documents/Frankencanvas"] } } }
+```
+
+The page says a stdio server connects only in a trusted folder (`gemini trust`), and `"trust": true` skips every
+tool confirmation.
+
+**ChatGPT**, from <https://developers.openai.com/api/docs/guides/developer-mode>: ChatGPT on the web adds a custom
+MCP server by URL (<https://chatgpt.com/plugins> → **+** → **Add custom MCP server**) and lists SSE and streaming HTTP
+as its protocols. `fc-mcp` speaks stdio only today (Streamable HTTP is DR16.1.1), so ChatGPT on the web can't reach
+it yet. OpenAI's **Codex CLI** runs stdio servers (<https://developers.openai.com/codex/mcp>):
+
+```bash
+codex mcp add frankencanvas -- fc-mcp --project ~/Documents/Frankencanvas
+```
+
+or in `~/.codex/config.toml` (a project's `.codex/config.toml` works for trusted projects only):
+
+```toml
+[mcp_servers.frankencanvas]
+command = "fc-mcp"
+args = ["--project", "~/Documents/Frankencanvas"]
+```
+
+**Cursor**: not written yet. Its MCP page (<https://cursor.com/docs/context/mcp>) redirected to another site on
+2026-12-02, so these steps wait until the official page can be read.
+
 ## Ids and coordinates
 
 - The workspace is a tree of boards. Top-level boards are projects. A child board or folder appears as a card
@@ -148,8 +204,11 @@ It takes the same `mcpServers` block. Live mode needs Unix sockets, so on Window
 | `board_duplicate` | "Duplicate" in the project tree or a board card's menu: the board and every board inside it |
 | `board_info` | Look at a board card or crumb: icon shown, colour, summary by sort, stable link `fc://board/<id>/<slug>` |
 | `board_icon_suggest`, `board_icon_upload` | The icon picker's lists (by name, per word, initials, search); "Upload image" as the icon |
+| `items_create` | Agent only (no single gesture makes many cards): many items and their links in one call and one undo step. Items name each other by `key` (a card into a wall made in the same call, links between new items); an item without `pos` or `wall` goes beside `near` (or the previous one) on `side` without overlaps. Refused items come back in `skipped` with their reason; the rest is made |
+| `place_find_space` | Read: a free spot of a given size beside an item (`side`), or right of the content, like Pencil's `find_empty_space_on_canvas` |
 | `items_lock` | Lock / unlock items (a locked item can't be moved, resized, rotated or deleted) |
 | `arrange_align` | Align the selection's left, center, right, top, middle or bottom; or to another item (`to`) with an `inset` |
+| `page_section_replace` | Rewrite one section of a page (the text under a heading, down to the next heading of the same or a higher level) without sending the whole text; `include_heading` replaces the heading too |
 | `page_update`, `bookmark_update`, `map_update`, `file_update`, `swatch_update`, `font_update`, `audio_update` | Edit a page, link card, map, file card, swatch, font card or audio card |
 | `swatch_create` | Canvas menu "Swatch": swatches for one or more colours, in a row |
 | `swatch_palette_from_image` | Select an image, "Extract palette": 5–8 swatches of its main colours under it |
@@ -161,6 +220,8 @@ It takes the same `mcpServers` block. Live mode needs Unix sockets, so on Window
 | `image_stack_reorder`, `image_stack_pull` | Move an image inside a stack (0 = top), take one out as a card |
 | `image_crop`, `image_adjust`, `image_replace` | Crop (with a fixed ratio), brightness/contrast/saturation, put another file in a media card (a file from a URL becomes its credit). Crop and replace read the file's pixel size when you leave `source_size` out. The credit itself is `item_update`'s `origin` (`url`, `site`, `author`, `author_url`) |
 | `image_info`, `project_images` | Read the file behind an image card or stack (absolute path, size, credit); list every image of a project once (the gallery) |
+| `image_view` | Look at an image or GIF card, or an image stack's images: MCP image blocks, scaled to `max_side` (JPEG, or PNG with transparency) |
+| `board_render` | A sketch of a Draft board (or some items) as an MCP image: images as pictures, notes, walls, scenes and pages with their first words, other cards as labelled boxes, links as lines. To check a mood board you built or compare a board with a screenshot |
 | `todo_update`, `todo_task_add`, `todo_task_update`, `todo_task_delete`, `todo_task_move`, `todo_clear_done` | Edit a to-do list and its tasks |
 | `table_update`, `table_column_*` (add, update, delete, move), `table_row_*` (add, delete, move), `table_cell_set` | Edit a table |
 | `kanban_update`, `kanban_column_*` (add, update, delete, move), `kanban_ticket_*` (add, update, move, delete) | Edit a kanban |

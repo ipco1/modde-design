@@ -1,7 +1,9 @@
-//! Auto layouts of a selection (DR4.11): row, stack, grid, masonry and orbit, each one undo step.
+//! Auto layouts of a selection (DR4.11, DR16.5.8): row, stack, grid, masonry, orbit, and the graph layouts tree and
+//! flow (in [`super::graph`]), each one undo step.
 //!
 //! Row, stack, grid and masonry start at the top-left corner of the box around the items, so the selection stays
-//! roughly where it was. Orbit keeps its centre item still and rings the others around it.
+//! roughly where it was. Orbit keeps its centre item still and rings the others around it; tree keeps its root's
+//! left edge and middle; flow starts at the top of the box, centred on it.
 
 use super::{
     Placed, SequenceOrder, check_exist, free_items, gap_or_default, height_at_width, index_by_id, move_box_to,
@@ -39,7 +41,7 @@ pub struct ItemsLayout {
     /// Masonry: the width every item takes, world units (24–4000). Default: the median width of the items.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub column_width: Option<f32>,
-    /// Orbit: the item the others circle around. Default: the first of `items`.
+    /// Orbit: the item the others circle around. Tree: the root. Default: the first of `items`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub center: Option<Id>,
     /// The order items take their places in. Default: by their current position.
@@ -61,6 +63,13 @@ pub enum LayoutShape {
     Masonry,
     /// A ring around the `center` item, clockwise from the top, for idea maps.
     Orbit,
+    /// A mind map: a tree growing to the right from the `center` item along the links between the items (either
+    /// direction). Each depth is a column, a parent is centred on its children. Items the root doesn't reach make
+    /// more trees below.
+    Tree,
+    /// A flow chart: rows from top to bottom following the links' arrows, each item one row below the items that
+    /// point at it, rows centred and ordered so lines cross less. Items without links go in the first row.
+    Flow,
 }
 
 pub(super) fn apply(doc: &mut Document, layout: &ItemsLayout) -> Result<Outcome, CommandError> {
@@ -86,6 +95,14 @@ pub(super) fn apply(doc: &mut Document, layout: &ItemsLayout) -> Result<Outcome,
             masonry(doc, &sequence, all.min, gap, Columns { count: columns, width });
         }
         LayoutShape::Orbit => orbit(doc, &placed, layout, gap)?,
+        LayoutShape::Tree => {
+            let root = position_of_center(&placed, layout)?;
+            super::graph::tree(doc, &placed, root, gap, layout.order);
+        }
+        LayoutShape::Flow => {
+            let origin = v2((all.min.x + all.max.x) * 0.5, all.min.y);
+            super::graph::flow(doc, &placed, origin, gap, layout.order);
+        }
     }
     relayout_if_walls(doc, &placed);
     Ok(Outcome::default())
@@ -238,6 +255,15 @@ fn shortest(bottoms: &[f32]) -> usize {
         }
     }
     best
+}
+
+/// Where the `center` item (default: the first) is in `placed`, or an error when it isn't one of them.
+fn position_of_center(placed: &[Placed], layout: &ItemsLayout) -> Result<usize, CommandError> {
+    let center_id = layout.center.unwrap_or(placed[0].id);
+    match placed.iter().position(|item| item.id == center_id) {
+        Some(position) => Ok(position),
+        None => Err(CommandError(format!("the root {center_id} must be one of the items, and not stacked in a wall"))),
+    }
 }
 
 /// Rings the other items around the centre item. The ring is wide enough that the items clear the centre item and,
@@ -395,6 +421,92 @@ mod tests {
         let mut orbit = layout(board, vec![a, b], LayoutShape::Orbit);
         orbit.center = Some(999);
         assert!(arrange(&mut ws, ArrangeCommand::Layout(orbit)).is_err());
+    }
+
+    fn link(ws: &mut Workspace, board: BoardId, from: Id, to: Id) {
+        ws.board_mut(board).unwrap().doc.add_link(from, to).unwrap();
+    }
+
+    #[test]
+    fn tree_grows_right_from_the_root_with_each_parent_centred_on_its_children() {
+        let (mut ws, board) = board();
+        let root = note(&mut ws, board, v2(0.0, 0.0), v2(100.0, 40.0));
+        let first = note(&mut ws, board, v2(500.0, -300.0), v2(80.0, 40.0));
+        let second = note(&mut ws, board, v2(-400.0, 200.0), v2(80.0, 40.0));
+        let grandchild = note(&mut ws, board, v2(900.0, 900.0), v2(60.0, 40.0));
+        link(&mut ws, board, root, first);
+        // A link drawn towards the root still hangs the item from it.
+        link(&mut ws, board, second, root);
+        link(&mut ws, board, first, grandchild);
+        let mut tree = layout(board, vec![root, first, second, grandchild], LayoutShape::Tree);
+        tree.gap = Some(16.0);
+        arrange(&mut ws, ArrangeCommand::Layout(tree)).unwrap();
+        // The root keeps its left edge and its middle.
+        assert_eq!(top_left(&ws, board, root), v2(-50.0, -20.0));
+        let level = 16.0 * 3.0;
+        // Depth 1 starts one root width and one level gap to the right; depth 2 after the widest depth-1 item.
+        assert_eq!(top_left(&ws, board, first).x, -50.0 + 100.0 + level);
+        assert_eq!(top_left(&ws, board, second).x, -50.0 + 100.0 + level);
+        assert_eq!(top_left(&ws, board, grandchild).x, -50.0 + 100.0 + level + 80.0 + level);
+        // Children are stacked with the gap, first (higher up before) on top, and the root sits on their middle.
+        let first_y = item(&ws, board, first).transform.pos.y;
+        let second_y = item(&ws, board, second).transform.pos.y;
+        assert!(first_y < second_y);
+        assert_eq!(second_y - first_y, 40.0 + 16.0);
+        assert_eq!((first_y + second_y) * 0.5, 0.0);
+        assert_eq!(item(&ws, board, grandchild).transform.pos.y, first_y);
+    }
+
+    #[test]
+    fn tree_puts_items_the_root_does_not_reach_in_another_tree_below() {
+        let (mut ws, board) = board();
+        let root = note(&mut ws, board, v2(0.0, 0.0), v2(100.0, 40.0));
+        let child = note(&mut ws, board, v2(300.0, 0.0), v2(100.0, 40.0));
+        let alone = note(&mut ws, board, v2(-300.0, -300.0), v2(100.0, 40.0));
+        link(&mut ws, board, root, child);
+        let mut tree = layout(board, vec![root, child, alone], LayoutShape::Tree);
+        tree.center = Some(root);
+        arrange(&mut ws, ArrangeCommand::Layout(tree)).unwrap();
+        assert_eq!(item(&ws, board, root).transform.pos.y, item(&ws, board, child).transform.pos.y);
+        assert!(top_left(&ws, board, alone).y > item(&ws, board, root).transform.aabb().max.y);
+        assert_eq!(top_left(&ws, board, alone).x, top_left(&ws, board, root).x);
+    }
+
+    #[test]
+    fn flow_puts_each_item_one_row_below_what_points_at_it() {
+        let (mut ws, board) = board();
+        let start = note(&mut ws, board, v2(400.0, 400.0), v2(100.0, 40.0));
+        let yes = note(&mut ws, board, v2(0.0, 0.0), v2(100.0, 40.0));
+        let no = note(&mut ws, board, v2(200.0, 0.0), v2(100.0, 40.0));
+        let end = note(&mut ws, board, v2(100.0, 200.0), v2(100.0, 40.0));
+        link(&mut ws, board, start, yes);
+        link(&mut ws, board, start, no);
+        link(&mut ws, board, yes, end);
+        link(&mut ws, board, no, end);
+        // A loop back to the start doesn't stop the layout.
+        link(&mut ws, board, end, start);
+        let mut flow = layout(board, vec![start, yes, no, end], LayoutShape::Flow);
+        flow.gap = Some(16.0);
+        arrange(&mut ws, ArrangeCommand::Layout(flow)).unwrap();
+        let row = |id| top_left(&ws, board, id).y;
+        assert!(row(start) < row(yes));
+        assert_eq!(row(yes), row(no));
+        assert!(row(no) < row(end));
+        assert_eq!(row(yes) - row(start), 40.0 + 16.0 * 3.0);
+        // Rows are centred on one another.
+        let middle = |id| item(&ws, board, id).transform.pos.x;
+        assert_eq!(middle(start), middle(end));
+        assert_eq!((middle(yes) + middle(no)) * 0.5, middle(start));
+    }
+
+    #[test]
+    fn tree_refuses_a_root_outside_the_items() {
+        let (mut ws, board) = board();
+        let a = note(&mut ws, board, v2(0.0, 0.0), v2(100.0, 40.0));
+        let b = note(&mut ws, board, v2(300.0, 0.0), v2(100.0, 40.0));
+        let mut tree = layout(board, vec![a, b], LayoutShape::Tree);
+        tree.center = Some(999);
+        assert!(arrange(&mut ws, ArrangeCommand::Layout(tree)).is_err());
     }
 
     #[test]

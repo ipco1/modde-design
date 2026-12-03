@@ -1,4 +1,4 @@
-//! Tools for pages (the spec's Document, DR5.3): the edit, two reads of what the page editor shows (outline,
+//! Tools for pages (the spec's Document, DR5.3): the edit, replacing one section, reads of what the page editor shows (outline,
 //! analysis, export), and opening the editor in the running app.
 
 use super::{Desc, Tool, kind_tool, parse, to_json};
@@ -6,7 +6,7 @@ use crate::Server;
 use fc_core::kinds::PageCommand;
 use fc_core::kinds::page::analysis::{self, WritingAnalysis};
 use fc_core::kinds::page::export::{self, ExportFormat};
-use fc_core::kinds::page::{self, OutlineEntry, Page, PageOpen, PageUpdate};
+use fc_core::kinds::page::{self, OutlineEntry, Page, PageOpen, PageSectionReplace, PageUpdate};
 use fc_core::remote::{Request, ViewCommand};
 use fc_core::{BoardId, Id, ItemKind};
 use schemars::JsonSchema;
@@ -56,6 +56,7 @@ pub struct PageExported {
 pub(super) fn tools() -> Vec<Tool> {
     vec![
         kind_tool!("page_update", Page, PageCommand::Update, PageUpdate),
+        kind_tool!("page_section_replace", Page, PageCommand::SectionReplace, PageSectionReplace),
         Tool {
             name: "page_read",
             desc: Desc::Hand(
@@ -107,6 +108,7 @@ pub(super) fn tools() -> Vec<Tool> {
 pub(super) fn tool_name(cmd: &PageCommand) -> &'static str {
     match cmd {
         PageCommand::Update(_) => "page_update",
+        PageCommand::SectionReplace(_) => "page_section_replace",
     }
 }
 

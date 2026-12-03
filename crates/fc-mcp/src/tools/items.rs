@@ -1,9 +1,9 @@
-//! Tools for several items at once (`Command::Items`): locking, copy and paste, pasting text and styles, synced
+//! Tools for several items at once (`Command::Items`): creating many in one call, locking, copy and paste, pasting text and styles, synced
 //! copies. `items_copy` is the read half of copy and paste: it returns the clip that `items_paste` takes.
 
 use super::{Desc, Tool, kind_tool, parse, to_json};
 use fc_core::items::{
-    Clip, ItemsCommand, ItemsLock, ItemsPaste, ItemsPasteStyle, ItemsPasteText, ItemsSyncedCopy, ItemsUnsync,
+    Clip, ItemsCommand, ItemsCreate, ItemsLock, ItemsPaste, ItemsPasteStyle, ItemsPasteText, ItemsSyncedCopy, ItemsUnsync,
 };
 use fc_core::{BoardId, Id};
 use schemars::JsonSchema;
@@ -18,6 +18,7 @@ struct CopyArgs {
 
 pub(super) fn tools() -> Vec<Tool> {
     vec![
+        kind_tool!("items_create", Items, ItemsCommand::Create, ItemsCreate),
         kind_tool!("items_lock", Items, ItemsCommand::Lock, ItemsLock),
         Tool {
             name: "items_copy",
@@ -47,6 +48,7 @@ pub(super) fn tools() -> Vec<Tool> {
 /// MCP tool name of an items command.
 pub(super) fn tool_name(cmd: &ItemsCommand) -> &'static str {
     match cmd {
+        ItemsCommand::Create(_) => "items_create",
         ItemsCommand::Lock(_) => "items_lock",
         ItemsCommand::Paste(_) => "items_paste",
         ItemsCommand::PasteText(_) => "items_paste_text",

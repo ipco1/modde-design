@@ -107,6 +107,8 @@ const ALL_TOOLS: &[&str] = &[
     "render_queue_render", "frame_send_to_draft",
     // Motion: markers, the work area and a render queue item's range (MOA13).
     "marker_add", "marker_update", "marker_delete", "work_area_set", "render_queue_update",
+    // Agent tools for Draft: batch create, free space, page sections, pictures for agents that see (DR16).
+    "items_create", "place_find_space", "page_section_replace", "image_view", "board_render",
 ];
 
 struct T {

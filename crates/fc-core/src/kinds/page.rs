@@ -8,6 +8,7 @@
 
 pub mod analysis;
 pub mod export;
+pub mod section;
 
 use super::{error, kind_command, kind_mut, wrong_kind};
 use crate::assets::AssetId;
@@ -18,6 +19,7 @@ use crate::patch;
 use crate::richtext::lines::{LineInfo, LineKind, lines, table_cells};
 use crate::richtext::{self, HeadingLevel, RichText, parse_spans};
 use crate::workspace::BoardId;
+pub use section::PageSectionReplace;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -126,8 +128,8 @@ fn reading_text(content: &str, info: &LineInfo) -> Option<String> {
 }
 
 kind_command!(
-    /// Edits a page.
-    PageCommand { Update(PageUpdate) }
+    /// Edits a page: any of its fields, or one section of its text.
+    PageCommand { Update(PageUpdate), SectionReplace(PageSectionReplace) }
 );
 
 /// Edits a page: title, Markdown content, side notes, cover, icon, or preview on the card (typing
@@ -173,6 +175,7 @@ pub(crate) fn apply(doc: &mut Document, cmd: &PageCommand) -> Result<Outcome, Co
             patch::set(&mut page.icon, &update.icon);
             patch::set(&mut page.shows_preview, &update.shows_preview);
         }
+        PageCommand::SectionReplace(replace) => page.content = section::replace(&page.content, replace)?,
     }
     Ok(Outcome::default())
 }
@@ -229,6 +232,24 @@ mod tests {
         let update = PageUpdate { board: 1, item, content: Some("Once upon a time".into()), ..Default::default() };
         apply(&mut doc, &PageCommand::Update(update)).unwrap();
         assert_eq!((page_of(&doc, item).title.as_str(), page_of(&doc, item).word_count()), ("Plot", 4));
+    }
+
+    #[test]
+    fn section_replace_rewrites_only_that_section() {
+        let mut doc = Document::default();
+        let item = add_page(&mut doc, Page { content: "# A
+one
+# B
+two
+".into(), ..Default::default() });
+        let replace = PageSectionReplace { board: 1, item, heading: "A".into(), content: "uno".into(), ..Default::default() };
+        apply(&mut doc, &PageCommand::SectionReplace(replace)).unwrap();
+        assert_eq!(page_of(&doc, item).content, "# A
+uno
+
+# B
+two
+");
     }
 
     #[test]

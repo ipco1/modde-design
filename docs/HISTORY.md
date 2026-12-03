@@ -2,6 +2,51 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-02 · Draft partials, track A: agent tools
+Rows of `docs/function-recount.md` (Draft, DR16/DR17) finished on the agent side. Every new edit is a core command
+with its apply arm and core tests, an fc-mcp tool and an MCP test (`fc-mcp/tests/agent_draft_tools.rs`).
+- **DR16.5.2 Batch create**: `items_create` (`Command::Items(ItemsCommand::Create)`, `fc-core/src/items/create.rs`).
+  Many items plus the links between them in one call and one undo step. Entries name each other by `key` (a card
+  into a wall made in the same call, links between new items); keys come back in the outcome's `names`. Each entry
+  is applied as an `item_create` and each link as a `link_create`, so every check and follow-up is the same. A
+  refused part goes to the new `Outcome::skipped` (`Skipped { part, index, key, reason }`, `command.rs`) and the
+  rest is made; when nothing can be made the call fails and nothing changes. Limits 500 items and 1000 links per
+  call (`// ponytail:`, no spec number).
+- **DR16.5.1 Placement near an item**: `items_create` entries without `pos` or `wall` go in the first free spot
+  beside `near` (an id or an earlier key) on `side` (`right`, `below`, `left`, `above`), or beside the previous
+  placed entry, without overlapping anything. `place::free_spot_near` + `place::Side` (`place.rs`; `place_next`
+  uses it too). New read `place_find_space` (the shape of Pencil's `find_empty_space_on_canvas`) answers the spot
+  for any size, so `item_create` can use it. `item_create` itself has no `near` field: `ItemCreate` is built
+  field by field in fc-app (70 places), so a new field there is for the lead.
+- **DR16.5.3 One section of a page**: `page_section_replace` (`PageCommand::SectionReplace`,
+  `kinds/page/section.rs`): replaces the text under a heading (found by its reader text, case-insensitive, with
+  `occurrence` for repeats) down to the next heading of the same or a higher level; `include_heading` replaces the
+  heading line too. A missing heading's error lists the page's headings.
+- **DR16.5.8 Graph layouts**: `LayoutShape::Tree` (mind map: grows right from `center`, links in either direction,
+  parents centred on their children, unreached items as further trees below) and `LayoutShape::Flow` (rows top to
+  bottom by longest path along the arrows, cycles broken at the item with most arrows out, rows centred and
+  reordered by neighbours to cut crossings), in `arrange/graph.rs`, through `arrange_layout` like the other shapes.
+  Level gap 3× the item gap, at least 32 (`// ponytail:`). fc-app's Layout menu lists its own five shapes, so it
+  doesn't show these two yet.
+- **DR16.4.5 Images for agents that see**: `image_view` (an image or GIF card, or up to 8 images of a stack, as MCP
+  image blocks scaled to `max_side`, JPEG or PNG with transparency; SVG files through `fc_render`) and
+  `board_render` (a sketch of a Draft board or some items as one PNG: images as their pictures, notes, walls,
+  scenes and pages as boxes with their first words, other cards as labelled boxes, links as lines behind the
+  cards; `fc-core/src/export/board_picture.rs` writes the SVG, `fc-mcp/src/tools/vision.rs` makes the small image
+  copies once per file and rasterizes). Not the app's exact drawing: no rotation, no card styles (sketch colours
+  are `// ponytail:`).
+- **DR16.1.4 Setup per client** (`crates/fc-mcp/README.md`): VS Code (Copilot), Gemini CLI, ChatGPT (web takes only
+  remote SSE/streaming HTTP servers, so not reachable until DR16.1.1; Codex CLI steps instead), each with the URL of
+  the official page read on 2026-12-02. **Cursor not written**: its MCP page redirected to another site, so there
+  was no official text to copy. The README's tool table lists the five new tools.
+- Verified: `fc-core` lib tests 956 passed (new: 4 layout, 6 page section + 1 page apply, 6 batch create, 5 board
+  picture); `fc-mcp` `agent_draft_tools` 6 passed and `handler` 13 passed (tool list updated). A real stdio session
+  with the built `fc-mcp` (a wall with two notes, a five-note mind map laid out as `tree`, six images in masonry)
+  rendered with `board_render`; the PNG was looked at and is right. On Windows (`scripts/cargo-limited.ps1`):
+  `clippy --workspace --all-targets` 0 warnings; `test --workspace --no-fail-fast` 1955 passed, 0 failed,
+  14 ignored. Not verified: live mode (needs the app on Linux), a real vision agent using the pictures, any
+  scenario run (`docs/TODO.md` not ticked).
+
 ## 2026-12-02 · Windows: clippy and tests clean (Windows)
 - Clippy (lint attributes that only held on one system):
   - `fc-app/src/remote/clients.rs`: `Disconnected`, `Registry::saw` and `client_named_in` expect `dead_code` only

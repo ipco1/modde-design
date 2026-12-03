@@ -1,9 +1,11 @@
-//! Edits to the common fields of several items at once (DR4): locking, pasting, pasting a style, synced copies.
+//! Edits to the common fields of several items at once (DR4): locking, pasting, pasting a style, synced copies, and
+//! creating many items in one call (DR16.5.2).
 //!
 //! [`ItemsCommand`] is wrapped by `Command::Items` and serialized as `{"type": "items", "op": "lock", ...}`. The
 //! MCP tool of an op is `items_<op>` (`items_lock`). To add an edit: a variant here, its arms in [`apply`],
 //! [`ItemsCommand::board`] and [`ItemsCommand::items`], and its tool in `fc-mcp/src/tools/items.rs`.
 //!
+//! - [`create`]: many items and the links between them in one call (`items_create`).
 //! - [`clip`]: copies of items that paste on any board keeping their relative positions (copy, cut, duplicate).
 //! - [`paste_text`]: what a text pasted from another app becomes (a note, a link card, a map).
 //! - [`sync`]: synced copies and how an edit reaches every copy.
@@ -12,12 +14,14 @@
 //! delete a locked item (DR4.8). Its content stays editable.
 
 pub mod clip;
+pub mod create;
 pub mod paste_text;
 pub mod sync;
 #[cfg(test)]
 mod tests;
 
 pub use clip::Clip;
+pub use create::{ItemRef, ItemsCreate, NewItem, NewLink};
 
 use crate::author::Stamp;
 use crate::board::BoardCommand;
@@ -40,6 +44,7 @@ const MAX_STROKE_WIDTH: f32 = 200.0;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum ItemsCommand {
+    Create(ItemsCreate),
     Lock(ItemsLock),
     Paste(ItemsPaste),
     PasteText(ItemsPasteText),
@@ -52,6 +57,7 @@ impl ItemsCommand {
     /// The board the command changes. A synced copy changes the board its copies land on.
     pub fn board(&self) -> BoardId {
         match self {
+            ItemsCommand::Create(create) => create.board,
             ItemsCommand::Lock(lock) => lock.board,
             ItemsCommand::Paste(paste) => paste.board,
             ItemsCommand::PasteText(paste) => paste.board,
@@ -67,7 +73,10 @@ impl ItemsCommand {
             ItemsCommand::Lock(lock) => &lock.items,
             ItemsCommand::PasteStyle(paste) => &paste.items,
             ItemsCommand::Unsync(unsync) => &unsync.items,
-            ItemsCommand::Paste(_) | ItemsCommand::PasteText(_) | ItemsCommand::SyncedCopy(_) => &[],
+            ItemsCommand::Create(_)
+            | ItemsCommand::Paste(_)
+            | ItemsCommand::PasteText(_)
+            | ItemsCommand::SyncedCopy(_) => &[],
         }
     }
 }
@@ -144,6 +153,7 @@ pub struct ItemsUnsync {
 /// Applies an items command made at `stamp`. On error nothing is changed.
 pub(crate) fn apply(ws: &mut Workspace, command: &ItemsCommand, stamp: &Stamp) -> Result<Outcome, CommandError> {
     match command {
+        ItemsCommand::Create(create) => create::apply(ws, create, stamp),
         ItemsCommand::Lock(lock) => set_locked(doc_mut(ws, lock.board)?, lock),
         ItemsCommand::Paste(paste_items) => paste(ws, paste_items, stamp),
         ItemsCommand::PasteText(paste) => self::paste_text(ws, paste, stamp),

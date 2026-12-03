@@ -4,7 +4,8 @@
 //! The MCP tool of an op is `arrange_<op>` (`arrange_align`). To add one: a variant here, its arms in [`apply`],
 //! [`ArrangeCommand::board`] and [`ArrangeCommand::items`], and its tool in `fc-mcp/src/tools/arrange.rs`.
 //!
-//! One file per topic: [`align`] (align, distribute), [`layout`] (row, stack, grid, masonry, orbit), [`swap`],
+//! One file per topic: [`align`] (align, distribute), [`layout`] (row, stack, grid, masonry, orbit; tree and flow in
+//! [`graph`]), [`swap`],
 //! [`room`] (avoid overlaps, make room), [`wrap`] (wrap in a wall), [`connect`] (bulk connect, disconnect) and
 //! [`convert`]. Each command is one undo step, however many items it moves.
 //!
@@ -18,6 +19,7 @@
 pub mod align;
 pub mod connect;
 pub mod convert;
+mod graph;
 pub mod layout;
 pub mod room;
 pub mod swap;

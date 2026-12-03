@@ -263,9 +263,23 @@ fn free_spot_beside(doc: &Document, source: &Item, direction: Direction) -> V2 {
         let card_box = source.transform.aabb();
         Aabb { min: v2(wall_box.min.x, card_box.min.y), max: v2(wall_box.max.x, card_box.min.y + size.y) }
     });
-    let (first_top_left, step) = match direction {
-        Direction::Right => (v2(reference.max.x + NEXT_GAP, reference.min.y), v2(size.x + NEXT_GAP, 0.0)),
-        Direction::Below => (v2(reference.min.x, reference.max.y + NEXT_GAP), v2(0.0, size.y + NEXT_GAP)),
+    let side = match direction {
+        Direction::Right => Side::Right,
+        Direction::Below => Side::Below,
+    };
+    free_spot_near(doc, reference, size, side)
+}
+
+/// Center of the first spot for an item of `size` beside `reference` on `side`, [`NEXT_GAP`] away, that overlaps no
+/// item outside a wall. Right and left line up top edges, below and above line up left edges. When the spot is
+/// taken the item tries further along the same side, up to [`MAX_NEXT_TRIES`] places; past that it takes the last
+/// one tried.
+pub fn free_spot_near(doc: &Document, reference: Aabb, size: V2, side: Side) -> V2 {
+    let (first_top_left, step) = match side {
+        Side::Right => (v2(reference.max.x + NEXT_GAP, reference.min.y), v2(size.x + NEXT_GAP, 0.0)),
+        Side::Below => (v2(reference.min.x, reference.max.y + NEXT_GAP), v2(0.0, size.y + NEXT_GAP)),
+        Side::Left => (v2(reference.min.x - NEXT_GAP - size.x, reference.min.y), v2(-(size.x + NEXT_GAP), 0.0)),
+        Side::Above => (v2(reference.min.x, reference.min.y - NEXT_GAP - size.y), v2(0.0, -(size.y + NEXT_GAP))),
     };
     let taken: Vec<Aabb> =
         doc.items.iter().filter(|item| item.parent.is_none()).map(|item| item.transform.aabb()).collect();
@@ -278,6 +292,21 @@ fn free_spot_beside(doc: &Document, source: &Item, direction: Direction) -> V2 {
         top_left = top_left + step;
     }
     top_left + size * 0.5
+}
+
+/// Which side of an item a new one goes on (`items_create`, `place_find_space`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Side {
+    /// To the right, top edges lined up.
+    #[default]
+    Right,
+    /// Below, left edges lined up.
+    Below,
+    /// To the left, top edges lined up.
+    Left,
+    /// Above, left edges lined up.
+    Above,
 }
 
 /// Boxes that share area (touching edges don't count, so items lined up with a gap of 0 aren't "taken").
