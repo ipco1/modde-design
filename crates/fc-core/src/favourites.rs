@@ -1,5 +1,5 @@
 //! Favourites (DR7.7): boards and items the user marks to find them again from a quick list (the sidebar's
-//! Favourites section). They are stored on the workspace (`Workspace::favourites`), newest last.
+//! Favourites section). They are stored on the workspace (`Workspace::favourites`), new ones last.
 //!
 //! A favourite whose board or item is gone (deleted, or moved to another board, which gives an item a new id) stays
 //! in the list but [`list`] leaves it out, so undoing the delete brings it back.
@@ -146,7 +146,7 @@ pub struct Favourite {
     pub kind: String,
 }
 
-/// The favourites that still exist, oldest first. `open` is a newer copy of the open board's document.
+/// The favourites that still exist, in the user's order. `open` is a newer copy of the open board's document.
 pub fn list(ws: &Workspace, open: Option<(BoardId, &Document)>) -> Vec<Favourite> {
     let mut rows = Vec::new();
     for target in &ws.favourites {

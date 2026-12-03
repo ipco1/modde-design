@@ -247,6 +247,8 @@ fn place(ws: &mut Workspace, request: &TrayPlace) -> Result<Outcome, CommandErro
     Ok(Outcome { items: placed, ..Default::default() })
 }
 
+/// Takes the requested entries, with their followers and the links that waited for them, out of the tray and puts
+/// them in the project's trash as one entry.
 fn delete(ws: &mut Workspace, request: &TrayDelete, stamp: &Stamp) -> Result<Outcome, CommandError> {
     let doc = doc_mut(ws, request.board)?;
     if request.items.is_empty() {
@@ -270,7 +272,8 @@ fn delete(ws: &mut Workspace, request: &TrayDelete, stamp: &Stamp) -> Result<Out
     // A link that waited for a deleted item goes with it; the trash keeps it for a restore.
     let is_doomed_end = |end: &crate::link::Endpoint| end.item_id().is_some_and(|id| doomed.contains(&id));
     let touches_doomed = |link: &Link| is_doomed_end(&link.from) || is_doomed_end(&link.to);
-    let (links, waiting): (Vec<Link>, Vec<Link>) = std::mem::take(&mut doc.tray.links).into_iter().partition(touches_doomed);
+    let all_links = std::mem::take(&mut doc.tray.links);
+    let (links, waiting): (Vec<Link>, Vec<Link>) = all_links.into_iter().partition(touches_doomed);
     doc.tray.links = waiting;
     let deleted: Vec<Id> = items.iter().map(|trashed| trashed.item.id).collect();
     let trashed = TrashedItems { items, links, ..TrashedItems::default() };

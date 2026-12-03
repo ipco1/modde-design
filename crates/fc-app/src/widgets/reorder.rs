@@ -32,7 +32,10 @@ pub fn drive<T: Copy + PartialEq>(
     order: &[T],
 ) -> Option<RowMove<T>> {
     let (Some(list_top), Some(dragged)) = (list_top, *dragging) else { return None };
-    if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+    let (is_released, is_down) = ui.input(|input| (input.pointer.any_released(), input.pointer.any_down()));
+    // A button let go where the window never heard of it (the pointer left) ends the drag too: otherwise the next
+    // unrelated release over the list would move the row.
+    if ui.input(|input| input.key_pressed(egui::Key::Escape)) || !(is_released || is_down) {
         *dragging = None;
         return None;
     }
@@ -42,7 +45,7 @@ pub fn drive<T: Copy + PartialEq>(
     if let Some(slot) = slot {
         paint_drop_line(ui, list_top, row_height, slot);
     }
-    if !ui.input(|input| input.pointer.any_released()) {
+    if !is_released {
         return None;
     }
     *dragging = None;
@@ -120,23 +123,31 @@ mod tests {
         assert_eq!(move_target(&order, 99, 0), None, "a row that isn't in the list");
     }
 
-    /// A frame where `pointer` is let go (or not) after being over the list, with `dragging` set before it.
-    fn frame_with(
-        pointer: Pos2,
-        is_released: bool,
-        escape: bool,
-        dragging: &mut Option<u32>,
-    ) -> Option<RowMove<u32>> {
+    /// What the pointer's button does in a test frame.
+    #[derive(Clone, Copy)]
+    enum Hold {
+        /// Never pressed: a drag whose button went up unheard.
+        NoButton,
+        /// Pressed and still down.
+        ButtonDown,
+        /// Pressed and let go in this frame.
+        Released,
+    }
+
+    /// One frame with the pointer at `pointer` and `hold` of its button (and Escape, when asked), with `dragging`
+    /// set before it. The list's rows are shown through a clip rect, as a scroll area's viewport does.
+    fn frame_with(pointer: Pos2, hold: Hold, escape: bool, dragging: &mut Option<u32>) -> Option<RowMove<u32>> {
         let ctx = egui::Context::default();
         let mut events = vec![egui::Event::PointerMoved(pointer)];
-        if is_released {
-            let button = egui::PointerButton::Primary;
-            let modifiers = egui::Modifiers::NONE;
+        let (button, modifiers) = (egui::PointerButton::Primary, egui::Modifiers::NONE);
+        if matches!(hold, Hold::ButtonDown | Hold::Released) {
             events.push(egui::Event::PointerButton { pos: pointer, button, pressed: true, modifiers });
+        }
+        if matches!(hold, Hold::Released) {
             events.push(egui::Event::PointerButton { pos: pointer, button, pressed: false, modifiers });
         }
         if escape {
-            let (key, modifiers) = (egui::Key::Escape, egui::Modifiers::NONE);
+            let key = egui::Key::Escape;
             events.push(egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers });
         }
         let screen = Rect::from_min_size(Pos2::ZERO, vec2(400.0, 400.0));
@@ -144,7 +155,6 @@ mod tests {
         let list = Rect::from_min_size(pos2(16.0, 100.0), vec2(248.0, ROW * 4.0));
         let mut result = None;
         let mut output = ctx.run_ui(input, |ui| {
-            // A list shows its rows through a clip rect (a scroll area's viewport): that is where a drop lands.
             ui.scope(|ui| {
                 ui.set_clip_rect(list);
                 result = drive(ui, dragging, Some(list.top()), ROW, &[1, 2, 3, 4]);
@@ -157,7 +167,7 @@ mod tests {
     #[test]
     fn letting_go_over_the_list_moves_the_row_in_front_of_the_one_under_the_gap() {
         let mut dragging = Some(4);
-        let moved = frame_with(pos2(40.0, 100.0 + ROW * 0.9), true, false, &mut dragging);
+        let moved = frame_with(pos2(40.0, 100.0 + ROW * 0.9), Hold::Released, false, &mut dragging);
         assert_eq!(moved, Some(RowMove { row: 4, before: Some(2) }));
         assert_eq!(dragging, None, "the drag is over");
     }
@@ -165,17 +175,24 @@ mod tests {
     #[test]
     fn dragging_without_letting_go_sends_nothing_and_keeps_the_drag() {
         let mut dragging = Some(4);
-        assert_eq!(frame_with(pos2(40.0, 120.0), false, false, &mut dragging), None);
+        assert_eq!(frame_with(pos2(40.0, 120.0), Hold::ButtonDown, false, &mut dragging), None);
         assert_eq!(dragging, Some(4));
+    }
+
+    #[test]
+    fn a_drag_whose_button_went_up_unheard_ends_instead_of_waiting_for_the_next_release() {
+        let mut dragging = Some(4);
+        assert_eq!(frame_with(pos2(40.0, 120.0), Hold::NoButton, false, &mut dragging), None);
+        assert_eq!(dragging, None);
     }
 
     #[test]
     fn escape_cancels_the_drag_and_so_does_letting_go_outside_the_list() {
         let mut dragging = Some(4);
-        assert_eq!(frame_with(pos2(40.0, 120.0), true, true, &mut dragging), None, "Escape");
+        assert_eq!(frame_with(pos2(40.0, 120.0), Hold::Released, true, &mut dragging), None, "Escape");
         assert_eq!(dragging, None);
         let mut dragging = Some(4);
-        assert_eq!(frame_with(pos2(390.0, 390.0), true, false, &mut dragging), None, "outside the list");
+        assert_eq!(frame_with(pos2(390.0, 390.0), Hold::Released, false, &mut dragging), None, "outside the list");
         assert_eq!(dragging, None);
     }
 }

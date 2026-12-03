@@ -1,6 +1,10 @@
 //! System templates for creative projects: a vision board, a brand strategy, a motion brief, a photoshoot plan, a game
 //! design one-pager, a world bible, a website plan and a retrospective. Help notes are structure; the examples (a
 //! haunted-house game) are sample content.
+//
+// ponytail: the help notes follow each method's usual boxes (brand positioning statement, shot table, one-pager
+// sections, retrospective columns) and are the lead's own wording; the examples are invented. The owner can rewrite
+// both; `Role::Sample` marks what "without samples" drops.
 
 use super::build::{BoardBuilder, Role, bare, colors, no_extras, section, single, swatch, table, todo};
 use crate::ids::ColorId;

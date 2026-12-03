@@ -54,7 +54,8 @@ impl Harness {
     fn sidebar_frame(&mut self, events: Vec<egui::Event>) {
         self.time_secs += 1.0 / 60.0;
         let screen = Rect::from_min_size(Pos2::ZERO, vec2(400.0, 800.0));
-        let input = egui::RawInput { screen_rect: Some(screen), time: Some(self.time_secs), events, ..Default::default() };
+        let time = Some(self.time_secs);
+        let input = egui::RawInput { screen_rect: Some(screen), time, events, ..Default::default() };
         let app = &mut self.app;
         let mut output = self.ctx.run_ui(input, |ui| favourites::sidebar(app, ui));
         output.textures_delta.clear();

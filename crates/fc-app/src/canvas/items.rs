@@ -86,6 +86,7 @@ pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, ho
     };
     let mut resizes: Vec<(Id, V2)> = Vec::new();
     let has_projection = app.canvas.projection.is_active();
+    let search_words = crate::search::words_this_frame(painter.ctx());
 
     for &index in order {
         if has_projection
@@ -121,7 +122,7 @@ pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, ho
         if let Some(masked) = masks.mask_of(item.id).and_then(|mask| mask_painters.get(&mask)) {
             paint.painter = masked;
         }
-        let marked_item = crate::search::words_in(painter.ctx(), item.id).map(|_| item.id);
+        let marked_item = search_words.as_ref().filter(|words| words.includes(item.id)).map(|_| item.id);
         let geo = Geo { marked_item, ..Geo::new(&cam, rect, &transform) };
         if chrome == Chrome::Outline {
             crate::design::overlay::paint_outline(paint.painter, item, &geo);

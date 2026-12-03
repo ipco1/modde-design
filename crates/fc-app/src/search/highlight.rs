@@ -87,10 +87,23 @@ impl FrameWords {
     }
 }
 
+/// What this frame's search marks, or `None` when nothing is being marked. The canvas asks once per frame, not once
+/// per card.
+pub fn words_this_frame(ctx: &egui::Context) -> Option<Arc<FrameWords>> {
+    ctx.data(|data| data.get_temp(memory_id()))
+}
+
+impl FrameWords {
+    /// Whether the search marks the words of `item`.
+    pub fn includes(&self, item: Id) -> bool {
+        self.items.contains(&item)
+    }
+}
+
 /// The words to mark in `item`'s text, if a search is marking it.
 pub fn words_in(ctx: &egui::Context, item: Id) -> Option<Arc<FrameWords>> {
-    let words: Arc<FrameWords> = ctx.data(|data| data.get_temp(memory_id()))?;
-    words.items.contains(&item).then_some(words)
+    let words = words_this_frame(ctx)?;
+    words.includes(item).then_some(words)
 }
 
 /// Paints the marks behind `galley` (the text of card `item`), whose top-left corner is at `origin`. Call before the
