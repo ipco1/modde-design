@@ -108,9 +108,14 @@ enum Action {
 }
 
 pub fn show(app: &mut FrankApp, ui: &mut Ui) {
+    let is_locked = crate::present::is_locked(app);
+    if is_locked {
+        app.design_ui.layers.renaming = None;
+        app.design_ui.layers.dragging = None;
+    }
     tab_bar(app, ui);
     if app.design_ui.left_tab == super::LeftTab::Assets {
-        super::assets::show(app, ui);
+        ui.add_enabled_ui(!is_locked, |ui| super::assets::show(app, ui));
         return;
     }
     reveal_selection(app);
@@ -145,7 +150,9 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
             }
         }
     });
-    drag_and_drop(app, ui, &row_rects, &mut actions);
+    if !is_locked {
+        drag_and_drop(app, ui, &row_rects, &mut actions);
+    }
     for action in actions {
         apply(app, action);
     }
@@ -233,7 +240,9 @@ fn build_rows(tree: &DesignTree, collapsed: &HashSet<Id>) -> Vec<Row> {
 /// One row. Returns its rect, for dropping a dragged layer.
 fn row_ui(app: &FrankApp, ui: &mut Ui, row: Row, actions: &mut Vec<Action>) -> Option<Rect> {
     let item = app.doc.items.get(row.index).filter(|item| item.id == row.id)?;
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click_and_drag());
+    let is_locked = crate::present::is_locked(app);
+    let sense = if is_locked { Sense::click() } else { Sense::click_and_drag() };
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), sense);
     let inner = rect.shrink2(vec2(PANEL_PADDING, 0.0));
     let is_selected = app.sel.items.contains(&row.id);
     let is_hovered = response.hovered();
@@ -262,14 +271,14 @@ fn row_ui(app: &FrankApp, ui: &mut Ui, row: Row, actions: &mut Vec<Action>) -> O
     let icon = super::components::layer_icon(item).unwrap_or_else(|| crate::organise::tray::kind_icon(&item.kind));
     icons::paint(ui.painter(), icon_rect, icon, super::components::layer_icon_color(item));
     x = icon_rect.right() + GAP;
-    let toggles_left = toggles(ui, inner, item, is_hovered, actions);
+    let toggles_left = if is_locked { inner.right() } else { toggles(ui, inner, item, is_hovered, actions) };
     let name_rect = Rect::from_min_max(pos2(x, inner.top()), pos2(toggles_left - GAP, inner.bottom()));
     name(app, ui, name_rect, row.id, &item.name, text_color, actions);
     if response.clicked() {
         let is_additive = ui.input(|input| input.modifiers.shift || input.modifiers.command);
         actions.push(Action::Select { id: row.id, is_additive });
     }
-    if response.double_clicked() {
+    if !is_locked && response.double_clicked() {
         actions.push(Action::StartRename(row.id));
     }
     if response.drag_started() {

@@ -4,6 +4,9 @@
 //! A link is `fc://board/<id>/<slug>`. The id is what counts: the slug (from the name) is only there so the link
 //! reads well, and a link with an old slug or none still opens the board.
 
+mod activation;
+pub use activation::LinkOpen;
+
 use crate::board_icon::{self, ShownIcon};
 use crate::color::ColorRef;
 use crate::model::{Document, Item, ItemKind};

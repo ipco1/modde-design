@@ -108,6 +108,7 @@ impl Changes {
                 Unit::Item { board, .. } | Unit::Link { board, .. } | Unit::Board(board) => Some(board),
                 Unit::People | Unit::Trash(_) => None,
             })
+            .chain(self.orders.iter().filter_map(|order| order.board))
             .collect()
     }
 }

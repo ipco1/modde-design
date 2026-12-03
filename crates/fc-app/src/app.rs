@@ -241,14 +241,30 @@ impl FrankApp {
     /// Applies a user action. The single path that changes the model (UI and MCP live mode).
     /// On error nothing changes and the message goes to the status line.
     pub fn dispatch(&mut self, cmd: Command) -> Result<Outcome, CommandError> {
-        self.dispatch_as(cmd, Author::User, TransactionKey::Gesture)
+        if let Some(error) = crate::present::local_edit_refusal(self, cmd.board()) {
+            self.status = error.to_string();
+            return Err(error);
+        }
+        self.dispatch_inner(cmd, Author::User, TransactionKey::Gesture, true)
     }
 
     /// [`FrankApp::dispatch`] for a command from someone else (an MCP agent), in its transaction.
     pub fn dispatch_as(&mut self, cmd: Command, author: Author, key: TransactionKey) -> Result<Outcome, CommandError> {
+        self.dispatch_inner(cmd, author, key, false)
+    }
+
+    fn dispatch_inner(
+        &mut self, cmd: Command, author: Author, key: TransactionKey, respects_edit_locks: bool,
+    ) -> Result<Outcome, CommandError> {
         let path_before = self.ws.path(self.current);
         self.put_doc();
-        let r = self.journal.apply(&mut self.ws, &cmd, &Stamp::now(author), key);
+        let stamp = Stamp::now(author);
+        let r = if respects_edit_locks {
+            let locked = crate::present::locked_boards(&self.present_ui);
+            self.journal.apply_outside_locked_boards(&mut self.ws, &cmd, &stamp, key, locked)
+        } else {
+            self.journal.apply(&mut self.ws, &cmd, &stamp, key)
+        };
         self.after_ws_change(&path_before);
         match &r {
             Ok(_) => self.dirty_since_save = true,
@@ -406,14 +422,41 @@ impl FrankApp {
 
     /// Ctrl+Z: undoes the user's own last transaction. An agent's turns undo from the History panel.
     pub fn undo(&mut self) {
+        if self.local_history_blocked(false) {
+            return;
+        }
         let report = self.with_history(|ws, journal| journal.undo_own(ws, &Author::User));
         self.status = crate::versions::undo_status(&report, crate::versions::UndoMove::Undo);
     }
 
     /// Ctrl+Shift+Z: redoes what the user undid last.
     pub fn redo(&mut self) {
+        if self.local_history_blocked(true) {
+            return;
+        }
         let report = self.with_history(|ws, journal| journal.redo_own(ws, &Author::User));
         self.status = crate::versions::undo_status(&report, crate::versions::UndoMove::Redo);
+    }
+
+    fn local_history_blocked(&mut self, is_redo: bool) -> bool {
+        if !crate::present::has_edit_locks(self) {
+            return false;
+        }
+        if let Some(error) = crate::present::local_edit_refusal(self, None) {
+            self.status = error.to_string();
+            return true;
+        }
+        self.end_agent_turn();
+        let step = if is_redo {
+            self.journal.next_redo_step(&Author::User)
+        } else {
+            self.journal.steps().rev().find(|step| step.info.author == Author::User)
+        };
+        if let Some(error) = crate::present::local_edit_refusal_for(self, step.into_iter().flat_map(|step| step.boards())) {
+            self.status = error.to_string();
+            return true;
+        }
+        false
     }
 
     /// Changes the workspace through the journal outside a command (undo, redo, undoing an agent's turn, restoring

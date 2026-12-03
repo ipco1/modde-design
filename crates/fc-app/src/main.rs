@@ -60,11 +60,26 @@ fn main() -> eframe::Result {
     // Optional arguments: project folder (default: $FRANKENCANVAS_HOME or ~/Documents/Frankencanvas), and a board
     // link (`fc://board/<id>/<slug>` or `--board <id>`) to open.
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let activation = match boards::startup_link(&args) {
+        Ok(link) => link,
+        Err(error) => return startup_error(error),
+    };
     let board = boards::board_from_args(&args);
     let from_args = boards::args_without_link(&args).into_iter().next().map(std::path::PathBuf::from);
     // A folder on the command line wins over the one picked in Settings › General.
     let path = from_args.or_else(prefs::saved_projects_folder);
-    crash::install(&crash::project_root(path.as_ref()));
+    let root = crash::project_root(path.as_ref());
+    #[cfg(windows)]
+    let writer = match fc_core::project::WriterLease::acquire(&root) {
+        Ok(writer) => writer,
+        Err(error) => {
+            if let Some(link) = activation {
+                return remote::send_startup_link(&root, link).or_else(startup_error);
+            }
+            return startup_error(error);
+        }
+    };
+    crash::install(&root);
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Frankencanvas")
@@ -83,13 +98,34 @@ fn main() -> eframe::Result {
             theme::apply(&cc.egui_ctx);
             // The user's theme (and reduced motion) before the first frame, so the window never flashes light.
             prefs::apply_at_startup(&cc.egui_ctx);
-            let mut app = app::FrankApp::new(path);
-            if let Some(board) = board {
+            let mut app = app::FrankApp::new(Some(root));
+            #[cfg(windows)]
+            {
+                let server = remote::RemoteServer::start_windows(writer, cc.egui_ctx.clone());
+                if let Some(note) = server.note() {
+                    app.status = note.to_owned();
+                }
+                app.remote = Some(server);
+            }
+            if let Some(link) = activation {
+                if let Err(error) = boards::open_link(&mut app, &link) {
+                    app.status = error;
+                }
+            } else if let Some(board) = board {
                 app.open_board(board);
             }
             Ok(Box::new(app))
         }),
     )
+}
+
+fn startup_error(error: String) -> eframe::Result {
+    rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Error)
+        .set_title("Could not open workspace")
+        .set_description(&error)
+        .show();
+    Err(eframe::Error::AppCreation(std::io::Error::other(error).into()))
 }
 
 /// winit 0.30 has no OS file drag & drop on Wayland, so prefer X11 (XWayland) when it is available.

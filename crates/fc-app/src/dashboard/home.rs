@@ -73,7 +73,7 @@ fn content(app: &mut FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
         header(app, ui, actions);
         ui.add_space(HEADER_GAP);
         match app.dashboard_ui.section {
-            HomeSection::Recent | HomeSection::AllProjects => projects(app, ui, actions),
+            HomeSection::Recent | HomeSection::AllProjects | HomeSection::Drafts => projects(app, ui, actions),
             HomeSection::Templates => views::templates(app, ui, actions),
         }
     });
@@ -83,6 +83,7 @@ fn title(section: HomeSection) -> &'static str {
     match section {
         HomeSection::Recent => "Recent",
         HomeSection::AllProjects => "All projects",
+        HomeSection::Drafts => "Drafts",
         HomeSection::Templates => "Templates",
     }
 }

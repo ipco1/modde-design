@@ -20,6 +20,8 @@ const ALL_TOOLS: &[&str] = &[
     "wall_insert", "wall_detach", "link_create", "link_update", "link_delete", "key_set", "key_remove",
     "workspace_tree", "board_read", "board_search", "history_undo", "history_redo", "history_checkpoint",
     "media_import", "board_open", "selection_set", "view_set", "app_status",
+    "link_open",
+    "document_tabs",
     // Project fields, board settings, lines.
     "project_update", "project_color_create", "project_color_update", "project_font_create", "board_update",
     "line_create", "link_style", "link_reconnect",
@@ -452,6 +454,7 @@ fn live_mode_forwards_requests_to_the_app() {
             let resp = match &req {
                 Request::Apply { .. } => Response::ok(json!({ "boards": [7], "items": [3] })),
                 Request::Status => Response::ok(Status {
+                    editing_locked: false,
                     current_board: 1,
                     selection: vec![3],
                     zoom: 1.0,

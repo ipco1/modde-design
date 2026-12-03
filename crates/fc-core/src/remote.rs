@@ -19,6 +19,18 @@ pub fn socket_path(root: &Path) -> PathBuf {
     root.join(SOCKET_FILE)
 }
 
+/// Opaque Windows pipe identity; external links and MCP request payloads never supply this name.
+#[cfg(windows)]
+pub fn windows_pipe_key(root: &Path) -> std::io::Result<String> {
+    use std::os::windows::ffi::OsStrExt;
+    let canonical = root.canonicalize()?;
+    let mut hasher = blake3::Hasher::new();
+    for word in canonical.as_os_str().encode_wide() {
+        hasher.update(&word.to_le_bytes());
+    }
+    Ok(hasher.finalize().to_hex().to_string())
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 #[expect(clippy::large_enum_variant, reason = "one request at a time goes through the socket; boxing buys nothing")]
@@ -674,10 +686,15 @@ pub enum ThemeMode {
     Dark,
 }
 
+mod document_tabs;
+pub use document_tabs::{DocumentTabs, DocumentTabsStatus};
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ViewCommand {
     BoardOpen(BoardOpen),
+    LinkOpen(crate::board_info::LinkOpen),
+    DocumentTabs(DocumentTabs),
     SelectionSet(SelectionSet),
     ViewSet(ViewSet),
     /// The large page editor (DR5.3.3).
@@ -705,6 +722,9 @@ pub struct Status {
     /// The interface is hidden (Ctrl+\): no top bar and no panels.
     #[serde(default)]
     pub interface_hidden: bool,
+    /// Editing is locked locally for this board, independently of agent access.
+    #[serde(default)]
+    pub editing_locked: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -982,5 +1002,6 @@ mod view_tests {
         let status: Status = serde_json::from_str(r#"{"current_board":1,"selection":[],"zoom":1.0}"#).unwrap();
         assert_eq!(status.theme, ThemeMode::Light);
         assert!(!status.interface_hidden);
+        assert!(!status.editing_locked);
     }
 }

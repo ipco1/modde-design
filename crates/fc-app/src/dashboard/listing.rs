@@ -19,6 +19,8 @@ pub(super) struct ListingCache {
     /// [`recent_projects`] and what it was built from (the model's revision and the recents).
     recent_key: Option<(u64, (Option<u64>, usize))>,
     recent: Vec<(BoardId, u64)>,
+    /// Recent (excluding drafts), projects, drafts.
+    counts: (usize, usize, usize),
 }
 
 /// Everything the list depends on.
@@ -41,14 +43,21 @@ pub(super) fn refresh(app: &mut FrankApp) {
         return;
     }
     let recent = recent_projects(app);
+    let drafts = app.ws.projects.iter().filter(|&&project| app.ws.project_info(project).is_draft).count();
+    let recent_count = recent.iter().filter(|(project, _)| !app.ws.project_info(*project).is_draft).count();
     let cache = &mut app.dashboard_ui.listing;
     cache.recent = recent;
     cache.recent_key = Some(key);
+    cache.counts = (recent_count, app.ws.projects.len() - drafts, drafts);
 }
 
 /// The projects the user opened lately, newest first, as of the last [`refresh`].
 pub(super) fn recent(app: &FrankApp) -> &[(BoardId, u64)] {
     &app.dashboard_ui.listing.recent
+}
+
+pub(super) fn section_counts(app: &FrankApp) -> (usize, usize, usize) {
+    app.dashboard_ui.listing.counts
 }
 
 /// The newest recent entry and how many there are: a project opened or removed from recents changes them.
@@ -92,6 +101,7 @@ fn build(app: &FrankApp) -> Vec<ProjectSummary> {
     let state: &DashboardState = &app.dashboard_ui;
     let args = ProjectListArgs {
         statuses: state.statuses.clone(),
+        is_draft: Some(state.section == HomeSection::Drafts),
         sort: state.sort,
         is_descending: state.is_descending,
     };

@@ -15,6 +15,8 @@
 mod base64;
 pub mod files;
 pub mod fonts;
+#[cfg(windows)]
+mod local_pipe;
 pub mod media;
 
 pub mod store;
@@ -195,7 +197,7 @@ impl Server {
         let spawned = std::thread::Builder::new().name("fc-mcp-hello".into()).spawn(move || {
             loop {
                 // The app may be closed, stopped or older; the next hello tries again.
-                let _ = remote::call_from(&root, &Request::Hello, Some(&hello), HELLO_TIMEOUT);
+                let _ = live_call(&root, &Request::Hello, &hello, HELLO_TIMEOUT);
                 match stopped.recv_timeout(remote::HELLO_INTERVAL) {
                     Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
                     _ => return,
@@ -318,12 +320,15 @@ impl Server {
         // A deletion may wait for the user to allow it ("Ask before an agent deletes").
         let is_deletion = matches!(req, Request::Apply { command, .. } if remote::deletion(command).is_some());
         let timeout = if is_deletion { remote::ASK_TIMEOUT + LIVE_TIMEOUT } else { LIVE_TIMEOUT };
-        match remote::call_from(&self.root, req, Some(&self.hello()), timeout) {
+        match live_call(&self.root, req, &self.hello(), timeout) {
             Ok(r) if r.ok => Some(Ok(r.result)),
             Ok(r) => Some(Err(r.error.unwrap_or_else(|| "the app refused the request".into()))),
             Err(e) => {
                 use std::io::ErrorKind as K;
                 match e.kind() {
+                    #[cfg(windows)]
+                    K::NotFound => None,
+                    #[cfg(not(windows))]
                     K::NotFound | K::ConnectionRefused | K::Unsupported | K::InvalidInput => None,
                     // Connected but no proper answer: the app may have applied it, so don't retry offline.
                     _ => Some(Err(format!("Frankencanvas didn't answer: {e}"))),
@@ -363,6 +368,8 @@ impl Server {
     }
 
     fn apply_offline(&mut self, cmds: &[Command], turn: AgentTurn) -> Result<Vec<Outcome>, String> {
+        #[cfg(windows)]
+        let _writer = fc_core::project::WriterLease::acquire(&self.root)?;
         let stamp = Stamp::now(self.author());
         self.store.apply(cmds, &stamp, TransactionKey::AgentTurn { turn: turn.turn })
     }
@@ -373,6 +380,8 @@ impl Server {
         if let Some(r) = self.live(&Request::Checkpoint) {
             return r.map(|_| json!({}));
         }
+        #[cfg(windows)]
+        let _writer = fc_core::project::WriterLease::acquire(&self.root)?;
         self.store.end_turn()?;
         Ok(json!({}))
     }
@@ -399,6 +408,8 @@ impl Server {
             // An app that answers `null`; keep the result an object.
             return r.map(|v| if v.is_null() { json!({}) } else { v });
         }
+        #[cfg(windows)]
+        let _writer = fc_core::project::WriterLease::acquire(&self.root)?;
         let report = self.store.step(redo, &self.author())?;
         tools::to_json(report)
     }
@@ -410,6 +421,8 @@ impl Server {
         if let Some(r) = self.live(&req) {
             return r;
         }
+        #[cfg(windows)]
+        let _writer = fc_core::project::WriterLease::acquire(&self.root)?;
         let report = self.store.undo_transaction(transaction, &self.author())?;
         tools::to_json(report)
     }
@@ -427,6 +440,8 @@ impl Server {
         if let Some(r) = self.live(&Request::VersionSave { name: name.to_owned(), client: self.client.clone() }) {
             return r;
         }
+        #[cfg(windows)]
+        let _writer = fc_core::project::WriterLease::acquire(&self.root)?;
         tools::to_json(self.store.version_save(name, &Stamp::now(self.author()))?)
     }
 
@@ -437,6 +452,8 @@ impl Server {
         if let Some(r) = self.live(&request) {
             return r;
         }
+        #[cfg(windows)]
+        let _writer = fc_core::project::WriterLease::acquire(&self.root)?;
         let key = TransactionKey::AgentTurn { turn: turn.turn };
         self.store.version_restore(&restore, &Stamp::now(self.author()), key)?;
         Ok(json!({}))
@@ -454,6 +471,18 @@ impl Server {
         let doc = self.store.read(|ws| ws.board(board).map(|b| b.doc.clone()).ok_or_else(|| format!("board {board} does not exist")))?;
         Ok((doc, false))
     }
+}
+
+fn live_call(
+    root: &std::path::Path,
+    request: &Request,
+    from: &remote::ClientHello,
+    timeout: Duration,
+) -> std::io::Result<remote::Response> {
+    #[cfg(windows)]
+    return local_pipe::call(root, request, from, timeout);
+    #[cfg(not(windows))]
+    remote::call_from(root, request, Some(from), timeout)
 }
 
 fn outcome(v: Value) -> Result<Outcome, String> {

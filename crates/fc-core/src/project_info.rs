@@ -30,6 +30,10 @@ pub struct ProjectInfo {
     pub cover: Option<AssetId>,
     #[serde(default)]
     pub status: ProjectStatus,
+    /// Filed under Home's Drafts section, independently of the workflow status.
+    // ponytail: Drafts is workspace organization, not a private role or a separate on-disk format.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub is_draft: bool,
     /// Every colour of the project. Swatches point here.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub colors: Vec<ProjectColor>,
@@ -229,6 +233,9 @@ pub struct ProjectUpdate {
     pub cover: Option<Option<AssetId>>,
     #[serde(default)]
     pub status: Option<ProjectStatus>,
+    /// `true` moves the project to Drafts; `false` moves it back without changing its id or contents.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_draft: Option<bool>,
     /// Show `#word` in rich text as a tag (project settings, DR6.10).
     #[serde(default)]
     pub uses_hashtags: Option<bool>,
@@ -352,6 +359,7 @@ fn project_update(ws: &mut Workspace, update: &ProjectUpdate) -> Result<Outcome,
     patch::set(&mut info.description, &update.description);
     patch::set(&mut info.cover, &update.cover);
     patch::set(&mut info.status, &update.status);
+    patch::set(&mut info.is_draft, &update.is_draft);
     patch::set(&mut info.uses_hashtags, &update.uses_hashtags);
     if let Some(days) = update.trash_retention_days {
         info.trash_retention_days = Some(days);

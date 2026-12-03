@@ -93,12 +93,12 @@ pub struct Registry {
 
 /// The user disconnected the agent that sent a line.
 // Off Unix only this file's tests use it, `Registry::saw` and `client_named_in`: there is no socket to read lines.
-#[cfg_attr(all(not(unix), not(test)), expect(dead_code, reason = "only the Unix socket reads request lines"))]
+#[cfg_attr(all(not(any(unix, windows)), not(test)), expect(dead_code, reason = "only the live transports read request lines"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Disconnected;
 
-/// Why the socket refuses a line from a disconnected agent.
-#[cfg_attr(not(unix), expect(dead_code, reason = "only the Unix socket reads request lines"))]
+/// Why the live bridge refuses a line from a disconnected agent.
+#[cfg(any(unix, windows))]
 pub const DISCONNECTED: &str = "the user disconnected this agent in Settings › Agent and MCP; nothing was applied. \
      Start a new session of your agent to connect again.";
 
@@ -106,7 +106,7 @@ impl Registry {
     /// Notes a request line from `from` (or, from an older fc-mcp, the client its request names) at `now_ms`.
     /// Returns who sent it, or `Err` when the user disconnected that agent. Lines that name no agent (scripts,
     /// tests) pass unlisted.
-    #[cfg_attr(all(not(unix), not(test)), expect(dead_code, reason = "only the Unix socket reads request lines"))]
+    #[cfg_attr(all(not(any(unix, windows)), not(test)), expect(dead_code, reason = "only the live transports read request lines"))]
     pub fn saw(
         &mut self,
         from: Option<&ClientHello>,
@@ -241,7 +241,7 @@ fn state_rank(state: ClientState) -> u8 {
 }
 
 /// The client name an older fc-mcp's request carries, if any.
-#[cfg_attr(all(not(unix), not(test)), expect(dead_code, reason = "only the Unix socket reads request lines"))]
+#[cfg_attr(all(not(any(unix, windows)), not(test)), expect(dead_code, reason = "only the live transports read request lines"))]
 fn client_named_in(request: &Request) -> Option<&str> {
     match request {
         Request::Apply { agent: Some(turn), .. } => Some(&turn.client),

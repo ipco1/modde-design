@@ -24,7 +24,7 @@ use crate::ids::{OperationId, TransactionId};
 use crate::workspace::{BoardId, Workspace};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 
 /// Operations the log keeps at most.
 pub const MAX_OPERATIONS: usize = 5_000;
@@ -238,6 +238,29 @@ impl Journal {
         Ok(outcome)
     }
 
+    /// Applies a local command without allowing secondary changes to boards locked in the current window.
+    pub fn apply_outside_locked_boards(
+        &mut self, ws: &mut Workspace, cmd: &Command, stamp: &Stamp, key: TransactionKey, locked: &HashSet<BoardId>,
+    ) -> Result<Outcome, CommandError> {
+        if cmd.board().is_some_and(|board| locked.contains(&board)) {
+            return Err(CommandError("Editing is locked for this board".into()));
+        }
+        if locked.is_empty() || !cmd.can_change_other_boards(ws) {
+            return self.apply(ws, cmd, stamp, key);
+        }
+        // As with apply_all, stage effects that can go outside the command's board. Moves, resizes and
+        // ordinary Design gestures stay on the original no-copy path.
+        let mut next = ws.clone();
+        let outcome = command::apply(&mut next, cmd, stamp)?;
+        if locked.iter().any(|board| ws.board(*board) != next.board(*board)) {
+            return Err(CommandError("Editing is locked for a board this action changes".into()));
+        }
+        self.join(ws, stamp, key);
+        *ws = next;
+        self.record(cmd, stamp);
+        Ok(outcome)
+    }
+
     /// Applies every command, or none: if one fails, `ws` is left as it was and nothing is recorded.
     pub fn apply_all(
         &mut self,
@@ -355,6 +378,11 @@ impl Journal {
 
     pub fn can_redo(&self) -> bool {
         !self.undone.is_empty()
+    }
+
+    /// The closed step this author would redo, for local view policy before applying it.
+    pub fn next_redo_step(&self, author: &Author) -> Option<&Step> {
+        self.undone.iter().rev().find(|undone| &undone.by == author).map(|undone| &undone.step)
     }
 
     /// Whether `author` has a transaction to undo (an open one counts).

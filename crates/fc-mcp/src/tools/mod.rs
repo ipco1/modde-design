@@ -27,6 +27,7 @@ mod image_stack;
 mod items;
 mod kanban;
 mod layout;
+mod link_activation;
 mod links;
 mod map;
 mod motion;
@@ -106,6 +107,7 @@ pub fn tools() -> Vec<Tool> {
         items::tools(),
         arrange::tools(),
         links::tools(),
+        link_activation::tools(),
         page::tools(),
         bookmark::tools(),
         map::tools(),

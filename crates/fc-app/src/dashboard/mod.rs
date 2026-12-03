@@ -84,6 +84,8 @@ pub(crate) enum HomeSection {
     Recent,
     /// Every project (H-03).
     AllProjects,
+    /// Projects filed in Drafts, separate from their workflow status.
+    Drafts,
     /// The template library; picking one starts a new project from it.
     Templates,
 }
@@ -126,6 +128,7 @@ impl HomeOrder {
 pub(crate) enum Action {
     OpenProject(BoardId),
     SetStatus(BoardId, ProjectStatus),
+    SetDraft(BoardId, bool),
     Details(BoardId),
     Rename(BoardId),
     Duplicate(BoardId),
@@ -200,6 +203,12 @@ pub(crate) fn apply(app: &mut FrankApp, action: Action) {
             resume::open_project(app, project);
         }
         Action::SetStatus(project, status) => set_status(app, project, status),
+        Action::SetDraft(project, is_draft) => {
+            let update = ProjectUpdate { project, is_draft: Some(is_draft), ..Default::default() };
+            if app.dispatch(Command::Project(ProjectCommand::Update(update))).is_ok() {
+                app.status = if is_draft { "Moved to Drafts" } else { "Moved to projects" }.to_owned();
+            }
+        }
         Action::Details(project) => dialog::open_details(app, project),
         Action::Rename(project) => dialog::open_rename(app, project),
         Action::Duplicate(project) => duplicate(app, project),

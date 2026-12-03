@@ -76,6 +76,11 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Delete board and its subtree | `board_delete` | [x] |
 | Move board into another / to top level (sidebar drag, breadcrumb drop) | `board_move` | [x] |
 | Open board / go up (double-click card, breadcrumb, Alt+↑) | `board_open` (live only) | [x] |
+| File in Drafts or move back to projects (Home project menu); read the filtered sections | `project_update` / `project_list` (`is_draft`) | [x] |
+| Open, select or close a tab in this workspace | `document_tabs` (live view) | [x] |
+| Follow a board or item link in the current workspace | `link_open` (live view); Windows activation resolves the configured startup workspace | [x] |
+| Open another local workspace in a separate window | — | UI-only file picker and native window, not a document edit |
+| Enable or disable the Windows handler for Modde links | — | UI-only; per-user OS registration requires an explicit local user gesture |
 
 ### Items on a board
 | Action (UI) | Planned tool | Status |
@@ -114,7 +119,8 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Share modal: copy the board link, copy the MCP config | — | UI-only: copies to the clipboard; the link is `board_info`'s `link` |
 | Export board as image/PDF (canvas menu Export board ▸, item menu Export selection ▸) | `board_export` (live only: the app draws it) | [x] |
 | Present the board, the selection or the zones; next/previous slide (Ctrl+Alt+P, arrows, Esc) | `present` (live) | [x] |
-| Lock editing for me (canvas menu "Lock editing") | `view_set` `editing_locked` (live) | [x] |
+| Lock editing for me (canvas menu, window menu, Draft inspector); select and inspect while locked | `view_set` `editing_locked`, `app_status`, `selection_set` (live) | [x] local only; server roles not included |
+| Local agent cursor | Live command side effect, not a document edit | [x] Unix socket and same-user Windows named pipe; remote people need a server |
 | Preferences: undo/redo buttons, 12/24 h clock, shortcuts on/off, new board grid and zoom; Settings › General (open on start, restore zoom and position, projects folder, check for updates) and Appearance (System theme, interface scale, reduce motion) | `prefs_set` (live) | [x] |
 | Settings: Show in folder, Check now, About's links and Report a problem | — | UI-only: this computer's file manager, browser and network; no shared data changes |
 | Shortcuts window (`?`) | — | UI-only: a reference; switching a shortcut off is `prefs_set` | 
