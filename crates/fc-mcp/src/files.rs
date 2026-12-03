@@ -6,11 +6,11 @@
 //! the app and an agent get the same result.
 
 use crate::Server;
-use crate::media::{self, MediaFile, expand_tilde};
+use crate::media::{MediaFile, expand_tilde};
 use fc_core::assets::{self, AssetError, Imported};
 use fc_core::command::{self, Command, ItemCreate};
 use fc_core::kinds::{self, file::imported_card};
-use fc_core::{BoardId, Id, ItemKind, MediaKind, V2, project, video, wall};
+use fc_core::{BoardId, Id, ItemKind, MediaKind, V2, place, project, video, wall};
 use fc_core::video::WebFrame;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -130,7 +130,7 @@ pub fn import(server: &mut Server, args: FileImport) -> Result<Value, String> {
     let cards: Vec<(ItemKind, String)> = imported.iter().map(imported_card).collect();
     let sizes: Vec<V2> = imported.iter().zip(&cards).map(|(done, (kind, _))| card_size(done, kind)).collect();
     let at = args.at.unwrap_or_else(|| command::free_spot(&doc) + group_half_size(&sizes));
-    let centers = media::grid_centers(&sizes, at);
+    let centers = place::grid_centers(&sizes, at, place::MEDIA_CARD_WIDTH, place::DROP_GAP);
     let commands: Vec<Command> = cards
         .into_iter()
         .zip(sizes.into_iter().zip(centers))
@@ -224,14 +224,14 @@ fn imported_size_bytes(assets_dir: &Path, imported: &Imported) -> u64 {
 
 fn card_size(imported: &Imported, kind: &ItemKind) -> V2 {
     match imported {
-        Imported::Media(asset) => media::card_size(asset),
+        Imported::Media(asset) => asset.card_size(),
         Imported::File(_) => kinds::file::imported_card_size(kind),
     }
 }
 
 /// Half the size of the grid the cards make, so the group's top-left corner lands on the free spot.
 fn group_half_size(sizes: &[V2]) -> V2 {
-    let centers = media::grid_centers(sizes, V2::ZERO);
+    let centers = place::grid_centers(sizes, V2::ZERO, place::MEDIA_CARD_WIDTH, place::DROP_GAP);
     let right = centers.iter().zip(sizes).map(|(center, size)| center.x + size.x * 0.5).fold(0.0, f32::max);
     let bottom = centers.iter().zip(sizes).map(|(center, size)| center.y + size.y * 0.5).fold(0.0, f32::max);
     fc_core::v2(right, bottom)

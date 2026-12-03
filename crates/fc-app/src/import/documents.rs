@@ -25,7 +25,7 @@ use std::thread::JoinHandle;
 /// Names the "Split into cards" action of the new page toast (`toast::take_clicked`).
 const SPLIT_KEY: &str = "import-split-pages";
 /// Width of an image card made from a PDF page (world units), like a dropped image's.
-const PAGE_IMAGE_WIDTH: f32 = super::CARD_W;
+const PAGE_IMAGE_WIDTH: f32 = fc_core::place::MEDIA_CARD_WIDTH;
 
 /// Document imports from a card, still running, and the pages the last toast offers to split.
 #[derive(Default)]

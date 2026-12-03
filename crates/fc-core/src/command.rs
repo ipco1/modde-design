@@ -266,6 +266,13 @@ pub struct ItemTransform {
     /// New center.
     #[serde(default)]
     pub pos: Option<V2>,
+    /// New center x alone (the inspector's X field). Wins over `pos`'s x. Only this coordinate changes, so an
+    /// animated item records one key and the other coordinate stays as it is.
+    #[serde(default)]
+    pub x: Option<f32>,
+    /// New center y alone (the inspector's Y field). Wins over `pos`'s y.
+    #[serde(default)]
+    pub y: Option<f32>,
     #[serde(default)]
     pub size: Option<V2>,
     /// Radians, clockwise.
@@ -528,9 +535,9 @@ pub struct Outcome {
 /// One refused part of a batch command, and why. Partial success is data: the other parts were applied.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Skipped {
-    /// `item` or `link`.
+    /// `item`, `link` or `layout`.
     pub part: SkippedPart,
-    /// Its position in the call's `items` or `links` list, from 0.
+    /// Its position in the call's `items` or `links` list, from 0 (always 0 for the one `layout`).
     pub index: usize,
     /// The item's `key`, when the call gave it one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -544,6 +551,8 @@ pub struct Skipped {
 pub enum SkippedPart {
     Item,
     Link,
+    /// The call's `layout`: its items were made but not arranged.
+    Layout,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -918,6 +927,9 @@ fn apply_doc(
             if size.x <= 0.0 || size.y <= 0.0 || !size.x.is_finite() || !size.y.is_finite() {
                 return err("size must be positive");
             }
+            if c.pos.is_some_and(|pos| !pos.x.is_finite() || !pos.y.is_finite()) {
+                return err("pos must be finite numbers");
+            }
             let mut kind = c.kind.clone();
             kinds::prepare_new(&mut kind, stamp)?;
             let pos = c.pos.unwrap_or_else(|| free_spot(doc) + size * 0.5);
@@ -975,8 +987,8 @@ fn apply_doc(
                 }
             }
             let props = [
-                (Prop::X, c.pos.map(|p| p.x)),
-                (Prop::Y, c.pos.map(|p| p.y)),
+                (Prop::X, c.x.or(c.pos.map(|p| p.x))),
+                (Prop::Y, c.y.or(c.pos.map(|p| p.y))),
                 (Prop::Rotation, c.rotation),
                 (Prop::Scale, c.scale),
                 (Prop::Opacity, c.opacity),
@@ -1691,6 +1703,64 @@ mod tests {
         assert!(matches!(w.board(p).unwrap().doc.item(t).unwrap().kind, ItemKind::Text { font_size, .. } if font_size == 20.0));
         run(&mut w, Command::ItemTransform(ItemTransform { board: p, item: t, size: Some(v2(160.0, 80.0)), scale_content: true, ..Default::default() }));
         assert!(matches!(w.board(p).unwrap().doc.item(t).unwrap().kind, ItemKind::Text { font_size, .. } if font_size == 40.0));
+    }
+
+    #[test]
+    fn transform_moves_one_coordinate_and_writes_no_key_for_the_other() {
+        let (mut w, p) = ws();
+        let create = ItemCreate { board: p, kind: ItemKind::Ellipse, pos: Some(v2(10.0, 20.0)), size: None, name: None, wall: None, index: None };
+        let a = run(&mut w, Command::ItemCreate(create)).items[0];
+        // Only y is animated, so a write to y at another time would add a key to its track.
+        run(&mut w, Command::KeySet(KeySet { board: p, item: a, prop: Prop::Y, time: 0.0, value: 20.0, ease: None }));
+        run(&mut w, Command::ItemTransform(ItemTransform { board: p, item: a, x: Some(50.0), time: 1.0, ..Default::default() }));
+        let doc = &w.board(p).unwrap().doc;
+        assert_eq!(doc.item(a).unwrap().transform.pos.x, 50.0);
+        assert_eq!(doc.timeline.track(a, Prop::Y).unwrap().keys.len(), 1, "no key for the coordinate that wasn't edited");
+        // A `pos` carries both coordinates, so it still keys y.
+        run(&mut w, Command::ItemTransform(ItemTransform { board: p, item: a, pos: Some(v2(60.0, 20.0)), time: 1.0, ..Default::default() }));
+        assert_eq!(w.board(p).unwrap().doc.timeline.track(a, Prop::Y).unwrap().keys.len(), 2);
+    }
+
+    #[test]
+    fn transform_x_and_y_win_over_the_same_coordinate_of_pos() {
+        let (mut w, p) = ws();
+        let create = ItemCreate { board: p, kind: ItemKind::Ellipse, pos: Some(V2::ZERO), size: None, name: None, wall: None, index: None };
+        let a = run(&mut w, Command::ItemCreate(create)).items[0];
+        let x_over_pos = ItemTransform { board: p, item: a, pos: Some(v2(1.0, 2.0)), x: Some(9.0), ..Default::default() };
+        run(&mut w, Command::ItemTransform(x_over_pos));
+        assert_eq!(w.board(p).unwrap().doc.item(a).unwrap().transform.pos, v2(9.0, 2.0));
+        let y_over_pos = ItemTransform { board: p, item: a, pos: Some(v2(1.0, 2.0)), y: Some(7.0), ..Default::default() };
+        run(&mut w, Command::ItemTransform(y_over_pos));
+        assert_eq!(w.board(p).unwrap().doc.item(a).unwrap().transform.pos, v2(1.0, 7.0));
+        let not_a_number = ItemTransform { board: p, item: a, x: Some(f32::NAN), ..Default::default() };
+        run(&mut w, Command::ItemTransform(not_a_number));
+        assert_eq!(w.board(p).unwrap().doc.item(a).unwrap().transform.pos, v2(1.0, 7.0), "a coordinate that isn't a number is ignored");
+    }
+
+    #[test]
+    fn a_locked_item_refuses_a_move_of_one_coordinate() {
+        use crate::items::{ItemsCommand, ItemsLock};
+        let (mut w, p) = ws();
+        let create = ItemCreate { board: p, kind: ItemKind::Ellipse, pos: Some(V2::ZERO), size: None, name: None, wall: None, index: None };
+        let a = run(&mut w, Command::ItemCreate(create)).items[0];
+        run(&mut w, Command::Items(ItemsCommand::Lock(ItemsLock { board: p, items: vec![a], is_locked: true })));
+        for (x, y) in [(Some(5.0), None), (None, Some(5.0))] {
+            let move_one = ItemTransform { board: p, item: a, x, y, ..Default::default() };
+            let error = apply_as_user(&mut w, &Command::ItemTransform(move_one)).unwrap_err();
+            assert!(error.0.contains("locked"), "{error}");
+        }
+        assert_eq!(w.board(p).unwrap().doc.item(a).unwrap().transform.pos, V2::ZERO);
+    }
+
+    #[test]
+    fn item_create_refuses_a_position_that_is_not_a_finite_number() {
+        let (mut w, p) = ws();
+        for pos in [v2(f32::NAN, 0.0), v2(0.0, f32::INFINITY), v2(f32::NEG_INFINITY, f32::NAN)] {
+            let create = ItemCreate { board: p, kind: ItemKind::Ellipse, pos: Some(pos), size: None, name: None, wall: None, index: None };
+            let error = apply_as_user(&mut w, &Command::ItemCreate(create)).unwrap_err();
+            assert!(error.0.contains("pos must be finite"), "{error}");
+        }
+        assert!(w.board(p).unwrap().doc.items.is_empty());
     }
 
     #[test]

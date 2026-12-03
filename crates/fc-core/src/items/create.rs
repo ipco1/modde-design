@@ -7,16 +7,21 @@
 //!
 //! Items refer to each other by a `key` the call gives them, so a card can go into a wall made earlier in the same
 //! call and a link can join two new items. The keys come back in the outcome's `names`.
+//!
+//! The call can also arrange what it made ([`NewLayout`]): a mind map, a flow chart or a masonry of pictures is one
+//! call, not a create and a layout.
 
+use crate::arrange::{ArrangeCommand, ItemsLayout, LayoutShape, SequenceOrder};
 use crate::author::Stamp;
-use crate::command::{self, Command, CommandError, ItemCreate, LinkCreate, Outcome, Skipped, SkippedPart};
-use crate::math::{Aabb, V2};
+use crate::command::{self, Command, CommandError, ItemCreate, ItemUpdate, LinkCreate, Outcome, Skipped, SkippedPart};
+use crate::math::V2;
 use crate::model::{Id, ItemKind};
+use crate::origin::Origin;
 use crate::place::{self, Side};
 use crate::workspace::{BoardId, Workspace};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 /// Items one `items_create` call accepts. More would make one undo step too heavy to keep.
 // ponytail: 500 covers a large mood board built at once; no spec gives a number.
@@ -37,13 +42,17 @@ pub struct ItemsCreate {
     /// Arrows to draw once the items exist (at most 1000).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<NewLink>,
+    /// Arrange the items of this call once they and their links exist (a mind map is `tree`, a flow chart `flow`,
+    /// a mood board of pictures `masonry`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<NewLayout>,
 }
 
 /// One item of an [`ItemsCreate`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct NewItem {
-    /// A name for this item within the call, used by later `wall`, `near` and `links` entries, and returned in
-    /// `names`. Each key once.
+    /// A name for this item within the call, used by later `wall`, `near`, `links` and `layout` entries, and
+    /// returned in `names`. Each key once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
     pub kind: ItemKind,
@@ -67,6 +76,13 @@ pub struct NewItem {
     /// Which side of `near` (or of the previous placed item). Default: right.
     #[serde(default)]
     pub side: Side,
+    /// Text under the item. Every kind has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption: Option<String>,
+    /// Where the item's content came from, shown as "From …" or as a credit line (author, site, licence). Only
+    /// what a tool or the user gave you: never an invented author or licence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<Origin>,
 }
 
 /// An arrow of an [`ItemsCreate`], drawn after its items.
@@ -76,6 +92,28 @@ pub struct NewLink {
     pub to: ItemRef,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+}
+
+/// How an [`ItemsCreate`] arranges what it made: the same layouts as `arrange_layout`, applied to the items of the
+/// call that aren't stacked in a wall, in the order the call lists them. Items given a `pos` are arranged too.
+/// A layout that can't be applied (fewer than two such items, an unknown `center`) is listed in `skipped` and the
+/// items stay where they were placed.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct NewLayout {
+    pub shape: LayoutShape,
+    /// Space between items, world units (default 16).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gap: Option<f32>,
+    /// Grid and masonry: the number of columns, 1–200. Default: about the square root of the item count.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub columns: Option<u32>,
+    /// Masonry: the width every item takes, world units (24–4000). Default: the median width of the items.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub column_width: Option<f32>,
+    /// Orbit: the item the others circle around. Tree: the root of the mind map. An id, or the key of an item of
+    /// this call. Default: the first item laid out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub center: Option<ItemRef>,
 }
 
 /// An item already on the board (its id) or one made earlier in the same call (its key).
@@ -90,7 +128,9 @@ impl ItemRef {
     fn resolve(&self, names: &BTreeMap<String, Id>) -> Result<Id, String> {
         match self {
             ItemRef::Id(id) => Ok(*id),
-            ItemRef::Key(key) => names.get(key).copied().ok_or_else(|| format!("no item with key \"{key}\" before this one")),
+            ItemRef::Key(key) => {
+                names.get(key).copied().ok_or_else(|| format!("no item with key \"{key}\" before this one"))
+            }
         }
     }
 }
@@ -128,6 +168,12 @@ pub(crate) fn apply(ws: &mut Workspace, create: &ItemsCreate, stamp: &Stamp) -> 
             Err(reason) => outcome.skipped.push(Skipped { part: SkippedPart::Link, index, key: None, reason }),
         }
     }
+    if let Some(layout) = &create.layout
+        && !outcome.items.is_empty()
+        && let Err(reason) = lay_out(ws, create.board, layout, &outcome, stamp)
+    {
+        outcome.skipped.push(Skipped { part: SkippedPart::Layout, index: 0, key: None, reason });
+    }
     if outcome.items.is_empty() && outcome.links.is_empty() {
         let reasons: Vec<String> = outcome.skipped.iter().map(describe).collect();
         return Err(CommandError(format!("nothing was created: {}", reasons.join("; "))));
@@ -135,7 +181,8 @@ pub(crate) fn apply(ws: &mut Workspace, create: &ItemsCreate, stamp: &Stamp) -> 
     Ok(outcome)
 }
 
-/// Creates one entry as an `item_create`, after resolving its keys and finding its spot.
+/// Creates one entry as an `item_create`, after resolving its keys and finding its spot, then gives it its caption
+/// and credit as an `item_update`. A bad credit is refused before anything is created.
 fn create_item(
     ws: &mut Workspace,
     board: BoardId,
@@ -149,6 +196,7 @@ fn create_item(
     {
         return Err(format!("the key \"{key}\" is used by an earlier item"));
     }
+    let origin = entry.origin.as_ref().map(Origin::checked).transpose().map_err(|error| error.0)?;
     let wall = entry.wall.as_ref().map(|wall| wall.resolve(names)).transpose()?;
     let pos = match (entry.pos, wall) {
         (Some(pos), _) => Some(pos),
@@ -165,7 +213,18 @@ fn create_item(
         index: entry.index,
     };
     let created = command::apply(ws, &Command::ItemCreate(item_create), stamp).map_err(|error| error.0)?;
-    created.items.first().copied().ok_or_else(|| "the item was not created".to_owned())
+    let item = created.items.first().copied().ok_or_else(|| "the item was not created".to_owned())?;
+    if entry.caption.is_some() || origin.is_some() {
+        let details = ItemUpdate {
+            board,
+            item,
+            caption: entry.caption.clone(),
+            origin: origin.map(Some),
+            ..Default::default()
+        };
+        command::apply(ws, &Command::ItemUpdate(details), stamp).map_err(|error| error.0)?;
+    }
+    Ok(item)
 }
 
 /// The centre of the first free spot beside the entry's `near` item (or the previous placed one) on its side.
@@ -185,10 +244,8 @@ fn automatic_spot(
         },
     };
     let doc = &ws.board(board).ok_or_else(|| format!("board {board} does not exist"))?.doc;
-    let Some(anchor_item) = doc.item(anchor) else { return Err(format!("item {anchor} does not exist on this board")) };
-    let reference: Aabb = doc.transform_at(anchor_item, 0.0).aabb();
     let size = entry.size.unwrap_or_else(|| command::default_size(&entry.kind));
-    Ok(Some(place::free_spot_near(doc, reference, size, entry.side)))
+    place::free_spot_beside_item(doc, anchor, size, entry.side).map(Some).map_err(|error| error.0)
 }
 
 fn create_link(
@@ -205,151 +262,39 @@ fn create_link(
     created.links.first().copied().ok_or_else(|| format!("items {from} and {to} are already linked"))
 }
 
+/// Arranges the call's items that aren't stacked in a wall, in the order the call made them, as `arrange_layout`.
+fn lay_out(
+    ws: &mut Workspace,
+    board: BoardId,
+    layout: &NewLayout,
+    outcome: &Outcome,
+    stamp: &Stamp,
+) -> Result<(), String> {
+    let doc = &ws.board(board).ok_or_else(|| format!("board {board} does not exist"))?.doc;
+    let stacked: HashSet<Id> = doc.items.iter().filter(|item| item.parent.is_some()).map(|item| item.id).collect();
+    let items: Vec<Id> = outcome.items.iter().copied().filter(|id| !stacked.contains(id)).collect();
+    let center = layout.center.as_ref().map(|center| center.resolve(&outcome.names)).transpose()?;
+    let arrange = ItemsLayout {
+        board,
+        items,
+        shape: layout.shape,
+        gap: layout.gap,
+        columns: layout.columns,
+        column_width: layout.column_width,
+        center,
+        order: SequenceOrder::List,
+    };
+    command::apply(ws, &Command::Arrange(ArrangeCommand::Layout(arrange)), stamp).map(drop).map_err(|error| error.0)
+}
+
 fn describe(skipped: &Skipped) -> String {
     let part = match skipped.part {
         SkippedPart::Item => "item",
         SkippedPart::Link => "link",
+        SkippedPart::Layout => "layout",
     };
     format!("{part} {}: {}", skipped.index, skipped.reason)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::author::Author;
-    use crate::items::ItemsCommand;
-    use crate::journal::{Journal, TransactionKey};
-    use crate::math::v2;
-    use crate::wall;
-
-    fn user() -> Stamp {
-        Stamp::new(Author::User, 0)
-    }
-
-    fn note(text: &str) -> NewItem {
-        NewItem {
-            key: None,
-            kind: ItemKind::Note { text: text.into() },
-            pos: None,
-            size: Some(v2(100.0, 40.0)),
-            name: None,
-            wall: None,
-            index: None,
-            near: None,
-            side: Side::Right,
-        }
-    }
-
-    fn keyed(key: &str, mut item: NewItem) -> NewItem {
-        item.key = Some(key.into());
-        item
-    }
-
-    fn run(ws: &mut Workspace, create: ItemsCreate) -> Result<Outcome, CommandError> {
-        command::apply(ws, &Command::Items(ItemsCommand::Create(create)), &user())
-    }
-
-    fn board() -> (Workspace, BoardId) {
-        let mut ws = Workspace::default();
-        let board = ws.add_project("Manor");
-        (ws, board)
-    }
-
-    #[test]
-    fn a_wall_and_its_cards_are_made_in_one_call() {
-        let (mut ws, board) = board();
-        let wall_entry = NewItem { kind: ItemKind::Wall { title: "Mood".into() }, size: None, ..note("") };
-        let mut first = note("fog");
-        first.wall = Some(ItemRef::Key("mood".into()));
-        let mut second = note("candles");
-        second.wall = Some(ItemRef::Key("mood".into()));
-        let create = ItemsCreate { board, items: vec![keyed("mood", wall_entry), first, second], links: Vec::new() };
-        let outcome = run(&mut ws, create).unwrap();
-        assert_eq!(outcome.items.len(), 3);
-        assert!(outcome.skipped.is_empty());
-        let wall_id = outcome.names["mood"];
-        let doc = &ws.board(board).unwrap().doc;
-        assert_eq!(wall::children(doc, wall_id), vec![outcome.items[1], outcome.items[2]]);
-    }
-
-    #[test]
-    fn a_bad_item_is_skipped_with_its_reason_and_the_rest_is_made() {
-        let (mut ws, board) = board();
-        let mut bad = note("lost");
-        bad.wall = Some(ItemRef::Key("nowhere".into()));
-        let links = vec![
-            NewLink { from: ItemRef::Key("a".into()), to: ItemRef::Key("b".into()), label: None },
-            NewLink { from: ItemRef::Key("a".into()), to: ItemRef::Key("ghost".into()), label: None },
-        ];
-        let create = ItemsCreate { board, items: vec![keyed("a", note("a")), bad, keyed("b", note("b"))], links };
-        let outcome = run(&mut ws, create).unwrap();
-        assert_eq!(outcome.items.len(), 2);
-        assert_eq!(outcome.links.len(), 1);
-        assert_eq!(outcome.skipped.len(), 2);
-        assert_eq!((outcome.skipped[0].part, outcome.skipped[0].index), (SkippedPart::Item, 1));
-        assert!(outcome.skipped[0].reason.contains("nowhere"), "{:?}", outcome.skipped);
-        assert_eq!((outcome.skipped[1].part, outcome.skipped[1].index), (SkippedPart::Link, 1));
-    }
-
-    #[test]
-    fn a_call_where_nothing_can_be_made_fails_and_changes_nothing() {
-        let (mut ws, board) = board();
-        let before = ws.clone();
-        let mut bad = note("x");
-        bad.wall = Some(ItemRef::Id(999));
-        assert!(run(&mut ws, ItemsCreate { board, items: vec![bad], links: Vec::new() }).is_err());
-        assert_eq!(ws, before);
-    }
-
-    #[test]
-    fn items_without_a_position_go_beside_near_without_overlapping() {
-        let (mut ws, board) = board();
-        let anchor = run(&mut ws, ItemsCreate { board, items: vec![NewItem { pos: Some(V2::ZERO), ..note("hub") }], links: Vec::new() })
-            .unwrap()
-            .items[0];
-        // Something already sits right of the anchor: the first new note has to go past it.
-        let blocker = NewItem { pos: Some(v2(50.0 + place::NEXT_GAP + 50.0, 0.0)), ..note("blocker") };
-        run(&mut ws, ItemsCreate { board, items: vec![blocker], links: Vec::new() }).unwrap();
-        let near = |text| NewItem { near: Some(ItemRef::Id(anchor)), ..note(text) };
-        let below = NewItem { near: Some(ItemRef::Id(anchor)), side: Side::Below, ..note("under") };
-        let outcome = run(&mut ws, ItemsCreate { board, items: vec![near("one"), near("two"), below], links: Vec::new() }).unwrap();
-        let doc = &ws.board(board).unwrap().doc;
-        let boxes: Vec<Aabb> = doc.items.iter().map(|item| item.transform.aabb()).collect();
-        for (a, first) in boxes.iter().enumerate() {
-            for second in &boxes[a + 1..] {
-                let overlaps = first.min.x < second.max.x && first.max.x > second.min.x && first.min.y < second.max.y && first.max.y > second.min.y;
-                assert!(!overlaps, "{first:?} overlaps {second:?}");
-            }
-        }
-        let pos = |id| doc.item(id).unwrap().transform.pos;
-        assert_eq!(pos(outcome.items[0]).y, 0.0, "beside, top edges lined up");
-        assert!(pos(outcome.items[0]).x > 100.0 && pos(outcome.items[1]).x > pos(outcome.items[0]).x);
-        assert_eq!(pos(outcome.items[2]), v2(0.0, 40.0 + place::NEXT_GAP));
-    }
-
-    #[test]
-    fn items_without_near_make_a_row_after_the_content() {
-        let (mut ws, board) = board();
-        let outcome = run(&mut ws, ItemsCreate { board, items: vec![note("a"), note("b"), note("c")], links: Vec::new() }).unwrap();
-        let doc = &ws.board(board).unwrap().doc;
-        let pos: Vec<V2> = outcome.items.iter().map(|id| doc.item(*id).unwrap().transform.pos).collect();
-        assert_eq!(pos[1].y, pos[0].y);
-        assert_eq!(pos[2].x - pos[1].x, 100.0 + place::NEXT_GAP);
-    }
-
-    #[test]
-    fn the_whole_batch_is_one_undo_step() {
-        let (mut ws, board) = board();
-        let mut journal = Journal::new(&ws);
-        let links = vec![NewLink { from: ItemRef::Key("a".into()), to: ItemRef::Key("b".into()), label: None }];
-        let create = ItemsCreate { board, items: vec![keyed("a", note("a")), keyed("b", note("b"))], links };
-        let cmd = Command::Items(ItemsCommand::Create(create));
-        journal.apply(&mut ws, &cmd, &user(), TransactionKey::Gesture).unwrap();
-        journal.settle(&ws);
-        assert_eq!(ws.board(board).unwrap().doc.items.len(), 2);
-        journal.undo(&mut ws);
-        // Ids aren't handed out again after an undo, so the board's id counter may differ; its content may not.
-        let doc = &ws.board(board).unwrap().doc;
-        assert!(doc.items.is_empty() && doc.links.is_empty());
-    }
-}
+mod tests;

@@ -13,6 +13,7 @@
 //! ends it when the user makes a change in between.
 
 mod base64;
+mod batch;
 pub mod documents;
 mod file_text;
 pub mod files;

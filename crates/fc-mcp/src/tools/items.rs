@@ -2,13 +2,13 @@
 //! copies. `items_copy` is the read half of copy and paste: it returns the clip that `items_paste` takes.
 
 use super::{Desc, Tool, kind_tool, parse, to_json};
+use crate::batch::BatchCreate;
 use fc_core::items::clip::design::DesignPaste;
 use fc_core::items::clip::design::properties::{PasteProperties, PropertyClip};
 use crate::Server;
 use fc_core::command::{self, Command, ItemCreate};
 use fc_core::items::{
-    Clip, ItemsCommand, ItemsCreate, ItemsLock, ItemsPaste, ItemsPasteStyle, ItemsPasteText, ItemsSync, ItemsSyncedCopy,
-    ItemsUnsync,
+    Clip, ItemsCommand, ItemsLock, ItemsPaste, ItemsPasteStyle, ItemsPasteText, ItemsSync, ItemsSyncedCopy, ItemsUnsync,
 };
 use fc_core::place::{self, Side};
 use fc_core::{BoardId, Id};
@@ -69,20 +69,15 @@ pub(super) fn item_create(server: &mut Server, args: Value) -> Result<Value, Str
     }
     server.apply(Command::ItemCreate(create)).and_then(to_json)
 }
+
 /// The centre of the first free spot for `create` beside the item `near`. The size is the one asked for, or the
 /// kind's default.
 // ponytail: a card that takes its size from its picture (media) can end up a different size than the default
 // measured here, and may then touch its neighbour; ask for a `size` when that matters.
 fn spot_near(server: &mut Server, create: &ItemCreate, near: Id, side: Side) -> Result<fc_core::V2, String> {
     let (doc, _) = server.board_doc(create.board)?;
-    let Some(reference) = doc.item(near) else {
-        return Err(format!("item {near} does not exist on board {}", create.board));
-    };
     let size = create.size.unwrap_or_else(|| command::default_size(&create.kind));
-    if !(size.x.is_finite() && size.y.is_finite() && size.x > 0.0 && size.y > 0.0) {
-        return Err("size must be positive".into());
-    }
-    Ok(place::free_spot_near(&doc, doc.transform_at(reference, 0.0).aabb(), size, side))
+    place::free_spot_beside_item(&doc, near, size, side).map_err(|error| error.0)
 }
 
 /// Arguments of `items_copy`.
@@ -100,7 +95,12 @@ struct CopyProperties {
 
 pub(super) fn tools() -> Vec<Tool> {
     vec![
-        kind_tool!("items_create", Items, ItemsCommand::Create, ItemsCreate),
+        Tool {
+            name: "items_create",
+            desc: Desc::Schema("Adds many items and the links between them to a board in one call."),
+            schema: || schemars::schema_for!(BatchCreate),
+            run: |server, args| crate::batch::run(server, parse::<BatchCreate>(args)?),
+        },
         kind_tool!("items_lock", Items, ItemsCommand::Lock, ItemsLock),
         Tool {
             name: "items_copy",

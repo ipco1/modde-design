@@ -27,12 +27,10 @@ use fc_core::command::{Command, ItemCreate, ItemUpdate};
 use fc_core::origin::Origin;
 use fc_core::kinds::bookmark::{WebEmbed, is_image_url, kind_for_url};
 use fc_core::video::{self, WebFrame};
-use fc_core::{BoardId, Id, Item, ItemKind, MediaKind, V2, project, v2};
+use fc_core::{BoardId, Id, Item, ItemKind, V2, place, project, v2};
 use std::collections::HashSet;
 use std::ops::ControlFlow;
 
-/// Width of an image card made from a URL (world units), like a dropped file's.
-const IMAGE_CARD_WIDTH: f32 = crate::import::CARD_W;
 /// Width of the "Add link" prompt's content (points).
 const PROMPT_WIDTH: f32 = 420.0;
 /// Gap between the prompt's field and the hint under it.
@@ -388,14 +386,10 @@ fn place_media(app: &mut FrankApp, board: BoardId, at: V2, asset: ImportedAsset,
     }
 }
 
-/// [`IMAGE_CARD_WIDTH`] wide, as tall as the picture's aspect says (16:9 for a video, 4:3 when unknown).
+/// The size of an image card made from a URL: a dropped file's (`place::media_card_size`).
 fn image_card_size(asset: &ImportedAsset) -> V2 {
-    let aspect = match (asset.size, asset.kind) {
-        (Some((width, height)), _) if width > 0 && height > 0 => height as f32 / width as f32,
-        (_, MediaKind::Video) => 9.0 / 16.0,
-        _ => 3.0 / 4.0,
-    };
-    v2(IMAGE_CARD_WIDTH, IMAGE_CARD_WIDTH * aspect)
+    let pixels = asset.size.map(|(width, height)| v2(width as f32, height as f32));
+    place::media_card_size(pixels, asset.kind)
 }
 
 fn choose_image(app: &mut FrankApp, ctx: &egui::Context, board: BoardId, item: Id) {
@@ -489,6 +483,7 @@ fn show_prompt(app: &mut FrankApp, ctx: &egui::Context) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fc_core::MediaKind;
 
     fn app() -> (FrankApp, std::path::PathBuf) {
         let dir = std::env::temp_dir().join(format!("fc-app-web-{}-{}", std::process::id(), rand_suffix()));
@@ -615,7 +610,7 @@ mod tests {
         let board = app.current;
         place_media(&mut app, board, V2::ZERO, asset, origin);
         let item = app.doc.item(app.sel.single().unwrap()).unwrap();
-        assert_eq!(item.transform.size, v2(IMAGE_CARD_WIDTH, IMAGE_CARD_WIDTH * 0.5));
+        assert_eq!(item.transform.size, v2(place::MEDIA_CARD_WIDTH, place::MEDIA_CARD_WIDTH * 0.5));
         assert_eq!(item.origin.as_ref().map(|origin| origin.site.as_str()), Some("example.com"));
         let _ = std::fs::remove_dir_all(&dir);
     }

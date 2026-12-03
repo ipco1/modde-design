@@ -5,16 +5,11 @@ use crate::Server;
 use fc_core::assets::{self, AssetError, ImportedAsset};
 use fc_core::command::{self, Command, ItemCreate, ItemUpdate};
 use fc_core::origin::Origin;
-use fc_core::{BoardId, Document, Id, ItemKind, MediaKind, V2, project, v2, wall};
+use fc_core::{BoardId, Document, Id, ItemKind, V2, place, project, wall};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::PathBuf;
-
-/// Card width of an imported file (same as the app's drop/paste import).
-pub const CARD_W: f32 = 280.0;
-/// Gap between cards when several files land in a grid.
-pub const GAP: f32 = 16.0;
 
 /// Imports images, GIFs and videos onto a board as media cards, like dropping or pasting files,
 /// using the file picker, or pasting an image URL. Each file is copied (or downloaded) into the
@@ -141,53 +136,12 @@ fn expand_tilde_from(path: &str, home: Option<PathBuf>) -> PathBuf {
     }
 }
 
-/// Card size for an asset: [`CARD_W`] wide, height from the pixel aspect (video 16:9, unknown 4:3).
-pub fn card_size(a: &ImportedAsset) -> V2 {
-    match a.size {
-        Some((w, h)) if w > 0 && h > 0 => v2(CARD_W, CARD_W * h as f32 / w as f32),
-        _ if a.kind == MediaKind::Video => v2(CARD_W, CARD_W * 9.0 / 16.0),
-        _ => v2(CARD_W, CARD_W * 3.0 / 4.0),
-    }
-}
-
-/// Width and height of the grid [`grid_centers`] builds.
-fn grid_extent(sizes: &[V2]) -> V2 {
-    let n = sizes.len();
-    if n == 0 {
-        return V2::ZERO;
-    }
-    let cols = (n as f32).sqrt().ceil() as usize;
-    let rows: Vec<f32> = sizes.chunks(cols).map(|r| r.iter().fold(0.0_f32, |m, s| m.max(s.y))).collect();
-    let used = cols.min(n) as f32;
-    v2(used * CARD_W + (used - 1.0) * GAP, rows.iter().sum::<f32>() + (rows.len() as f32 - 1.0) * GAP)
-}
-
-/// Centers for cards laid out row by row in a grid centered on `at`: `ceil(sqrt(n))` columns,
-/// each row as tall as its tallest card, cards top-aligned. Same layout as the app's import
-/// (`fc-app/src/import.rs::grid_centers`).
-pub fn grid_centers(sizes: &[V2], at: V2) -> Vec<V2> {
-    let n = sizes.len();
-    if n == 0 {
-        return Vec::new();
-    }
-    let cols = (n as f32).sqrt().ceil() as usize;
-    let ext = grid_extent(sizes);
-    let (left, mut top) = (at.x - ext.x / 2.0, at.y - ext.y / 2.0);
-    let mut out = Vec::with_capacity(n);
-    for row in sizes.chunks(cols) {
-        for (c, s) in row.iter().enumerate() {
-            out.push(v2(left + c as f32 * (CARD_W + GAP) + CARD_W / 2.0, top + s.y / 2.0));
-        }
-        top += row.iter().fold(0.0_f32, |m, s| m.max(s.y)) + GAP;
-    }
-    out
-}
-
 /// One `ItemCreate` per imported asset, positioned on `doc` (the target board's canvas).
 pub fn commands(doc: &Document, args: &MediaImport, imported: &[Imported]) -> Vec<Command> {
-    let sizes: Vec<V2> = imported.iter().map(|file| card_size(&file.asset)).collect();
-    let at = args.at.unwrap_or_else(|| command::free_spot(doc) + grid_extent(&sizes) * 0.5);
-    let centers = grid_centers(&sizes, at);
+    let sizes: Vec<V2> = imported.iter().map(|file| file.asset.card_size()).collect();
+    let extent = place::grid_extent(&sizes, place::MEDIA_CARD_WIDTH, place::DROP_GAP);
+    let at = args.at.unwrap_or_else(|| command::free_spot(doc) + extent * 0.5);
+    let centers = place::grid_centers(&sizes, at, place::MEDIA_CARD_WIDTH, place::DROP_GAP);
     imported
         .iter()
         .zip(sizes.iter().zip(centers))
@@ -283,26 +237,6 @@ fn set_origins(server: &mut Server, board: BoardId, cards: &[(Id, &Imported)], l
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn grid_matches_the_app_layout() {
-        assert_eq!(grid_centers(&[v2(280.0, 140.0)], v2(10.0, 20.0)), vec![v2(10.0, 20.0)]);
-        let sizes = [v2(280.0, 100.0), v2(280.0, 200.0), v2(280.0, 150.0), v2(280.0, 100.0), v2(280.0, 50.0)];
-        let c = grid_centers(&sizes, V2::ZERO);
-        assert_eq!(c[0].x, -436.0 + 140.0);
-        assert_eq!(c[1].x, 0.0);
-        assert_eq!(c[0].y, -158.0 + 50.0);
-        assert_eq!(c[3].y, -158.0 + 200.0 + 16.0 + 50.0);
-        assert_eq!(grid_extent(&sizes), v2(872.0, 316.0));
-    }
-
-    #[test]
-    fn card_sizes() {
-        let a = |kind, size| ImportedAsset { id: "x".into(), kind, size, original_name: "x".into() };
-        assert_eq!(card_size(&a(MediaKind::Image, Some((200, 100)))), v2(280.0, 140.0));
-        assert_eq!(card_size(&a(MediaKind::Video, None)), v2(280.0, 157.5));
-        assert_eq!(card_size(&a(MediaKind::Image, None)), v2(280.0, 210.0));
-    }
 
     #[test]
     fn tilde_expansion() {

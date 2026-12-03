@@ -32,7 +32,7 @@ use eframe::egui::{self, CornerRadius, Pos2, Rect, Stroke, vec2};
 use fc_core::assets::{self, AssetError, Imported, ImportedAsset};
 use fc_core::kinds::{self, file::imported_card};
 use fc_core::wall::{self, insertion_index};
-use fc_core::{AssetId, BoardId, Command, Id, ItemKind, MediaKind, V2, command, project, v2, video};
+use fc_core::{AssetId, BoardId, Command, Id, ItemKind, MediaKind, V2, command, place, project, v2, video};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
@@ -40,10 +40,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-/// Width of a new media card, in world units.
-pub const CARD_W: f32 = 280.0;
-/// Gap between cards when several files land at once.
-pub const GRID_GAP: f32 = 16.0;
 /// How often the frame loop wakes up while files copy: to move the progress line and to place the finished cards.
 const PROGRESS_REPAINT: Duration = Duration::from_millis(100);
 /// Names the Retry action of the upload error toast (`toast::take_clicked`).
@@ -484,7 +480,7 @@ fn place_cards(app: &mut FrankApp, ctx: &egui::Context, import: PendingImport) {
     let cards: Vec<(ItemKind, String)> = copy.imported.iter().map(copied_card).collect();
     let sizes: Vec<V2> =
         copy.imported.iter().zip(&cards).map(|(copied, (kind, _))| card_size(app, copied, kind)).collect();
-    let centers = grid_centers(&sizes, target.at, CARD_W, GRID_GAP);
+    let centers = place::grid_centers(&sizes, target.at, place::MEDIA_CARD_WIDTH, place::DROP_GAP);
     let mut ids = Vec::with_capacity(cards.len());
     let mut pages = Vec::new();
     for (offset, (((kind, name), size), center)) in cards.into_iter().zip(sizes).zip(centers).enumerate() {
@@ -918,45 +914,14 @@ fn card_size(app: &mut FrankApp, copied: &Copied, kind: &ItemKind) -> V2 {
     }
 }
 
-/// Card size for a new asset: [`CARD_W`] wide, height from the pixel aspect.
+/// Card size for a new asset: the standard width, height from the pixel aspect (`place::media_card_size`).
 /// Videos use 16:9 unless the media cache already knows their size.
 fn media_card_size(app: &mut FrankApp, a: &ImportedAsset) -> V2 {
-    let px = a.size.map(|(w, h)| (w as f32, h as f32)).or_else(|| {
+    let pixels = a.size.map(|(width, height)| v2(width as f32, height as f32)).or_else(|| {
         // Also kicks off the poster/probe job, so the real size arrives soon.
-        app.media.natural_size(&a.id, a.kind).map(|s| (s.x, s.y))
+        app.media.natural_size(&a.id, a.kind).map(|size| v2(size.x, size.y))
     });
-    match px {
-        Some((w, h)) if w > 0.0 && h > 0.0 => v2(CARD_W, CARD_W * h / w),
-        _ if a.kind == MediaKind::Video => v2(CARD_W, CARD_W * 9.0 / 16.0),
-        // ponytail: unknown image size → 4:3 placeholder.
-        _ => v2(CARD_W, CARD_W * 3.0 / 4.0),
-    }
-}
-
-/// Centers for cards of `sizes` laid out row by row in a grid centered on `at`:
-/// `ceil(sqrt(n))` columns of width `col_w`, each row as tall as its tallest card, `gap` between.
-/// Cards are top-aligned within their row.
-pub fn grid_centers(sizes: &[V2], at: V2, col_w: f32, gap: f32) -> Vec<V2> {
-    let n = sizes.len();
-    if n == 0 {
-        return Vec::new();
-    }
-    let cols = (n as f32).sqrt().ceil() as usize;
-    let row_h: Vec<f32> = sizes.chunks(cols).map(|row| row.iter().fold(0.0_f32, |m, s| m.max(s.y))).collect();
-    let used_cols = cols.min(n) as f32;
-    let total_w = used_cols * col_w + (used_cols - 1.0) * gap;
-    let total_h = row_h.iter().sum::<f32>() + (row_h.len() as f32 - 1.0) * gap;
-    let (left, mut top) = (at.x - total_w / 2.0, at.y - total_h / 2.0);
-
-    let mut out = Vec::with_capacity(n);
-    for (r, row) in sizes.chunks(cols).enumerate() {
-        for (c, s) in row.iter().enumerate() {
-            let x = left + c as f32 * (col_w + gap) + col_w / 2.0;
-            out.push(v2(x, top + s.y / 2.0));
-        }
-        top += row_h[r] + gap;
-    }
-    out
+    place::media_card_size(pixels, a.kind)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1017,35 +982,6 @@ fn rounded_rect_outline(r: Rect, radius: f32) -> Vec<Pos2> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn single_card_centers_on_drop_point() {
-        let c = grid_centers(&[v2(280.0, 140.0)], v2(10.0, 20.0), 280.0, 16.0);
-        assert_eq!(c, vec![v2(10.0, 20.0)]);
-    }
-
-    #[test]
-    fn grid_is_square_ish_and_centered() {
-        // 5 cards → 3 columns, 2 rows. Row 0 is 200 tall (tallest), row 1 is 100.
-        let sizes = [v2(280.0, 100.0), v2(280.0, 200.0), v2(280.0, 150.0), v2(280.0, 100.0), v2(280.0, 50.0)];
-        let c = grid_centers(&sizes, v2(0.0, 0.0), 280.0, 16.0);
-        assert_eq!(c.len(), 5);
-        // Columns: total width 3*280 + 2*16 = 872 → left = -436.
-        assert_eq!(c[0].x, -436.0 + 140.0);
-        assert_eq!(c[1].x, 0.0);
-        assert_eq!(c[2].x, 436.0 - 140.0);
-        assert_eq!(c[3].x, c[0].x);
-        // Rows: total height 200 + 16 + 100 = 316 → top = -158. Cards top-aligned.
-        assert_eq!(c[0].y, -158.0 + 50.0);
-        assert_eq!(c[1].y, -158.0 + 100.0);
-        assert_eq!(c[3].y, -158.0 + 200.0 + 16.0 + 50.0);
-        assert_eq!(c[4].y, -158.0 + 216.0 + 25.0);
-    }
-
-    #[test]
-    fn empty_grid() {
-        assert!(grid_centers(&[], v2(0.0, 0.0), 280.0, 16.0).is_empty());
-    }
 
     // `/tmp/…` is absolute only on Unix; Windows paths start with a drive.
     #[cfg(unix)]
