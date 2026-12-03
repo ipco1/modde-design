@@ -301,6 +301,9 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Look at the layers panel and the properties panel | `design_read` (read) | [x] |
 | Warnings (overflow, clipped, outside, overlap, fonts, icons, contrast) | `design_check` (read) | [x] |
 | Export as PNG, look at the frame | `design_render` (read, MCP image block; `save_to`) | [x] |
+| Clipboard: automatic placement, Paste here, Paste over selection, Paste into selected frames, Paste to replace | `items_copy`, `items_design_paste` | [x] (replacement refuses protected subtrees and composition roots) |
+| Copy as PNG (selected layers) | `design_render` (`items`; PNG output, never accesses the OS clipboard) | [x] |
+| Copy properties, Paste properties (all, paint, typography, effects) | `items_copy_properties`, `items_paste_properties` | [x] (whole-layer typography, not individual rich-text runs) |
 | Variables window (G-11): add, change, rename, remove, modes; a frame's or board's mode | `variables_set`, `variables_mode_set`, `variables_read` (read) | [x] (window: design-ux) |
 | Icon picker | `icon_search` (read) + an `icon` node / `item_create` `{"Icon": {"name": …}}` | [x] (picker: design-ux) |
 | — (agent help) | `design_guide` (read) | UI-only for agents: the workflow text |

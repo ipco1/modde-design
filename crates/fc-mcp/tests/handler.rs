@@ -29,6 +29,7 @@ const ALL_TOOLS: &[&str] = &[
     "board_move_items", "items_lock", "arrange_align",
     // Copy and paste, synced copies.
     "items_copy", "items_paste", "items_paste_text", "items_paste_style", "items_synced_copy", "items_unsync",
+    "items_design_paste", "items_copy_properties", "items_paste_properties",
     // Create next, scale together, same size, find by kind or label.
     "place_next", "place_scale", "place_match_size", "items_find",
     // Board duplicate, info and icon image.

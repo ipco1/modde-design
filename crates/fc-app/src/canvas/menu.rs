@@ -144,6 +144,9 @@ pub fn show(app: &mut FrankApp, response: &egui::Response) {
                 }
             }
             divider(ui);
+        } else if crate::design::is_design_board(app) {
+            clipboard::design_menu(app, ui, app.canvas.menu_world);
+            divider(ui);
         }
         let point = app.canvas.menu_world;
         add_entries(app, ui, point);
@@ -155,7 +158,10 @@ pub fn show(app: &mut FrankApp, response: &egui::Response) {
 /// top-level rows, the rest in submenus named after what they hold).
 fn add_entries(app: &mut FrankApp, ui: &mut egui::Ui, point: V2) {
     let [paste_section, create_sections @ ..] = ADD_SECTIONS else { return };
-    add_buttons(app, ui, paste_section.iter(), point);
+    let is_design = crate::design::is_design_board(app);
+    if !is_design {
+        add_buttons(app, ui, paste_section.iter(), point);
+    }
     if clipboard::has_copy(app) {
         submenu(ui, "Paste special", true, |ui| {
             if entry(ui, "Paste synced copy", "") {
@@ -292,6 +298,11 @@ fn open_board(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
 
 /// Cut, Copy, Paste, Paste style, Duplicate, Synced copy and Break sync.
 fn clipboard_entries(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
+    if crate::design::is_design_board(app) {
+        clipboard::design_menu(app, ui, app.canvas.menu_world);
+        sync_clipboard_entries(app, ui);
+        return ControlFlow::Continue(());
+    }
     let ctx = ui.ctx().clone();
     if entry(ui, "Cut", "Ctrl+X") {
         ui.close();
@@ -310,6 +321,11 @@ fn clipboard_entries(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
         ui.close();
         clipboard::duplicate_selection(app);
     }
+    sync_clipboard_entries(app, ui);
+    ControlFlow::Continue(())
+}
+
+fn sync_clipboard_entries(app: &mut FrankApp, ui: &mut egui::Ui) {
     if entry(ui, "Synced copy", "") {
         ui.close();
         clipboard::synced_copy_selection(app);
@@ -319,7 +335,6 @@ fn clipboard_entries(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
         ui.close();
         clipboard::unsync_selection(app);
     }
-    ControlFlow::Continue(())
 }
 
 /// The layer order entries (DR4.9), in their own group.

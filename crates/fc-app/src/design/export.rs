@@ -35,7 +35,8 @@ pub fn menu_section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
             crate::motion::enter(app);
         }
     }
-    let wants_copy = menu::submenu(ui, "Copy as", true, |ui| menu::entry(ui, "SVG", "")).unwrap_or(false);
+    let wants_copy = !super::is_design_board(app)
+        && menu::submenu(ui, "Copy as", true, |ui| menu::entry(ui, "SVG", "")).unwrap_or(false);
     if wants_copy {
         ui.close();
         copy_selection(app, ui.ctx());

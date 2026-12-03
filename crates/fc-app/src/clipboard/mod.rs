@@ -14,6 +14,9 @@
 //! `items_synced_copy`, `items_unsync`, `items_lock`, `items_duplicate`, `items_delete`, `items_reorder`.
 
 mod os;
+mod design;
+
+pub use design::menu as design_menu;
 
 use crate::app::FrankApp;
 use crate::shortcuts::{Binding, Group, Keys, Scope, command};
@@ -65,6 +68,14 @@ pub const BINDINGS: &[Binding] = &[
         run: paste_style,
     },
     Binding {
+        id: "edit.paste_replace",
+        name: "Paste to replace",
+        group: Group::Edit,
+        keys: Keys::Consume(&[KeyboardShortcut::new(COMMAND_SHIFT, Key::R)]),
+        scope: Scope::Canvas,
+        run: design::replace_selection,
+    },
+    Binding {
         id: "edit.bring_forward",
         name: "Bring forward",
         group: Group::Edit,
@@ -87,6 +98,8 @@ pub const BINDINGS: &[Binding] = &[
 pub struct ClipboardState {
     copied: Option<Copied>,
     image_job: Option<os::ImageJob>,
+    properties: Option<Box<fc_core::items::clip::design::properties::PropertyClip>>,
+    png_job: Option<design::PngJob>,
 }
 
 /// One copy or cut: a snapshot of the items, where they came from, and what went on the OS clipboard.
@@ -101,6 +114,7 @@ struct Copied {
 /// Copy and cut of the selection when the user pressed Ctrl+C or Ctrl+X on the canvas this frame.
 pub fn handle(app: &mut FrankApp, ctx: &egui::Context) {
     os::poll_image(app, ctx);
+    design::poll_png(app, ctx);
     // A focused text field copies its own text.
     if ctx.egui_wants_keyboard_input() {
         return;
@@ -145,6 +159,10 @@ pub fn cut_selection(app: &mut FrankApp, ctx: &egui::Context) {
     if !copy_selection(app, ctx) {
         return;
     }
+    if crate::design::is_design_board(app) && design::has_design_clip(app) {
+        design::cut_copied(app);
+        return;
+    }
     let count = app.clipboard_ui.copied.as_ref().map_or(0, |copied| copied.clip.items.len());
     if let Some(kept) = delete_unlocked(app) {
         app.status = format!("Cut {}{}", count_text(count), kept_note(kept));
@@ -161,7 +179,11 @@ pub fn paste_event(app: &mut FrankApp, event: &egui::Event, at: V2) -> bool {
         _ => false,
     };
     if is_ours {
-        paste_clip(app, at);
+        if crate::design::is_design_board(app) && design::has_design_clip(app) {
+            design::paste_auto(app);
+        } else {
+            paste_clip(app, at);
+        }
     }
     is_ours
 }
@@ -190,7 +212,11 @@ pub fn paste_at(app: &mut FrankApp, at: V2) {
         return;
     };
     if app.clipboard_ui.copied.as_ref().is_some_and(|copied| copied.fingerprint.matches(&content)) {
-        paste_clip(app, at);
+        if crate::design::is_design_board(app) && design::has_design_clip(app) {
+            design::paste_here(app, at);
+        } else {
+            paste_clip(app, at);
+        }
         return;
     }
     match content {
@@ -230,6 +256,10 @@ pub fn has_fresh_copy(app: &FrankApp) -> bool {
 
 /// Gives the selection the style of the first copied item (Ctrl+Alt+V).
 pub fn paste_style(app: &mut FrankApp) {
+    if crate::design::is_design_board(app) && app.clipboard_ui.properties.is_some() {
+        design::paste_properties(app, Default::default());
+        return;
+    }
     if app.sel.items.is_empty() {
         return;
     }
@@ -392,8 +422,10 @@ pub fn reorder(app: &mut FrankApp, to: Order) {
 /// Selects what a command created, without the cards stacked in a created wall (they move with it).
 fn select_new(app: &mut FrankApp, outcome: &Outcome) {
     let created: HashSet<Id> = outcome.items.iter().copied().collect();
-    let is_in_created_wall = |id: &Id| app.doc.item(*id).and_then(|item| item.parent).is_some_and(|w| created.contains(&w));
-    let top_level: Vec<Id> = outcome.items.iter().copied().filter(|id| !is_in_created_wall(id)).collect();
+    let nested: HashSet<_> = app.doc.items.iter().filter(|item| {
+        item.parent.or(item.group).or(item.frame).is_some_and(|parent| created.contains(&parent))
+    }).map(|item| item.id).collect();
+    let top_level: Vec<Id> = outcome.items.iter().copied().filter(|id| !nested.contains(id)).collect();
     app.sel.items = top_level;
     app.sel.link = None;
 }

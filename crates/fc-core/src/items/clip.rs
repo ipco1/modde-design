@@ -17,6 +17,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
+pub mod design;
+
 /// Items copied off a board, as `items_copy` returns them and `items_paste` takes them.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Clip {
@@ -92,7 +94,9 @@ impl Clip {
 
     fn bounds(&self) -> Option<(V2, V2)> {
         let in_clip: HashSet<Id> = self.items.iter().map(|item| item.id).collect();
-        let is_loose = |item: &&Item| item.parent.is_none_or(|wall| !in_clip.contains(&wall));
+        let is_loose = |item: &&Item| {
+            [item.parent, item.group, item.frame].into_iter().flatten().all(|id| !in_clip.contains(&id))
+        };
         let mut loose = self.items.iter().filter(is_loose).map(|item| item.transform.aabb());
         let first = loose.next()?;
         Some(loose.fold((first.min, first.max), |(min, max), bounds| (min.min(bounds.min), max.max(bounds.max))))
@@ -102,7 +106,19 @@ impl Clip {
     /// new item ids in clip order (each one at the index of its source in `self.items`) and the new link ids.
     /// The caller runs `wall::layout`.
     pub(crate) fn paste(&self, doc: &mut Document, offset: V2, outside_wall: OutsideWall) -> (Vec<Id>, Vec<Id>) {
-        let new_ids: HashMap<Id, Id> = self.items.iter().map(|item| (item.id, doc.alloc_id())).collect();
+        self.paste_mapped(doc, offset, outside_wall, None)
+    }
+
+    fn paste_mapped(
+        &self, doc: &mut Document, offset: V2, outside_wall: OutsideWall, replacement: Option<(Id, Id)>,
+    ) -> (Vec<Id>, Vec<Id>) {
+        let new_ids: HashMap<Id, Id> = self.items.iter().map(|item| {
+            let id = match replacement {
+                Some((source, target)) if source == item.id => target,
+                _ => doc.alloc_id(),
+            };
+            (item.id, id)
+        }).collect();
         let existing_walls: HashSet<Id> =
             doc.items.iter().filter(|item| matches!(item.kind, ItemKind::Wall { .. })).map(|item| item.id).collect();
         let mut items = Vec::with_capacity(self.items.len());
@@ -116,6 +132,16 @@ impl Clip {
             };
             // A member pasted without its group lands outside any group.
             item.group = source.group.and_then(|group| new_ids.get(&group).copied());
+            item.frame = source.frame.and_then(|frame| new_ids.get(&frame).copied());
+            if outside_wall == OutsideWall::Keep && item.frame.is_none() {
+                item.frame = source.frame;
+            }
+            if let ItemKind::Frame(frame) = &mut item.kind {
+                frame.children = frame.children.iter().filter_map(|(id, layout)| {
+                    Some((*new_ids.get(id)?, *layout))
+                }).collect();
+            }
+            Self::remap_component(&mut item, &new_ids);
             item.transform.pos = item.transform.pos + offset;
             if let ItemKind::Drawing(drawing) = &mut item.kind {
                 drawing.attached_to = drawing.attached_to.and_then(|target| new_ids.get(&target).copied());
@@ -152,6 +178,34 @@ impl Clip {
         (items, links)
     }
 
+    fn remap_component(item: &mut Item, ids: &HashMap<Id, Id>) {
+        use crate::components::{ComponentRole, PropertyValue};
+        use crate::design_tree::NodeRef;
+        let remap = |id: Id| ids.get(&id).copied().unwrap_or(id);
+        let remap_value = |value: &mut PropertyValue| {
+            if let PropertyValue::Component(id) = value {
+                *id = remap(*id);
+            }
+        };
+        match &mut item.component {
+            Some(ComponentRole::Instance(instance)) => {
+                instance.main = remap(instance.main);
+                instance.source = instance.source.map(remap);
+                instance.properties.values_mut().for_each(remap_value);
+                for entry in instance.overrides.values_mut() {
+                    if let Some(NodeRef::Id(id)) = &mut entry.component {
+                        *id = remap(*id);
+                    }
+                    entry.properties.values_mut().for_each(remap_value);
+                }
+            }
+            Some(ComponentRole::Part(part)) => part.source = remap(part.source),
+            Some(ComponentRole::Main(main)) => main.properties.iter_mut().for_each(|prop| remap_value(&mut prop.default)),
+            Some(ComponentRole::Set(set)) => set.properties.iter_mut().for_each(|prop| remap_value(&mut prop.default)),
+            None => {}
+        }
+    }
+
     /// The text other apps get when the user copies these items: one block per item that has words, separated by
     /// a blank line. Media have no words here; the app adds their file paths.
     pub fn plain_text(&self) -> String {
@@ -167,12 +221,18 @@ pub(crate) fn with_followers(doc: &Document, items: &[Id], board_cards: BoardCar
     let is_board_card = |item: &Item| board_cards == BoardCards::Skip && matches!(item.kind, ItemKind::BoardRef { .. });
     let mut copied: HashSet<Id> =
         doc.items.iter().filter(|item| asked.contains(&item.id) && !is_board_card(item)).map(|item| item.id).collect();
-    // Members come after their group in the stacking order, so one pass also finds the members of copied groups,
-    // at every depth.
+    let mut children = HashMap::<Id, Vec<Id>>::new();
     for item in &doc.items {
-        let is_in_copied = |container: Option<Id>| container.is_some_and(|id| copied.contains(&id));
-        if (is_in_copied(item.parent) || is_in_copied(item.group)) && !is_board_card(item) {
-            copied.insert(item.id);
+        if !is_board_card(item) && let Some(parent) = item.parent.or(item.group).or(item.frame) {
+            children.entry(parent).or_default().push(item.id);
+        }
+    }
+    let mut pending: Vec<_> = copied.iter().copied().collect();
+    while let Some(parent) = pending.pop() {
+        for &child in children.get(&parent).into_iter().flatten() {
+            if copied.insert(child) {
+                pending.push(child);
+            }
         }
     }
     let stuck: Vec<Id> = doc
