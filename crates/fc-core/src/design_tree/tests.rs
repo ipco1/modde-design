@@ -239,3 +239,40 @@ fn design_section_and_slice_keep_editor_chrome_out_of_svg() {
     assert!(crop.svg.contains(r#"viewBox="20 30 30 20""#));
     assert!(!crop.svg.contains(r#"width="200""#));
 }
+
+/// Makes `item` the board's cover frame, as the frame's context menu does.
+fn set_cover(ws: &mut Workspace, board: BoardId, item: Id) {
+    let update = crate::kinds::frame::FrameUpdate { board, item, is_cover: Some(true), ..Default::default() };
+    command::apply(ws, &Command::Frame(crate::kinds::FrameCommand::Update(update)), &stamp()).unwrap();
+}
+
+fn is_cover(ws: &Workspace, board: BoardId, item: Id) -> bool {
+    let kind = &ws.board(board).unwrap().doc.item(item).unwrap().kind;
+    matches!(kind, crate::model::ItemKind::Frame(frame) if frame.is_cover)
+}
+
+#[test]
+fn copying_the_cover_frame_makes_a_plain_frame_and_the_original_stays_the_cover() {
+    let (mut ws, board) = design_board();
+    let ops = json!([{ "op": "insert", "node": { "type": "frame", "key": "page", "width": 300, "height": 200 } }]);
+    let page = apply_ops(&mut ws, board, ops).unwrap().names["page"];
+    set_cover(&mut ws, board, page);
+    let copy_ops = json!([{ "op": "copy", "node": page, "key": "again", "x": 400 }]);
+    let again = apply_ops(&mut ws, board, copy_ops).unwrap().names["again"];
+    assert!(is_cover(&ws, board, page), "the original keeps the mark");
+    assert!(!is_cover(&ws, board, again), "the copy is a plain frame");
+    assert_eq!(crate::kinds::frame::cover(&ws.board(board).unwrap().doc), Some(page));
+}
+
+#[test]
+fn an_instance_of_a_cover_component_is_not_a_cover_and_the_main_keeps_its_mark() {
+    let (mut ws, board) = design_board();
+    let ops = json!([{ "op": "insert", "node": { "type": "component", "key": "main", "width": 300, "height": 200 } }]);
+    let main = apply_ops(&mut ws, board, ops).unwrap().names["main"];
+    set_cover(&mut ws, board, main);
+    let place = json!([{ "op": "insert", "node": { "type": "instance", "key": "placed", "component": main, "x": 400 } }]);
+    let placed = apply_ops(&mut ws, board, place).unwrap().names["placed"];
+    assert!(is_cover(&ws, board, main), "a component main keeps its own flag");
+    assert!(!is_cover(&ws, board, placed), "the instance is a copy of the main");
+    assert_eq!(crate::kinds::frame::cover(&ws.board(board).unwrap().doc), Some(main));
+}

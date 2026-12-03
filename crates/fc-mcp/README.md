@@ -221,6 +221,7 @@ this local server.
 | `items_create` | Agent only (no single gesture makes many cards): many items and their links in one call and one undo step. Items name each other by `key` (a card into a wall made in the same call, links between new items); an item without `pos` or `wall` goes beside `near` (or the previous one) on `side` without overlaps. Refused items come back in `skipped` with their reason; the rest is made |
 | `place_find_space` | Read: a free spot of a given size beside an item (`side`), or right of the content, like Pencil's `find_empty_space_on_canvas` |
 | `items_lock` | Lock / unlock items (a locked item can't be moved, resized, rotated or deleted) |
+| `items_sync` | The "Make synced" button on the toast after Ctrl+D on a Draft board: each `items[i]` becomes a synced copy of `with[i]` (it takes that item's content and joins its group). Items of different kinds, frames, groups, zones, free walls, board cards and drawings are refused, and a refusal changes nothing |
 | `arrange_align` | Align the selection's left, center, right, top, middle or bottom; or to another item (`to`) with an `inset` |
 | `page_section_replace` | Rewrite one section of a page (the text under a heading, down to the next heading of the same or a higher level) without sending the whole text; `include_heading` replaces the heading too |
 | `page_update`, `bookmark_update`, `map_update`, `file_update`, `swatch_update`, `font_update`, `audio_update` | Edit a page, link card, map, file card, swatch, font card or audio card |
@@ -244,6 +245,7 @@ this local server.
 | `drawing_stroke_add`, `drawing_strokes_erase`, `drawing_update` | Draw, erase strokes, stick a drawing to a card |
 | `comment_add`, `comment_edit`, `comment_delete`, `comment_resolve` | Reply in a comment card, edit or delete your own message, resolve |
 | `template_list`, `template_read` | The template library: search and filter by category or origin (`system`, `user`); read a template's boards, cards (which are sample content) and guide steps |
+| `template_suggest` | The bar of suggested templates on an empty board ("Start from a template"): up to four templates for a board, chosen by the board's name and your own templates, each with its name and description |
 | `template_apply` | "Use template" in the library, the suggestions on an empty board, "Start from" in the new project dialog: the content lands on a board like a paste, sub-boards become boards inside it; `keeps_sample: false` leaves the sample cards out |
 | `template_save`, `template_update`, `template_delete` | Board settings "Save as template…" (with or without the boards inside, cards marked as sample or not); rename, recategorise or delete one of your templates in the library |
 | `template_suggestions_set` | "Don't suggest" under the template suggestions on an empty board |

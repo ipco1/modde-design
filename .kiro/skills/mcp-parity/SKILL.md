@@ -211,7 +211,7 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Select by kind or label | `items_find` (read) + `selection_set` | [x] |
 | Copy, cut, paste, paste style, paste outside text | `items_copy` (read), `items_paste`, `items_paste_style`, `items_paste_text`; a pasted URL in the app = `url_add` | [x] |
 | Synced copy, break the sync | `items_synced_copy`, `items_unsync` | [x] |
-| "Make synced" after Ctrl+D (Settings › Canvas › Helpers › Offer a synced copy when you duplicate) | `items_sync` (duplicates join their originals' sync group), `prefs_set` `offers_synced_copy_on_duplicate` | [x] |
+| "Make synced" after Ctrl+D on a Draft board (never in Design; Settings › Canvas › Helpers › Offer a synced copy when you duplicate) | `items_sync` (duplicates join their originals' sync group; refuses other kinds, frames, groups, zones and free walls), `prefs_set` `offers_synced_copy_on_duplicate` | [x] |
 | Lock / unlock (Ctrl+Shift+L) | `items_lock` | [x] |
 | Align, distribute, layouts (masonry, tree, flow), swap, make room, wrap in wall, connect, disconnect, convert | `arrange_align`, `arrange_distribute`, `arrange_layout`, `arrange_swap`, `arrange_make_room`, `arrange_wrap`, `arrange_connect`, `arrange_disconnect`, `arrange_convert` | [x] |
 | Alt+drag duplicate, arrow nudge, lasso, Ctrl+click | `items_duplicate`, `items_move`, `selection_set` | [x] |

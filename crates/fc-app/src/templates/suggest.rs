@@ -10,6 +10,8 @@ use crate::widgets::{self, ButtonKind, ButtonSize, IconButtonSize, TooltipExt};
 use eframe::egui::{self, Align2, RichText, vec2};
 use fc_core::templates::{TemplateCommand, TemplateRef, TemplateSuggestionsSet, suggest};
 use fc_core::Command;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 
 /// Gap between the suggestions' rows and between their buttons.
 const ROW_GAP: f32 = 8.0;
@@ -95,27 +97,40 @@ pub(super) fn is_shown(app: &FrankApp) -> bool {
         && !app.dashboard_ui.is_open
 }
 
-/// What the bar remembers about the last suggestions: the board and name they were made for, and how many
-/// templates the user had, so a new board, a rename or a saved template asks again.
+/// What the bar remembers about the last suggestions: the board and name they were made for, and a fingerprint of
+/// the user's templates, so a new board, a rename or a saved, renamed or deleted template asks again.
 pub struct Suggested {
     board: fc_core::BoardId,
     name: String,
-    user_templates: usize,
+    library: u64,
     pub(super) templates: Vec<TemplateRef>,
 }
 
 /// The suggestions for the open board, from the cache when nothing they depend on changed.
 fn suggested_for_board(app: &mut FrankApp) -> Vec<TemplateRef> {
     let name = app.ws.board(app.current).map(|board| board.name.clone()).unwrap_or_default();
-    let user_templates = app.ws.templates.templates.len();
+    let library = library_fingerprint(&app.ws);
     let is_fresh = app.templates_ui.suggested.as_ref().is_some_and(|known| {
-        known.board == app.current && known.name == name && known.user_templates == user_templates
+        known.board == app.current && known.name == name && known.library == library
     });
     if !is_fresh {
         let templates = suggest::suggest(&app.ws, &name);
-        app.templates_ui.suggested = Some(Suggested { board: app.current, name, user_templates, templates });
+        app.templates_ui.suggested = Some(Suggested { board: app.current, name, library, templates });
     }
     app.templates_ui.suggested.as_ref().map(|known| known.templates.clone()).unwrap_or_default()
+}
+
+/// A number that changes when a user template is added, deleted or edited in what the suggestions read: its id,
+/// name, description and category. Cheap enough for every frame of an empty board (a few templates, short strings).
+fn library_fingerprint(ws: &fc_core::Workspace) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    for template in &ws.templates.templates {
+        template.id.hash(&mut hasher);
+        template.name.hash(&mut hasher);
+        template.description.hash(&mut hasher);
+        template.category.hash(&mut hasher);
+    }
+    hasher.finish()
 }
 
 /// A template's name and description for the button and its tooltip.

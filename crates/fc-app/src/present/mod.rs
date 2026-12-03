@@ -232,7 +232,8 @@ fn wall_slides(doc: &fc_core::model::Document, wall: Option<Id>) -> Result<(Vec<
         .map(|item| item.transform.aabb())
         .collect();
     let mut slides = vec![found.transform.aabb()];
-    slides.extend(reading_order(inside));    let mut only: HashSet<Id> = fc_core::kinds::free_wall::descendants(doc, &parents, wall).into_iter().collect();
+    slides.extend(reading_order(inside));
+    let mut only: HashSet<Id> = fc_core::kinds::free_wall::descendants(doc, &parents, wall).into_iter().collect();
     only.insert(wall);
     // Cards stacked in a column inside the wall come with their column.
     let stacked: Vec<Id> = doc
@@ -245,8 +246,9 @@ fn wall_slides(doc: &fc_core::model::Document, wall: Option<Id>) -> Result<(Vec<
     Ok((slides, Some(only)))
 }
 
-/// Boxes in reading order: top to bottom in rows, left to right inside a row. A box joins the row of the first box
-/// above it when its centre is higher than that box's bottom edge, so cards that are roughly in line read as one row.
+/// Boxes in reading order: top to bottom in rows, left to right inside a row. The topmost box of a row decides where
+/// the row ends: a box joins it when its centre is higher than that box's bottom edge, so cards that are roughly in
+/// line read as one row. Later boxes never stretch the row, so one tall card can't pull the next row into this one.
 fn reading_order(mut boxes: Vec<Aabb>) -> Vec<Aabb> {
     boxes.sort_by(|a, b| a.min.y.total_cmp(&b.min.y).then(a.min.x.total_cmp(&b.min.x)));
     let mut rows: Vec<(f32, Vec<Aabb>)> = Vec::new();
@@ -264,6 +266,7 @@ fn reading_order(mut boxes: Vec<Aabb>) -> Vec<Aabb> {
     }
     ordered
 }
+
 fn stop(app: &mut FrankApp) {
     if let Some(session) = app.present_ui.session.take()
         && session.board == app.current
@@ -398,11 +401,12 @@ fn click_to_focus(app: &mut FrankApp, world: fc_core::V2) {
 /// Points the view at the slide (or the card clicked) it was asked to show: at once for the first slide, under
 /// reduced motion or with the cut transition, else by starting a transition that [`advance_transition`] plays.
 fn fit_if_needed(app: &mut FrankApp, ctx: &egui::Context, rect: egui::Rect) {
-    let wanted = crate::prefs::get().slide_transition;
     let Some(session) = app.present_ui.session.as_mut() else { return };
     if !session.needs_fit {
         return;
     }
+    // Read only now: a frame that needs no fit must not copy the preferences.
+    let wanted = crate::prefs::get().slide_transition;
     session.needs_fit = false;
     let Some(bounds) = session.focus.take().or_else(|| session.slides.get(session.index).copied()) else { return };
     let kind = transition::effective_kind(wanted, !session.has_shown_slide, ctx);

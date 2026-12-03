@@ -42,7 +42,7 @@ const START_ZOOMS: [SelectOption<'static, Option<StartZoom>>; 4] = [
 const SLIDE_TRANSITIONS: [SelectOption<'static, SlideTransition>; 3] = [
     SelectOption { value: SlideTransition::Glide, label: "Glide" },
     SelectOption { value: SlideTransition::Fade, label: "Fade" },
-    SelectOption { value: SlideTransition::Cut, label: "None" },
+    SelectOption { value: SlideTransition::Cut, label: "Cut" },
 ];
 
 /// The fixed start zooms the select offers.

@@ -414,6 +414,51 @@ fn a_refused_sync_changes_nothing() {
 }
 
 #[test]
+fn syncing_refuses_items_of_different_kinds_and_changes_nothing() {
+    let (mut ws, project, _) = two_boards();
+    let text = create(&mut ws, project, note("words"), V2::ZERO, None);
+    let list = create(&mut ws, project, ItemKind::Todo(crate::kinds::TodoList::default()), v2(300.0, 0.0), None);
+    let before = ws.clone();
+    let sync = ItemsSync { board: project, items: vec![text], with: vec![list] };
+    let error = apply(&mut ws, &Command::Items(ItemsCommand::Sync(sync)), &user()).unwrap_err();
+    assert!(error.0.contains("same kind"), "{error}");
+    assert_eq!(ws, before);
+}
+
+/// An item of a kind the board owns the structure of; a group needs a member, and is made by `group_create`.
+fn structured_item(ws: &mut Workspace, board: BoardId, kind: &ItemKind, pos: V2) -> Id {
+    if !matches!(kind, ItemKind::Group(_)) {
+        return create(ws, board, kind.clone(), pos, None);
+    }
+    let member = create(ws, board, ItemKind::Rect { radius: 0.0 }, pos, None);
+    let group = crate::kinds::group::GroupCreate { board, items: vec![member], name: None, is_mask: false };
+    run(ws, Command::Group(crate::kinds::GroupCommand::Create(group))).items[0]
+}
+
+#[test]
+fn frames_groups_zones_and_free_walls_cant_be_synced_or_have_synced_copies() {
+    use crate::kinds::{Frame, FreeWall, Group, Zone};
+    let (mut ws, project, _) = two_boards();
+    let structured = [
+        ItemKind::Frame(Frame::default()),
+        ItemKind::Group(Group::default()),
+        ItemKind::Zone(Zone::default()),
+        ItemKind::FreeWall(FreeWall::default()),
+    ];
+    for kind in structured {
+        let label = kind.label();
+        let first = structured_item(&mut ws, project, &kind, V2::ZERO);
+        let second = structured_item(&mut ws, project, &kind, v2(2_000.0, 0.0));
+        let before = ws.clone();
+        let sync = ItemsSync { board: project, items: vec![second], with: vec![first] };
+        assert!(apply(&mut ws, &Command::Items(ItemsCommand::Sync(sync)), &user()).is_err(), "sync of a {label}");
+        let copy = ItemsSyncedCopy { board: project, items: vec![first], to: None, at: None };
+        assert!(apply(&mut ws, &Command::Items(ItemsCommand::SyncedCopy(copy)), &user()).is_err(), "copy of a {label}");
+        assert_eq!(ws, before, "{label}");
+    }
+}
+
+#[test]
 fn board_cards_and_drawings_cant_have_synced_copies() {
     let (mut ws, project, cellar) = two_boards();
     let card = ws.board(project).unwrap().doc.items.iter().find(|i| i.kind == ItemKind::BoardRef { board: cellar });

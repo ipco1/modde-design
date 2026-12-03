@@ -142,6 +142,36 @@ fn the_suggestions_follow_the_boards_name_and_ask_again_when_it_changes() {
 }
 
 #[test]
+fn renaming_one_of_my_templates_asks_the_suggestions_again_even_when_the_count_is_the_same() {
+    let mut harness = Harness::new("suggest-library");
+    let create = command::BoardCreate {
+        parent: harness.app.current,
+        name: "Zine".into(),
+        kind: Default::default(),
+        at: None,
+        wall: None,
+        index: None,
+    };
+    let board = harness.app.dispatch(Command::BoardCreate(create)).unwrap().boards[0];
+    harness.app.open_board(board);
+    let mut saved = Vec::new();
+    for name in ["Older", "Newer"] {
+        let save = serde_json::from_value(serde_json::json!({ "board": board, "name": name })).unwrap();
+        harness.app.dispatch(Command::Template(TemplateCommand::Save(save))).unwrap();
+        saved.push(harness.app.ws.templates.templates.last().unwrap().id);
+    }
+    harness.frames(2);
+    let offered = harness.app.templates_ui.suggested.as_ref().expect("the bar asked").templates.clone();
+    assert_eq!(offered[0], TemplateRef::User(saved[1]), "no name matches, so the latest comes first");
+
+    let rename = serde_json::from_value(serde_json::json!({ "template": saved[0], "name": "Zine layout" })).unwrap();
+    harness.app.dispatch(Command::Template(TemplateCommand::Update(rename))).unwrap();
+    harness.frames(2);
+    let offered = harness.app.templates_ui.suggested.as_ref().expect("the bar asked").templates.clone();
+    assert_eq!(offered[0], TemplateRef::User(saved[0]), "the renamed template now matches the board's name");
+}
+
+#[test]
 fn the_library_previews_the_chosen_template_and_use_applies_it_and_closes() {
     let mut harness = Harness::new("library");
     open_library(&mut harness.app);

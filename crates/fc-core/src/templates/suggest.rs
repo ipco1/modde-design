@@ -3,7 +3,8 @@
 //! "Q3 weekly" the weekly plan, and templates the user saved are offered next to the system ones. When the name says
 //! nothing, the user's latest templates and a few general starting points fill the bar.
 //!
-//! It reads names, descriptions and a keyword list, never a template's cards, so it is cheap to ask on every board.
+//! It reads names, descriptions and a keyword list, never the cards inside a template, so it is cheap to ask on
+//! every board. Suggesting builds a few templates' summaries (at most `MAX_SUGGESTIONS`), not their content.
 
 use super::query::{TemplateSummary, summary_of};
 use super::system::SystemTemplate;
@@ -100,7 +101,8 @@ impl TemplateRef {
 fn words_of(text: &str) -> Vec<String> {
     let lowered = text.to_lowercase();
     let is_word_char = |character: char| character.is_alphanumeric();
-    lowered.split(|character: char| !is_word_char(character)).filter(|word| word.chars().count() >= 2).map(str::to_owned).collect()
+    let words = lowered.split(|character: char| !is_word_char(character));
+    words.filter(|word| word.chars().count() >= 2).map(str::to_owned).collect()
 }
 
 /// Whether two words are the same, or one is the other plus a plural or a short ending.
@@ -137,9 +139,13 @@ fn keyword_score(word: &str, template: SystemTemplate) -> u32 {
 /// Words people put in a board's name when they want this template.
 fn keywords(template: SystemTemplate) -> &'static [&'static str] {
     match template {
-        SystemTemplate::MoodBoard => &["moodboard", "vision", "inspiration", "references", "visual", "aesthetic", "palette"],
+        SystemTemplate::MoodBoard => {
+            &["moodboard", "vision", "inspiration", "references", "visual", "aesthetic", "palette"]
+        }
         SystemTemplate::CreativeBrief => &["creative", "pitch", "client", "campaign"],
-        SystemTemplate::Storyboard => &["story", "scene", "scenes", "shots", "film", "video", "animation", "teaser", "comic"],
+        SystemTemplate::Storyboard => {
+            &["story", "scene", "scenes", "shots", "film", "video", "animation", "teaser", "comic"]
+        }
         SystemTemplate::ProjectPlan => &["plan", "roadmap", "tasks", "milestones", "schedule", "sprint"],
         SystemTemplate::CharacterProfile => &["character", "characters", "cast", "protagonist", "villain", "hero"],
         SystemTemplate::WeeklyPlan => &["week", "weekly", "planner", "calendar", "todo"],
@@ -152,7 +158,9 @@ fn keywords(template: SystemTemplate) -> &'static [&'static str] {
         SystemTemplate::Brainstorm => &["ideas", "idea", "ideation", "workshop", "concepts"],
         SystemTemplate::MindMap => &["mindmap", "topic", "explore", "thinking"],
         SystemTemplate::ProjectBrief => &["project", "scope", "kickoff", "proposal"],
-        SystemTemplate::ShotList => &["storyboard", "shots", "shooting", "film", "video", "camera", "production", "shoot"],
+        SystemTemplate::ShotList => {
+            &["storyboard", "shots", "shooting", "film", "video", "camera", "production", "shoot"]
+        }
         SystemTemplate::CharacterSheet => &["character", "turnaround", "costume", "concept", "art", "illustration"],
         SystemTemplate::StyleGuide => &["brand", "branding", "identity", "logo", "typography", "guidelines"],
         SystemTemplate::PitchDeck => &["pitch", "presentation", "slides", "investor", "talk", "keynote"],
