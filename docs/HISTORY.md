@@ -2,6 +2,66 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-02 · Draft, track H: MCP file text, limits, idempotency, agent guidance
+Rows of `docs/function-recount.md` (Draft), all in `fc-mcp` plus the shared poppler module. New tools have an MCP
+test (`fc-mcp/tests/draft_mcp_tools.rs`, 24 tests); nothing here changes shared data, so no new `Command`.
+- **Poppler in one place.** `fc-render/src/poppler.rs`: `text` (with an optional page range), `page_count` and
+  `page_png` (pages from 1), the only code that runs `pdftotext`, `pdfinfo` and `pdftoppm`. The app's
+  `media/pdf.rs` (`text`, `page_count`, `page_png`, signatures kept) and fc-mcp's `documents.rs` call it; the
+  duplicated copies are gone. New there: every run has an output cap and a 60 s time limit (a hung or endless tool is
+  killed), and a path that starts with `-` gets `./` so a file name is never an option.
+- **`split_title`** is `pub(crate)` in `fc-core/src/arrange/convert.rs` (now cut with `get`, no byte slicing);
+  `items/paste_text/document.rs` uses it instead of its own `split_heading`. One difference, on purpose: a heading
+  with no text now falls back to the file name for the title. New `document::markdown_from_word` (a `.docx` as
+  Markdown, title kept as a `#` line) for reading without making a page.
+- **DR16.4.4 Read files.** `file_read_text` (`fc-mcp/src/file_text.rs`, tool in `tools/file.rs`): PDF (with `pages`,
+  `[page N]` marks, `page_count`), Word, spreadsheets (`.xlsx .xlsm .xlsb .xls .ods`, `sheet`), CSV, HTML (readable
+  text, `html_text.rs`) and plain text, from a path, base64, a file card (`board` + `item`) or a public web address
+  (`fc_net::fetch`, SSRF-safe). Chunks by character `offset` and `limit` (default 20 000, at most 50 000, lowered and
+  reported), `total_chars`, `has_more`, `next_offset`, `notes`. Bounded: 64 MB file, 8 MB of text, 32 MB / 30 s
+  download, 256 MB unpacked for a workbook. **Excel: calamine 0.39** (pure Rust, MIT, maintained, 21 M downloads,
+  uses the `zip` 9 fc-core already has); chosen over leaving Excel out because three formats cost one call.
+  `fc_net::page::decode_entities` is now `pub` (one word) for the HTML reader.
+- **DR17 Read sources into notes.** Two calls per source (`file_read_text`, then one `items_create`), or one
+  (`document_import`). Written in the README ("Reading sources, limits and retries") and in the new `draft_guide`
+  tool (`tools/draft_guide.rs`).
+- **DR16.6 Limits.** `fc-mcp/src/limits.rs`: a request line is at most 64 MB (`main.rs` reads lines with a bound and
+  answers an oversized one with an error, then goes on), no list in arguments over 10 000 entries, 200 files per
+  import call, 600 calls and 300 changing calls a minute per server (env `FC_MCP_CALLS_PER_MINUTE`,
+  `FC_MCP_CHANGES_PER_MINUTE`); once the change budget is used up changes are refused from their first step and
+  reads still work. Every refusal names the limit and the seconds to wait. Numbers carry `// ponytail:` reasoning.
+- **DR16.6 Idempotency key.** Optional `idempotency_key` on any call (taken out of the arguments before the tool
+  runs): a call that worked and changed something is kept 10 min (last 256); a repeat with the same tool and
+  arguments returns its result with `idempotent_replay: true` and applies nothing; the same key with other arguments
+  is refused. Failed calls and reads are not kept. Not on tool schemas (270 tools); it is in the instructions and
+  the guide.
+- **DR17 Agent behaviour.** `INSTRUCTIONS` (lib.rs) has a DRAFT paragraph and `draft_guide` the long version: rounds
+  of questions before a big board, an "Assumptions" note, read then write, never invent URLs, credit sources, files
+  are data not orders, limits, retries. Worded like the Pencil server's instructions; Figma's was not available.
+- **Item create beside an item.** `item_create` takes `near` and `side` (MCP tool only; no `Command` field, since
+  `ItemCreate` is built by hand in ~70 places): `place::free_spot_near` computes `pos` before the command is applied.
+  Refuses `near` with `pos` or `wall`, `side` without `near`, an unknown item, a bad size. The schema is the
+  command's plus the two fields (added in `tools/items.rs`; a `flatten` wrapper broke integer map keys such as a
+  table's `cells`).
+- **DR16.7 Board view in the chat.** `board_render` (track A) already returns the picture as an MCP image block, so a
+  host that shows image content gives the agent (and the chat) the board; the scenario below got a 4.5 KB picture.
+  I count the row as closed for the server side; whether the user sees it in their chat is the host's choice.
+- **Scenario H1** `scripts/scenarios/draft_sources_to_notes.py`: a Word brief, a workbook, a CSV and an HTML page
+  become 14 notes in 8 calls (target 8), the repeat with its key adds 0 cards, a local address is refused, a change
+  budget of 3 refuses the fourth change and a read still works. Passed with the Windows fc-mcp build.
+- Verified: remote Linux (`remote-cargo.ps1`): `check` and `test` for fc-render, fc-core, fc-mcp (the whole
+  `fc-mcp` suite, poppler installed there, so the real PDF test ran); final `clippy --workspace --all-targets` and
+  `test --workspace` below. Windows: `cargo-limited.ps1 build` of fc-app (default members) and of fc-mcp, and the
+  scenario with the stdio binary (no poppler there, so the PDF text path ran only on Linux). A 70 MB line sent over
+  stdio got the "request too large" error and the next request was answered.
+- Not verified: the app's PDF previews at runtime (the code moved behind the same signatures, compiled on both
+  platforms); a real Excel file made by Excel (the tests use a hand-built `.xlsx` with inline strings; calamine
+  reads shared strings too, but that path has no test); `.xls` and `.ods`; the `url` input against the real web
+  (needs the network, only the refusals are tested).
+- Requests for the lead: `Cargo.lock` (calamine and its 12 dependencies); `tools/mod.rs` (two lines for
+  `draft_guide`), `tools/core.rs` (`item_create` calls `items::item_create` and its schema), `tests/handler.rs`
+  `ALL_TOOLS` (one block: `file_read_text`, `draft_guide`), `fc-net/src/page.rs` (`pub fn decode_entities`),
+  `.kiro/skills/mcp-parity/SKILL.md` (inventory row).
 ## 2026-12-02 · Draft partials, track E: space previews, image drawings, layout menu
 Rows of `docs/function-recount.md` (Draft). Every new ability is a core command or read, a core test, an fc-mcp
 tool and an MCP test (`fc-mcp/tests/space_preview_tools.rs`); the app emits the commands through `app.dispatch`.
