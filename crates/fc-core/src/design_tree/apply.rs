@@ -1286,17 +1286,22 @@ fn set_style(item: &mut Item, props: &NodeProps, palette: &Palette) -> Result<()
         let (rgba, variable) = color(fill, palette)?;
         item.style.fill = rgba;
         tokens(item).fill = variable;
+        crate::paint::forget_hidden(item, true, false);
     }
     if let Some(stroke) = &props.stroke {
         let (rgba, variable) = color(stroke, palette)?;
         item.style.stroke = rgba;
         tokens(item).stroke = variable;
+        crate::paint::forget_hidden(item, false, true);
         if item.style.stroke_width == 0.0 && props.stroke_width.is_none() {
             item.style.stroke_width = 1.0;
         }
     }
     if let Some(fills) = &props.fills {
         crate::paint::set_fills(item, fills).map_err(|error| error.0)?;
+    }
+    if let Some(strokes) = &props.strokes {
+        crate::paint::set_strokes(item, strokes).map_err(|error| error.0)?;
     }
     if let Some(effects) = &props.effects {
         crate::paint::set_effects(item, effects).map_err(|error| error.0)?;

@@ -53,7 +53,7 @@ pub fn blur_radius(item: &Item) -> Option<f32> {
 
 /// The world box a blend picture covers: the layer's box with room for its stroke, shadows and blur.
 pub fn blend_area(item: &Item) -> Aabb {
-    let reach = effect_reach(item) + item.style.stroke_width.max(0.0) + AREA_MARGIN;
+    let reach = effect_reach(item) + crate::paint::widest_stroke(item) + AREA_MARGIN;
     let bounds = item.transform.aabb();
     Aabb { min: bounds.min - v2(reach, reach), max: bounds.max + v2(reach, reach) }
 }

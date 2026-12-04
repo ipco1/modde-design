@@ -32,6 +32,7 @@ use fc_core::motion::output::{self, CompatibilityNote, ExportFormat};
 use fc_core::{Id, ItemKind};
 
 mod looks_rows;
+mod stroke_rows;
 mod transform_rows;
 #[cfg(test)]
 mod tests;
@@ -472,12 +473,13 @@ struct Base {
     width: f32,
     height: f32,
     anchor: fc_core::V2,
+    /// The weight of the layer's first painted stroke (0 without one).
+    stroke_width: f32,
 }
 
-const ROWS: [Row; 6] = [
+const ROWS: [Row; 5] = [
     Row { label: "X", property: Property::X, shown: |value, base| base.left + value, stored: |shown, base| shown - base.left, suffix: "", speed: 1.0 },
     Row { label: "Y", property: Property::Y, shown: |value, base| base.top + value, stored: |shown, base| shown - base.top, suffix: "", speed: 1.0 },
-    Row { label: "Scale", property: Property::Scale, shown: |value, _| value * 100.0, stored: |shown, _| shown / 100.0, suffix: " %", speed: 0.5 },
     Row {
         label: "Rotation",
         property: Property::Rotation,
@@ -519,31 +521,33 @@ fn layer_sections(app: &mut FrankApp, ui: &mut Ui, column: &mut Column, composit
         anchor: super::composition(app)
             .and_then(|composition| composition.layer(node))
             .map_or(fc_core::V2::ZERO, |layer| fc_core::v2(layer.anchor_x, layer.anchor_y)),
+        stroke_width: fc_core::paint::strokes(item).next().map_or(0.0, |stroke| stroke.width),
     };
     column.section(ui, "motion-transform", |ui| {
         super::component::instance_section(app, ui, composition, node);
         widgets::section_header(ui, "Transform", None);
         ui.add_space(TITLE_GAP);
         property_line(app, ui, composition, node, "Position", &[&ROWS[0], &ROWS[1]], &base);
-        for row in &ROWS[2..5] {
+        transform_rows::scale_line(app, ui, composition, node, &base);
+        for row in &ROWS[2..4] {
             property_line(app, ui, composition, node, row.label, &[row], &base);
         }
         property_line(app, ui, composition, node, "Anchor", &[&transform_rows::ANCHOR_ROWS[0], &transform_rows::ANCHOR_ROWS[1]], &base);
-        transform_rows::transform_extras(app, ui, composition, node, &base);
         transform_rows::size_line(app, ui, composition, node, &base);
     });
     if radius.is_some() {
         column.section(ui, "motion-appearance", |ui| {
             widgets::section_header(ui, "Appearance", None);
             ui.add_space(TITLE_GAP);
-            property_line(app, ui, composition, node, ROWS[5].label, &[&ROWS[5]], &base);
+            property_line(app, ui, composition, node, ROWS[4].label, &[&ROWS[4]], &base);
         });
     }
     column.section(ui, "motion-fill", |ui| {
         widgets::section_header(ui, "Fill", None);
         ui.add_space(TITLE_GAP);
-        fill_row(app, ui, composition, node);
+        color_line(app, ui, composition, node, Property::Fill, "Fill");
     });
+    stroke_rows::section(app, ui, column, composition, node, &base);
     looks_rows::sections(app, ui, column, composition, node, &base);
     column.section(ui, "motion-fixed", |ui| transform_rows::fixed_rows(app, ui, node));
     column.section(ui, "motion-layer", |ui| {
@@ -554,8 +558,9 @@ fn layer_sections(app: &mut FrankApp, ui: &mut Ui, column: &mut Column, composit
 }
 
 /// One line of the Transform section (pen `Props/Transform`): the key diamond, the label and one field, or two for a
-/// pair (Position, Anchor, Size), each with its own property. The diamond is filled when every property of the line
-/// has a key at the playhead, an outline when one is animated; a click adds the missing keys, or removes them all.
+/// pair (Position, Scale, Anchor, Size), each with its own property. The diamond is filled when every property of the
+/// line has a key at the playhead, an outline when one is animated; a click adds the missing keys, or removes them
+/// all. Position and Scale also end with the link button (`transform_rows::linkable_pair`).
 fn property_line(
     app: &mut FrankApp,
     ui: &mut Ui,
@@ -575,15 +580,18 @@ fn property_line(
     }
     let mut shown: Vec<f32> = rows.iter().zip(&values).map(|(row, value)| (row.shown)(*value, base)).collect();
     let state = line_state(composition, node, rows, time_ms);
+    let link = transform_rows::linkable_pair(rows).map(|pair| transform_rows::Link::of(composition, node, pair));
     let mut toggled = false;
     let mut changed = None;
+    let mut wants_link_toggle = false;
     ui.horizontal(|ui| {
         ui.set_min_height(widgets::PROPERTY_ROW_HEIGHT);
         ui.spacing_mut().item_spacing.x = LINE_GAP;
         toggled = diamond(ui, state, label).clicked();
         row_label(ui, label, LINE_LABEL_WIDTH);
         let count = rows.len() as f32;
-        let width = ((ui.available_width() - LINE_GAP * (count - 1.0)) / count).max(MIN_FIELD_WIDTH);
+        let link_room = if link.is_some() { transform_rows::LINK_BUTTON_SIZE + LINE_GAP } else { 0.0 };
+        let width = ((ui.available_width() - link_room - LINE_GAP * (count - 1.0)) / count).max(MIN_FIELD_WIDTH);
         for (index, row) in rows.iter().enumerate() {
             let mut drag = egui::DragValue::new(&mut shown[index]).speed(row.speed).suffix(row.suffix).max_decimals(1);
             if let Some(range) = shown_range(row, base) {
@@ -592,12 +600,24 @@ fn property_line(
             if rows.len() > 1 {
                 drag = drag.prefix(format!("{} ", row.label));
             }
-            if widgets::drag_value(ui, drag, width).changed() {
+            let response = if link.is_some() {
+                transform_rows::clipped_drag_value(ui, drag, width)
+            } else {
+                widgets::drag_value(ui, drag, width)
+            };
+            if response.changed() {
                 changed = Some(index);
             }
         }
+        if let Some(link) = link {
+            wants_link_toggle = transform_rows::link_button(ui, label, link.is_linked).clicked();
+        }
     });
-    if toggled {
+    if wants_link_toggle {
+        if let Some(link) = link {
+            transform_rows::toggle_link(app, node, link);
+        }
+    } else if toggled {
         for row in rows {
             let has_key = edit::has_key_at(composition, node, row.property, time_ms);
             if state == DiamondState::KeyHere || !has_key {
@@ -614,7 +634,8 @@ fn property_line(
         }
         let has_design_edit = transform_rows::has_design_edit(row.property);
         let design_step = if has_design_edit { Some(design_change(row.property, value, stored)) } else { None };
-        edit::set_value(app, node, row.property, edit::Change { key: KeyValue::Number(stored), design_step });
+        let change = edit::Change { key: KeyValue::Number(stored), design_step };
+        transform_rows::write_change(app, node, row.property, change, link);
     }
 }
 
@@ -651,17 +672,18 @@ fn design_change(property: Property, before: f32, after: f32) -> f32 {
     }
 }
 
-/// The Fill line (pen `Props/Fill`): the key diamond and a colour field; a click opens the picker.
-fn fill_row(app: &mut FrankApp, ui: &mut Ui, composition: &Composition, node: Id) {
+/// A colour line (pen `Props/Fill`): the key diamond and a colour field; a click opens the picker. Fill's and the
+/// first stroke's colour use it.
+fn color_line(app: &mut FrankApp, ui: &mut Ui, composition: &Composition, node: Id, property: Property, label: &str) {
     let time_ms = app.motion_ui.playhead_ms;
-    let KeyValue::Color(color) = edit::current_value(app, composition, node, Property::Fill, time_ms) else { return };
-    let state = diamond_state(composition, node, Property::Fill, time_ms);
+    let KeyValue::Color(color) = edit::current_value(app, composition, node, property, time_ms) else { return };
+    let state = diamond_state(composition, node, property, time_ms);
     let mut toggled = false;
     let mut picked = None;
     ui.horizontal(|ui| {
         ui.set_min_height(widgets::PROPERTY_ROW_HEIGHT);
         ui.spacing_mut().item_spacing.x = LINE_GAP;
-        toggled = diamond(ui, state, "Fill").clicked();
+        toggled = diamond(ui, state, label).clicked();
         let [red, green, blue, alpha] = color.0;
         let chip = egui::Color32::from_rgba_unmultiplied(red, green, blue, alpha);
         let hex = rgb_hex(color);
@@ -672,9 +694,9 @@ fn fill_row(app: &mut FrankApp, ui: &mut Ui, composition: &Composition, node: Id
         picked = color_popup(&field, color, egui::color_picker::Alpha::OnlyBlend);
     });
     if toggled {
-        edit::toggle_key(app, node, Property::Fill);
+        edit::toggle_key(app, node, property);
     } else if let Some(color) = picked {
-        edit::set_value(app, node, Property::Fill, edit::Change { key: KeyValue::Color(color), design_step: None });
+        edit::set_value(app, node, property, edit::Change { key: KeyValue::Color(color), design_step: None });
     }
 }
 

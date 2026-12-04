@@ -405,7 +405,7 @@ fn add_motion_submenu(app: &mut FrankApp, ui: &mut egui::Ui) {
     }
     let rows: [(&str, &[Property]); 4] = [
         ("Position", &[Property::X, Property::Y]),
-        ("Scale", &[Property::Scale]),
+        ("Scale", &[Property::ScaleX, Property::ScaleY]),
         ("Rotation", &[Property::Rotation]),
         ("Opacity", &[Property::Opacity]),
     ];

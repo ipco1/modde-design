@@ -25,7 +25,7 @@ use fc_core::motion::apply::{
     LayerTimingUpdate, MAX_SCALE_FACTOR, MotionPathSet, PathPointInput, RenderQueueAdd, ScaleAnchor, TimeGridSet,
     ValueInput,
 };
-use fc_core::motion::composition::{Composition, DimensionPair, KeyValue, Property, SAME_INSTANT_MS};
+use fc_core::motion::composition::{Composition, DimensionPair, KeyValue, MAX_SCALE, Property, SAME_INSTANT_MS};
 use fc_core::motion::easing::{Easing, EasingPreset, Interpolation};
 use fc_core::motion::read::KeysCopy;
 use fc_core::motion::{MotionApply, MotionCommand, MotionOp};
@@ -125,8 +125,16 @@ pub fn current_value(app: &FrankApp, composition: &Composition, node: Id, proper
     }
     match property.identity() {
         Some(identity) => KeyValue::Number(identity),
-        None => KeyValue::Color(app.doc.item(node).map_or(Rgba::TRANSPARENT, |item| item.style.fill)),
+        None => KeyValue::Color(app.doc.item(node).map_or(Rgba::TRANSPARENT, |item| design_color(item, property))),
     }
+}
+
+/// The colour the design gives a colour property: the fill, or the first stroke's colour (hidden or not).
+fn design_color(item: &fc_core::Item, property: Property) -> Rgba {
+    if property == Property::StrokeColor {
+        return fc_core::paint::stroke_rows(item).next().map_or(item.style.stroke, |stroke| stroke.color);
+    }
+    item.style.fill
 }
 
 /// Whether `node` has keys on `property`.
@@ -147,7 +155,13 @@ fn value_input(value: KeyValue) -> ValueInput {
     }
 }
 
+/// A key at one instant on `nodes`. A number outside the range the property takes is brought into it: every drag
+/// and typed value of the screens ends here, and the core's refusal of a bad value is for the tools.
 fn keys_set(app: &FrankApp, nodes: Vec<Id>, property: Property, time_ms: f32, value: KeyValue) -> MotionOp {
+    let value = match value {
+        KeyValue::Number(number) => KeyValue::Number(property.clamp(number)),
+        KeyValue::Color(_) => value,
+    };
     MotionOp::KeysSet(KeysSet {
         composition: active(app),
         nodes: nodes.into_iter().map(node).collect(),
@@ -268,6 +282,30 @@ pub fn set_pair_value(app: &mut FrankApp, node_id: Id, edited: Property, change:
     run(app, ops);
 }
 
+/// A typed Scale X or Y on a linked Scale (one row in the timeline): both axes get a key at the playhead, the other
+/// one multiplied by the same factor so the ratio holds (as Figma's linked W and H). `number` is the edited axis'
+/// new scale factor. When the edited axis was 0 there is no ratio, so both take `number`. One undo step.
+pub fn set_proportional_scale(app: &mut FrankApp, node_id: Id, edited: Property, number: f32) {
+    let Some(composition) = super::composition(app) else { return };
+    let Some(pair) = DimensionPair::of(edited).filter(|pair| *pair == DimensionPair::Scale) else { return };
+    let [horizontal, vertical] = pair.properties();
+    let other = if edited == horizontal { vertical } else { horizontal };
+    let time_ms = snap(composition, app.motion_ui.playhead_ms);
+    let number_at = |property| match current_value(app, composition, node_id, property, time_ms) {
+        KeyValue::Number(value) => value,
+        KeyValue::Color(_) => 1.0,
+    };
+    let before = number_at(edited);
+    let other_before = number_at(other);
+    let other_number = if before > 0.0 { other_before * number / before } else { number };
+    let other_number = other_number.clamp(0.0, MAX_SCALE);
+    let ops = vec![
+        keys_set(app, vec![node_id], edited, time_ms, KeyValue::Number(number)),
+        keys_set(app, vec![node_id], other, time_ms, KeyValue::Number(other_number)),
+    ];
+    run(app, ops);
+}
+
 /// The design edit for a change at rest, when the property has one. Returns whether it was one.
 fn edit_design(app: &mut FrankApp, node_id: Id, property: Property, number: f32) -> bool {
     let Some(item) = app.doc.item(node_id) else { return false };
@@ -306,7 +344,10 @@ fn edit_design(app: &mut FrankApp, node_id: Id, property: Property, number: f32)
         | Property::TrimOffset
         | Property::GradientAngle
         | Property::ImageScale
-        | Property::Visibility => false,
+        | Property::Visibility
+        | Property::StrokeColor
+        | Property::StrokeOpacity
+        | Property::StrokeWidth => false,
     }
 }
 

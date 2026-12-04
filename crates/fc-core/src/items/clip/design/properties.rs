@@ -174,8 +174,10 @@ fn set_properties(doc: &mut Document, id: Id, cmd: &PasteProperties, palette: &P
         item: id,
         fills: (wants_paint && takes_fills).then(|| source.paint.fills.clone()),
         stroke: (wants_paint && takes_fills).then(|| source.paint.stroke.clone()),
+        strokes: (wants_paint && takes_fills).then(|| source.paint.strokes.clone()),
         effects: (wants_effects && takes_effects).then(|| source.paint.effects.clone()),
         blend: (wants_effects && takes_effects).then_some(source.paint.blend),
+        ..PaintUpdate::default()
     };
     paint::apply(doc, &PaintCommand::Update(update))?;
     Ok(())
@@ -188,6 +190,8 @@ fn set_fill(item: &mut Item, tokens: &mut TokenBindings, source: &PropertyClip, 
     item.style.fill = source.style.fill;
     item.style.stroke = source.style.stroke;
     item.style.stroke_width = source.style.stroke_width;
+    // The pasted colours show, so a colour the destination had hidden must not come back.
+    crate::paint::forget_hidden(item, true, true);
     tokens.fill = binding(&source.tokens.fill, VariableKind::Color, palette)?;
     tokens.stroke = binding(&source.tokens.stroke, VariableKind::Color, palette)?;
     tokens.stroke_width = binding(&source.tokens.stroke_width, VariableKind::Number, palette)?;

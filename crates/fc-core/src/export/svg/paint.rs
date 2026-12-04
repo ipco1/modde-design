@@ -15,7 +15,7 @@ use crate::math::{Aabb, V2};
 use crate::model::{Item, Rgba};
 use crate::paint::{
     ANGULAR_WEDGES, EffectKind, Fill, FillKind, GradientStop, ImageFit, Paint, StrokeAlign, StrokeCap, StrokeJoin,
-    angular_edge_degrees, angular_wedge_color,
+    StrokeLayer, StrokeStyle, angular_edge_degrees, angular_wedge_color,
 };
 use std::fmt::Write;
 
@@ -276,24 +276,36 @@ fn stop_elements(stops: &[GradientStop]) -> String {
     elements
 }
 
+/// The strokes bottom to top, one element each, so a later one covers the ones before it: a wider stroke under a
+/// narrower one shows its excess. Each has its own weight; position, dashes, caps and joins are the item's.
 fn write_stroke(defs: &mut String, body: &mut String, item: &Item, paint: &Paint, geometry: &str, is_closed: bool) {
-    let width = item.style.stroke_width;
-    if width <= 0.0 || item.style.stroke.0[3] == 0 {
-        return;
-    }
     let style = &paint.stroke;
     if let Some(sides) = style.sides {
+        let Some(first) = crate::paint::strokes(item).next() else { return };
         // ponytail: a border with a width per side is always inside the box and solid, as CSS borders are; dashes,
-        // caps, joins and `align` are ignored for it.
-        let colour = color_attribute("fill", item.style.stroke);
+        // caps, joins and `align` are ignored for it, and the strokes over the first one are left out.
+        let colour = color_attribute("fill", first.color);
         let radii = crate::corners::radii_of(item);
         body.push_str(&super::corners::border_element(item.transform.size, radii, sides, &colour));
         return;
     }
+    for (index, stroke) in crate::paint::strokes(item).enumerate() {
+        write_one_stroke(defs, body, (item, style), (index, stroke), (geometry, is_closed));
+    }
+}
+
+fn write_one_stroke(
+    defs: &mut String,
+    body: &mut String,
+    (item, style): (&Item, &StrokeStyle),
+    (index, stroke): (usize, StrokeLayer),
+    (geometry, is_closed): (&str, bool),
+) {
+    let width = stroke.width;
     let align = style.align.unwrap_or(crate::vector::default_align(&item.kind));
     let is_offset = is_closed && align != StrokeAlign::Center;
     let drawn_width = if is_offset { width * 2.0 } else { width };
-    let mut attributes = color_attribute("stroke", item.style.stroke);
+    let mut attributes = color_attribute("stroke", stroke.color);
     let _ = write!(attributes, r#" stroke-width="{}" fill="none""#, num(drawn_width));
     if !style.dashes.is_empty() {
         let dashes: Vec<String> = style.dashes.iter().map(|dash| num(*dash)).collect();
@@ -312,25 +324,28 @@ fn write_stroke(defs: &mut String, body: &mut String, item: &Item, paint: &Paint
     let id = item.id;
     match (is_offset, align) {
         (true, StrokeAlign::Inside) => {
-            let _ = write!(defs, r#"<clipPath id="fc-stroke-{id}">{geometry}/></clipPath>"#);
-            let _ = write!(body, r#"{geometry}{attributes} clip-path="url(#fc-stroke-{id})"/>"#);
+            let _ = write!(defs, r#"<clipPath id="fc-stroke-{id}-{index}">{geometry}/></clipPath>"#);
+            let _ = write!(body, r#"{geometry}{attributes} clip-path="url(#fc-stroke-{id}-{index})"/>"#);
         }
         (true, _) => {
-            let half = item.transform.size * 0.5 + V2 { x: width * 2.0, y: width * 2.0 };
+            // The mask covers the widest stroke's reach, so every stroke outside the shape fits in it.
+            let reach = crate::paint::widest_stroke(item);
+            let half = item.transform.size * 0.5 + V2 { x: reach * 2.0, y: reach * 2.0 };
             let _ = write!(
                 defs,
                 concat!(
-                    r#"<mask id="fc-stroke-{id}" maskUnits="userSpaceOnUse">"#,
-                    r#"<rect x="{}" y="{}" width="{}" height="{}" fill="white"/>{geometry} fill="black"/></mask>"#
+                    r#"<mask id="fc-stroke-{id}-{index}" maskUnits="userSpaceOnUse" x="{x}" y="{y}" width="{w}" height="{h}">"#,
+                    r#"<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="white"/>{geometry} fill="black"/></mask>"#
                 ),
-                num(-half.x),
-                num(-half.y),
-                num(half.x * 2.0),
-                num(half.y * 2.0),
+                x = num(-half.x),
+                y = num(-half.y),
+                w = num(half.x * 2.0),
+                h = num(half.y * 2.0),
                 id = id,
+                index = index,
                 geometry = geometry,
             );
-            let _ = write!(body, r#"{geometry}{attributes} mask="url(#fc-stroke-{id})"/>"#);
+            let _ = write!(body, r#"{geometry}{attributes} mask="url(#fc-stroke-{id}-{index})"/>"#);
         }
         (false, _) => {
             let _ = write!(body, r#"{geometry}{attributes}/>"#);
@@ -440,6 +455,7 @@ mod tests {
                 Effect { kind: EffectKind::InnerShadow(Shadow::new_drop()), is_visible: true },
             ],
             blend: crate::paint::BlendMode::Multiply,
+            ..Paint::default()
         };
         doc.item_mut(star).unwrap().paint = Some(paint);
         let svg = crate::export::svg::export(&doc, &[star], &no_assets).unwrap().svg;
@@ -505,5 +521,30 @@ mod tests {
         assert!(svg.contains(&format!(r#"<clipPath id="fc-mask-{group}"><ellipse"#)), "{svg}");
         assert!(svg.contains(&format!(r#"clip-path="url(#fc-mask-{group})""#)));
         assert_eq!(svg.matches("<ellipse").count(), 1, "the mask itself isn't drawn");
+    }
+
+    #[test]
+    fn stacked_strokes_are_one_element_each_bottom_first_and_the_widest_sets_the_mask() {
+        use crate::paint::StrokeLayer;
+        let mut doc = Document::default();
+        let rect = doc.add_item(ItemKind::Rect { radius: 0.0 }, v2(0.0, 0.0), v2(100.0, 100.0));
+        let item = doc.item_mut(rect).unwrap();
+        item.style.stroke = Rgba::rgb(255, 0, 0);
+        item.style.stroke_width = 8.0;
+        let top = StrokeLayer::new(Rgba::rgb(0, 0, 255), 16.0);
+        let mut hidden = StrokeLayer::new(Rgba::rgb(0, 255, 0), 30.0);
+        hidden.is_visible = false;
+        item.paint = Some(Paint {
+            strokes: vec![top, hidden],
+            stroke: StrokeStyle { align: Some(StrokeAlign::Outside), ..Default::default() },
+            ..Paint::default()
+        });
+        let svg = crate::export::svg::export(&doc, &[rect], &no_assets).unwrap().svg;
+        let red = svg.find(r##"stroke="#ff0000""##).expect("the first stroke is drawn");
+        let blue = svg.find(r##"stroke="#0000ff""##).expect("the stroke over it is drawn");
+        assert!(red < blue, "the top stroke is written last, so it covers the first");
+        assert!(svg.contains(r#"stroke-width="16""#) && svg.contains(r#"stroke-width="32""#), "doubled for outside");
+        assert!(!svg.contains("#00ff00"), "a hidden stroke is not drawn");
+        assert!(svg.contains("fc-stroke-") && svg.matches("<mask").count() == 2);
     }
 }

@@ -31,6 +31,168 @@ Every agent adds an entry after each session: date, what changed and where, veri
   so the owner's file opens with the new build as it is.
 - Verified: `test -p fc-core` (1781 pass, 4 new in `int_keys`), `clippy -p fc-core --all-targets` clean. Not
   verified: the owner's own file (on the Windows machine).
+## 2026-12-04 · QA Modde v0.1.5: the open bugs, six Kiro agents, merged on `qa/0.1.5-merge` (lead)
+Owner: "omite los arreglados y procede los que no están arreglados, usa kiro sonnet 5.5 high y compilador remoto".
+Six Sonnet 5.5 (high) agents on Kiro SEIS, one worktree each (brief `docs/agents/qa-0.1.5.md`); their own entries
+follow below. Skipped as already fixed on `main`: Open in Design, no new folders, the panel cut off, unified rows.
+"Design mode · Problema 1" has no description: asked to the owner.
+- Merged A (timeline values), B (layer tree), C (fills and strokes), D (panel link, page browser), E (breadcrumb),
+  F (Motion pen) on `qa/0.1.5-merge`, in a separate worktree because another session had uncommitted work in the
+  main checkout (`properties.rs` trim limits, `int_keys.rs`). Conflicts: `Property::ALL` (A drops `scale`, C adds
+  three stroke properties: 22), `Property::axes` gets the stroke arms, the mcp-parity inventory.
+- Lead fixes: `motion/design_base.rs` reads the first stroke's weight so the timeline shows `stroke_width` as the
+  absolute weight and `stroke_opacity` in per cent (`timeline/dimensions.rs`); the Motion pen's Escape now ends the
+  path and keeps it, as Design's and Figma's (the brief said cancel; `create_tools::finish_pen_on_escape`, test
+  `escape_ends_the_path_as_in_design_and_a_second_escape_deselects`).
+- Verified on the remote builder: `clippy --workspace --all-targets` clean, `test --workspace` 4 125 passed, 0
+  failed. Not verified: nobody has used any of it in the app.
+- Owner decisions pending: every layer shows every property group (Trim path, Gradient on a rectangle too); Motion
+  stroke keys animate only the first stroke; the browser's file headers when a project has two design files.
+
+## 2026-12-04 · QA Modde v0.1.5, track E: breadcrumb in Design and Motion (`t3/design-motion-breadcrumbs`)
+- Owner QA: the top bar read "Haunted demo (v0.1) / Diseño 1 / Page 1" with the file and the page in one crumb and no
+  frame. In Design and Motion it now reads **Project / File / Page / Frame** (`breadcrumb.rs`, four crumbs).
+  - Project and file are boards with their own icon and colour. A file that is itself the project has no separate
+    project crumb. Boards between the project and the file (Draft boards) are not listed; "Back to Draft" and Up
+    still reach them.
+  - Page: glyph `FileText`; a click lists the file's pages (open one checked) and opens the one picked.
+  - Frame: glyph `Hash` (the Frame tool's icon). In Design it is the innermost frame around the first selected item
+    (the item itself if it is a frame); no frame, no crumb. In Motion it is the open composition's frame. A click
+    selects it and zooms to it (`canvas::fit_world`); in Motion it refits the viewer. No Command: view and selection
+    only.
+  - Draft's path is unchanged (board icons, drop-to-nest, Up). `fit_crumbs` and the "…" menu work with four crumbs;
+    the menu now lists names verbatim (they were run through the translator before).
+- Tests: `breadcrumb::tests` (the crumb list for a first page, a second page, with and without a frame, a Draft board,
+  the file's first page after a page move, frame lookup from a selection, four long crumbs in `fit_crumbs`).
+- Verified: `check -p fc-app` and `test -p fc-app breadcrumb` on the remote builder. Not verified: running the app
+  (no person has used the new crumbs yet); in Motion the frame crumb's refit was not exercised by hand.
+- ponytail: an unnamed frame shows as "Frame"; the page and frame glyphs are not in the Pencil kit as breadcrumb
+  components (the kit has no four-crumb bar), they reuse the layers panel icons.
+## 2026-12-04 · QA v0.1.5, track F: the Pen in Motion made nothing
+Owner's QA item 11: "the Pen shows the path while drawing but neither the stroke nor the element is created".
+- **Cause.** A double-click did make the path (the headless test already passed). Everything else that ends a path in
+  Design lost the points in Motion: Escape ran `deselect_all`, which reset the tool, and `paint_pending` dropped the
+  points of any path whose tool wasn't the Pen; picking another tool did the same; Enter went to "rename layer". The
+  points also lived in `app.canvas.pen`, Draft's and Design's state. I could not reproduce a failing double-click, so
+  if the owner still sees one with the mouse that is a separate cause.
+- **Fix** (`motion/create_tools.rs`, `viewer.rs`, `keys.rs`). The points live in the viewer's own `PenDraft` (with the
+  frame they were drawn for). Enter, a double-click, a click on the first point (closes) or another tool make the path
+  (two points or more; the new tool stays picked). Escape drops the waiting points, a second Escape leaves the tool.
+  The path is a Design node in the composition's frame: when its centre falls outside the frame it is moved in with
+  `design_apply` `move` in the same gesture, then selected and started at the playhead. A refusal from the command
+  reaches the status line (toast).
+- **Tests.** `motion/pen_tests.rs` (double-click, Enter, closing, tool switch with 2 points and with 1, Escape twice,
+  a path beside the frame, a draft from another composition) and `fc-mcp/tests/core_tools.rs`
+  `a_path_drawn_in_a_frame_is_its_child_and_one_beside_it_moves_in_with_design_apply` (`path_create` over a frame
+  makes a child; beside it, `design_apply` `move` with `parent`). No new Command: `PathCreate` has no `parent`, an
+  agent uses the geometry or a `move`, as for rectangles.
+- Verified: `test -p fc-app motion::` (285 ok) and the MCP test on the remote builder. Not verified: the app with a
+  real mouse, workspace clippy and tests (the lead runs them at the end).
+## 2026-12-04 · QA v0.1.5, track B: Motion layer tree (children and paths open into their properties)
+- **Cause (both bugs).** The timeline drew a layer's chevron only when the layer had children or a `TimeLayer` in the
+  composition, and a `TimeLayer` exists only after a key or a trim. A child of an auto layout (or any unkeyed layer
+  that holds nothing) and a pen path drawn at 0 s had neither, so nothing opened them. The rows, the property groups
+  and the key tools already worked for any node (`push_groups`, `keys_set`).
+- **Fix** (`fc-app/src/motion/timeline/rows.rs`): every layer row has its chevron, and `Row::Layer` lost its
+  `has_children` field. A layer opens into Transform, Size, Appearance, Fill, Trim path and Gradient wherever it
+  sits (inside an auto layout, a group, a frame, a path). Stroke groups are track C's.
+- **Auto layout judgment** (`ponytail` in `fc-core/src/motion/evaluate.rs`): a child's `x` and `y` keys are offsets
+  on top of the place the layout gave it, and the layout is not run again while playing, so siblings don't reflow.
+  This is what the evaluator already did (a test now states it); it matches After Effects and Figma Motion's
+  transform-over-layout. A child's own keys add to its parent's, and what it holds moves with it.
+- **MCP.** No new Command or tool: `keys_set`, `keys_move`, `timeline_read` take any node id or path inside the
+  frame; the core tests drive a child through `motion_apply`.
+- **Tests.** `fc-core/src/motion/child_layer_tests.rs` (child offset, siblings and frame stay put, nested keys add,
+  fade/scale/turn on a child, a pen path moved into the frame takes keys) and
+  `fc-app/src/motion/child_layers_tests.rs` (click the chevron of an unkeyed child and of a pen path, groups appear;
+  a key made on the child's Position row animates it and the posed board shows the offset). The three app tests
+  fail without the `rows.rs` change.
+- Verified on the remote builder: the new tests. Not verified: a person using it in the app (the screen shot of
+  image3/image13 was not reproduced by eye).
+## 2026-12-04 · QA v0.1.5 track D: Motion panel link button and the browser's pages
+- **Position and Scale link button** (`motion/properties.rs`, `properties/transform_rows.rs`). Scale is one line, X and
+  Y in per cent (`scale_x`, `scale_y`), with no proportional Scale row and no separate "Scale X / Y" lines. Position
+  and Scale end with a Phosphor `link` / `link-break` button (Figma's W / H button); Anchor and Size have none.
+  The button is the timeline's `TimeLayer.separated` flag (runs `RowAction::SeparateDimensions`), so the panel and
+  the timeline's "Separate dimensions" are one truth: linked = unified row, unlinked = X and Y rows. A linked Scale
+  edit keeps the X to Y ratio (`edit::set_proportional_scale`, both keys in one undo step, capped at `MAX_SCALE`);
+  a linked Position edit goes through `set_pair_value` like the timeline's unified row; unlinked edits one axis.
+  The line keeps one diamond. The fields of these lines clip their text to 52 points (`clipped_drag_value`) so a
+  long value can't widen the 240 point panel.
+- **Browser pages** (`motion/browser.rs`, `browser/list.rs`). PAGES lists the pages of each design file
+  (`design_pages::read`, "Page 1") instead of the file's name; FRAMES says "Frames · Page 1" (`open_page_name`).
+  With two or more design files each file's name heads its pages; with one there is no header.
+- Tests: `properties/tests.rs` (link button only on Position and Scale, same flag as the timeline, proportional and
+  unlinked Scale, zero and cap, linked Position keys), `browser_tests.rs` (page names, a second page, two files).
+- MCP parity: no new command. The link is `layer_update` `separated_dimensions`; the ratio is two `keys_set`.
+  Inventory rows added in the mcp-parity skill.
+- Verified: remote `check`, `clippy --workspace --all-targets` (no warnings), `test --workspace` (all pass), including
+  the panel-width tests. Not verified: the app was not run, so the look of the link button and the tightness of the
+  52 point fields need a person.
+## 2026-12-04 · QA 0.1.5, track A: Motion timeline values (branch `t3/motion-timeline-fixes`)
+Owner's QA list "QA Modde v0.1.5" (`docs/agents/qa-0.1.5.md`), four bugs of the timeline.
+- **One Scale row.** The proportional `scale` is shorthand for `scale_x` and `scale_y`: `keys_set`, `keys_paste`,
+  the pick of `keys_remove`, `keys_move`..., `keys_quantize`, `timeline_read` and `keys_copy` filters, saved style
+  properties and the quick styles (scale in, bounce) write or match both axes, and no track holds `scale`
+  (`Property::axes`, `Property::covers`, `motion/legacy_scale.rs`). `Property::ALL` has 19 properties. The timeline
+  lists Position, Scale, Rotation, Anchor Point (`groups.rs`); separated, Scale X and Scale Y. The unified row is
+  called "Scale". Old files: `Timeline::settle_legacy` runs when a workspace or a board file loads (and on the
+  trash): a `scale` track with no axis keys is copied to both axes (exact); with axis keys it becomes the product at
+  every key instant of either track (linear between them, a little different where the easings differed); a link
+  on `scale` becomes links on both axes and a link that follows `scale` follows `scale_x`. `link_set` refuses
+  `scale` and says to use the axes. Equal `scale_x` and `scale_y` scale the node and what is inside it (as the
+  viewer's drag preview already did), different ones stretch the boxes (`evaluate::Carry::of`).
+- **Anchor Point never separates.** `DimensionPair::can_separate`; `TimeLayer::is_separated(Anchor)` is false,
+  `layer_update` refuses `anchor` ("anchor never separates"), loading drops it from `separated`, the row's menu has
+  no "Separate dimensions" entry (`layer_edit::property_menu_rows`).
+- **Values did not seem to scrub.** The drag worked (a key for Scale, Rotation..., a Design edit for Position,
+  Rotation, Opacity and Size on a layer with no keys) but the cell showed the key relative to the design, which
+  stays 0 / 100 % after a Design edit, so the number never moved. The cells now show the number a person reads
+  (position in the frame, angle, opacity in per cent, anchor from the layer's edge; `motion/design_base.rs`, the
+  same maps as the properties panel) and take it back as typed.
+- **Out of range values.** Cells stop at the property's range (`DragValue::range`) and clamp what they send; the
+  one builder of every UI key (`edit::keys_set`) clamps with `Property::clamp` (a non finite number becomes the
+  design), so the panel, the cells, the graph editor and the viewer handles raise no "opacity keys go from 0 to 1"
+  toast. The core and MCP still refuse bad values.
+- MCP: `scale` keeps working on every key tool; tool text says so (`fc-mcp/src/tools/motion.rs`).
+- Tests: fc-core `motion/legacy_scale_tests.rs` (old tracks, links, anchor, `Document::from_json`, shorthand,
+  refusals), `dimension_tests.rs`; fc-app `motion/timeline_values_tests.rs` (drag unified, second value, separated,
+  plain row, opacity and scale clamps, shown number), `timeline_tests.rs` (rows, Anchor stays one row); fc-mcp
+  `motion_layer_tools.rs`, `motion_looks_tools.rs`, `motion_tools.rs`.
+- Verified on the remote builder: `clippy --workspace --all-targets` (no warnings), `test --workspace` (all pass).
+  Not verified: by hand in the app (nobody dragged a cell with a mouse).
+- For the lead: the properties panel (`properties.rs` ROWS) still has its proportional "Scale" row on
+  `Property::Scale`; track D replaces it. Its `Base` duplicates `design_base::DesignBase`.
+## 2026-12-04 · QA v0.1.5, track C: fills and strokes (eye, minus, stacked strokes, Motion keys)
+Owner QA list, bugs 1 to 4 of track C (Sonnet agent, remote builds, branch `t3/design-stroke-layers`, not merged).
+- **Eye and minus on every fill and stroke row** (`inspector/design.rs` `fill_section`, `design_paint/strokes.rs`,
+  `design/tokens.rs` `color_row`). The shape's own fill is now a row with an eye and a minus (a removed one leaves only
+  the fills over it; a text's colour keeps its single row). The eye keeps the colour in `Paint::hidden_fill` /
+  `hidden_stroke` and makes `style.fill` / `style.stroke` transparent meanwhile, so no renderer needed a check
+  (`paint::set_eye`; `variables::resolve` writes a bound colour into the kept one while hidden). Remove is
+  `item_style` with a transparent fill or a stroke width of 0, which also drops a variable binding and a hidden colour.
+- **Several strokes** (`fc-core/src/paint.rs`): `Paint::strokes: Vec<StrokeLayer>` (colour, weight, `is_visible`) over
+  the item's own stroke (`style.stroke`, the bottom one), `serde(default)`, so old files load with none and no file
+  version change. Readers: `paint::strokes` (painted, bottom first), `stroke_rows` (what the panel lists),
+  `widest_stroke`, `stroke_outset`. `PaintUpdate` gets `strokes`, `is_fill_visible`, `is_stroke_visible`;
+  `design_apply` takes `strokes`; `design_read` shows them in `style.paint`. Panel: one row per stroke, top first, a
+  weight field and Move up/down under each when there are several, and the shared position, dashes, ends and joins
+  once. A lone first stroke keeps the old layout. `stack_commands` turns the edited stack into one `item_style` and
+  one `paint_update`.
+- **Stacked drawing everywhere**: canvas (`vector_paint.rs`, one offset line per stroke, so Motion's viewer too),
+  SVG (`export/svg/paint.rs`, one element per stroke; the outside mask now carries its own `x/y/width/height`, since
+  resvg's default mask region cut strokes wider than 10 % of the shape; the export's bounds follow the stroke's
+  alignment), the raster and `design_render` through it, Lottie (one stroke shape per layer, top first), code export
+  (box-shadow rings, top first). Board pictures draw the top stroke only.
+- **Motion**: `stroke_color`, `stroke_opacity`, `stroke_width` properties (`motion/composition.rs`, `evaluate.rs`
+  `restyle_stroke`), a Stroke group in the timeline (`timeline/groups.rs`) and a Stroke section in the properties
+  panel (`properties/stroke_rows.rs`). They act on the first painted stroke only.
+- Tests: `paint::tests` (6 new), `export::svg::paint::tests::stacked_strokes...`, `motion::stroke_tests`,
+  `inspector::design_paint::strokes::tests` (4), `design::canvas_tests` (draw smoke), `fc-mcp/tests/design_strokes_tools.rs`
+  (4; one renders and checks the blue excess outside the red stroke). `tools/list` budget raised to 990 000 bytes.
+- Verified: `clippy --workspace --all-targets` with no warnings, `test --workspace --no-fail-fast` all green.
+  Not verified: the app was not run (remote builder, no display), so the panel layout and the canvas look need a
+  person; the Lottie export does not animate stroke keys (the exporter lists them as left out).
 
 ## 2026-12-04 · Release v0.1.7, macOS only
 - Owner: "haz un release solo de mac para la última con los últimos commits". Workspace version 0.1.6 → 0.1.7

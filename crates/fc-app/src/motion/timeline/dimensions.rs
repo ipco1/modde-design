@@ -6,6 +6,7 @@
 //! Also the value cells of every numeric property row (a plain row is a pair of one), so a value scrubs the same
 //! wherever it is.
 
+use super::super::design_base::DesignBase;
 use super::super::edit::{self, Change};
 use super::super::properties::DiamondState;
 use super::rows::RowEvent;
@@ -44,8 +45,7 @@ pub fn shown_properties(layer: Option<&TimeLayer>, properties: &[Property]) -> V
 pub fn pair_label(pair: DimensionPair) -> &'static str {
     match pair {
         DimensionPair::Position => "Position",
-        // ponytail: "Scale" is the proportional row; this one is the squash and stretch on top of it.
-        DimensionPair::Scale => "Scale X/Y",
+        DimensionPair::Scale => "Scale",
         DimensionPair::Anchor => "Anchor Point",
     }
 }
@@ -67,16 +67,28 @@ pub fn diamond_state(composition: &Composition, node: Id, properties: &[Property
 }
 
 /// How wide one value is, and the gap that holds the comma between the two of a pair (points).
-const CELL_WIDTH: f32 = 54.0;
-const CELL_GAP: f32 = 8.0;
+pub(crate) const CELL_WIDTH: f32 = 54.0;
+pub(crate) const CELL_GAP: f32 = 8.0;
 
-/// How a property's number is shown and scrubbed: the factor from the stored number to the shown one, the speed of
-/// a drag in shown units per point, and its unit.
-fn shape(property: Property) -> (f32, f64, &'static str) {
+/// How a property's number is scrubbed and what follows it: the speed of a drag in shown units per point, and its
+/// unit. What is shown comes from [`DesignBase::shown`].
+fn shape(property: Property) -> (f64, &'static str) {
     match property {
-        Property::Scale | Property::Opacity | Property::ScaleX | Property::ScaleY => (100.0, 0.5, "%"),
-        Property::Rotation => (1.0, 0.5, "°"),
-        _ => (1.0, 1.0, ""),
+        Property::Scale | Property::Opacity | Property::ScaleX | Property::ScaleY | Property::StrokeOpacity => (0.5, "%"),
+        Property::Rotation => (0.5, "°"),
+        _ => (1.0, ""),
+    }
+}
+
+/// The way `property`'s number reads: per cent (the unit once, after the last value of a pair), degrees, a plain
+/// pixel value, or an amount added to the design with its sign.
+fn styled(drag: egui::DragValue<'_>, property: Property, is_last_of_row: bool) -> egui::DragValue<'_> {
+    let (_, unit) = shape(property);
+    match unit {
+        "%" => drag.max_decimals(0).suffix(if is_last_of_row { " %" } else { "" }),
+        "" if DesignBase::is_absolute(property) => drag.max_decimals(1),
+        "" => drag.custom_formatter(|number, _| format!("{number:+.1}")),
+        _ => drag.max_decimals(1).suffix(unit),
     }
 }
 
@@ -92,6 +104,8 @@ fn design_step(property: Property, before: f32, after: f32) -> Option<f32> {
 }
 
 /// The values of a row, drawn from `x` and scrubbed or typed one by one; a change becomes a [`RowEvent::SetValue`].
+/// A value shows as a person reads it (the position in the frame, the angle, the opacity in per cent) and a value
+/// outside what the property takes is brought into range before it is sent.
 #[expect(clippy::too_many_arguments, reason = "one row's cells; a struct would only rename the same values")]
 pub(super) fn value_cells(
     app: &FrankApp,
@@ -104,23 +118,22 @@ pub(super) fn value_cells(
     events: &mut Vec<RowEvent>,
 ) {
     let time_ms = app.motion_ui.playhead_ms;
+    let base = DesignBase::of(app, composition, node);
     let last = properties.len() - 1;
     for (index, &property) in properties.iter().enumerate() {
         let KeyValue::Number(stored) = edit::current_value(app, composition, node, property, time_ms) else { continue };
         let left = x + index as f32 * (CELL_WIDTH + CELL_GAP);
         let rect = Rect::from_min_size(pos2(left, center_y - 10.0), vec2(CELL_WIDTH, 20.0));
-        let (factor, speed, unit) = shape(property);
-        let mut shown = stored * factor;
+        let (speed, _) = shape(property);
+        let mut shown = base.shown(property, stored);
         let mut drag = egui::DragValue::new(&mut shown).speed(speed);
+        if let Some((min, max)) = property.limits() {
+            // Both ends in shown units: the field stops at them, so a drag past an end doesn't pile up out of sight.
+            let (low, high) = (base.shown(property, min), base.shown(property, max));
+            drag = drag.range(low.min(high)..=low.max(high));
+        }
         // A pair shows its unit once, after the second value ("100, 100 %"); the comma sits in the gap.
-        let has_unit = !unit.is_empty() && index == last;
-        drag = if factor == 1.0 && unit.is_empty() {
-            drag.custom_formatter(|number, _| format!("{number:+.1}"))
-        } else if unit == "%" {
-            drag.max_decimals(0).suffix(if has_unit { " %" } else { "" })
-        } else {
-            drag.max_decimals(1).suffix(unit)
-        };
+        let drag = styled(drag, property, index == last);
         let changed = ui
             .scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
                 flat_field(ui);
@@ -128,7 +141,7 @@ pub(super) fn value_cells(
             })
             .inner;
         if changed {
-            let after = shown / factor;
+            let after = property.clamp(base.stored(property, shown));
             let change = Change { key: KeyValue::Number(after), design_step: design_step(property, stored, after) };
             events.push(RowEvent::SetValue { node, property, change });
         }

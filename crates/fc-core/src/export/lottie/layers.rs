@@ -19,7 +19,7 @@ use super::poses::{Pose, Poses};
 use super::tree::{Clip, Drawing, Node, Outline, Tree};
 use crate::math::V2;
 use crate::model::{ItemKind, Rgba};
-use crate::paint::{FillKind, StrokeCap, StrokeJoin};
+use crate::paint::{FillKind, StrokeCap, StrokeJoin, StrokeLayer};
 use std::collections::HashMap;
 
 /// Differences smaller than these are the same value: a hundredth of a pixel or a degree, a hundredth of a
@@ -263,9 +263,9 @@ impl Context<'_, '_> {
         let data = &self.tree.nodes[node];
         let item = data.item;
         let mut items = vec![self.outline_shape(node, outline)];
-        if item.style.stroke_width > 0.0 && item.style.stroke.0[3] > 0 {
-            items.push(stroke(data));
-        }
+        // Lottie draws the first shape of a group on top, so the strokes go top first.
+        let painted: Vec<StrokeLayer> = crate::paint::strokes(item).collect();
+        items.extend(painted.into_iter().rev().map(|layer| stroke(data, layer)));
         let is_closed = outline != Outline::Path { is_closed: false };
         if is_closed {
             let solid_fills = item.paint.iter().flat_map(|paint| paint.fills.iter()).filter(|fill| fill.is_visible);
@@ -476,9 +476,9 @@ fn still_fill(fill: Rgba, opacity: f32) -> ShapeItem {
     }
 }
 
-fn stroke(node: &Node<'_>) -> ShapeItem {
+fn stroke(node: &Node<'_>, layer: StrokeLayer) -> ShapeItem {
     let item = node.item;
-    let [red, green, blue, alpha] = color(item.style.stroke);
+    let [red, green, blue, alpha] = color(layer.color);
     let style = item.paint.as_ref().map(|paint| paint.stroke.clone()).unwrap_or_default();
     let cap = match style.cap {
         StrokeCap::Butt => 1,
@@ -507,7 +507,7 @@ fn stroke(node: &Node<'_>) -> ShapeItem {
         nm: "Stroke".into(),
         c: Property::vector(vec![red, green, blue]),
         o: Property::number(alpha * 100.0),
-        w: Property::number(bake::round(item.style.stroke_width)),
+        w: Property::number(bake::round(layer.width)),
         lc: cap,
         lj: join,
         ml: MITER_LIMIT,

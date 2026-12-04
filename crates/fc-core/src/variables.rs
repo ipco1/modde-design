@@ -362,10 +362,10 @@ pub fn resolve(doc: &mut Document, palette: &Palette) {
         }
         let value = |name: &Option<String>| -> Option<&VariableValue> { palette.value(name.as_deref()?, &chain) };
         if let Some(color) = value(&tokens.fill).and_then(color_of) {
-            item.style.fill = color;
+            crate::paint::set_own_fill(item, color);
         }
         if let Some(color) = value(&tokens.stroke).and_then(color_of) {
-            item.style.stroke = color;
+            crate::paint::set_own_stroke(item, color);
         }
         if let Some(color) = value(&tokens.color).and_then(color_of) {
             item.style.text_color = color;

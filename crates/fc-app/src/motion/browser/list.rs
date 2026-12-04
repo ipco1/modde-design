@@ -4,7 +4,7 @@
 //! Both are rebuilt when the board changes or a second passes, not every frame: a board with a hundred frames would
 //! otherwise be walked and sorted sixty times a second for a list that sits still.
 
-use fc_core::{BoardId, Document, Id};
+use fc_core::{BoardId, BoardKind, Document, Id, Workspace, design_pages};
 
 /// How long a page's counts live before they are read again, for the pages that aren't the open board and so
 /// change without bumping the open board's revision (an agent working on another page).
@@ -55,11 +55,16 @@ pub struct RowLabels {
     pub meta: String,
 }
 
-/// One page (design space) of the project as the pages column shows it.
+/// One page of a design file as the pages column shows it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PageRow {
+    /// The board that holds the page's frames.
     pub board: BoardId,
+    /// The page's name ("Page 1"), not the design file's.
     pub name: String,
+    /// The design file the page belongs to (its first board) and the file's name.
+    pub file: BoardId,
+    pub file_name: String,
     pub frames: usize,
     /// How many of those frames are compositions.
     pub compositions: usize,
@@ -153,6 +158,38 @@ pub fn page_summary(frames: usize, compositions: usize) -> String {
         0 => format!("{frames} {noun} · none animated"),
         count => format!("{frames} {noun} · {count} animated"),
     }
+}
+
+/// The pages of every design file of the project that holds `open`, file by file (oldest first) and each file's pages
+/// in its own order. `open_doc` is the open board's document: the workspace copy of it is stale (AGENTS.md).
+pub fn page_rows(ws: &Workspace, open: BoardId, open_doc: &Document) -> Vec<PageRow> {
+    let project = ws.path(open).first().copied();
+    let mut files: Vec<BoardId> = ws
+        .boards
+        .values()
+        .filter(|board| board.kind == BoardKind::Design && ws.path(board.id).first().copied() == project)
+        .filter_map(|board| design_pages::space_of(ws, board.id))
+        .collect();
+    files.sort_unstable();
+    files.dedup();
+    let mut rows = Vec::new();
+    for file in files {
+        let file_name = ws.board(file).map(|board| board.name.clone()).unwrap_or_default();
+        for page in design_pages::read(ws, file).unwrap_or_default() {
+            let Some(board) = ws.board(page.board) else { continue };
+            let doc = if page.board == open { open_doc } else { &board.doc };
+            let frames = crate::motion::top_frames(doc);
+            let compositions = count_compositions(doc, &frames);
+            let file_name = file_name.clone();
+            rows.push(PageRow { board: page.board, name: page.name, file, file_name, frames: frames.len(), compositions });
+        }
+    }
+    rows
+}
+
+/// Whether the rows come from more than one design file, which is when the pages column names each file.
+pub fn has_several_files(rows: &[PageRow]) -> bool {
+    rows.first().is_some_and(|first| rows.iter().any(|row| row.file != first.file))
 }
 
 /// How many of `frames` have a composition.

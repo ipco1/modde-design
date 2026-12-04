@@ -63,7 +63,8 @@ fn the_rotate_bounce_and_blur_styles_start_at_a_layers_in_point_or_chain() {
     session.ok("motion_apply", ops);
     assert_eq!(keys(&mut session, board, "@sidebar", "rotation"), [(500.0, 30.0), (800.0, 0.0)]);
     assert_eq!(keys(&mut session, board, "@sidebar", "blur"), [(500.0, 6.0), (800.0, 0.0)]);
-    assert_eq!(keys(&mut session, board, "@sidebar", "scale"), [(800.0, 0.5), (1200.0, 1.0)]);
+    assert_eq!(keys(&mut session, board, "@sidebar", "scale_x"), [(800.0, 0.5), (1200.0, 1.0)]);
+    assert_eq!(keys(&mut session, board, "@sidebar", "scale_y"), [(800.0, 0.5), (1200.0, 1.0)]);
     let error = session.fail("animation_style_apply", json!({ "board": board, "nodes": ["@sidebar"],
         "style": "blur_in", "blur": 5000 }));
     assert!(error.contains("blur"), "{error}");
@@ -143,4 +144,26 @@ fn layers_split_cuts_a_layer_and_the_p1_switches_and_keys_are_tools_too() {
     session.ok("keys_paste", json!({ "board": board, "nodes": ["@sidebar"], "at_ms": 1000, "tracks": copied["tracks"],
         "reversed": true }));
     assert_eq!(keys(&mut session, board, "@sidebar", "visibility"), [(1000.0, 1.0), (1400.0, 0.0), (1900.0, 1.0)]);
+}
+
+#[test]
+fn the_scale_shorthand_keys_both_axes_and_there_is_no_proportional_track() {
+    let mut session = Session::new();
+    let (board, _) = screen(&mut session);
+    session.ok("composition_create", json!({ "board": board, "frame": "@screen" }));
+    let keys_in = json!([{ "time_ms": 0, "value": 0.5 }, { "time_ms": 500, "value": 1 }]);
+    session.ok("keys_set", json!({ "board": board, "nodes": ["@sidebar"], "property": "scale", "keys": keys_in }));
+    assert_eq!(keys(&mut session, board, "@sidebar", "scale_x"), [(0.0, 0.5), (500.0, 1.0)]);
+    assert_eq!(keys(&mut session, board, "@sidebar", "scale_y"), [(0.0, 0.5), (500.0, 1.0)]);
+    let both = session.ok("timeline_read", json!({ "board": board, "nodes": ["@sidebar"], "properties": ["scale"] }));
+    assert_eq!(both["compositions"][0]["layers"][0]["tracks"].as_array().unwrap().len(), 2, "scale reads as both axes");
+    let read = session.ok("timeline_read", json!({ "board": board, "nodes": ["@sidebar"] }));
+    let tracks = read["compositions"][0]["layers"][0]["tracks"].as_array().unwrap();
+    assert!(tracks.iter().all(|track| track["property"] != "scale"), "no proportional track: {tracks:?}");
+    let refused = session.fail("keys_set", json!({ "board": board, "nodes": ["@sidebar"], "property": "scale",
+        "keys": [{ "time_ms": 0, "value": -1 }] }));
+    assert!(refused.contains("keys go from 0"), "{refused}");
+    session.ok("keys_remove", json!({ "board": board, "nodes": ["@sidebar"], "property": "scale" }));
+    let read = session.ok("timeline_read", json!({ "board": board, "nodes": ["@sidebar"], "properties": ["scale"] }));
+    assert!(read["compositions"][0]["layers"][0]["tracks"].as_array().is_none_or(Vec::is_empty), "{read}");
 }

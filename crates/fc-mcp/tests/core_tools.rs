@@ -92,3 +92,27 @@ fn keyframes_are_set_and_removed() {
     session.ok("key_remove", json!({ "board": board, "item": note, "prop": "Opacity", "time": 1.0 }));
     assert_eq!(tracks(&session), 0);
 }
+
+#[test]
+fn a_path_drawn_in_a_frame_is_its_child_and_one_beside_it_moves_in_with_design_apply() {
+    let mut session = Session::new();
+    let project = session.project();
+    let space = session.ok("board_create", json!({ "parent": project, "name": "App", "kind": "Design" }))["boards"][0]
+        .as_u64()
+        .unwrap();
+    let insert = json!([{ "op": "insert", "node": { "type": "frame", "key": "card", "x": 0, "y": 0, "width": 400,
+        "height": 300 } }]);
+    let frame = session.ok("design_apply", json!({ "board": space, "ops": insert }))["names"]["card"].as_u64().unwrap();
+    let corner = |x: f64, y: f64| json!({ "p": { "x": x, "y": y }, "handle": { "x": 0, "y": 0 } });
+
+    let inside = json!([corner(40.0, 40.0), corner(200.0, 120.0)]);
+    let path = session.ok("path_create", json!({ "board": space, "points": inside }))["items"][0].as_u64().unwrap();
+    assert_eq!(session.item(space, path).frame, Some(frame), "a path drawn over the frame is its child");
+
+    let beside = json!([corner(500.0, 40.0), corner(560.0, 120.0)]);
+    let outside = session.ok("path_create", json!({ "board": space, "points": beside }))["items"][0].as_u64().unwrap();
+    assert_eq!(session.item(space, outside).frame, None, "a path drawn beside the frame is not in it");
+    let moves = json!([{ "op": "move", "node": outside, "parent": frame }]);
+    session.ok("design_apply", json!({ "board": space, "ops": moves }));
+    assert_eq!(session.item(space, outside).frame, Some(frame), "design_apply puts it into the frame");
+}

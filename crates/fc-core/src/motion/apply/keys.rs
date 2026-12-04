@@ -8,6 +8,7 @@ use super::{
 use crate::motion::timing::{self, DurationValue, EasingValue};
 use crate::variables::VariableKind;
 use crate::model::Id;
+use crate::motion::legacy_scale::expand_copied_tracks;
 use crate::motion::composition::{Key, KeyValue, MAX_KEYS_PER_TRACK, Property, PropertyTrack, TimeLayer};
 use crate::motion::easing::{Easing, Interpolation};
 use crate::motion::styles::{self, AnimationStyle, Reach};
@@ -104,11 +105,12 @@ impl Run<'_> {
         let (index, nodes) = self.nodes(&paste.composition, &paste.nodes)?;
         let at_ms = check_time(paste.at_ms, "at_ms")?;
         let stagger_ms = check_time(paste.stagger_ms.unwrap_or(0.0), "stagger_ms")?;
+        let tracks = expand_copied_tracks(paste.tracks.clone());
         if paste.reversed {
-            let tracks = self.reversed_tracks(index, &paste.tracks)?;
+            let tracks = self.reversed_tracks(index, &tracks)?;
             return self.write_keys(index, &nodes, at_ms, stagger_ms, &tracks);
         }
-        self.write_keys(index, &nodes, at_ms, stagger_ms, &paste.tracks)
+        self.write_keys(index, &nodes, at_ms, stagger_ms, &tracks)
     }
 
     /// Writes `tracks` (key times after `start_ms`) on each node, the next node `stagger_ms` later.
@@ -120,6 +122,14 @@ impl Run<'_> {
         stagger_ms: f32,
         tracks: &[CopiedTrack],
     ) -> Result<()> {
+        // The proportional `scale` is written as both axes: no track holds it.
+        let expanded;
+        let tracks = if tracks.iter().any(|track| track.property == Property::Scale) {
+            expanded = expand_copied_tracks(tracks.to_vec());
+            &expanded
+        } else {
+            tracks
+        };
         let chain = crate::variables::mode_chain(&self.doc, self.palette, self.compositions[index].frame);
         let mut parsed = Vec::new();
         for track in tracks {
@@ -345,7 +355,7 @@ impl Run<'_> {
         let mut layers = std::mem::take(&mut composition.layers);
         for layer in layers.iter_mut().filter(|layer| nodes.contains(&layer.node)) {
             let offset_ms = layer.offset_ms;
-            let is_picked = |track: &&mut PropertyTrack| quantize.property.is_none_or(|wanted| track.property == wanted);
+            let is_picked = |track: &&mut PropertyTrack| quantize.property.is_none_or(|wanted| wanted.covers(track.property));
             for track in layer.tracks.iter_mut().filter(is_picked) {
                 let keys = std::mem::take(&mut track.keys);
                 for key in keys {
@@ -434,7 +444,7 @@ impl Run<'_> {
                 let time_ms = key.time_ms + offset_ms;
                 start_ms.is_none_or(|start| time_ms >= start) && end_ms.is_none_or(|end| time_ms <= end)
             };
-            let is_picked = |track: &&mut PropertyTrack| pick.property.is_none_or(|wanted| track.property == wanted);
+            let is_picked = |track: &&mut PropertyTrack| pick.property.is_none_or(|wanted| wanted.covers(track.property));
             for track in layer.tracks.iter_mut().filter(is_picked) {
                 let picked: Vec<usize> =
                     (0..track.keys.len()).filter(|index| is_in_range(&track.keys[*index])).collect();

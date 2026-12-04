@@ -36,11 +36,11 @@ fn layers_are_unified_until_layer_update_separates_a_pair_and_the_keys_stay_as_t
     assert!(!before.is_separated(DimensionPair::Position));
 
     motion(&mut ws, board, json!([{ "op": "layer_update", "nodes": ["@sidebar"],
-        "separated_dimensions": ["position", "anchor", "position"] }]))
+        "separated_dimensions": ["position", "scale", "position"] }]))
     .unwrap();
     let separated = layer(&ws);
-    assert_eq!(separated.separated, vec![DimensionPair::Position, DimensionPair::Anchor], "sorted, each once");
-    assert!(separated.is_separated(DimensionPair::Anchor) && !separated.is_separated(DimensionPair::Scale));
+    assert_eq!(separated.separated, vec![DimensionPair::Position, DimensionPair::Scale], "sorted, each once");
+    assert!(separated.is_separated(DimensionPair::Scale) && !separated.is_separated(DimensionPair::Anchor));
     assert_eq!(separated.tracks, before.tracks, "separating changes no key");
 
     // The other layers don't change.
@@ -49,7 +49,7 @@ fn layers_are_unified_until_layer_update_separates_a_pair_and_the_keys_stay_as_t
 
     let view = read::timeline(doc(&ws, board), &TimelineRead { board, ..Default::default() }).unwrap();
     let read_layer = view.compositions[0].layers.iter().find(|layer| layer.node == names["sidebar"]).unwrap();
-    assert_eq!(read_layer.separated_dimensions, vec![DimensionPair::Position, DimensionPair::Anchor]);
+    assert_eq!(read_layer.separated_dimensions, vec![DimensionPair::Position, DimensionPair::Scale]);
 
     // Unifying again merges the axes' keys as they are: x at 0 and 1000, y at 400 all still there.
     motion(&mut ws, board, json!([{ "op": "layer_update", "nodes": ["@sidebar"], "separated_dimensions": [] }])).unwrap();
@@ -83,4 +83,17 @@ fn an_old_file_without_the_field_loads_unified_and_a_unified_layer_writes_nothin
     assert!(text.contains(r#""separated":["scale"]"#), "{text}");
     let back: TimeLayer = serde_json::from_str(&text).unwrap();
     assert_eq!(back.separated, vec![DimensionPair::Scale]);
+}
+
+#[test]
+fn the_anchor_point_never_separates_and_layer_update_says_so() {
+    let (mut ws, board, names) = screen();
+    motion(&mut ws, board, json!([{ "op": "composition_create", "frame": "@screen" }])).unwrap();
+    let error = motion(&mut ws, board, json!([{ "op": "layer_update", "nodes": ["@sidebar"],
+        "separated_dimensions": ["position", "anchor"] }]))
+    .unwrap_err();
+    assert!(error.contains("anchor never separates"), "{error}");
+    let composition = &doc(&ws, board).timeline.compositions[0];
+    assert!(composition.layer(names["sidebar"]).is_none_or(|layer| layer.separated.is_empty()), "nothing changed");
+    assert!(!DimensionPair::Anchor.can_separate());
 }

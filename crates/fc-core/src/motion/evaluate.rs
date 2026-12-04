@@ -9,6 +9,10 @@
 //! move with the frame. Sizes and radii change on the node alone, and auto layout is not run again: motion is
 //! drawn over the layout, the way CSS transforms are.
 //!
+//! ponytail: the same holds for a child an auto layout places: its `x` and `y` keys are offsets from the place the
+//! layout gave it (as After Effects offsets a child from where its parent holds it), and its siblings don't
+//! reflow around it. Change this if the owner wants a child's position to take part in the flow.
+//!
 //! A layer with a `parent` (MO8.10, Parent & Link) follows that node's move, turn and scale instead of the frame or
 //! group around it in Design ([`MotionTree`]): the Design tree and the layout don't change, only which node carries
 //! which. Offsets stay in board axes, as for Design nesting: a turning parent swings its child around it, and the
@@ -47,6 +51,11 @@ pub struct NodePose {
     /// Pixels added to the node's layer blur.
     pub blur_change: f32,
     pub fill: Option<Rgba>,
+    /// The first stroke's colour in place of the design's, the factor on its opacity and the pixels added to its
+    /// weight.
+    pub stroke_color: Option<Rgba>,
+    pub stroke_opacity: f32,
+    pub stroke_width_change: f32,
     /// Trim path (MO17.2): per cent of the outline's length; 0, 100 and 0 draw it whole.
     pub trim_start: f32,
     pub trim_end: f32,
@@ -72,6 +81,9 @@ impl NodePose {
             radius_change: 0.0,
             blur_change: 0.0,
             fill: None,
+            stroke_color: None,
+            stroke_opacity: 1.0,
+            stroke_width_change: 0.0,
             trim_start: 0.0,
             trim_end: 100.0,
             trim_offset: 0.0,
@@ -101,8 +113,10 @@ impl NodePose {
         let number = match value {
             KeyValue::Number(number) => number,
             KeyValue::Color(color) => {
-                if property == Property::Fill {
-                    self.fill = Some(color);
+                match property {
+                    Property::Fill => self.fill = Some(color),
+                    Property::StrokeColor => self.stroke_color = Some(color),
+                    _ => {}
                 }
                 return;
             }
@@ -128,7 +142,9 @@ impl NodePose {
             Property::ImageScale => self.image_scale = number.max(0.0),
             // Below half is hidden: a key holds 0 or 1, so the middle never shows.
             Property::Visibility => self.is_hidden = number < 0.5,
-            Property::Fill => {}
+            Property::StrokeOpacity => self.stroke_opacity = number.clamp(0.0, 1.0),
+            Property::StrokeWidth => self.stroke_width_change = number,
+            Property::Fill | Property::StrokeColor => {}
         }
     }
 }
@@ -323,7 +339,14 @@ pub(super) struct Carry {
 impl Carry {
     /// The carry of `pose` for `node`, which still has its Design placement (and what carries it already posed).
     pub(super) fn of(node: &Item, pose: &NodePose) -> Self {
-        Carry { pivot: node.transform.local_to_world(pose.anchor), design_angle: node.transform.rotation, pose: *pose }
+        // Equal `scale_x` and `scale_y` scale the node and what is inside it, as `Pose::restretch` previews; unequal
+        // ones stretch the boxes along the node's axes. The Scale row writes equal keys, so it scales.
+        let mut pose = *pose;
+        if pose.axis_scale.x == pose.axis_scale.y {
+            pose.scale *= pose.axis_scale.x;
+            pose.axis_scale = v2(1.0, 1.0);
+        }
+        Carry { pivot: node.transform.local_to_world(pose.anchor), design_angle: node.transform.rotation, pose }
     }
 
     /// `offset` from the anchor, stretched along the node's own axes.
@@ -402,6 +425,7 @@ pub(super) fn restyle(item: &mut crate::model::Item, node: &NodePose) {
     if let Some(fill) = node.fill {
         item.style.fill = fill;
     }
+    restyle_stroke(item, node);
     if node.gradient_angle != 0.0 {
         looks::turn_gradient(item, node.gradient_angle);
     }
@@ -410,6 +434,30 @@ pub(super) fn restyle(item: &mut crate::model::Item, node: &NodePose) {
     }
     // Last: the trim cuts the outline the morph and the radius left.
     looks::apply_trim(item, node.trim_start, node.trim_end, node.trim_offset);
+}
+
+/// Poses the item's first painted stroke: its own, or the bottom one over it when the design has none of its own.
+/// A hidden stroke or one without a weight has nothing to animate and stays as designed.
+fn restyle_stroke(item: &mut crate::model::Item, node: &NodePose) {
+    if node.stroke_color.is_none() && node.stroke_opacity == 1.0 && node.stroke_width_change == 0.0 {
+        return;
+    }
+    let weight = |width: f32| (width + node.stroke_width_change).clamp(0.0, crate::paint::MAX_SIDE_WIDTH);
+    let posed = |color: Rgba| {
+        let base = node.stroke_color.unwrap_or(color);
+        let alpha = (f32::from(base.0[3]) * node.stroke_opacity).round() as u8;
+        Rgba([base.0[0], base.0[1], base.0[2], alpha])
+    };
+    if crate::paint::first_stroke(item).is_some_and(|stroke| stroke.is_visible) {
+        item.style.stroke = posed(item.style.stroke);
+        item.style.stroke_width = weight(item.style.stroke_width);
+        return;
+    }
+    let Some(paint) = &mut item.paint else { return };
+    if let Some(layer) = paint.strokes.iter_mut().find(|layer| layer.is_painted()) {
+        layer.color = posed(layer.color);
+        layer.width = weight(layer.width);
+    }
 }
 
 /// Makes the item `extra` pixels blurrier: its layer blur grows by it (the effect is added when the design has

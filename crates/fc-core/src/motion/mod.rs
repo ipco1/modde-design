@@ -18,6 +18,7 @@ pub mod composition;
 pub mod easing;
 pub mod evaluate;
 pub mod instances;
+pub mod legacy_scale;
 pub mod links;
 pub mod looks;
 pub mod markers;
@@ -46,6 +47,8 @@ mod spring_path_tests;
 #[cfg(test)]
 mod dimension_tests;
 #[cfg(test)]
+mod legacy_scale_tests;
+#[cfg(test)]
 mod switches_tests;
 #[cfg(test)]
 mod nest_tests;
@@ -68,6 +71,8 @@ mod keys_style_tests;
 #[cfg(test)]
 mod radius_tests;
 #[cfg(test)]
+mod stroke_tests;
+#[cfg(test)]
 mod layer_edit_tests;
 #[cfg(test)]
 mod velocity_tests;
@@ -75,6 +80,8 @@ mod velocity_tests;
 mod viewer_tests;
 #[cfg(test)]
 mod timeline_p1_tests;
+#[cfg(test)]
+mod child_layer_tests;
 
 pub use apply::{MotionApply, MotionCommand, MotionOp};
 pub use composition::{Composition, DimensionPair, Property};

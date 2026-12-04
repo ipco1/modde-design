@@ -92,6 +92,10 @@ pub fn color(property: Property) -> Color32 {
         Property::TrimStart | Property::TrimEnd | Property::TrimOffset => Color32::from_rgb(0x12, 0xA5, 0x94),
         Property::GradientAngle | Property::ImageScale => Color32::from_rgb(0x7D, 0x8B, 0x99),
         Property::Visibility => Color32::from_rgb(0xC2, 0x9A, 0x00),
+        // ponytail: stroke curves reuse the hues of opacity and width until the lead picks their own.
+        Property::StrokeColor => Color32::from_rgb(0x7D, 0x8B, 0x99),
+        Property::StrokeOpacity => Color32::from_rgb(0x12, 0xA5, 0x94),
+        Property::StrokeWidth => Color32::from_rgb(0xF7, 0x6B, 0x15),
     }
 }
 

@@ -433,6 +433,12 @@ One call holds many operations; it is one undo step and all or nothing. Insert w
 - `radius` rounds the four corners alike (frames, rectangles and images); `corner_radii` gives each its own
   (`{"top_left": 12, "top_right": 12}`, the others stay). `stroke_widths` gives each side its own width
   (`{"bottom": 1}` is a divider line, drawn inside the box, like a CSS border).
+- Several strokes, like Figma's stroke list: `stroke` and `stroke_width` are the bottom stroke, `strokes` the ones over
+  it, bottom to top (`[{"color": [255, 0, 0, 255], "width": 8}]`; the colour's alpha is its opacity, `is_visible`
+  false hides one). The top stroke covers the ones below it, so a wider stroke under a narrower one shows its excess.
+  Every stroke has its own `width`; `paint_update` `stroke.align` (inside, center, outside), dashes, caps and joins
+  are shared. `paint_update` `is_fill_visible` / `is_stroke_visible` are the eyes of `fill` and `stroke`; remove
+  them with `item_style` (a transparent `fill`, a `stroke_width` of 0).
 
 ## 3. Check, then look (2 calls)
 `design_check` lists text that overflows, nodes clipped or outside their parent, partial overlaps, missing fonts

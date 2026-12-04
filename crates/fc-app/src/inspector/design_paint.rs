@@ -34,6 +34,7 @@ use fc_core::{BoardId, Command, Item, ItemKind};
 mod fills;
 mod gradient_bar;
 mod projection;
+pub(super) mod strokes;
 mod variable_color;
 
 pub(super) use fills::{extra_fills, fill_list, new_fill_choices};
@@ -241,24 +242,11 @@ enum Dashing {
 /// shape that takes no fills (a bare line) has is its weight.
 pub(super) fn stroke_details(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mut Vec<Command>) {
     let has_style = takes_fills(&item.kind);
-    let paint = item.paint.clone().unwrap_or_default();
-    let mut style: StrokeStyle = paint.stroke.clone();
+    let mut style: StrokeStyle = item.paint.as_ref().map(|paint| paint.stroke.clone()).unwrap_or_default();
     let mut is_changed = false;
-    let align = style.align.unwrap_or(fc_core::vector::default_align(&item.kind));
-    let is_closed = !matches!(item.kind, ItemKind::Path { closed: false, .. });
     corners::weight_row(ui, item, board, commands, |ui, width| {
-        if !(has_style && is_closed) {
-            return;
-        }
-        let options = [
-            SelectOption { value: StrokeAlign::Inside, label: "Inside" },
-            SelectOption { value: StrokeAlign::Center, label: "Center" },
-            SelectOption { value: StrokeAlign::Outside, label: "Outside" },
-        ];
-        let mut picked = align;
-        if widgets::select(ui, ("fc-design-stroke-align", item.id), &mut picked, &options, width).changed() {
-            style.align = Some(picked);
-            is_changed = true;
+        if has_style {
+            is_changed |= position_select(ui, item, &mut style, width);
         }
     });
     if has_style {
@@ -268,6 +256,40 @@ pub(super) fn stroke_details(ui: &mut egui::Ui, item: &Item, board: BoardId, com
         let update = PaintUpdate { stroke: Some(style), ..paint_update(board, item) };
         commands.push(Command::Paint(PaintCommand::Update(update)));
     }
+}
+
+/// What every stroke of a stack shares: the position select and the dashes, ends and joins. Each stroke's weight is
+/// in its own row (`strokes.rs`).
+pub(super) fn stroke_shared_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mut Vec<Command>) {
+    let mut style: StrokeStyle = item.paint.as_ref().map(|paint| paint.stroke.clone()).unwrap_or_default();
+    let mut is_changed = rows::row(ui, |ui| {
+        let width = rows::half(ui);
+        position_select(ui, item, &mut style, width)
+    });
+    is_changed |= line_rows(ui, item, &mut style);
+    if is_changed {
+        let update = PaintUpdate { stroke: Some(style), ..paint_update(board, item) };
+        commands.push(Command::Paint(PaintCommand::Update(update)));
+    }
+}
+
+/// The select for where the strokes sit on the outline (an open path has only its centre). Returns whether it changed.
+fn position_select(ui: &mut egui::Ui, item: &Item, style: &mut StrokeStyle, width: f32) -> bool {
+    let is_closed = !matches!(item.kind, ItemKind::Path { closed: false, .. });
+    if !is_closed {
+        return false;
+    }
+    let options = [
+        SelectOption { value: StrokeAlign::Inside, label: "Inside" },
+        SelectOption { value: StrokeAlign::Center, label: "Center" },
+        SelectOption { value: StrokeAlign::Outside, label: "Outside" },
+    ];
+    let mut picked = style.align.unwrap_or(fc_core::vector::default_align(&item.kind));
+    if !widgets::select(ui, ("fc-design-stroke-align", item.id), &mut picked, &options, width).changed() {
+        return false;
+    }
+    style.align = Some(picked);
+    true
 }
 
 /// Dash, ends and joins; returns whether the style changed.

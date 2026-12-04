@@ -29,7 +29,7 @@ use crate::assets::{MediaKind, is_asset_id};
 use crate::kinds::image::Adjust;
 use crate::math::V2;
 use crate::model::{Item, ItemKind, Rgba};
-use crate::paint::{BlendMode, EffectKind, Fill, FillKind, GradientStop, ImageFit, Paint, Shadow, StrokeAlign};
+use crate::paint::{BlendMode, EffectKind, Fill, FillKind, GradientStop, ImageFit, Paint, Shadow, StrokeAlign, StrokeLayer};
 
 /// CSS blur takes a standard deviation; the model's radius is twice that (as the SVG export reads it).
 const DEVIATION_PER_RADIUS: f32 = 0.5;
@@ -169,22 +169,24 @@ impl<'a> Builder<'a> {
         })
     }
 
-    /// The stroke as `box-shadow` rings, on top of any shadow an effect adds after it.
+    /// The strokes as `box-shadow` rings, on top of any shadow an effect adds after it. The first shadow of a list
+    /// is the one on top, so the strokes go top first: a wider stroke under a narrower one shows its excess.
     fn stroke(&mut self, element: &mut Element, item: &Item) {
-        let width = item.style.stroke_width;
-        if width <= 0.0 || item.style.stroke.0[3] == 0 {
-            return;
-        }
+        let mut painted: Vec<StrokeLayer> = crate::paint::strokes(item).collect();
+        let Some(first) = painted.first().copied() else { return };
         let tokens = item.tokens.clone().unwrap_or_default();
-        let color = self.color(item.style.stroke, tokens.stroke.as_deref());
         let stroke = item.paint.as_ref().map(|paint| paint.stroke.clone()).unwrap_or_default();
         if let Some(sides) = stroke.sides {
             // A different width per side is a real border, drawn inside the box like the app does.
+            let color = self.color(first.color, tokens.stroke.as_deref());
             let widths = [sides.top, sides.right, sides.bottom, sides.left].map(px).join(" ");
             element.styles.push(("border-style", "solid".into()));
             element.styles.push(("border-color", color));
             element.styles.push(("border-width", widths));
             element.styles.push(("box-sizing", "border-box".into()));
+            if painted.len() > 1 {
+                self.note(item.id, "strokes over the first one are left out of a border with a width per side");
+            }
             return;
         }
         let default_align = match item.kind {
@@ -194,6 +196,8 @@ impl<'a> Builder<'a> {
         let align = stroke.align.unwrap_or(default_align);
         if let Some(dash) = stroke.dashes.first() {
             // An outline takes no room and can be dashed; its offset puts it where the rings would be.
+            let width = first.width;
+            let color = self.color(first.color, tokens.stroke.as_deref());
             let line = if *dash <= width { "dotted" } else { "dashed" };
             let offset = match align {
                 StrokeAlign::Inside => -width,
@@ -203,17 +207,29 @@ impl<'a> Builder<'a> {
             element.styles.push(("outline", format!("{} {line} {color}", px(width))));
             element.styles.push(("outline-offset", px(offset)));
             self.note(item.id, "a dashed stroke is written as a dashed outline; its dash lengths are the browser's own");
+            if painted.len() > 1 {
+                self.note(item.id, "only the first stroke of a dashed stack is written");
+            }
             return;
         }
-        let rings = match align {
-            StrokeAlign::Inside => format!("inset 0 0 0 {} {color}", px(width)),
-            StrokeAlign::Outside => format!("0 0 0 {} {color}", px(width)),
-            StrokeAlign::Center => {
-                let half = px(width * 0.5);
-                format!("inset 0 0 0 {half} {color}, 0 0 0 {half} {color}")
+        painted.reverse();
+        let mut rings = Vec::new();
+        for (index, stroke) in painted.iter().enumerate() {
+            // Only the item's own stroke (the last of the reversed list) can follow a colour variable.
+            let is_own = index + 1 == painted.len() && crate::paint::first_stroke(item).is_some();
+            let variable = if is_own { tokens.stroke.as_deref() } else { None };
+            let color = self.color(stroke.color, variable);
+            let width = stroke.width;
+            match align {
+                StrokeAlign::Inside => rings.push(format!("inset 0 0 0 {} {color}", px(width))),
+                StrokeAlign::Outside => rings.push(format!("0 0 0 {} {color}", px(width))),
+                StrokeAlign::Center => {
+                    let half = px(width * 0.5);
+                    rings.push(format!("inset 0 0 0 {half} {color}, 0 0 0 {half} {color}"));
+                }
             }
-        };
-        element.styles.push(("box-shadow", rings));
+        }
+        element.styles.push(("box-shadow", rings.join(", ")));
     }
 
     /// `[inset] x y blur [spread] color`; the same words `box-shadow`, `text-shadow` and `drop-shadow()` take (the
@@ -307,7 +323,7 @@ pub(super) fn image_fill_opacity(item: &Item) -> Option<f32> {
     let mut visible = paint.fills.iter().filter(|fill| fill.is_visible);
     let fill = visible.next().filter(|fill| matches!(fill.kind, FillKind::Image { .. }) && fill.opacity < 1.0)?;
     let is_alone = visible.next().is_none();
-    let has_stroke = item.style.stroke_width > 0.0 && item.style.stroke.0[3] > 0;
+    let has_stroke = crate::paint::has_stroke(item);
     let paints_only_the_image = item.style.fill.0[3] == 0 && !has_stroke && paint.visible_effects().next().is_none();
     (is_alone && paints_only_the_image).then_some(fill.opacity)
 }

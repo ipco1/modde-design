@@ -336,7 +336,7 @@ const PICTURE_MARGIN: f32 = 2.0;
 /// centre. For formats that can't draw the item themselves (Lottie draws texts, icons and images this way).
 pub fn item_picture(item: &Item, read_asset: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<ItemPicture, String> {
     let shape = Shape::of(item, read_asset)?;
-    let reach = effect_reach(item) + item.style.stroke_width.max(0.0) + PICTURE_MARGIN;
+    let reach = effect_reach(item) + crate::paint::widest_stroke(item) + PICTURE_MARGIN;
     let width = (item.transform.size.x.max(0.0) + 2.0 * reach).ceil().max(1.0);
     let height = (item.transform.size.y.max(0.0) + 2.0 * reach).ceil().max(1.0);
     let (effects, effect_defs) = paint::group_effects(item);
@@ -506,7 +506,7 @@ impl<'a> Shape<'a> {
         let bounds = self.item.transform.aabb();
         let has_sides = self.item.paint.as_ref().is_some_and(|paint| paint.stroke.sides.is_some());
         // A border with a width per side is inside the box.
-        let stroke = if has_stroke(self.item) && !has_sides { self.item.style.stroke_width * 0.5 } else { 0.0 };
+        let stroke = if has_sides { 0.0 } else { crate::paint::stroke_outset(self.item) };
         Aabb { min: bounds.min - v2(stroke, stroke), max: bounds.max + v2(stroke, stroke) }
     }
 
@@ -938,7 +938,7 @@ fn opacity_attribute(opacity: f32) -> String {
 }
 
 fn has_stroke(item: &Item) -> bool {
-    item.style.stroke_width > 0.0 && item.style.stroke.0[3] > 0
+    crate::paint::has_stroke(item)
 }
 
 /// Fill and stroke of a shape.

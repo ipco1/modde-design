@@ -146,7 +146,9 @@ impl Workspace {
         // A file edited by hand may point items at frames that are gone or nest frames in a cycle.
         for board in ws.boards.values_mut() {
             crate::kinds::frame::settle(&mut board.doc, &Default::default(), crate::kinds::frame::Adoption::Explicit);
+            board.doc.timeline.settle_legacy();
         }
+        crate::motion::legacy_scale::settle_trash(&mut ws.trash);
         for project in ws.projects.clone() {
             if let Some(board) = ws.board_mut(project) {
                 board.project.get_or_insert_with(ProjectInfo::default);

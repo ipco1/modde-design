@@ -266,7 +266,8 @@ pub enum Property {
     X,
     /// Pixels below the Design position (0 = as designed).
     Y,
-    /// Times the Design size, around the node's centre (1 = as designed).
+    /// Shorthand for `scale_x` and `scale_y` together (1 = as designed). Tools accept it and write both axes; no
+    /// track holds it, and files that did are rewritten when they load (`legacy_scale.rs`).
     Scale,
     /// Degrees clockwise, around the node's centre (0 = as designed).
     Rotation,
@@ -287,9 +288,9 @@ pub enum Property {
     AnchorX,
     /// The same along the node's own y axis.
     AnchorY,
-    /// Times the Design width, around the anchor, on top of `scale` (1 = as designed): squash and stretch.
+    /// Times the Design width, around the anchor (1 = as designed).
     ScaleX,
-    /// Times the Design height, around the anchor, on top of `scale` (1 = as designed).
+    /// Times the Design height, around the anchor (1 = as designed).
     ScaleY,
     /// Trim path (MO17.2): where the drawn stretch of a stroked path starts, per cent of its length (0 = its
     /// start). Works on paths, rectangles, ellipses and polygons.
@@ -305,13 +306,18 @@ pub enum Property {
     /// Whether the node shows: 1 shows it as designed, 0 hides it with what is inside it (MO9.1.1, Rive's discrete
     /// property). Its keys always hold: the value stays until the next key, with nothing in between.
     Visibility,
+    /// The colour of the node's first stroke (`#RRGGBB` or `#RRGGBBAA`), in place of the Design stroke colour.
+    StrokeColor,
+    /// Times the opacity of the node's first stroke, 0–1 (1 = as designed).
+    StrokeOpacity,
+    /// Pixels added to the weight of the node's first stroke (0 = as designed); never below a hairline of 0.
+    StrokeWidth,
 }
 
 impl Property {
-    pub const ALL: [Property; 20] = [
+    pub const ALL: [Property; 22] = [
         Property::X,
         Property::Y,
-        Property::Scale,
         Property::Rotation,
         Property::Opacity,
         Property::Width,
@@ -329,13 +335,53 @@ impl Property {
         Property::GradientAngle,
         Property::ImageScale,
         Property::Visibility,
+        Property::StrokeColor,
+        Property::StrokeOpacity,
+        Property::StrokeWidth,
     ];
 
-    /// The number that shows the node as designed; `None` for `fill`, whose keys are colours of their own.
+    /// The properties whose keys this one's stand for: `scale_x` and `scale_y` for the proportional `scale`, else
+    /// the property itself. Tracks only ever hold the expanded ones.
+    pub fn axes(self) -> &'static [Property] {
+        match self {
+            Property::Scale => &[Property::ScaleX, Property::ScaleY],
+            Property::X => &[Property::X],
+            Property::Y => &[Property::Y],
+            Property::Rotation => &[Property::Rotation],
+            Property::Opacity => &[Property::Opacity],
+            Property::Width => &[Property::Width],
+            Property::Height => &[Property::Height],
+            Property::Radius => &[Property::Radius],
+            Property::Fill => &[Property::Fill],
+            Property::Blur => &[Property::Blur],
+            Property::AnchorX => &[Property::AnchorX],
+            Property::AnchorY => &[Property::AnchorY],
+            Property::ScaleX => &[Property::ScaleX],
+            Property::ScaleY => &[Property::ScaleY],
+            Property::TrimStart => &[Property::TrimStart],
+            Property::TrimEnd => &[Property::TrimEnd],
+            Property::TrimOffset => &[Property::TrimOffset],
+            Property::GradientAngle => &[Property::GradientAngle],
+            Property::ImageScale => &[Property::ImageScale],
+            Property::Visibility => &[Property::Visibility],
+            Property::StrokeColor => &[Property::StrokeColor],
+            Property::StrokeOpacity => &[Property::StrokeOpacity],
+            Property::StrokeWidth => &[Property::StrokeWidth],
+        }
+    }
+
+    /// Whether a key of `track` belongs to a request for this property: the property itself, or either axis of
+    /// the proportional `scale`.
+    pub fn covers(self, track: Property) -> bool {
+        self.axes().contains(&track)
+    }
+
+    /// The number that shows the node as designed; `None` for `fill` and `stroke_color`, whose keys are colours of
+    /// their own.
     pub fn identity(self) -> Option<f32> {
         match self {
             Property::Scale | Property::Opacity | Property::ScaleX | Property::ScaleY | Property::ImageScale
-            | Property::Visibility => Some(1.0),
+            | Property::Visibility | Property::StrokeOpacity => Some(1.0),
             Property::TrimEnd => Some(100.0),
             Property::TrimStart | Property::TrimOffset | Property::GradientAngle => Some(0.0),
             Property::X
@@ -346,20 +392,23 @@ impl Property {
             | Property::Radius
             | Property::Blur
             | Property::AnchorX
-            | Property::AnchorY => Some(0.0),
-            Property::Fill => None,
+            | Property::AnchorY
+            | Property::StrokeWidth => Some(0.0),
+            Property::Fill | Property::StrokeColor => None,
         }
     }
 
     pub fn takes_color(self) -> bool {
-        self == Property::Fill
+        matches!(self, Property::Fill | Property::StrokeColor)
     }
 
     /// The values a key of this property accepts, or why `value` is not one of them.
     pub fn check(self, value: &KeyValue) -> Result<(), String> {
         let number = match (self.takes_color(), value) {
             (true, KeyValue::Color(_)) => return Ok(()),
-            (true, KeyValue::Number(_)) => return Err("fill keys take a colour such as \"#2563EB\"".into()),
+            (true, KeyValue::Number(_)) => {
+                return Err(format!("{} keys take a colour such as \"#2563EB\"", self.name()));
+            }
             (false, KeyValue::Color(_)) => return Err(format!("{} keys take a number", self.name())),
             (false, KeyValue::Number(number)) => *number,
         };
@@ -373,10 +422,18 @@ impl Property {
         Ok(())
     }
 
+    /// `number` brought into the range a key of this property takes (`limits`), for the screens that drag or type a
+    /// value: a refusal per frame of a drag would be noise. A number that isn't finite becomes the identity. The
+    /// tools don't clamp, they refuse (`check`).
+    pub fn clamp(self, number: f32) -> f32 {
+        let Some((min, max)) = self.limits() else { return number };
+        if number.is_finite() { number.clamp(min, max) } else { self.identity().unwrap_or(0.0) }
+    }
+
     /// The range a key's number may take; `None` for `fill`, whose keys are colours.
     pub fn limits(self) -> Option<(f32, f32)> {
         Some(match self {
-            Property::Opacity | Property::Visibility => (0.0, 1.0),
+            Property::Opacity | Property::Visibility | Property::StrokeOpacity => (0.0, 1.0),
             Property::Scale | Property::ScaleX | Property::ScaleY => (0.0, MAX_SCALE),
             Property::ImageScale => (crate::paint::MIN_IMAGE_SCALE, crate::paint::MAX_IMAGE_SCALE),
             Property::Rotation | Property::GradientAngle => (-MAX_ROTATION_DEGREES, MAX_ROTATION_DEGREES),
@@ -389,9 +446,11 @@ impl Property {
             | Property::Radius
             | Property::AnchorX
             | Property::AnchorY => (-MAX_OFFSET, MAX_OFFSET),
+            // A stroke only grows from its design weight up to the widest one Design takes, or shrinks to nothing.
+            Property::StrokeWidth => (-crate::paint::MAX_SIDE_WIDTH, crate::paint::MAX_SIDE_WIDTH),
             // A blur only adds to the design's: a negative key would be sharper than sharp.
             Property::Blur => (0.0, crate::paint::MAX_BLUR),
-            Property::Fill => return None,
+            Property::Fill | Property::StrokeColor => return None,
         })
     }
 
@@ -418,6 +477,9 @@ impl Property {
             Property::GradientAngle => "gradient_angle",
             Property::ImageScale => "image_scale",
             Property::Visibility => "visibility",
+            Property::StrokeColor => "stroke_color",
+            Property::StrokeOpacity => "stroke_opacity",
+            Property::StrokeWidth => "stroke_width",
         }
     }
 }
@@ -433,8 +495,7 @@ pub const MAX_TRIM_OFFSET: f32 = 1_000.0;
 pub enum DimensionPair {
     /// `x` and `y`.
     Position,
-    /// `scale_x` and `scale_y` (the per-axis scale; the proportional `scale` is its own row).
-    // ponytail: the uniform `scale` stays a single row beside this pair, since `scale_x`/`scale_y` multiply it.
+    /// `scale_x` and `scale_y`: the one Scale row.
     Scale,
     /// `anchor_x` and `anchor_y`.
     Anchor,
@@ -455,6 +516,11 @@ impl DimensionPair {
     /// The pair `property` is half of.
     pub fn of(property: Property) -> Option<DimensionPair> {
         DimensionPair::ALL.into_iter().find(|pair| pair.properties().contains(&property))
+    }
+
+    /// Whether a layer may show this pair as two rows. The anchor point never does (After Effects keeps it one).
+    pub fn can_separate(self) -> bool {
+        self != DimensionPair::Anchor
     }
 
     /// The name agents use in `separated_dimensions` (`position`).
@@ -659,7 +725,7 @@ impl TimeLayer {
 
     /// Whether `pair` shows as two rows on this layer.
     pub fn is_separated(&self, pair: DimensionPair) -> bool {
-        self.separated.contains(&pair)
+        pair.can_separate() && self.separated.contains(&pair)
     }
 
     pub fn track(&self, property: Property) -> Option<&PropertyTrack> {

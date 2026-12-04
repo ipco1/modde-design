@@ -30,7 +30,7 @@ use crate::media::glass::{GlassFrame, GlassRequest};
 use crate::theme::color;
 use eframe::egui::{Color32, Mesh, Pos2, Rect, Shape, Stroke, TextureId, epaint, pos2, vec2};
 use fc_core::paint::{
-    EffectKind, Fill, FillKind, ImageFit, Paint, Shadow, StrokeAlign, StrokeCap, StrokeJoin, gradient_color,
+    EffectKind, Fill, FillKind, ImageFit, Paint, Shadow, StrokeAlign, StrokeCap, StrokeJoin, StrokeStyle, gradient_color,
     gradient_position,
 };
 use fc_core::vector::triangulate::triangulate;
@@ -333,17 +333,32 @@ impl ScreenShape {
             .collect()
     }
 
+    /// The strokes, bottom first, each its own line at its own weight: a later one covers the ones before it, so a
+    /// wider stroke under a narrower one shows its excess. Position, dashes, caps and joins are shared.
     fn stroke(&self, paint: &CardPaint<'_>, view: &CardView<'_>, design: Option<&Paint>) {
-        let stroke = view.stroke();
-        if stroke.width <= 0.0 || stroke.color.a() == 0 {
-            return;
-        }
-        let style = design.map(|design| design.stroke.clone()).unwrap_or_default();
+        let default_style = StrokeStyle::default();
+        let style = design.map_or(&default_style, |design| &design.stroke);
         if let Some(sides) = style.sides {
-            self.border(paint, view, sides);
+            // ponytail: a border with a width per side is one solid ring in the first stroke's colour; strokes over
+            // it aren't drawn (the SVG export leaves them out too).
+            if let Some(first) = fc_core::paint::strokes(view.item).next() {
+                self.border(paint, view, sides, view.stroke_of(first).color);
+            }
             return;
         }
         let align = style.align.unwrap_or(fc_core::vector::default_align(&view.item.kind));
+        for layer in fc_core::paint::strokes(view.item) {
+            self.stroke_layer(paint, view, (style, align), view.stroke_of(layer));
+        }
+    }
+
+    fn stroke_layer(
+        &self,
+        paint: &CardPaint<'_>,
+        view: &CardView<'_>,
+        (style, align): (&StrokeStyle, StrokeAlign),
+        stroke: Stroke,
+    ) {
         let shift = match (self.is_closed, align) {
             (true, StrokeAlign::Inside) => -stroke.width * 0.5,
             (true, StrokeAlign::Outside) => stroke.width * 0.5,
@@ -358,7 +373,7 @@ impl ScreenShape {
         let pieces =
             if dashes.iter().any(|dash| *dash > 0.0) { dash_line(&closed_line, &dashes) } else { vec![closed_line] };
         for piece in pieces {
-            stroke_piece(paint, &piece, stroke, &style, self.is_closed && style.dashes.is_empty());
+            stroke_piece(paint, &piece, stroke, style, self.is_closed && style.dashes.is_empty());
         }
     }
 }
@@ -367,13 +382,12 @@ impl ScreenShape {
     /// A border with a width per side: the ring between the box's outline and the outline moved in by each side's
     /// width, as a strip of quads between points that match. Solid, inside the box; dashes, caps and joins don't
     /// apply to it.
-    fn border(&self, paint: &CardPaint<'_>, view: &CardView<'_>, sides: fc_core::paint::SideWidths) {
+    fn border(&self, paint: &CardPaint<'_>, view: &CardView<'_>, sides: fc_core::paint::SideWidths, ink: Color32) {
         let radii = fc_core::corners::radii_of(view.item);
         let (outer, inner) = fc_core::corners::border_ring(self.transform.size, radii, sides);
         let to_screen = |local: V2| paint.cam.to_screen(paint.rect, self.transform.local_to_world(local));
         let outer: Vec<Pos2> = outer.sample(BORDER_ARC_STEPS).into_iter().map(to_screen).collect();
         let inner: Vec<Pos2> = inner.sample(BORDER_ARC_STEPS).into_iter().map(to_screen).collect();
-        let ink = view.stroke().color;
         let mut mesh = Mesh::default();
         for point in outer.iter().chain(&inner) {
             mesh.colored_vertex(*point, ink);

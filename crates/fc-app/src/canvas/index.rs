@@ -333,7 +333,7 @@ fn is_large(min: Cell, max: Cell) -> bool {
 /// How far past its bounds an item can be hit (world units): a thin path is hit near its stroke.
 fn hit_slop(item: &Item) -> f32 {
     match &item.kind {
-        ItemKind::Path { .. } => item.style.stroke_width * 0.5 + PATH_HIT_SLOP,
+        ItemKind::Path { .. } => fc_core::paint::widest_stroke(item).max(item.style.stroke_width) * 0.5 + PATH_HIT_SLOP,
         _ => 0.0,
     }
 }
