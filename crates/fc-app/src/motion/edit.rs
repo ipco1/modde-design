@@ -25,7 +25,7 @@ use fc_core::motion::apply::{
     LayerTimingUpdate, MAX_SCALE_FACTOR, MotionPathSet, PathPointInput, RenderQueueAdd, ScaleAnchor, TimeGridSet,
     ValueInput,
 };
-use fc_core::motion::composition::{Composition, DimensionPair, KeyValue, Property, SAME_INSTANT_MS};
+use fc_core::motion::composition::{Composition, DimensionPair, KeyValue, MAX_SCALE, Property, SAME_INSTANT_MS};
 use fc_core::motion::easing::{Easing, EasingPreset, Interpolation};
 use fc_core::motion::read::KeysCopy;
 use fc_core::motion::{MotionApply, MotionCommand, MotionOp};
@@ -265,6 +265,30 @@ pub fn set_pair_value(app: &mut FrankApp, node_id: Id, edited: Property, change:
         let value = current_value(app, composition, node_id, other, time_ms);
         ops.push(keys_set(app, vec![node_id], other, time_ms, value));
     }
+    run(app, ops);
+}
+
+/// A typed Scale X or Y on a linked Scale (one row in the timeline): both axes get a key at the playhead, the other
+/// one multiplied by the same factor so the ratio holds (as Figma's linked W and H). `number` is the edited axis'
+/// new scale factor. When the edited axis was 0 there is no ratio, so both take `number`. One undo step.
+pub fn set_proportional_scale(app: &mut FrankApp, node_id: Id, edited: Property, number: f32) {
+    let Some(composition) = super::composition(app) else { return };
+    let Some(pair) = DimensionPair::of(edited).filter(|pair| *pair == DimensionPair::Scale) else { return };
+    let [horizontal, vertical] = pair.properties();
+    let other = if edited == horizontal { vertical } else { horizontal };
+    let time_ms = snap(composition, app.motion_ui.playhead_ms);
+    let number_at = |property| match current_value(app, composition, node_id, property, time_ms) {
+        KeyValue::Number(value) => value,
+        KeyValue::Color(_) => 1.0,
+    };
+    let before = number_at(edited);
+    let other_before = number_at(other);
+    let other_number = if before > 0.0 { other_before * number / before } else { number };
+    let other_number = other_number.clamp(0.0, MAX_SCALE);
+    let ops = vec![
+        keys_set(app, vec![node_id], edited, time_ms, KeyValue::Number(number)),
+        keys_set(app, vec![node_id], other, time_ms, KeyValue::Number(other_number)),
+    ];
     run(app, ops);
 }
 
