@@ -14,6 +14,7 @@
 use super::pick::{self, Depth};
 use crate::app::FrankApp;
 use crate::shortcuts::{Binding, Group, Keys, Scope, command, command_shift};
+use eframe::egui::{KeyboardShortcut, Modifiers};
 use crate::theme;
 use eframe::egui::{self, Align2, Color32, Key, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, epaint, pos2, vec2};
 use fc_core::auto_layout::{AutoLayout, Direction, FrameSizing};
@@ -38,7 +39,21 @@ pub const BINDINGS: &[Binding] = &[
         scope: Scope::DesignCanvas,
         run: toggle_outlines,
     },
+    Binding {
+        id: "design.rulers",
+        name: "Show or hide rulers",
+        group: Group::Design,
+        // Figma's key.
+        keys: Keys::Consume(&[KeyboardShortcut::new(Modifiers::SHIFT, Key::R)]),
+        scope: Scope::DesignCanvas,
+        run: toggle_rulers,
+    },
 ];
+
+pub(crate) fn toggle_rulers(app: &mut FrankApp) {
+    let shows_rulers = !crate::prefs::get().shows_rulers;
+    crate::settings::apply(app, &PrefsSet { shows_rulers: Some(shows_rulers), ..Default::default() });
+}
 
 pub(crate) fn toggle_pixel_grid(app: &mut FrankApp) {
     let shows_pixel_grid = !crate::prefs::get().shows_pixel_grid;

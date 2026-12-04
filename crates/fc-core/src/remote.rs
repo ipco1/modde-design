@@ -601,6 +601,9 @@ pub struct PrefsSet {
     /// Show Design's pixel grid from 600% zoom. On by default.
     #[serde(default)]
     pub shows_pixel_grid: Option<bool>,
+    /// Show Design's rulers on the canvas's top and left edges. Off by default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shows_rulers: Option<bool>,
     /// Rasterize the visible Design artwork at one pixel per world unit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shows_pixel_preview: Option<bool>,

@@ -48,7 +48,16 @@ pub struct RulerState {
 /// The canvas without the rulers' strips: where floating chrome (the undo pill) goes in a design space so it
 /// doesn't cover a ruler.
 pub fn inside_rulers(rect: Rect) -> Rect {
+    if !is_shown() {
+        return rect;
+    }
     Rect::from_min_max(rect.min + vec2(RULER_SIZE, RULER_SIZE), rect.max)
+}
+
+/// Whether the rulers are on (`prefs.shows_rulers`, off by default: the user turns them on with View › Rulers or
+/// Shift+R, as in Figma).
+pub fn is_shown() -> bool {
+    crate::prefs::get().shows_rulers
 }
 
 /// Paints the rulers and guides of a design space and handles their drags.
@@ -57,6 +66,12 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui, rect: Rect) {
         return;
     }
     let painter = ui.painter().with_clip_rect(rect);
+    if !is_shown() {
+        // Guides stay on screen and keep working; only the strips (and new guides dragged from them) are off.
+        paint_guides(app, &painter, rect);
+        drag_guides(app, ui, rect);
+        return;
+    }
     let top = Rect::from_min_size(rect.min, vec2(rect.width(), RULER_SIZE));
     let left = Rect::from_min_size(rect.min, vec2(RULER_SIZE, rect.height()));
     paint_guides(app, &painter, rect);
@@ -303,5 +318,12 @@ mod tests {
             assert_eq!(font.size, 9.0);
         }
         assert_eq!((MAJOR_TICK_LENGTH, MINOR_TICK_LENGTH), (10.0, 4.0));
+    }
+
+    #[test]
+    fn rulers_start_hidden_and_a_file_without_the_field_keeps_them_hidden() {
+        assert!(!crate::prefs::Prefs::default().shows_rulers, "the user turns the rulers on");
+        let old_file: crate::prefs::Prefs = serde_json::from_str("{}").expect("an empty preferences file loads");
+        assert!(!old_file.shows_rulers);
     }
 }

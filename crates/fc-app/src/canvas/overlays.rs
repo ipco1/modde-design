@@ -332,7 +332,8 @@ fn paint_pen_handle(painter: &Painter, cam: &Camera, rect: Rect, point: V2, hand
 }
 
 pub fn empty_hint(app: &FrankApp, painter: &Painter, rect: Rect) {
-    let is_empty = app.doc.items.is_empty();
+    // A design space draws its own empty state (G-01, `design::empty`).
+    let is_empty = app.doc.items.is_empty() && !crate::design::is_design_board(app);
     // D-01 draws its own "Start your idea" panel on an empty project root.
     if is_empty && !super::template_preview::is_showing(app) && !crate::dashboard::is_empty_project_root(app) {
         painter.text(
