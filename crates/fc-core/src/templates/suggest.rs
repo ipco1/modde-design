@@ -167,6 +167,8 @@ fn keywords(template: SystemTemplate) -> &'static [&'static str] {
         SystemTemplate::StoryOutline => &["story", "novel", "script", "plot", "chapters", "screenplay", "book"],
         SystemTemplate::MeetingNotes => &["meetings", "minutes", "agenda", "standup", "sync"],
         SystemTemplate::ContentCalendar => &["social", "posts", "publishing", "editorial", "newsletter", "blog"],
+        // "Untitled design space" is what a new design space is called, so it gets the kit first.
+        SystemTemplate::WebKit => &["design", "web", "website", "landing", "ui", "kit", "components", "screens"],
     }
 }
 

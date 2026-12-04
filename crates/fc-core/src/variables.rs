@@ -24,7 +24,9 @@
 //!   reaches every text that uses it.
 //!
 //! [`VariablesCommand`] is wrapped by `Command::Variables`: `variables_set` (add, change, remove variables and the
-//! mode list) and `variables_mode_set` (the mode of a board or a frame). `variables_read` (fc-mcp) reads them.
+//! mode list), `variables_mode_set` (the mode of a board or a frame), `variables_duplicate` (copy variables) and
+//! `variables_import_css` (`css_import.rs`: variables from CSS custom properties, the reverse of `variables_css`).
+//! `variables_read` (fc-mcp) reads them.
 
 use crate::author::Stamp;
 use crate::color::Color16;
@@ -38,9 +40,12 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 pub(crate) mod carry;
 pub mod css;
+pub mod css_import;
 mod from_color;
 mod paint_bindings;
 mod text_styles;
+#[cfg(test)]
+mod css_import_tests;
 #[cfg(test)]
 mod paint_tests;
 #[cfg(test)]
@@ -49,8 +54,9 @@ mod system_tests;
 mod text_style_tests;
 #[cfg(test)]
 mod token_tests;
+pub use css_import::CssImport;
 pub use from_color::{ColorField, VariableFromColor, suggest_color_name};
-pub use text_styles::{FontReplace, TextStyle, TextStyleSpec};
+pub use text_styles::{FontReplace, MAX_TEXT_STYLES, TextStyle, TextStyleSpec};
 
 /// The modes a project has before anyone sets them.
 pub const DEFAULT_MODES: [&str; 2] = ["light", "dark"];
@@ -419,6 +425,10 @@ pub enum VariablesCommand {
     ReplaceFont(FontReplace),
     /// A new colour variable from a layer's colour, bound to it.
     FromColor(VariableFromColor),
+    /// Copies variables under new names (the Variables window's Duplicate).
+    Duplicate(VariableDuplicate),
+    /// Adds variables from CSS custom properties (the Variables window's Import CSS).
+    ImportCss(CssImport),
 }
 
 impl VariablesCommand {
@@ -428,6 +438,8 @@ impl VariablesCommand {
             VariablesCommand::ModeSet(mode) => mode.board,
             VariablesCommand::ReplaceFont(replace) => replace.board,
             VariablesCommand::FromColor(from) => from.board,
+            VariablesCommand::Duplicate(duplicate) => duplicate.board,
+            VariablesCommand::ImportCss(import) => import.board,
         }
     }
 }
@@ -503,6 +515,19 @@ pub struct VariablesSet {
     pub remove_text_styles: Vec<String>,
 }
 
+/// Copies variables (Design: the Variables window's Duplicate). A copy has the original's kind, collection and value
+/// in every mode (an alias keeps following its target) and sits right after the original. Pass any board of the
+/// project. Rename a copy with `variables_set`'s `rename`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct VariableDuplicate {
+    pub board: BoardId,
+    /// The variables to copy, by name (with or without `$`).
+    pub names: Vec<String>,
+    /// The copy's name, when `names` has one variable. Default: `<name>-copy`, then `<name>-copy-2`…
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+}
+
 /// A variable's new name.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct VariableRename {
@@ -537,6 +562,8 @@ pub(crate) fn apply(ws: &mut Workspace, cmd: &VariablesCommand, stamp: &Stamp) -
             Outcome::default()
         }
         VariablesCommand::FromColor(from) => from_color::apply(ws, from, stamp)?,
+        VariablesCommand::Duplicate(duplicate) => duplicate_variables(ws, duplicate)?,
+        VariablesCommand::ImportCss(import) => css_import::apply(ws, import)?,
     };
     resolve_project(ws, cmd.board());
     Ok(outcome)
@@ -677,6 +704,55 @@ fn set_variables(ws: &mut Workspace, set: &VariablesSet) -> Result<(), CommandEr
         rename_modes(ws, set.board, &mode_renames);
     }
     Ok(())
+}
+
+/// The first free name of `name-copy`, `name-copy-2`… among `variables`, cut so it stays a valid name.
+pub fn duplicate_name(variables: &[Variable], name: &str) -> String {
+    let is_taken = |candidate: &str| variables.iter().any(|variable| variable.name == candidate);
+    let suffixes = std::iter::once("-copy".to_owned()).chain((2..).map(|number| format!("-copy-{number}")));
+    let candidates = suffixes.map(|suffix| {
+        let room = MAX_NAME_CHARS.saturating_sub(suffix.chars().count());
+        name.chars().take(room).chain(suffix.chars()).collect::<String>()
+    });
+    candidates.into_iter().find(|candidate| !is_taken(candidate)).expect("an unbounded series")
+}
+
+fn duplicate_variables(ws: &mut Workspace, duplicate: &VariableDuplicate) -> Result<Outcome, CommandError> {
+    if ws.board(duplicate.board).is_none() {
+        return Err(CommandError(format!("board {} does not exist", duplicate.board)));
+    }
+    if duplicate.names.is_empty() {
+        return Err(CommandError("name the variables to duplicate".into()));
+    }
+    if duplicate.to.is_some() && duplicate.names.len() != 1 {
+        return Err(CommandError("`to` names the copy of one variable; give one name".into()));
+    }
+    let info = ws.project_info_mut(duplicate.board).expect("the board exists");
+    let mut variables = info.variables.clone();
+    let mut notes = Vec::new();
+    for name in &duplicate.names {
+        let name = name.trim().trim_start_matches('$');
+        let Some(at) = variables.iter().position(|variable| variable.name == name) else {
+            let palette = Palette::from_info(info, None);
+            return Err(palette.get(name).err().unwrap_or_else(|| CommandError(format!("no variable `${name}`"))));
+        };
+        let copy_name = match &duplicate.to {
+            Some(to) => check_name(to, "variable")?,
+            None => duplicate_name(&variables, name),
+        };
+        if variables.iter().any(|variable| variable.name == copy_name) {
+            return Err(CommandError(format!("a variable `{copy_name}` exists already")));
+        }
+        let mut copy = variables[at].clone();
+        copy.name = copy_name.clone();
+        variables.insert(at + 1, copy);
+        notes.push(format!("`{name}` copied as `{copy_name}`"));
+    }
+    if variables.len() > MAX_VARIABLES {
+        return Err(CommandError(format!("a project holds at most {MAX_VARIABLES} variables")));
+    }
+    info.variables = variables;
+    Ok(Outcome { notes, ..Outcome::default() })
 }
 
 fn check_modes(modes: &[String]) -> Result<Vec<String>, CommandError> {
@@ -880,7 +956,7 @@ fn set_mode(ws: &mut Workspace, set: &VariableModeSet) -> Result<(), CommandErro
 }
 
 /// Resolves every board of `board`'s project again.
-fn resolve_project(ws: &mut Workspace, board: BoardId) {
+pub(crate) fn resolve_project(ws: &mut Workspace, board: BoardId) {
     let project = ws.project_of(board);
     let boards: Vec<BoardId> = ws.boards.keys().copied().filter(|id| ws.project_of(*id) == project).collect();
     for id in boards {
