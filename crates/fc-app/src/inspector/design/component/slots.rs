@@ -54,6 +54,7 @@ pub(super) fn part_section(doc: &Document, ui: &mut egui::Ui, item: &Item, actio
         return;
     }
     section(ui, "Slot", |ui| {
+        // ponytail: invented (the kit shows the slot picker, not what opens it): a button in the slot's panel.
         hint(
             ui,
             "This instance's own content goes here. The slot's layout and style follow the main component.",

@@ -434,6 +434,8 @@ fn rows(ui: &mut egui::Ui, shared: &Shared, todos: &mut Vec<Todo>) {
 }
 
 /// Where a picker opens for a field: to the left of the panel, level with the field.
+// ponytail: invented (the kit draws the pickers beside the panel, not where they open); the picker keeps itself inside
+// the window, so a panel that is not docked right still shows it.
 pub(super) fn popover_anchor(field: &egui::Response) -> Pos2 {
     egui::pos2(
         field.rect.right() - theme::PANEL_RIGHT_WIDTH - POPOVER_WIDTH_GUESS,
@@ -482,6 +484,7 @@ fn property_row(ui: &mut egui::Ui, shared: &Shared, row: &PropertyRow, todos: &m
                 todos.push(Todo::SetProperty(name.to_owned(), PropertyValue::Bool(is_on)));
             }
         }
+        // ponytail: a click on the mixed box checks it for every instance (the kit shows the state, not the click).
         (PropertyKind::Boolean, None) => {
             if widgets::checkbox_state(ui, CheckState::Mixed, "").clicked() {
                 todos.push(Todo::SetProperty(name.to_owned(), PropertyValue::Bool(true)));

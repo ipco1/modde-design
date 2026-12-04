@@ -261,7 +261,7 @@ fn the_changes_list_counts_a_property_value_and_resets_it_by_name() {
     scene.app().sel.set(a);
     let texts = scene.settle(&mut inspector);
     assert!(names_of(&texts).contains(&"Changes"), "{:?}", names_of(&texts));
-    let row = texts.iter().filter(|(text, _)| text == "Label").last().unwrap().1;
+    let row = texts.iter().filter(|(text, _)| text == "Label").next_back().unwrap().1;
     scene.click_at(Pos2::new(WINDOW_WIDTH - 24.0, row.center().y), &mut inspector);
     let instance = components::instance(scene.harness.app.doc.item(a).unwrap()).unwrap();
     assert!(

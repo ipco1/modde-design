@@ -507,7 +507,7 @@ pub fn changes_of(doc: &Document, root: Id) -> (Vec<Change>, usize) {
     };
     let mut changes = Vec::new();
     let definitions = components::definitions(doc, instance.main);
-    for (name, _) in &instance.properties {
+    for name in instance.properties.keys() {
         let Some(definition) = definitions.iter().find(|definition| definition.name == *name) else {
             continue;
         };
