@@ -65,6 +65,7 @@ pub mod query;
 pub mod reactions;
 mod references;
 pub mod ruler_guides;
+pub mod sample;
 pub mod remote;
 pub mod richtext;
 pub mod search;
