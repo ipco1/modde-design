@@ -12,9 +12,9 @@
 use super::super::{DesignApply, DesignCommand, DesignOp, Result, Run};
 use super::sync::{remap_children, sources};
 use crate::command::{Command, CommandError};
-use crate::components::{self, ComponentRole, Instance, Linked, Override, PropertyKind, PropertyValue, Tree};
+use crate::components::{self, ComponentRole, Instance, ItemIndex, Linked, PropertyKind, PropertyValue, Tree};
+use crate::components::watch::Dirty;
 use crate::design_pages;
-use crate::design_tree::spec::NodeRef;
 use crate::model::{Document, Id, Item, ItemKind, Transform};
 use crate::workspace::{BoardId, Workspace};
 use schemars::JsonSchema;
@@ -151,7 +151,9 @@ fn refresh_page(ws: &mut Workspace, board: BoardId, page: BoardId) {
     };
     if is_changed {
         crate::variables::resolve(&mut target, &palette);
-        super::sync::sync(&mut target, &palette, None);
+        let mains = target.items.iter().filter(|item| components::linked(item).is_some() && components::is_main(item));
+        let dirty = Dirty { mains: mains.map(|item| item.id).collect(), instances: Vec::new() };
+        super::sync::sync(&mut target, &dirty);
         laid_out.reflow(&mut target, crate::kinds::frame::Adoption::Explicit);
         super::sync::place_parts(&mut target);
         crate::variables::resolve(&mut target, &palette);
@@ -197,6 +199,7 @@ fn unit_of(source: &Document, main: Id) -> Id {
 struct Mirror<'a> {
     source: &'a Document,
     tree: Tree,
+    index: ItemIndex,
     page: BoardId,
     /// Components already copied in this pass (a component nested in two mains is copied once; a loop stops).
     done: HashSet<Id>,
@@ -204,7 +207,7 @@ struct Mirror<'a> {
 
 impl<'a> Mirror<'a> {
     fn new(source: &'a Document, page: BoardId) -> Mirror<'a> {
-        Mirror { source, tree: Tree::of(source), page, done: HashSet::new() }
+        Mirror { source, tree: Tree::of(source), index: ItemIndex::of(source), page, done: HashSet::new() }
     }
 
     /// The copy of the main or set `source_id` in `target`, made or rebuilt, inside `frame` (a copied set; `None`:
@@ -261,7 +264,7 @@ impl<'a> Mirror<'a> {
         ids: &mut BTreeMap<Id, Id>,
     ) -> Vec<Item> {
         let document = self.source;
-        let nodes = sources(document, &self.tree, main);
+        let nodes = sources(document, &self.tree, &self.index, main);
         for node in &nodes {
             let id = old_ids.get(node).copied().unwrap_or_else(|| target.alloc_id());
             ids.insert(*node, id);
@@ -298,23 +301,15 @@ impl<'a> Mirror<'a> {
     fn nested(&mut self, target: &mut Document, inner: &Instance) -> Instance {
         let mut copy = inner.clone();
         copy.source = None;
+        // ponytail: what the source main changed inside this nested instance's parts is not copied (a linked copy
+        // starts from the nested component's own look); carry the parts with their sources remapped when needed.
+        copy.overridden.clear();
+        copy.needs_placing = false;
         copy.main = self.main_copy(target, inner.main);
         for value in copy.properties.values_mut() {
             self.remap_value(target, value);
         }
-        for edit in copy.overrides.values_mut() {
-            self.remap_override(target, edit);
-        }
         copy
-    }
-
-    fn remap_override(&mut self, target: &mut Document, edit: &mut Override) {
-        if let Some(NodeRef::Id(main)) = edit.component {
-            edit.component = Some(NodeRef::Id(self.main_copy(target, main)));
-        }
-        for value in edit.properties.values_mut() {
-            self.remap_value(target, value);
-        }
     }
 
     fn remap_value(&mut self, target: &mut Document, value: &mut PropertyValue) {

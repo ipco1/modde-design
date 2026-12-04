@@ -20,7 +20,7 @@ use crate::theme;
 use crate::widgets::{self, SelectOption};
 use eframe::egui::{self, RichText};
 use fc_core::components::{self, ComponentProperty, ComponentRole, PropertyKind, PropertyValue};
-use fc_core::design_tree::apply::{DetachOp, InstanceSetOp, ResetOverridesOp};
+use fc_core::design_tree::apply::{DetachOp, InstanceResetOp, InstanceSetOp};
 use fc_core::design_tree::{DesignApply, DesignCommand, DesignOp, NodeRef};
 use fc_core::{BoardId, Command, Document, Id, Item};
 use std::collections::BTreeMap;
@@ -160,15 +160,16 @@ fn instance_section(
                     variant: BTreeMap::new(),
                     properties,
                     overrides: BTreeMap::new(),
+                    exposed: None,
                 })));
             }
         }
         if main.is_some() && wide_button(ui, "Go to main component", true) {
             actions.push(go_to_main(doc, instance.main));
         }
-        let has_changes = !instance.overrides.is_empty() || !instance.properties.is_empty();
+        let has_changes = components::has_changes(doc, item.id);
         if wide_button(ui, "Reset all changes", has_changes) {
-            actions.push(op(DesignOp::ResetOverrides(ResetOverridesOp { node: node.clone(), keys: None })));
+            actions.push(op(DesignOp::InstanceReset(InstanceResetOp { node: node.clone(), groups: None, properties: None })));
         }
         if instance.source.is_none() && wide_button(ui, "Detach instance (Ctrl+Alt+B)", true) {
             actions.push(op(DesignOp::Detach(DetachOp { node: node.clone() })));
@@ -271,6 +272,7 @@ fn variant_rows(doc: &Document, ui: &mut egui::Ui, instance: Id, main: Id, actio
                 variant,
                 properties: BTreeMap::new(),
                 overrides: BTreeMap::new(),
+                exposed: None,
             })));
         }
     }

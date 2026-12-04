@@ -13,6 +13,7 @@ mod board_tools;
 mod branch_tools;
 mod clip_host;
 mod component_authoring;
+mod component_rebuild;
 mod component_slots;
 mod component_tools;
 mod connectors_drawing;

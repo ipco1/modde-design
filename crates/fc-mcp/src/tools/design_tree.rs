@@ -48,6 +48,12 @@ pub(super) fn tools() -> Vec<Tool> {
             run: design_check,
         },
         Tool {
+            name: "component_instances",
+            desc: Desc::Schema("Lists every instance of a component."),
+            schema: || schemars::schema_for!(ComponentInstances),
+            run: component_instances,
+        },
+        Tool {
             name: "design_render",
             desc: Desc::Schema("Renders nodes to a PNG image."),
             schema: || schemars::schema_for!(DesignRender),
@@ -193,6 +199,41 @@ fn design_check(server: &mut Server, args: Value) -> Result<Value, String> {
     }
     let problems = design_tree::check::problems(&doc, check.ids.as_deref());
     to_json(Checked { problem_count: problems.len(), problems })
+}
+
+// ------------------------------------------------------------------ component_instances
+
+/// Lists every instance of a component (Design: "Select all instances" in the context menu of a main or an
+/// instance). Pass the main, its component set (the instances of any variant) or one of its instances. Nothing on
+/// the board changes; follow with `selection_set` to select them in the app.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ComponentInstances {
+    pub board: BoardId,
+    /// A main component, a component set, or an instance.
+    pub node: Id,
+}
+
+#[derive(Serialize)]
+struct InstancesOf {
+    /// The main (or set) whose instances these are.
+    component: Id,
+    instance_count: usize,
+    instances: Vec<Id>,
+}
+
+fn component_instances(server: &mut Server, args: Value) -> Result<Value, String> {
+    let request = parse::<ComponentInstances>(args)?;
+    let (doc, _) = server.board_doc(request.board)?;
+    let Some(item) = doc.item(request.node) else {
+        return Err(format!("node {} does not exist on this board", request.node));
+    };
+    let component = match fc_core::components::instance(item) {
+        Some(instance) => instance.main,
+        None if matches!(&item.component, Some(fc_core::components::ComponentRole::Main(_) | fc_core::components::ComponentRole::Set(_))) => item.id,
+        None => return Err(format!("node {} is not a component, a component set or an instance", request.node)),
+    };
+    let instances = fc_core::components::instances_of(&doc, component);
+    to_json(InstancesOf { component, instance_count: instances.len(), instances })
 }
 
 // ------------------------------------------------------------------ design_render
@@ -464,35 +505,64 @@ at; `save_to` writes it. `design_read` gives the tree (compact; `fields: ["style
 Call `history_checkpoint` when the request is done: everything since the last one undoes as one step.
 
 ## Components: build a thing once, use it many times
-- A `{"type": "component", "key": "row", …}` node is a main component (or `component_create` on a frame).
+- A `{"type": "component", "key": "row", …}` node is a main component (or `component_create` on a frame;
+  `component_create_multiple` `{"nodes": [...]}` makes one of each frame).
   `{"type": "instance", "component": "@row", "width": "fill", "overrides": {"name": {"text": "Ada"}}}` shows it;
-  overrides address the main's descendants by `key` (else layer name), `"pill/label"` reaches into a nested
+  `overrides` address the instance's descendants by `key` (else layer name), `"pill/label"` reaches into a nested
   instance. Keys inside a component come back named through it: `names["row/name"]`.
-- Change the main (`update` its nodes) and every instance follows, keeping its overrides. An `update` on a node
-  inside an instance becomes an override. `reset_overrides` and `detach` undo or cut the link; `design_read` gives an
-  instance's `component.main` (go to main).
+- An override lives on the part it changes: a part has its own values and a set of `overridden` groups (`text`,
+  `typography`, `fill`, `stroke`, `text_color`, `effects`, `opacity`, `visible`, `name`, `corners`, `layout`, `size`,
+  `sizing`, `clip`, `icon`, `media`, `mode`, `swap`, `variant`, `props`, `slot`); `design_read` lists them as
+  `component.overridden`. Every other group follows the main. Any edit inside an instance (`update`, the panels, any
+  command) is kept as an override when the value differs from the main's and cleared when it is set back to it.
+  A part's place, rotation, constraints, absolute choice and layout direction can't change, nodes can't be added,
+  moved or reordered inside an instance (`edit the main component, or detach the instance first`), and `delete` on
+  a part hides it. A text, visibility or swap that a component property drives is edited through the property.
+- Change the main (`update` its nodes) and every instance follows, keeping its overrides; renaming a layer in the
+  main changes nothing (parts follow ids, after a swap or variant switch the main's name path). `instance_reset`
+  `{"node": <instance, part or nested instance>, "groups": ["fill"], "properties": ["label"]}` clears overrides (with
+  neither it clears all of them and the property values; `reset_overrides` is the old name); `instance_push`
+  `{"node": <instance or part>}` writes its overrides into the main (not size, swaps, properties or slots) and clears
+  them; `detach` cuts the link; `main_restore` `{"node": <instance>}` rebuilds a deleted main from an instance so the
+  others re-link; `component_instances` `{"board", "node": <main, set or instance>}` lists every instance (select all).
+  `design_read` gives an instance's `component.main` (go to main).
 - Variants: a `component_set` node whose children are `component`s with `variant` values (`{"state": "hover"}`),
-  or `component_combine` on existing mains. An instance picks one with `variant`, also later with `instance_set`.
+  or `component_combine` on existing mains. The first variant is the default. An instance picks one with `variant`,
+  also later with `instance_set`; a switch keeps an override only where the two variants agree (text always).
+  `variant_set` `{"node": <main>, "make_default": true}` moves a variant to the first place. A `copy` of a variant in
+  its set adds a variant; a `copy` of a main anywhere else makes an instance of it.
 - Component properties: `property_definitions` on a component or set, `[{"name": "label", "kind": "text",
   "target": "label", "default": "Button"}, {"name": "has_icon", "kind": "boolean", "target": "icon", "default":
-  true}, {"name": "icon", "kind": "instance_swap", "target": "icon", "default": <main id>}]`; an instance sets
-  `properties: {"label": "Save", "has_icon": false}`.
+  true}, {"name": "icon", "kind": "instance_swap", "target": "icon", "default": <main id>, "preferred": [<main>]}]`;
+  an instance sets `properties: {"label": "Save", "has_icon": false}`. A default is what the main's node shows:
+  hiding the node or editing its text in the main changes it. `property_bind` `{"node": <layer in a main>, "field":
+  "text" | "visible" | "swap", "property": "label", "unbind": false}` creates the property from the layer or binds the
+  layer to an existing one. `instance_set` `{"node": <instance placed in a main>, "exposed": true}` shows its
+  properties on every instance of that main, set as `"properties": {"Pill/label": "Paused"}` (the nested
+  instance's name, a slash, the property).
 - `copy` takes `overrides` too, for its descendants.
 - After the component exists: `component_properties` `{"node": <main or set>, "add": […], "update": [{"name":
-  "label", "rename": "text", "default": "Go"}], "delete": ["has_icon"]}`; `variant_set` `{"node": <main>, "values":
-  {"state": "hover"}}`, `variant_add` `{"node": <variant or set>, "key": "new"}` (a copy with the next free
-  `Variant2`), `variant_rename` `{"node": <set>, "property": "state", "to": "status", "values": {"hover": "on"}}`.
-  `component_combine` gives plain frames `Property 1=Default`, `Variant2`… itself.
+  "label", "rename": "text", "default": "Go", "preferred": [<main>]}], "delete": ["has_icon"]}` (renaming keeps
+  the values instances and nested instances have); `variant_set` `{"node": <main>, "values": {"state": "hover"}}`,
+  `variant_add` `{"node": <variant or set>, "property": "state", "beside": <variant>, "key": "new"}` (a copy beside
+  `beside`, with the next free value of `property`: `Default 2`, `Default 3`), `variant_rename` `{"node": <set>,
+  "property": "state", "to": "status", "values": {"hover": "on"}}`. `component_combine` gives plain frames
+  `Property 1=Default`, `Variant2`… itself.
 - A component on another page of the space: `{"op": "component_link", "page": <board>, "node": <main or set id>,
   "key": "btn"}`, then an instance of `"@btn"`. The copy is hidden and read-only; it follows the source, and so do its
-  instances. `instance_set` `component` swaps an instance to another main (a linked copy too).
+  instances. `instance_set` `component` swaps an instance to another main (a linked copy too): property values with
+  the same name and kind carry over, and so do overrides of parts the new main has by name path.
+- A component can't hold, directly, through nested instances or through an instance-swap default, an instance of
+  itself: the refusal names the loop (`Card → Button → Card`).
 - Slots (a card or section with free content; `children` in React): inside a main, `{"op": "slot", "node": <empty
   frame of the main>, "slot": true}` marks the frame (`false` unmarks it); `design_read` gives it `slot: true`, also
   on its copy inside every instance. In an instance the slot's content is the instance's own: `insert` with the
   slot as `parent`, `move`, `copy`, `delete` and `replace` work on it, and `{"op": "slot", "node": <the slot inside
-  the instance>, "children": [ … ]}` replaces everything in it (`[]` empties it). It stays through every change to
-  the main. The slot's own layout (place, size, auto layout) follows the main: `update` refuses it on the slot in an
-  instance, while its fill, stroke, opacity and radius can change per instance.
+  the instance>, "children": [ … ]}` replaces everything in it (`[]` empties it; `instance_reset` with `"groups":
+  ["slot"]` does too). It stays through every change to the main and through a variant switch while the new main has
+  a slot of that name. `{"op": "slot", "node": <slot of a main>, "preferred": [<main>]}` lists the components a slot
+  picker shows first. The slot's own layout (place, size, auto layout) follows the main: `update` refuses it on the
+  slot in an instance, while its fill, stroke, opacity and radius can change per instance.
 - Describe a component for whoever reads it next: `description` on a `component` or `component_set` node, or
   `component_properties` `{"node": <main or set>, "description": "…"}` (`""` removes it). `design_read` gives it as
   `component.description`, on the main and on its instances.

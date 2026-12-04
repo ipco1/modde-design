@@ -212,7 +212,6 @@ impl Clip {
 
     fn remap_component(item: &mut Item, ids: &HashMap<Id, Id>) {
         use crate::components::{ComponentRole, PropertyValue};
-        use crate::design_tree::NodeRef;
         let remap = |id: Id| ids.get(&id).copied().unwrap_or(id);
         let remap_value = |value: &mut PropertyValue| {
             if let PropertyValue::Component(id) = value {
@@ -224,12 +223,6 @@ impl Clip {
                 instance.main = remap(instance.main);
                 instance.source = instance.source.map(remap);
                 instance.properties.values_mut().for_each(remap_value);
-                for entry in instance.overrides.values_mut() {
-                    if let Some(NodeRef::Id(id)) = &mut entry.component {
-                        *id = remap(*id);
-                    }
-                    entry.properties.values_mut().for_each(remap_value);
-                }
             }
             Some(ComponentRole::Part(part)) => part.source = remap(part.source),
             Some(ComponentRole::Main(main)) => main.properties.iter_mut().for_each(|prop| remap_value(&mut prop.default)),

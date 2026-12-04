@@ -117,6 +117,10 @@ pub struct Workspace {
     /// The user's own templates and the template suggestion setting (DR9).
     #[serde(default, skip_serializing_if = "crate::templates::TemplateLibrary::is_default")]
     pub templates: crate::templates::TemplateLibrary,
+    /// What opening the file changed that the user should know (an override dropped, a component loop broken).
+    /// Never saved; the app shows it once.
+    #[serde(skip)]
+    pub open_notes: Vec<String>,
 }
 
 fn ws_version() -> u32 {
@@ -134,6 +138,7 @@ impl Default for Workspace {
             favourites: Vec::new(),
             trash: Vec::new(),
             templates: crate::templates::TemplateLibrary::default(),
+            open_notes: Vec::new(),
         }
     }
 }

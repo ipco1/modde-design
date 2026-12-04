@@ -346,6 +346,7 @@ pub fn swap_to_page(app: &mut FrankApp, instance: Id, page: BoardId, main: Id) {
         variant: Default::default(),
         properties: Default::default(),
         overrides: Default::default(),
+        exposed: None,
     };
     apply_ops(app, vec![DesignOp::ComponentLink(link), DesignOp::InstanceSet(swap)], None);
 }

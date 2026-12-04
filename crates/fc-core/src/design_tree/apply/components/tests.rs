@@ -143,12 +143,11 @@ fn reset_and_detach() {
 }
 
 #[test]
-fn nodes_inside_an_instance_cant_be_moved_deleted_or_given_children() {
+fn nodes_inside_an_instance_cant_be_moved_or_given_children() {
     let (mut ws, board, outcome) = table();
     let tree = tree(&ws, board);
     let part = node(&tree, outcome.names["ada"]).children[0];
     for op in [
-        json!({ "op": "delete", "node": part }),
         json!({ "op": "move", "node": part, "parent": null }),
         json!({ "op": "insert", "parent": outcome.names["ada"], "node": { "type": "rect" } }),
     ] {

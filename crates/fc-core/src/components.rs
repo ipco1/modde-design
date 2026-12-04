@@ -1,36 +1,41 @@
-//! Components (Design: main components, instances, variants and component properties), after Figma's model and
-//! Pencil's way of writing overrides.
+//! Components (Design: main components, instances, variants, component properties and slots).
 //!
 //! - A **main component** is a frame whose subtree is the source of its instances (`ComponentRole::Main`). A
 //!   **component set** is a frame that holds the variants of one component: mains that differ by their `variant`
 //!   values (`{"state": "hover"}`).
 //! - An **instance** is a frame that follows a main (`ComponentRole::Instance`). Its children are real items, so the
 //!   app, the SVG export, `design_render` and `design_check` draw and read them like any other node. Each one is a
-//!   `Part` that mirrors one node of the main (`source`). A nested instance (an instance inside a main) becomes an
+//!   [`Part`] that mirrors one node of the main (`source`). A nested instance (an instance inside a main) becomes an
 //!   instance again inside every instance of that main, following its own main.
-//! - **Overrides** are what an instance changes: properties of its descendants by **key path** (`"label"`,
-//!   `"pill/label"`: each step is a node's `key`, else its layer name, searched in tree order), and of the instance
-//!   itself (`own`). Component **properties** (boolean, text, instance swap) are named overrides the main defines.
+//! - **Overrides** live on the part itself. A part keeps its own values in its own fields; its `overridden` set
+//!   names the [`Group`]s it changed, and every other group follows `source`. An edit by any command is compared
+//!   with the part's state before the command (`watch.rs`): a group that changed and now differs from its source is
+//!   overridden, one that is back at the source's value is not. Component **properties** (boolean, text, instance
+//!   swap) are named values the main defines; they drive the `visible`, `text` and `swap` groups of their target.
 //!
-//! **Synced on apply.** After every board command, `design_tree::apply` rebuilds every instance from its main:
-//! the main's current subtree, then the properties, then the overrides. Mirrors keep their ids. Edits made to a part
-//! or an instance by any command (the properties panel, a text edit, an older tool) are noted first by [`Before`]
-//! and kept as overrides, so a sync never undoes them. "Reset" drops overrides; "Detach" turns the instance into
-//! plain frames.
+//! **Synced after the command.** Only the instances of mains whose subtree the command changed are touched
+//! (`design_tree/apply/components/sync.rs`). A part is matched to its source by id, else (after a swap or a variant
+//! switch) by the main's name path; matched parts keep their ids, selection and Motion tracks. "Reset" clears
+//! groups, "Detach" turns the instance into plain frames.
 //!
-//! **Slots** (G9). A frame inside a main can be a slot (`Frame::slot`, set by `DesignOp::Slot`): it stays empty in
-//! the main, and each instance fills its copy of it (a `Part` with the flag) with its own content. That content is
-//! plain nodes inside the part (not mirrors of anything): a sync rebuilds the part from the main, so the slot's own
-//! layout and style follow the main, and keeps the nodes inside it. [`slot_of`], [`slots`] and [`slot_content`] are
-//! how exporters and the React export ask for them (a slot is `children`).
+//! **Slots.** A frame inside a main can be a slot (`Frame::slot`, set by `DesignOp::Slot`): it stays empty in the
+//! main, and each instance fills its copy of it (a `Part` with the flag) with its own content. That content is
+//! plain nodes inside the part (not mirrors of anything) and the part's `slot` group is set while it has any.
+//! [`slot_of`], [`slots`] and [`slot_content`] are how exporters ask for them (a slot is `children`).
 
-use crate::design_tree::spec::{BoolValue, ColorValue, NodeProps, NodeRef, NumberValue};
+use crate::design_tree::spec::{NodeProps, NodeRef};
 use crate::math::V2;
-use crate::model::{Document, Id, Item, ItemKind, Rgba};
+use crate::model::{Document, Id, Item, ItemKind};
 use crate::workspace::BoardId;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+pub(crate) mod groups;
+pub(crate) mod legacy;
+pub(crate) mod watch;
+
+pub use groups::{ALL_GROUPS, Group, NEVER_OVERRIDDEN, group_fields};
 
 /// Deepest nesting of instances inside instances a sync follows; deeper ones stay as they were.
 pub const MAX_NESTING: usize = 8;
@@ -68,6 +73,9 @@ pub struct MainComponent {
     /// Set on a copy of a main that lives on another page (see [`Linked`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub linked: Option<Linked>,
+    /// For each slot of this main (by its node), the components a slot picker shows first.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty", deserialize_with = "crate::int_keys::btree")]
+    pub slot_preferred: BTreeMap<Id, Vec<Id>>,
     /// What the component is for and how to use it: context for agents (`design_read` gives it) and a doc comment in
     /// the code export.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -114,16 +122,30 @@ pub struct Instance {
     /// Values of the main's properties, by property name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub properties: BTreeMap<String, PropertyValue>,
-    /// Properties of the instance itself that differ from the main (a fill, a radius…).
-    #[serde(default, skip_serializing_if = "is_default")]
-    pub own: NodeProps,
-    /// Overrides of its descendants, by key path.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub overrides: BTreeMap<String, Override>,
+    /// The groups this instance changed on itself (its fill, its radius…). For a nested instance, also `swap`,
+    /// `variant` and `props` when they differ from what the outer main's nested instance has. The root of an
+    /// instance never overrides its place, size, name, visibility or lock.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub overridden: BTreeSet<Group>,
+    /// For an instance placed in a main: its properties show on every instance of that main, under its name.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub exposed: bool,
     /// The main's size at the last sync. While the instance has that size it follows the main's; once resized it
     /// keeps its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub main_size: Option<V2>,
+    /// Read from files written before overrides lived on the parts; `migrate.rs` turns it into `overridden` once.
+    #[serde(default, rename = "own", skip_serializing)]
+    #[schemars(skip)]
+    pub(crate) legacy_own: NodeProps,
+    /// As `legacy_own`: the path map of those files.
+    #[serde(default, rename = "overrides", skip_serializing)]
+    #[schemars(skip)]
+    pub(crate) legacy_overrides: BTreeMap<String, Override>,
+    /// Set by a sync, read and cleared by `place_parts` once auto layout ran. Never saved.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub(crate) needs_placing: bool,
 }
 
 /// A node inside an instance.
@@ -131,10 +153,14 @@ pub struct Instance {
 pub struct Part {
     /// The node of the instance's main it mirrors.
     pub source: Id,
+    /// The override groups this part sets itself; every other group follows `source`.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub overridden: BTreeSet<Group>,
 }
 
-/// What an instance changes in one descendant: any node property, and for a nested instance its main (a swap),
-/// variant and property values.
+/// An edit an operation asks for on one descendant of an instance (`overrides` of `insert`, `instance_set` and
+/// `copy`, found by name path): any node property, and for a nested instance its main (a swap), variant and
+/// property values. It is applied to the part; the part then records which groups differ from its main.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Override {
     #[serde(flatten)]
@@ -161,6 +187,9 @@ pub struct ComponentProperty {
     pub target: String,
     /// The value instances have until they set one: `true`, `"Button"`, or a main's id.
     pub default: PropertyValue,
+    /// Instance swap: the mains the swap picker shows first, in this order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub preferred: Vec<Id>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -183,23 +212,10 @@ pub enum PropertyValue {
     Text(String),
 }
 
-fn is_default(props: &NodeProps) -> bool {
-    *props == NodeProps::default()
-}
-
 impl ComponentProperty {
-    /// The override this property's `value` stands for.
-    pub fn as_override(&self, value: &PropertyValue) -> Option<Override> {
-        let mut result = Override::default();
-        match (self.kind, value) {
-            (PropertyKind::Boolean, PropertyValue::Bool(is_visible)) => {
-                result.props.visible = Some(BoolValue::Bool(*is_visible));
-            }
-            (PropertyKind::Text, PropertyValue::Text(text)) => result.props.text = Some(text.clone()),
-            (PropertyKind::InstanceSwap, PropertyValue::Component(main)) => result.component = Some(NodeRef::Id(*main)),
-            _ => return None,
-        }
-        Some(result)
+    /// A property without preferred values.
+    pub fn new(name: String, kind: PropertyKind, target: String, default: PropertyValue) -> ComponentProperty {
+        ComponentProperty { name, kind, target, default, preferred: Vec::new() }
     }
 
     /// Whether `value` fits this property's kind.
@@ -211,30 +227,68 @@ impl ComponentProperty {
                 | (PropertyKind::InstanceSwap, PropertyValue::Component(_))
         )
     }
-}
 
-/// Lays `from` over `into`: every property `from` sets wins, the others stay.
-pub fn merge_override(into: &mut Override, from: &Override) {
-    merge_props(&mut into.props, &from.props);
-    if from.component.is_some() {
-        into.component = from.component.clone();
+    /// The group of the target node this property drives.
+    pub fn group(&self) -> Group {
+        match self.kind {
+            PropertyKind::Boolean => Group::Visible,
+            PropertyKind::Text => Group::Text,
+            PropertyKind::InstanceSwap => Group::Swap,
+        }
     }
-    into.variant.extend(from.variant.iter().map(|(name, value)| (name.clone(), value.clone())));
-    into.properties.extend(from.properties.iter().map(|(name, value)| (name.clone(), value.clone())));
 }
 
-/// Lays `from` over `into` field by field (through JSON, so a property added to `NodeProps` merges too).
-pub fn merge_props(into: &mut NodeProps, from: &NodeProps) {
-    let serde_json::Value::Object(mut base) = serde_json::to_value(&*into).expect("props are always serializable")
-    else {
-        return;
+/// The properties of a main: its own, else its set's.
+pub fn definitions(doc: &Document, main: Id) -> Vec<ComponentProperty> {
+    let Some(item) = doc.item(main) else { return Vec::new() };
+    if let Some(ComponentRole::Main(data)) = &item.component
+        && !data.properties.is_empty()
+    {
+        return data.properties.clone();
+    }
+    match item.frame.and_then(|set| doc.item(set)).and_then(role) {
+        Some(ComponentRole::Set(set)) => set.properties.clone(),
+        _ => Vec::new(),
+    }
+}
+
+/// Whether an instance (or anything inside it) differs from its main: the reset button's enabled state.
+pub fn has_changes(doc: &Document, instance_id: Id) -> bool {
+    let Some(root) = doc.item(instance_id).and_then(self::instance) else { return false };
+    if !root.overridden.is_empty() || !root.properties.is_empty() {
+        return true;
+    }
+    // The parts that changed are few: climb from each to see whether it is inside this instance.
+    doc.items
+        .iter()
+        .filter(|item| !watch::overridden_of(item).is_empty() && item.id != instance_id)
+        .any(|item| {
+            let mut current = crate::design_tree::tree_parent(item);
+            for _ in 0..crate::kinds::frame::MAX_DEPTH {
+                let Some(id) = current else { return false };
+                if id == instance_id {
+                    return true;
+                }
+                current = doc.item(id).and_then(crate::design_tree::tree_parent);
+            }
+            false
+        })
+}
+
+/// Every instance of `main`, wherever it is (Select all instances): placed on a page, inside a frame or another
+/// main, or nested in an instance. For a variant's set, the instances of any of its variants.
+pub fn instances_of(doc: &Document, main: Id) -> Vec<Id> {
+    let mains: Vec<Id> = match doc.item(main).map(|item| &item.component) {
+        Some(Some(ComponentRole::Set(_))) => {
+            doc.items.iter().filter(|item| item.frame == Some(main) && is_main(item)).map(|item| item.id).collect()
+        }
+        _ => vec![main],
     };
-    if let serde_json::Value::Object(top) = serde_json::to_value(from).expect("props are always serializable") {
-        base.extend(top);
-    }
-    if let Ok(merged) = serde_json::from_value(serde_json::Value::Object(base)) {
-        *into = merged;
-    }
+    doc.items
+        .iter()
+        .filter(|item| self::instance(item).is_some_and(|inner| mains.contains(&inner.main)))
+        .map(|item| item.id)
+        .collect()
 }
 
 /// The role of an item, if it has one.
@@ -428,183 +482,64 @@ impl Tree {
     }
 }
 
-// ------------------------------------------------------------------ edits kept as overrides
-
-/// The properties of a part or an instance that the user or an agent can override, as they were authored (a
-/// variable's name where one is bound, so a mode switch is not an edit).
-#[derive(Clone, Debug, PartialEq)]
-struct Authored {
-    text: Option<String>,
-    fill: ColorValue,
-    stroke: ColorValue,
-    color: ColorValue,
-    is_visible: bool,
-    font_size: Option<NumberValue>,
-    font_family: Option<String>,
-    font_weight: Option<u16>,
-    icon: Option<String>,
-    radius: Option<NumberValue>,
-    /// The four corner radii when they differ (or an image's).
-    corners: Option<crate::corners::CornerRadii>,
-    /// The stroke width of each side; `None` while the width follows a variable.
-    stroke_widths: Option<crate::paint::SideWidths>,
-    asset: Option<String>,
+/// Where each item sits in `Document::items`, so a sync reads many items without a scan each. Valid until the
+/// document's items are added, removed or reordered.
+pub struct ItemIndex {
+    position: HashMap<Id, usize>,
 }
 
-fn authored_color(binding: Option<&String>, color: Rgba) -> ColorValue {
-    match binding {
-        Some(name) => ColorValue::Text(format!("${name}")),
-        None => ColorValue::Text(crate::design_tree::hex(color)),
+impl ItemIndex {
+    pub fn of(doc: &Document) -> ItemIndex {
+        ItemIndex { position: doc.items.iter().enumerate().map(|(index, item)| (item.id, index)).collect() }
+    }
+
+    pub fn position(&self, id: Id) -> Option<usize> {
+        self.position.get(&id).copied()
+    }
+
+    pub fn get<'a>(&self, doc: &'a Document, id: Id) -> Option<&'a Item> {
+        doc.items.get(self.position(id)?)
     }
 }
 
-fn authored_number(binding: Option<&String>, value: f32) -> NumberValue {
-    match binding {
-        Some(name) => NumberValue::Variable(format!("${name}")),
-        None => NumberValue::Number(value),
-    }
-}
+/// A node's layer names from a main's first level down, each with its place among the siblings that share the
+/// name. It finds the same node in another variant or main, whatever ids they have; the main's own names, never an
+/// instance's, are what it holds.
+pub type NamePath = Vec<(String, usize)>;
 
-fn authored(item: &Item) -> Authored {
-    let tokens = item.tokens.clone().unwrap_or_default();
-    let (text, font_size) = match &item.kind {
-        ItemKind::Text { text, font_size } => {
-            (Some(crate::richtext::plain_text(text)), Some(authored_number(tokens.font_size.as_ref(), *font_size)))
-        }
-        _ => (None, None),
-    };
-    let radius = match &item.kind {
-        ItemKind::Rect { radius } => Some(authored_number(tokens.radius.as_ref(), *radius)),
-        ItemKind::Frame(data) => Some(authored_number(tokens.radius.as_ref(), data.radius)),
-        _ => None,
-    };
-    let typeface = item.typeface.as_ref();
-    Authored {
-        text,
-        fill: authored_color(tokens.fill.as_ref(), item.style.fill),
-        stroke: authored_color(tokens.stroke.as_ref(), item.style.stroke),
-        color: match item.kind {
-            ItemKind::Text { .. } | ItemKind::Icon(_) => authored_color(tokens.color.as_ref(), item.style.text_color),
-            _ => ColorValue::Text(String::new()),
-        },
-        is_visible: !item.is_hidden,
-        font_size,
-        font_family: typeface.and_then(|typeface| typeface.family.clone()),
-        font_weight: typeface.map(|typeface| typeface.weight),
-        icon: match &item.kind {
-            ItemKind::Icon(icon) => Some(icon.name.clone()),
-            _ => None,
-        },
-        radius,
-        corners: item.corners,
-        stroke_widths: if tokens.stroke_width.is_some() {
-            None
-        } else {
-            let sides = item.paint.as_ref().and_then(|paint| paint.stroke.sides);
-            Some(sides.unwrap_or(crate::paint::SideWidths::uniform(item.style.stroke_width)))
-        },
-        asset: match &item.kind {
-            ItemKind::Media { asset, .. } => Some(asset.clone()),
-            _ => None,
-        },
-    }
-}
-
-/// The parts and instances of a board as they were before a command, so the edits the command made to them can be
-/// kept as overrides (see the module doc).
-pub struct Before {
-    authored: HashMap<Id, Authored>,
-}
-
-impl Before {
-    /// `None` on a board without instances, which is most of them.
-    pub fn note(doc: &Document) -> Option<Before> {
-        let authored: HashMap<Id, Authored> = doc
-            .items
-            .iter()
-            .filter(|item| matches!(item.component, Some(ComponentRole::Instance(_) | ComponentRole::Part(_))))
-            .map(|item| (item.id, authored(item)))
-            .collect();
-        if authored.is_empty() { None } else { Some(Before { authored }) }
-    }
-
-    /// The parts and instances the command changed, each with what it changed as an override.
-    pub fn edits(&self, doc: &Document) -> Vec<(Id, Override)> {
-        let mut edits = Vec::new();
-        for item in &doc.items {
-            let Some(before) = self.authored.get(&item.id) else { continue };
-            let now = authored(item);
-            if now == *before {
-                continue;
+impl Tree {
+    /// The main or set `node` is inside (or is), climbing through frames and groups. `None` outside one.
+    pub fn enclosing_main(&self, index: &ItemIndex, doc: &Document, node: Id) -> Option<Id> {
+        let mut current = Some(node);
+        for _ in 0..=crate::kinds::frame::MAX_DEPTH {
+            let id = current?;
+            if index.get(doc, id).is_some_and(is_main) {
+                return Some(id);
             }
-            edits.push((item.id, edit_between(before, &now)));
+            current = self.parent.get(&id).copied();
         }
-        edits
+        None
     }
-}
 
-/// The override that turns `before` into `now`.
-fn edit_between(before: &Authored, now: &Authored) -> Override {
-    let mut edit = Override::default();
-    let props = &mut edit.props;
-    if now.text != before.text {
-        props.text = now.text.clone();
-    }
-    if now.fill != before.fill {
-        props.fill = Some(now.fill.clone());
-    }
-    if now.stroke != before.stroke {
-        props.stroke = Some(now.stroke.clone());
-    }
-    if now.color != before.color {
-        props.color = Some(now.color.clone());
-    }
-    if now.is_visible != before.is_visible {
-        props.visible = Some(BoolValue::Bool(now.is_visible));
-    }
-    if now.font_size != before.font_size {
-        props.font_size = now.font_size.clone();
-    }
-    if now.font_family != before.font_family {
-        props.font_family = now.font_family.clone();
-    }
-    if now.font_weight != before.font_weight {
-        props.font_weight = now.font_weight;
-    }
-    if now.icon != before.icon {
-        props.icon = now.icon.clone();
-    }
-    if now.radius != before.radius {
-        props.radius = now.radius.clone();
-    }
-    if now.corners != before.corners {
-        match now.corners {
-            Some(corners) => {
-                props.radius = None;
-                props.corner_radii = Some(crate::corners::CornerRadiiUpdate {
-                    top_left: Some(corners.top_left),
-                    top_right: Some(corners.top_right),
-                    bottom_right: Some(corners.bottom_right),
-                    bottom_left: Some(corners.bottom_left),
-                });
-            }
-            None => props.radius = now.radius.clone().or(Some(NumberValue::Number(0.0))),
+    /// `node`'s [`NamePath`] below `root`. `None` when `node` is not below `root`.
+    pub fn name_path(&self, index: &ItemIndex, doc: &Document, root: Id, node: Id) -> Option<NamePath> {
+        let mut path = Vec::new();
+        let mut current = node;
+        while current != root {
+            let parent = *self.parent.get(&current)?;
+            let name = &index.get(doc, current)?.name;
+            let order = self
+                .children_of(parent)
+                .iter()
+                .take_while(|sibling| **sibling != current)
+                .filter(|sibling| index.get(doc, **sibling).is_some_and(|item| item.name == *name))
+                .count();
+            path.push((name.clone(), order));
+            current = parent;
         }
+        path.reverse();
+        Some(path)
     }
-    if now.stroke_widths != before.stroke_widths
-        && let Some(widths) = now.stroke_widths
-    {
-        props.stroke_widths = Some(crate::paint::SideWidthsUpdate {
-            top: Some(widths.top),
-            right: Some(widths.right),
-            bottom: Some(widths.bottom),
-            left: Some(widths.left),
-        });
-    }
-    if now.asset != before.asset {
-        props.asset = now.asset.clone();
-    }
-    edit
 }
 
 // ------------------------------------------------------------------ reading
@@ -632,9 +567,15 @@ pub struct NodeComponent {
     /// An instance's property values (set ones only).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub properties: BTreeMap<String, PropertyValue>,
-    /// An instance's override paths.
+    /// The groups a part or an instance changed on itself (`fill`, `text`…); every other group follows the main.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub overrides: Vec<String>,
+    pub overridden: Vec<Group>,
+    /// An instance whose main was deleted: it keeps its content and offers to restore the main.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_main_missing: bool,
+    /// A set whose variants repeat a combination of values (a warning; the set still works).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_duplicate_variants: bool,
     /// A hidden copy of a component from another page: the page and the main or set it mirrors.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub linked: Option<NodeLink>,
@@ -671,7 +612,9 @@ pub fn summary(doc: &Document, item: &Item) -> Option<NodeComponent> {
         variants: BTreeMap::new(),
         definitions: Vec::new(),
         properties: BTreeMap::new(),
-        overrides: Vec::new(),
+        overridden: Vec::new(),
+        is_main_missing: false,
+        has_duplicate_variants: false,
         linked: linked(item).map(|link| NodeLink { page: link.page, source: link.source }),
         description: None,
     };
@@ -686,8 +629,13 @@ pub fn summary(doc: &Document, item: &Item) -> Option<NodeComponent> {
             summary.role = "set".into();
             summary.definitions = set.properties.clone();
             summary.description = set.description.clone();
+            let mut seen: Vec<&BTreeMap<String, String>> = Vec::new();
             for variant in doc.items.iter().filter(|other| other.frame == Some(item.id) && other.group.is_none()) {
                 let Some(ComponentRole::Main(main)) = &variant.component else { continue };
+                if seen.contains(&&main.variant) {
+                    summary.has_duplicate_variants = true;
+                }
+                seen.push(&main.variant);
                 for (name, value) in &main.variant {
                     let values = summary.variants.entry(name.clone()).or_default();
                     if !values.contains(value) {
@@ -699,16 +647,18 @@ pub fn summary(doc: &Document, item: &Item) -> Option<NodeComponent> {
         ComponentRole::Instance(instance) => {
             summary.role = "instance".into();
             summary.main = Some(instance.main);
+            summary.is_main_missing = instance.source.is_none() && doc.item(instance.main).is_none();
             if let Some(ComponentRole::Main(main)) = doc.item(instance.main).and_then(role) {
                 summary.variant = main.variant.clone();
                 summary.description = main.description.clone();
             }
             summary.properties = instance.properties.clone();
-            summary.overrides = instance.overrides.keys().cloned().collect();
+            summary.overridden = instance.overridden.iter().copied().collect();
         }
         ComponentRole::Part(part) => {
             summary.role = "part".into();
             summary.source = Some(part.source);
+            summary.overridden = part.overridden.iter().copied().collect();
         }
     }
     Some(summary)

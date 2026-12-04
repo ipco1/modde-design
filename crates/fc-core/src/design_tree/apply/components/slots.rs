@@ -6,7 +6,9 @@
 //!   unmarks it. A slot is empty in the main.
 //! - In an instance, the slot's copy is a part like any other, with one difference: its content is the instance's
 //!   own. Anything `insert`, `move`, `copy`, `delete`, `replace` or a paste puts inside it (or inside a frame in it)
-//!   stays through every sync, and `children` replaces all of it in one call.
+//!   stays through every sync, and `children` replaces all of it in one call. The part's `slot` group is set while
+//!   it has content; `instance_reset` with `groups: ["slot"]` empties it.
+//! - `preferred` (on a slot of a main) lists the components a slot picker shows first.
 //! - The slot part's own layout (place, size, auto layout, grid cell, constraints) follows the main; its fill,
 //!   stroke, opacity and radius can change per instance (they are kept as overrides, like any part's).
 
@@ -31,11 +33,20 @@ pub struct SlotOp {
     pub slot: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub children: Option<Vec<NodeSpec>>,
+    /// On a slot of a main: the components its picker shows first, in this order (`[]` clears them).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preferred: Option<Vec<NodeRef>>,
 }
 
 impl Run<'_> {
     pub(in super::super) fn slot_op(&mut self, op: &SlotOp) -> Result<()> {
         let id = self.resolve(&op.node)?;
+        if let Some(preferred) = &op.preferred {
+            if op.slot.is_some() || op.children.is_some() {
+                return Err("give `preferred` alone".into());
+            }
+            return self.slot_preferred(id, preferred);
+        }
         match (op.slot, &op.children) {
             (Some(is_slot), None) => self.mark_slot(id, is_slot),
             (None, Some(children)) => self.fill_slot(id, children),
@@ -43,6 +54,26 @@ impl Run<'_> {
                       an instance's slot holds; not both"
                 .into()),
         }
+    }
+
+    /// Stores the components a slot's picker shows first, on the main that holds the slot.
+    fn slot_preferred(&mut self, id: Id, preferred: &[NodeRef]) -> Result<()> {
+        let tree = Tree::of(self.doc);
+        if !self.doc.item(id).is_some_and(components::is_slot) {
+            return Err(format!("node {id} is not a slot of a main component"));
+        }
+        let Some(main) = self.ancestor_main(&tree, id) else {
+            return Err(format!("node {id} is not inside a main component"));
+        };
+        let mains = preferred.iter().map(|node| self.main_of(&tree, node)).collect::<Result<Vec<Id>>>()?;
+        if let Some(components::ComponentRole::Main(data)) = self.doc.item_mut(main).and_then(|item| item.component.as_mut()) {
+            if mains.is_empty() {
+                data.slot_preferred.remove(&id);
+            } else {
+                data.slot_preferred.insert(id, mains);
+            }
+        }
+        Ok(())
     }
 
     /// Marks or unmarks a frame inside a main. The frame is empty when marked (a slot's content is each instance's).
@@ -106,6 +137,14 @@ impl Run<'_> {
         for spec in children {
             self.insert(Holder::Frame(id), None, spec)?;
         }
+        if let Some(item) = self.doc.item_mut(id) {
+            let overridden = crate::components::watch::overridden_mut(item);
+            if children.is_empty() {
+                overridden.remove(&crate::components::Group::Slot);
+            } else {
+                overridden.insert(crate::components::Group::Slot);
+            }
+        }
         Ok(())
     }
 
@@ -128,17 +167,6 @@ impl Run<'_> {
             return Ok(());
         }
         refuse_layout(id, props)
-    }
-
-    /// G9.6 for an override (`instance_set`, `copy`, an insert's `overrides`) whose path reaches a slot of `main`.
-    // ponytail: a path that reaches a nested instance's slot (`card/footer`) isn't checked, and sync skips what a
-    // part can't take; list them in design_check if it turns out to matter.
-    pub(in super::super) fn check_slot_override(&self, main: Id, path: &str, props: &NodeProps) -> Result<()> {
-        let tree = Tree::of(self.doc);
-        match tree.find(self.doc, main, path) {
-            Some(target) if self.doc.item(target).is_some_and(components::is_slot) => refuse_layout(target, props),
-            _ => Ok(()),
-        }
     }
 }
 

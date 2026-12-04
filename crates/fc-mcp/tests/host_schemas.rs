@@ -67,7 +67,9 @@ fn the_paste_tools_describe_a_clip_in_a_few_lines_and_the_whole_list_stays_under
     // back down.
     // ponytail: raised from 980 000 on 2026-12-04 for the stroke stack: `Paint` carries `strokes` and the two hidden
     // colours, and `paint_update` the eyes, in every schema that embeds a paint (984 KB).
-    const BUDGET_BYTES: usize = 990_000;
+    // ponytail: raised from 990 000 on 2026-12-04 for the components rebuild: `instance_reset` with its groups,
+    // `instance_push`, `main_restore`, `property_bind`, `component_create_multiple` and `component_instances` (993 KB).
+    const BUDGET_BYTES: usize = 1_000_000;
     assert!(total < BUDGET_BYTES, "tools/list is {total} bytes; its budget is {BUDGET_BYTES}");
 }
 

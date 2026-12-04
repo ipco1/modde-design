@@ -35,8 +35,8 @@ fn an_instance_follows_its_main_and_keeps_its_overrides() {
     let instance = node(&tree, copy);
     assert_eq!(instance["type"], "instance");
     assert_eq!(instance["component"]["main"], applied["names"]["tag"]);
-    assert_eq!(instance["component"]["overrides"], json!(["label"]));
     let part = node(&tree, instance["children"][0].as_u64().unwrap());
+    assert_eq!(part["component"]["overridden"], json!(["text", "name"]), "the part says which groups it changed");
     assert_eq!(part["text"]["text"], "Sale");
     assert_eq!(part["text"]["font_weight"], 600);
     assert_eq!(part["component"]["role"], "part");

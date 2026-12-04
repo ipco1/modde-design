@@ -1,9 +1,11 @@
-//! The component operations of `design_apply`: create a component, combine variants, change an instance, detach,
-//! reset, and keep an edit inside an instance as an override. The rebuild of instances from their mains is
-//! `sync.rs`; the model is `crate::components`.
+//! The component operations of `design_apply`: create components, combine variants, change an instance (swap,
+//! variant, properties, edits to its parts), reset, detach, push to the main and restore a deleted main. How
+//! instances follow their mains is `sync.rs`; how an edit becomes an override is `crate::components::watch`; the
+//! model is `crate::components`.
 
 use super::{Anchor, Holder, Result, Run};
 use crate::auto_layout::{AutoLayout, Direction, FrameSizing, Padding};
+use crate::components::watch;
 use crate::components::{
     self, ComponentProperty, ComponentRole, ComponentSet, Instance, MainComponent, Override, PropertyKind,
     PropertyValue, Tree,
@@ -22,6 +24,18 @@ impl Run<'_> {
     pub(super) fn component_create(&mut self, op: &ComponentCreateOp) -> Result<()> {
         let id = self.resolve(&op.node)?;
         self.make_main(id, &op.variant, &op.property_definitions)
+    }
+
+    /// Makes a component of each frame, as the "Create multiple components" menu item does.
+    pub(super) fn component_create_multiple(&mut self, op: &ComponentCreateMultipleOp) -> Result<()> {
+        if op.nodes.is_empty() {
+            return Err("`nodes` is empty".into());
+        }
+        let ids = op.nodes.iter().map(|node| self.resolve(node)).collect::<Result<Vec<Id>>>()?;
+        for id in ids {
+            self.make_main(id, &BTreeMap::new(), &[])?;
+        }
+        Ok(())
     }
 
     /// Gives a frame the main role, after checking it can have it.
@@ -58,7 +72,19 @@ impl Run<'_> {
             item.name = variant_name(variant);
         }
         item.component = Some(ComponentRole::Main(main));
-        Ok(())
+        self.has_components = true;
+        self.write_defaults(&[id]);
+        self.refuse_cycle_through(id)
+    }
+
+    /// Puts each property's default on the node it drives, in `mains` (the default is what the main shows).
+    pub(super) fn write_defaults(&mut self, mains: &[Id]) {
+        let tree = Tree::of(self.doc);
+        for main in mains {
+            for definition in components::definitions(self.doc, *main) {
+                self.write_default_to_nodes(&tree, &[*main], &definition);
+            }
+        }
     }
 
     pub(super) fn component_combine(&mut self, op: &ComponentCombineOp) -> Result<()> {
@@ -99,7 +125,9 @@ impl Run<'_> {
         }
         let tree = Tree::of(self.doc);
         let variants = tree.children_of(set).to_vec();
-        check_definitions(self.doc, &tree, &variants, &definitions)
+        check_definitions(self.doc, &tree, &variants, &definitions)?;
+        self.write_defaults(&variants);
+        Ok(())
     }
 
     /// Gives a new frame the set role and the set's auto layout; returns the definitions as stored.
@@ -124,7 +152,7 @@ impl Run<'_> {
     }
 
     /// Definitions whose instance-swap defaults name a main by `"@key"` get its id.
-    fn swap_ids(&self, definitions: &[ComponentProperty]) -> Result<Vec<ComponentProperty>> {
+    pub(super) fn swap_ids(&self, definitions: &[ComponentProperty]) -> Result<Vec<ComponentProperty>> {
         let mut stored = definitions.to_vec();
         for definition in stored.iter_mut().filter(|definition| definition.kind == PropertyKind::InstanceSwap) {
             definition.default = self.swap_value(&definition.default)?;
@@ -133,7 +161,7 @@ impl Run<'_> {
     }
 
     /// A property value that names a main by `"@key"` as its id; other values as they are.
-    fn swap_value(&self, value: &PropertyValue) -> Result<PropertyValue> {
+    pub(super) fn swap_value(&self, value: &PropertyValue) -> Result<PropertyValue> {
         match value {
             PropertyValue::Text(text) if text.starts_with('@') => {
                 Ok(PropertyValue::Component(self.resolve(&NodeRef::Key(text.clone()))?))
@@ -146,7 +174,7 @@ impl Run<'_> {
         values.iter().map(|(name, value)| Ok((name.clone(), self.swap_value(value)?))).collect()
     }
 
-    /// Sets up a new `instance` node: what it follows and changes, then its content.
+    /// Sets up a new `instance` node: what it follows, then its content, then its own changes.
     pub(super) fn make_instance(&mut self, id: Id, spec: &NodeSpec) -> Result<()> {
         let extra = &spec.component;
         let Some(component) = &extra.component else {
@@ -160,19 +188,90 @@ impl Run<'_> {
         if tree.parent.get(&id).is_some_and(|parent| *parent == main || self.is_under(*parent, main)) {
             return Err(format!("an instance of component {main} can't go inside it"));
         }
-        let own = recordable(&spec.props, Recorded::Root);
-        let mut instance = Instance { main, own, ..Instance::default() };
-        self.set_properties(&tree, &mut instance, &extra.properties)?;
-        for (path, edit) in &extra.overrides {
-            self.add_override(&mut instance, path, edit)?;
+        if let Some(holder) = self.ancestor_main(&tree, id) {
+            self.refuse_cycle(holder, main)?;
         }
+        let mut instance = Instance { main, ..Instance::default() };
+        self.set_properties(&tree, &mut instance, &extra.properties)?;
         let name = self.doc.item(main).map(|main| main.name.clone()).unwrap_or_default();
         let item = self.doc.item_mut(id).expect("inserted");
         if spec.props.name.is_none() {
             item.name = name;
         }
         item.component = Some(ComponentRole::Instance(Box::new(instance)));
-        self.sync_instance(id, 0);
+        self.has_components = true;
+        sync::rebuild_instance(self.doc, id, sync::Retention::All);
+        Ok(())
+    }
+
+    /// The part of an `instance` insert that comes after the node's own properties are set: its `overrides` by path.
+    pub(super) fn finish_instance(&mut self, id: Id, spec: &NodeSpec) -> Result<()> {
+        self.apply_overrides(id, &spec.component.overrides)
+    }
+
+    /// Applies edits to the parts of an instance, found by path, and rebuilds the instance if a nested one changed.
+    pub(super) fn apply_overrides(&mut self, root: Id, edits: &BTreeMap<String, Override>) -> Result<()> {
+        if edits.is_empty() {
+            return Ok(());
+        }
+        let mut rebuild = false;
+        for (path, edit) in edits {
+            let path = path.trim().trim_matches('/');
+            if path.is_empty() || path.chars().count() > components::MAX_PATH_CHARS {
+                return Err(format!("an override path has 1–{} characters", components::MAX_PATH_CHARS));
+            }
+            let tree = Tree::of(self.doc);
+            let Some(target) = tree.find(self.doc, root, path) else {
+                return Err(format!("the instance has no node `{path}`"));
+            };
+            rebuild |= self.apply_override(target, edit)?;
+        }
+        if rebuild {
+            sync::rebuild_instance(self.doc, root, sync::Retention::All);
+        }
+        Ok(())
+    }
+
+    /// One edit of one part. Returns whether the instance must be rebuilt (a nested instance changed its main).
+    fn apply_override(&mut self, target: Id, edit: &Override) -> Result<bool> {
+        let snapshots = watch::snap(self.doc, &[target]);
+        self.check_slot_props(target, &edit.props)?;
+        self.refuse_part_props(target, &edit.props)?;
+        let mut is_rebuild = false;
+        if edit.component.is_some() || !edit.variant.is_empty() || !edit.properties.is_empty() {
+            let tree = Tree::of(self.doc);
+            let properties = self.swap_values(&edit.properties)?;
+            self.change_nested(&tree, target, edit.component.as_ref(), &edit.variant, &properties)?;
+            is_rebuild = true;
+        }
+        if edit.props != NodeProps::default() {
+            self.set_props(target, &edit.props, false)?;
+        }
+        watch::record(self.doc, &snapshots);
+        Ok(is_rebuild)
+    }
+
+    /// Gives a nested instance a main, a variant and property values.
+    fn change_nested(
+        &mut self,
+        tree: &Tree,
+        nested: Id,
+        component: Option<&NodeRef>,
+        variant: &BTreeMap<String, String>,
+        properties: &BTreeMap<String, PropertyValue>,
+    ) -> Result<()> {
+        let Some(mut inner) = self.doc.item(nested).and_then(components::instance).cloned() else {
+            return Err(format!("node {nested} is not an instance; only a nested instance can swap or take properties"));
+        };
+        if let Some(component) = component {
+            inner.main = self.main_of(tree, component)?;
+        }
+        if !variant.is_empty() {
+            inner.main = self.variant_of(tree, inner.main, variant)?;
+        }
+        self.check_property_values(tree, inner.main, properties)?;
+        inner.properties.extend(properties.iter().map(|(name, value)| (name.clone(), value.clone())));
+        self.doc.item_mut(nested).expect("found").component = Some(ComponentRole::Instance(Box::new(inner)));
         Ok(())
     }
 
@@ -182,42 +281,74 @@ impl Run<'_> {
         let Some(instance) = self.doc.item(id).and_then(components::instance).cloned() else {
             return Err(format!("node {id} is not an instance"));
         };
+        if let Some(is_exposed) = op.exposed {
+            return self.set_exposed(&tree, id, &instance, is_exposed);
+        }
         let mut main = instance.main;
         if let Some(component) = &op.component {
             main = self.main_of(&tree, component)?;
         }
+        let is_swap = op.component.is_some() && op.variant.is_empty();
         if !op.variant.is_empty() {
             main = self.variant_of(&tree, main, &op.variant)?;
         }
-        let outer = tree.outer_instance(self.doc, id).unwrap_or(id);
-        if outer != id {
-            // A nested instance is rebuilt from its outer instance, so what it changes is kept there.
-            let path = tree.path(self.doc, outer, id).ok_or("can't find the nested instance's path")?;
-            let mut edit = Override {
-                component: (main != instance.main).then_some(NodeRef::Id(main)),
-                properties: self.swap_values(&op.properties)?,
-                ..Override::default()
-            };
-            self.check_property_values(&tree, main, &op.properties)?;
-            let mut outer_instance = self.doc.item(outer).and_then(components::instance).cloned().expect("outer");
-            self.add_override(&mut outer_instance, &path, &edit)?;
-            for (inner, nested) in &op.overrides {
-                edit = nested.clone();
-                self.add_override(&mut outer_instance, &format!("{path}/{inner}"), &edit)?;
-            }
-            let role = ComponentRole::Instance(Box::new(outer_instance));
-            self.doc.item_mut(outer).expect("outer").component = Some(role);
-            self.sync_instance(outer, 0);
-            return Ok(());
+        let holder = self.ancestor_main(&tree, id);
+        if main != instance.main
+            && let Some(holder) = holder
+        {
+            self.refuse_cycle(holder, main)?;
         }
-        let mut changed = instance;
+        let snapshots = watch::snap(self.doc, &[id]);
+        let properties = self.swap_values(&op.properties)?;
+        let (own, exposed) = split_exposed(&properties);
+        let mut changed = instance.clone();
         changed.main = main;
-        self.set_properties(&tree, &mut changed, &op.properties)?;
-        for (path, edit) in &op.overrides {
-            self.add_override(&mut changed, path, edit)?;
+        if main != instance.main {
+            carry_properties(self.doc, &mut changed, &instance, is_swap);
+            if !is_swap && changed.source.is_none() {
+                prune_root_overrides(self.doc, &mut changed, instance.main, main);
+            }
         }
+        self.set_properties(&tree, &mut changed, &own)?;
         self.doc.item_mut(id).expect("resolved").component = Some(ComponentRole::Instance(Box::new(changed)));
-        self.sync_instance(id, 0);
+        let retention = if is_swap { sync::Retention::All } else { sync::Retention::WhereVariantsAgree };
+        self.route_exposed(&tree, id, &exposed)?;
+        sync::rebuild_instance(self.doc, id, retention);
+        watch::record(self.doc, &snapshots);
+        self.apply_overrides(id, &op.overrides)
+    }
+
+    /// Marks a nested instance of a main as exposed: its properties show on every instance of the outer main.
+    fn set_exposed(&mut self, tree: &Tree, id: Id, instance: &Instance, is_exposed: bool) -> Result<()> {
+        if instance.source.is_some() || self.ancestor_main(tree, id).is_none() {
+            return Err(format!("node {id} is not an instance placed in a main component, so it can't be exposed"));
+        }
+        let mut changed = instance.clone();
+        changed.exposed = is_exposed;
+        self.doc.item_mut(id).expect("resolved").component = Some(ComponentRole::Instance(Box::new(changed)));
+        if let Some(main) = self.ancestor_main(tree, id) {
+            // The instances of the main copy the flag.
+            self.forced.mains.insert(main);
+        }
+        Ok(())
+    }
+
+    /// Property values `"Name/property"` go to the exposed nested instance named `Name` inside `id`.
+    fn route_exposed(&mut self, tree: &Tree, id: Id, values: &[(String, String, PropertyValue)]) -> Result<()> {
+        for (name, property, value) in values {
+            let found = tree.descendants(id).into_iter().find(|inside| {
+                self.doc.item(*inside).is_some_and(|item| {
+                    item.name == *name && components::instance(item).is_some_and(|nested| nested.exposed)
+                })
+            });
+            let Some(nested) = found else {
+                return Err(format!("instance {id} has no exposed nested instance `{name}` (mark it with `exposed`)"));
+            };
+            let snapshots = watch::snap(self.doc, &[nested]);
+            let values = BTreeMap::from([(property.clone(), value.clone())]);
+            self.change_nested(tree, nested, None, &BTreeMap::new(), &values)?;
+            watch::record(self.doc, &snapshots);
+        }
         Ok(())
     }
 
@@ -241,64 +372,48 @@ impl Run<'_> {
             } else if let Some(ComponentRole::Instance(nested)) = &mut item.component {
                 // A nested instance stands on its own, with its parts.
                 nested.source = None;
+                nested.overridden.clear();
             }
         }
         self.doc.item_mut(id).expect("resolved").component = None;
-        clear_stray_parts(self.doc);
+        sync::clear_stray_parts(self.doc);
         Ok(())
     }
 
-    pub(super) fn reset_overrides(&mut self, op: &ResetOverridesOp) -> Result<()> {
-        let id = self.resolve(&op.node)?;
-        let tree = Tree::of(self.doc);
-        if self.doc.item(id).and_then(components::instance).is_none() {
-            return Err(format!("node {id} is not an instance"));
-        }
-        let outer = tree.outer_instance(self.doc, id).unwrap_or(id);
-        let prefix = if outer == id { None } else { tree.path(self.doc, outer, id) };
-        let mut instance = self.doc.item(outer).and_then(components::instance).cloned().expect("an instance");
-        match (&op.keys, &prefix) {
-            (None, None) => {
-                instance.overrides.clear();
-                instance.properties.clear();
-                instance.own = NodeProps::default();
-            }
-            (None, Some(prefix)) => {
-                let nested = format!("{prefix}/");
-                instance.overrides.retain(|path, _| path != prefix && !path.starts_with(&nested));
-            }
-            (Some(keys), prefix) => {
-                for key in keys {
-                    let path = prefix.as_ref().map_or_else(|| key.clone(), |prefix| format!("{prefix}/{key}"));
-                    instance.overrides.remove(&path);
-                    if prefix.is_none() {
-                        instance.properties.remove(key);
-                    }
-                }
-            }
-        }
-        self.doc.item_mut(outer).expect("outer").component = Some(ComponentRole::Instance(Box::new(instance)));
-        self.sync_instance(outer, 0);
-        Ok(())
-    }
+    // ------------------------------------------------------------- guards
 
-    /// Keeps an edit of a part or an instance (from `update`) as an override of its outermost instance, so the next
-    /// sync doesn't undo it. Nothing for other nodes.
-    pub(super) fn record_edit(&mut self, id: Id, props: &NodeProps) {
-        let tree = Tree::of(self.doc);
-        let Some(outer) = tree.outer_instance(self.doc, id) else { return };
-        let kind = if outer == id { Recorded::Root } else { Recorded::Part };
-        let edit = Override { props: recordable(props, kind), ..Override::default() };
-        if edit.props == NodeProps::default() {
-            return;
+    /// Refused on a part: its place and rotation, constraints, absolute choice and the direction of its layout.
+    pub(super) fn refuse_part_props(&self, id: Id, props: &NodeProps) -> Result<()> {
+        if !self.is_inside_instance(id) {
+            return Ok(());
         }
-        keep_edit(self.doc, &tree, outer, id, &edit);
+        let refused: Vec<&str> = [
+            ("x", props.x.is_some()),
+            ("y", props.y.is_some()),
+            ("absolute", props.absolute.is_some()),
+            ("constraints", props.constraints.is_some()),
+            ("layout", props.layout.is_some()),
+            ("columns", props.columns.is_some()),
+            ("rows", props.rows.is_some()),
+        ]
+        .into_iter()
+        .filter(|(_, is_set)| *is_set)
+        .map(|(name, _)| name)
+        .collect();
+        if refused.is_empty() {
+            return Ok(());
+        }
+        Err(format!(
+            "can't change {} of node {id}: it is inside an instance; {}",
+            refused.join(", "),
+            watch::LOCKED_STRUCTURE
+        ))
     }
 
     // ------------------------------------------------------------- checks and lookups
 
     /// The main a node names: a main, or a component set's first variant.
-    fn main_of(&self, tree: &Tree, component: &NodeRef) -> Result<Id> {
+    pub(super) fn main_of(&self, tree: &Tree, component: &NodeRef) -> Result<Id> {
         let id = self.resolve(component)?;
         if self.doc.item(id).is_some_and(components::is_main) {
             return Ok(id);
@@ -312,7 +427,7 @@ impl Run<'_> {
         Err(format!("node {id} is not a main component or a component set (component_create makes one)"))
     }
 
-    fn is_main_or_set(&self, id: Id) -> bool {
+    pub(super) fn is_main_or_set(&self, id: Id) -> bool {
         matches!(self.doc.item(id).and_then(components::role), Some(ComponentRole::Main(_) | ComponentRole::Set(_)))
     }
 
@@ -338,13 +453,14 @@ impl Run<'_> {
         let is_instance = self.doc.item(id).and_then(components::instance).is_some();
         if is_instance || self.is_inside_instance(id) {
             return Err(format!(
-                "node {id} is an instance or inside one; change its main component, or detach the instance first"
+                "node {id} is an instance or inside one; {}",
+                watch::LOCKED_STRUCTURE
             ));
         }
         Ok(())
     }
 
-    fn ancestor_main(&self, tree: &Tree, id: Id) -> Option<Id> {
+    pub(super) fn ancestor_main(&self, tree: &Tree, id: Id) -> Option<Id> {
         let mut current = tree.parent.get(&id).copied();
         for _ in 0..crate::kinds::frame::MAX_DEPTH {
             let parent = current?;
@@ -357,7 +473,7 @@ impl Run<'_> {
     }
 
     /// The main of `main`'s set whose variant is `main`'s with `wanted` laid over it.
-    fn variant_of(&self, tree: &Tree, main: Id, wanted: &BTreeMap<String, String>) -> Result<Id> {
+    pub(super) fn variant_of(&self, tree: &Tree, main: Id, wanted: &BTreeMap<String, String>) -> Result<Id> {
         let Some(ComponentRole::Main(current)) = self.doc.item(main).and_then(components::role) else {
             return Err(format!("node {main} is not a main component"));
         };
@@ -377,13 +493,13 @@ impl Run<'_> {
         Err(format!("no variant `{}` in set {set}; it has: {}", variant_name(&target), options.join(" · ")))
     }
 
-    fn is_set(&self, id: Id) -> bool {
+    pub(super) fn is_set(&self, id: Id) -> bool {
         matches!(self.doc.item(id).and_then(components::role), Some(ComponentRole::Set(_)))
     }
 
     fn check_property_values(&self, tree: &Tree, main: Id, values: &BTreeMap<String, PropertyValue>) -> Result<()> {
-        let values = &self.swap_values(values)?;
-        let definitions = definitions(self.doc, tree, main);
+        let _ = tree;
+        let definitions = components::definitions(self.doc, main);
         for (name, value) in values {
             let Some(definition) = definitions.iter().find(|definition| definition.name == *name) else {
                 let names: Vec<&str> = definitions.iter().map(|definition| definition.name.as_str()).collect();
@@ -408,65 +524,65 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// Adds an override to an instance, with its `component` as an id.
-    fn add_override(&self, instance: &mut Instance, path: &str, edit: &Override) -> Result<()> {
-        let path = path.trim().trim_matches('/');
-        if path.is_empty() || path.chars().count() > components::MAX_PATH_CHARS {
-            return Err(format!("an override path has 1–{} characters", components::MAX_PATH_CHARS));
+    // ------------------------------------------------------------- cycles
+
+    /// Refuses a main that would hold, directly or through nested instances or an instance-swap value, an instance of
+    /// itself (`C3.6`).
+    pub(super) fn refuse_cycle(&self, holder: Id, instance_of: Id) -> Result<()> {
+        match cycles::cycle_between(self.doc, holder, instance_of) {
+            Some(names) => Err(format!("that would make a loop: {}", names.join(" → "))),
+            None => Ok(()),
         }
-        self.check_slot_override(instance.main, path, &edit.props)?;
-        let mut edit = edit.clone();
-        if let Some(component) = &edit.component {
-            let main = self.resolve(component)?;
-            if !self.doc.item(main).is_some_and(components::is_main) {
-                return Err(format!("override `{path}`: node {main} is not a main component"));
+    }
+
+    /// After a frame became a main: it must not already hold a loop (an instance swap default pointing back).
+    fn refuse_cycle_through(&self, main: Id) -> Result<()> {
+        let tree = Tree::of(self.doc);
+        for inside in tree.descendants(main) {
+            if let Some(nested) = self.doc.item(inside).and_then(components::instance) {
+                self.refuse_cycle(main, nested.main)?;
             }
-            edit.component = Some(NodeRef::Id(main));
-        }
-        edit.properties = self.swap_values(&edit.properties)?;
-        let entry = instance.overrides.entry(path.to_owned()).or_default();
-        components::merge_override(entry, &edit);
-        if instance.overrides.len() > components::MAX_OVERRIDES {
-            return Err(format!("an instance keeps at most {} overrides", components::MAX_OVERRIDES));
         }
         Ok(())
     }
-
 }
 
-/// Which properties of an `update` become an override: never the place; for the instance itself not its size or
-/// name either (they are its own already).
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Recorded {
-    Root,
-    Part,
-}
-
-fn recordable(props: &NodeProps, kind: Recorded) -> NodeProps {
-    let mut kept = props.clone();
-    kept.x = None;
-    kept.y = None;
-    kept.absolute = None;
-    if kind == Recorded::Root {
-        kept.name = None;
-        kept.width = None;
-        kept.height = None;
-        kept.min_width = None;
-        kept.max_width = None;
+/// Values named `"Nested/property"` are for an exposed nested instance; the rest are this instance's own.
+fn split_exposed(
+    values: &BTreeMap<String, PropertyValue>,
+) -> (BTreeMap<String, PropertyValue>, Vec<(String, String, PropertyValue)>) {
+    let mut own = BTreeMap::new();
+    let mut exposed = Vec::new();
+    for (name, value) in values {
+        match name.split_once('/') {
+            Some((nested, property)) => exposed.push((nested.to_owned(), property.to_owned(), value.clone())),
+            None => {
+                own.insert(name.clone(), value.clone());
+            }
+        }
     }
-    kept
+    (own, exposed)
 }
 
-/// Merges `edit` of node `id` into instance `outer`: its own changes when `id` is the instance, else the override at
-/// `id`'s path.
-fn keep_edit(doc: &mut Document, tree: &Tree, outer: Id, id: Id, edit: &Override) {
-    let path = if outer == id { None } else { tree.path(doc, outer, id) };
-    let Some(item) = doc.item_mut(outer) else { return };
-    let Some(ComponentRole::Instance(instance)) = &mut item.component else { return };
-    match path {
-        None => components::merge_props(&mut instance.own, &edit.props),
-        Some(path) => components::merge_override(instance.overrides.entry(path).or_default(), edit),
+/// An instance that follows another main keeps the property values the new main also defines, by name and kind.
+/// A variant switch inside one set shares its definitions, so everything stays.
+fn carry_properties(doc: &Document, changed: &mut Instance, was: &Instance, is_swap: bool) {
+    if !is_swap {
+        return;
     }
+    let definitions = components::definitions(doc, changed.main);
+    let previous = components::definitions(doc, was.main);
+    changed.properties.retain(|name, value| {
+        let fits_new = definitions.iter().any(|definition| definition.name == *name && definition.accepts(value));
+        let existed = previous.iter().any(|definition| definition.name == *name);
+        fits_new && existed
+    });
+}
+
+/// A variant switch keeps an instance's own overrides only where the two variants agree.
+fn prune_root_overrides(doc: &Document, changed: &mut Instance, from: Id, to: Id) {
+    let (Some(was), Some(now)) = (doc.item(from), doc.item(to)) else { return };
+    changed.overridden.retain(|group| components::groups::is_equal(was, now, *group));
 }
 
 /// `"state=hover, type=primary"`, Figma's variant layer names.
@@ -474,15 +590,9 @@ pub fn variant_name(variant: &BTreeMap<String, String>) -> String {
     variant.iter().map(|(name, value)| format!("{name}={value}")).collect::<Vec<_>>().join(", ")
 }
 
-/// The properties of a main: its own, else its set's.
-pub(crate) fn definitions(doc: &Document, tree: &Tree, main: Id) -> Vec<ComponentProperty> {
-    if let Some(ComponentRole::Main(data)) = doc.item(main).and_then(components::role)
-        && !data.properties.is_empty()
-    {
-        return data.properties.clone();
-    }
-    let set = tree.parent.get(&main).and_then(|set| doc.item(*set));
-    match set.and_then(components::role) {
+pub(crate) fn own_definitions(item: &crate::model::Item) -> Vec<ComponentProperty> {
+    match &item.component {
+        Some(ComponentRole::Main(main)) => main.properties.clone(),
         Some(ComponentRole::Set(set)) => set.properties.clone(),
         _ => Vec::new(),
     }
@@ -501,8 +611,8 @@ pub(super) fn check_definitions(
     }
     let mut names = HashSet::new();
     for definition in definitions {
-        if definition.name.trim().is_empty() || !names.insert(definition.name.as_str()) {
-            return Err(format!("property names must be unique and not empty (`{}`)", definition.name));
+        if definition.name.trim().is_empty() || definition.name.contains('/') || !names.insert(definition.name.as_str()) {
+            return Err(format!("property names must be unique, not empty and without `/` (`{}`)", definition.name));
         }
         if !definition.accepts(&definition.default) {
             let (name, kind) = (&definition.name, definition.kind);
@@ -526,6 +636,11 @@ pub(super) fn check_definitions(
                 )
                 .to_lowercase());
             }
+            if let PropertyValue::Component(default) = &definition.default
+                && let Some(cycle) = cycles::cycle_between(doc, *main, *default)
+            {
+                return Err(format!("that would make a loop: {}", cycle.join(" → ")));
+            }
         }
     }
     Ok(())
@@ -534,20 +649,30 @@ pub(super) fn check_definitions(
 #[cfg(test)]
 mod authoring_tests;
 #[cfg(test)]
-mod slot_tests;
+mod bench;
+mod cycles;
+mod instance_ops;
+#[cfg(test)]
+mod rules_tests;
 mod linked;
 mod properties;
 mod slots;
+#[cfg(test)]
+mod slot_tests;
 mod spec;
-mod sync;
+pub(crate) mod sync;
 #[cfg(test)]
 mod tests;
 mod variants;
 
-pub(crate) use linked::{prepare_links, propagate_links};
+pub(crate) use cycles::repair_cycles;
 pub use linked::ComponentLinkOp;
+pub(crate) use linked::{prepare_links, propagate_links};
 pub use properties::{ComponentPropertiesOp, PropertyUpdate};
 pub use slots::SlotOp;
 pub(crate) use sync::{clear_stray_parts, place_parts, sync};
-pub use spec::{ComponentCombineOp, ComponentCreateOp, ComponentSpec, DetachOp, InstanceSetOp, ResetOverridesOp};
+pub use spec::{
+    BindField, ComponentCombineOp, ComponentCreateMultipleOp, ComponentCreateOp, ComponentSpec, DetachOp,
+    InstancePushOp, InstanceResetOp, InstanceSetOp, MainRestoreOp, PropertyBindOp,
+};
 pub use variants::{VariantAddOp, VariantRenameOp, VariantSetOp};
