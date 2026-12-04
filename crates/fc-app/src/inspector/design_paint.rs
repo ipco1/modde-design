@@ -390,9 +390,6 @@ fn blend_row(ui: &mut egui::Ui, item: &Item, board: BoardId, paint: &Paint, comm
             },
         );
     });
-    if !current.is_normal() {
-        hint(ui, "Soon on the canvas; SVG export keeps it.");
-    }
 }
 
 /// A blend mode as the panel names it: the CSS name with spaces and a capital ("Color dodge").

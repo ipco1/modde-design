@@ -61,9 +61,25 @@ pub fn behind(
     let bounds = item.transform.aabb();
     let margin = v2(radius * MARGIN_RADII, radius * MARGIN_RADII);
     let area = Aabb { min: bounds.min - margin, max: bounds.max + margin };
+    let kept: Vec<Item> =
+        reaching(doc, parents, item, area, is_exported)?.into_iter().map(|index| doc.items[index].clone()).collect();
+    let behind = Document { items: kept, ..Document::default() };
+    Some(Glass { item: item.clone(), radius, area, behind })
+}
+
+/// The indices in `doc.items` of the items behind `item` (earlier in draw order) that reach `area`, back to front,
+/// at most [`MAX_BEHIND`] (the nearest ones are kept). Hidden items, the item's own content, and the ones
+/// `is_exported` refuses are left out. `None` when `item` isn't on the board. Shared with `layer.rs` (blend modes).
+pub(super) fn reaching(
+    doc: &Document,
+    parents: &HashMap<Id, Id>,
+    item: &Item,
+    area: Aabb,
+    is_exported: &dyn Fn(&Item) -> bool,
+) -> Option<Vec<usize>> {
     let index = doc.items.iter().position(|other| other.id == item.id)?;
-    let mut kept: Vec<Item> = Vec::new();
-    for other in &doc.items[..index] {
+    let mut kept: Vec<usize> = Vec::new();
+    for (position, other) in doc.items[..index].iter().enumerate() {
         if !is_exported(other) || is_hidden(doc, parents, other) || frame::is_inside(parents, other.id, item.id) {
             continue;
         }
@@ -74,14 +90,13 @@ pub fn behind(
             max: box_of_other.max + v2(reach, reach),
         };
         if reaches.intersects(&area) {
-            kept.push(other.clone());
+            kept.push(position);
         }
     }
     if kept.len() > MAX_BEHIND {
         kept.drain(..kept.len() - MAX_BEHIND);
     }
-    let behind = Document { items: kept, ..Document::default() };
-    Some(Glass { item: item.clone(), radius, area, behind })
+    Some(kept)
 }
 
 /// A glass layer drawn on its own: an SVG of the shape's box.

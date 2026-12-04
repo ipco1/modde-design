@@ -7,20 +7,25 @@
 //!   (fill, fit, crop, tile);
 //! - stroke: inside, centre or outside the outline, dashes, round and square caps, round joins;
 //! - drop and inner shadows as a few layers of the outline grown or shrunk across the blur;
-//! - layer blur as copies of the fills spread around a circle.
 //!
 //! - background blur: a picture of what is behind the shape, blurred and cut to its outline, under its fills
-//!   (`media/glass.rs` makes it on a worker thread, the way the SVG export does).
+//!   (`media/glass.rs` makes it on a worker thread, the way the SVG export does);
+//! - layer blur and blend modes (D7.4, D9.2, D9.5): egui can't do either, so the shape is drawn as one picture made
+//!   from the SVG export on a worker thread (`media/glass/layers.rs`, `layer_picture` here): the layer blurred, or
+//!   what the layer changes over the items behind it. The picture replaces the shape's own drawing (fills, stroke,
+//!   shadows, all of it are in it) once it is ready. Until then, and while a blended layer is being moved, the
+//!   shape draws plainly, without the blur or the blend.
 //!
-//! ponytail: egui has no render-to-texture here, so blend modes are not drawn on the canvas (the properties panel
-//! says "Soon"; SVG export writes them). Bevel joins draw as miters. Inner shadows are clipped to the shape's box on
-//! screen, not to its outline.
+//! ponytail: Bevel joins draw as miters. Inner shadows are clipped to the shape's box on screen, not to its outline.
+//! A group's blend mode isn't drawn (a group draws nothing itself; its members draw plainly), and a blended layer
+//! blends with the items behind it, not with the board's background (as the export has it).
 //!
 //! Only items that need it come here: a rectangle or ellipse without design paint keeps its one-shape fast path.
 
 mod angular;
 
 use super::cards::{CardPaint, CardView};
+use crate::media::glass::layers::{LayerFrame, LayerRequest};
 use crate::media::glass::{GlassFrame, GlassRequest};
 use crate::theme::color;
 use eframe::egui::{Color32, Mesh, Pos2, Rect, Shape, Stroke, TextureId, epaint, pos2, vec2};
@@ -33,8 +38,6 @@ use fc_core::{MediaKind, Transform, V2, v2};
 
 /// Layers a blurred shadow is drawn with.
 const SHADOW_LAYERS: usize = 6;
-/// Copies the fills are drawn with for a layer blur.
-const BLUR_COPIES: usize = 8;
 /// A gradient's mesh is cut until its triangles' sides are about this long on screen (screen points).
 const GRADIENT_STEP: f32 = 24.0;
 /// The most times a gradient's triangles are cut in four, and the most triangles a gradient mesh gets.
@@ -61,20 +64,20 @@ pub fn paint_shape(paint: &mut CardPaint<'_>, view: &CardView<'_>, local: &[V2],
     let design = view.item.paint.as_ref();
     let effects: Vec<&EffectKind> = design.map(|design| design.visible_effects().collect()).unwrap_or_default();
     let zoom = paint.cam.zoom;
+    let has_glass = is_closed && effects.iter().any(|effect| matches!(effect, EffectKind::BackgroundBlur { .. }));
+    if shape.layer_picture(paint, view, has_glass) {
+        return;
+    }
     for effect in &effects {
         if let EffectKind::DropShadow(shadow) = effect {
             shape.drop_shadow(paint, view, shadow, zoom);
         }
     }
     if is_closed {
-        if effects.iter().any(|effect| matches!(effect, EffectKind::BackgroundBlur { .. })) {
+        if has_glass {
             shape.glass(paint, view);
         }
-        let blur = effects.iter().find_map(|effect| match effect {
-            EffectKind::LayerBlur { radius } => Some(radius * zoom),
-            _ => None,
-        });
-        shape.fills(paint, view, design, blur.unwrap_or(0.0));
+        shape.fills(paint, view, design);
         for effect in &effects {
             if let EffectKind::InnerShadow(shadow) = effect {
                 shape.inner_shadow(paint, view, shadow, zoom);
@@ -128,6 +131,41 @@ impl ScreenShape {
         paint.painter.image(texture, Rect::from_min_max(corners[0], corners[1]), uv, Color32::WHITE);
     }
 
+    /// A blurred or blended layer as its picture (`media/glass/layers.rs`), over its background blur. `false` when
+    /// the layer has neither, or its picture isn't ready (or is for another place): it draws plainly then.
+    fn layer_picture(&self, paint: &mut CardPaint<'_>, view: &CardView<'_>, has_glass: bool) -> bool {
+        if fc_core::export::svg::layer::pass_of(view.item).is_none() {
+            return false;
+        }
+        let ctx = paint.painter.ctx().clone();
+        let display_px = self.screen_bounds().size().max_elem() * ctx.pixels_per_point();
+        let request = LayerRequest {
+            board: paint.board,
+            doc: paint.doc,
+            item: view.item,
+            transform: view.transform,
+            opacity: view.geo.opacity,
+            display_px,
+        };
+        let LayerFrame::Ready { texture, corners, opacity } = paint.media.glasses.layers.frame(&ctx, &request)
+        else {
+            return false;
+        };
+        if has_glass {
+            self.glass(paint, view);
+        }
+        let tint = Color32::WHITE.gamma_multiply(opacity);
+        let uvs = [pos2(0.0, 0.0), pos2(1.0, 0.0), pos2(1.0, 1.0), pos2(0.0, 1.0)];
+        let mut mesh = Mesh::with_texture(texture);
+        for (world, uv) in corners.into_iter().zip(uvs) {
+            mesh.vertices.push(epaint::Vertex { pos: paint.cam.to_screen(paint.rect, world), uv, color: tint });
+        }
+        mesh.add_triangle(0, 1, 2);
+        mesh.add_triangle(0, 2, 3);
+        paint.painter.add(mesh);
+        true
+    }
+
     fn drop_shadow(&self, paint: &CardPaint<'_>, view: &CardView<'_>, shadow: &Shadow, zoom: f32) {
         let offset = vec2(shadow.offset.x, shadow.offset.y) * zoom;
         let moved: Vec<Pos2> = self.screen.iter().map(|point| *point + offset).collect();
@@ -160,10 +198,10 @@ impl ScreenShape {
     }
 
     /// The base fill, then each visible extra fill, bottom to top.
-    fn fills(&self, paint: &mut CardPaint<'_>, view: &CardView<'_>, design: Option<&Paint>, blur: f32) {
+    fn fills(&self, paint: &mut CardPaint<'_>, view: &CardView<'_>, design: Option<&Paint>) {
         let base = view.fill();
         if base.a() > 0 {
-            self.draw_blurred(paint, self.solid_mesh(&self.screen, base), blur, base.a() == 255);
+            self.draw_fill(paint, self.solid_mesh(&self.screen, base), base.a() == 255);
         }
         let Some(design) = design else { return };
         for fill in design.fills.iter().filter(|fill| fill.is_visible) {
@@ -179,34 +217,17 @@ impl ScreenShape {
                 FillKind::Image { asset, fit, scale } => self.image_meshes(paint, asset, *fit, *scale, opacity),
             };
             for mesh in meshes {
-                self.draw_blurred(paint, mesh, blur, false);
+                self.draw_fill(paint, mesh, false);
             }
         }
     }
 
-    /// Draws a fill mesh, as copies around a circle of `blur` (screen points) when the layer is blurred; with a
-    /// line round it when the fill is opaque and sharp, for a smooth edge.
-    fn draw_blurred(&self, paint: &CardPaint<'_>, mesh: Mesh, blur: f32, is_opaque: bool) {
-        if blur <= 0.0 {
-            let edge = mesh.vertices.first().map(|vertex| vertex.color);
-            paint.painter.add(mesh);
-            if let (true, Some(edge)) = (is_opaque, edge) {
-                paint.painter.add(Shape::closed_line(self.screen.clone(), Stroke::new(EDGE_LINE, edge)));
-            }
-            return;
-        }
-        // Each copy's alpha is set so all copies over one point add up to the fill's own alpha.
-        let share = 1.0 / BLUR_COPIES as f32;
-        for copy in 0..BLUR_COPIES {
-            let angle = copy as f32 * share * std::f32::consts::TAU;
-            let mut moved = mesh.clone();
-            for vertex in &mut moved.vertices {
-                let alpha = f32::from(vertex.color.a()) / 255.0;
-                let copy_alpha = 1.0 - (1.0 - alpha).powf(share);
-                vertex.color = vertex.color.gamma_multiply(copy_alpha / alpha.max(1e-3));
-            }
-            moved.translate(vec2(angle.cos(), angle.sin()) * blur * 0.5);
-            paint.painter.add(moved);
+    /// Draws a fill mesh, with a line round it when the fill is opaque, for a smooth edge.
+    fn draw_fill(&self, paint: &CardPaint<'_>, mesh: Mesh, is_opaque: bool) {
+        let edge = mesh.vertices.first().map(|vertex| vertex.color);
+        paint.painter.add(mesh);
+        if let (true, Some(edge)) = (is_opaque, edge) {
+            paint.painter.add(Shape::closed_line(self.screen.clone(), Stroke::new(EDGE_LINE, edge)));
         }
     }
 
