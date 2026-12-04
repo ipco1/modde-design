@@ -264,6 +264,12 @@ pub enum Icon {
     FlipHorizontal,
     FlipVertical,
     RectangleDashed,
+    // Design's vector edit bar and draw bar (pen `na7Ky`, `uUwpd`)
+    Lasso,
+    PaintBucket,
+    PaintBrush,
+    VectorTwo,
+    VectorThree,
 }
 
 macro_rules! icon_table {
@@ -524,6 +530,11 @@ icon_table! {
     FlipHorizontal => "flip-horizontal",
     FlipVertical => "flip-vertical",
     RectangleDashed => "rectangle-dashed",
+    Lasso => "lasso",
+    PaintBucket => "paint-bucket",
+    PaintBrush => "paint-brush",
+    VectorTwo => "vector-two",
+    VectorThree => "vector-three",
 }
 
 /// Largest raster we cache; bigger requests are drawn from this size (icons are chrome, not content).

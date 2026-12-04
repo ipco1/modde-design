@@ -23,7 +23,7 @@ mod comment_tests;
 mod create_select_tests;
 mod create;
 pub(crate) mod drag;
-mod draw_mode;
+pub(crate) mod draw_mode;
 mod editor;
 mod format_bar;
 mod gradient_text;
@@ -32,7 +32,7 @@ pub(crate) mod handles;
 pub(crate) mod hit;
 pub(crate) mod image_menu;
 mod index;
-mod ink;
+pub(crate) mod ink;
 pub(crate) mod keyboard;
 pub(crate) mod items;
 mod links;
@@ -394,6 +394,7 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
         editor::show(app, ui, rect);
         selection_bar::show(app, ui, rect);
         draw_mode::bar(app, ui);
+        crate::design::vector_bar::show(app, ui);
     }
     media_controls::show(app, ui, rect);
     overlays::empty_hint(app, &painter, rect);
@@ -470,7 +471,12 @@ pub fn emit(app: &mut FrankApp, cmd: Command) {
     let _ = app.dispatch(cmd);
 }
 
+/// Design's Pencil (Shift+P): draw mode with Design's draw bar on the plain pencil.
 pub fn begin_design_pencil(app: &mut FrankApp) {
-    app.canvas.draw.set_tool(draw_mode::DrawTool::Pencil);
-    app.set_tool(crate::tool::Tool::Draw);
+    crate::design::draw_bar::begin(app, crate::design::draw_bar::DesignPick::Pencil);
+}
+
+/// Design's Brush: draw mode with Design's draw bar on the brush picked last.
+pub fn begin_design_brush(app: &mut FrankApp) {
+    crate::design::draw_bar::begin(app, crate::design::draw_bar::DesignPick::Brush);
 }

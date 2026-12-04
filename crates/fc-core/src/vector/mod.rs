@@ -37,6 +37,7 @@ const ROUND_STEP: f64 = 0.25;
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum VectorCommand {
     Edit(VectorEdit),
+    Cut(VectorCut),
     Flatten(VectorFlatten),
     Boolean(VectorBoolean),
     Outline(VectorOutline),
@@ -46,6 +47,7 @@ impl VectorCommand {
     pub fn board(&self) -> BoardId {
         match self {
             VectorCommand::Edit(edit) => edit.board,
+            VectorCommand::Cut(cut) => cut.board,
             VectorCommand::Flatten(flatten) => flatten.board,
             VectorCommand::Boolean(boolean) => boolean.board,
             VectorCommand::Outline(outline) => outline.board,
@@ -56,6 +58,7 @@ impl VectorCommand {
     pub fn items(&self) -> Vec<Id> {
         match self {
             VectorCommand::Edit(edit) => vec![edit.item],
+            VectorCommand::Cut(cut) => vec![cut.item],
             VectorCommand::Flatten(flatten) => flatten.items.clone(),
             VectorCommand::Boolean(boolean) => boolean.items.clone(),
             VectorCommand::Outline(outline) => outline.items.clone(),
@@ -75,6 +78,19 @@ pub struct VectorEdit {
     /// Close or open the path; left out keeps it.
     #[serde(default)]
     pub closed: Option<bool>,
+}
+
+/// Cuts a pen path at one of its points (vector edit mode's Cut tool, `X`). A closed path opens there: it keeps its
+/// shape and gains a copy of that point as its other end. An open path splits into two: the first keeps the item
+/// (its points up to the cut), and the second is a new path with the same name, style and paint (its points from the
+/// cut on), placed right over it. The cut point is shared, so no curve changes. Returns the new path, if any.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct VectorCut {
+    pub board: BoardId,
+    pub item: Id,
+    /// Which point to cut at, counted in the path's own order from 0. An open path can only be cut at a point
+    /// between its two ends.
+    pub index: usize,
 }
 
 /// Turns rectangles, ellipses and polygons into pen paths that look the same, so their points can be edited
@@ -142,6 +158,7 @@ pub(crate) fn apply(doc: &mut Document, cmd: &VectorCommand) -> Result<Outcome, 
     }
     match cmd {
         VectorCommand::Edit(edit) => edit_points(doc, edit),
+        VectorCommand::Cut(cut) => cut_path(doc, cut),
         VectorCommand::Flatten(flatten) => {
             for id in &flatten.items {
                 flatten_item(doc, *id)?;
@@ -181,6 +198,46 @@ fn edit_points(doc: &mut Document, edit: &VectorEdit) -> Result<Outcome, Command
     }
     recenter(item);
     Ok(Outcome::default())
+}
+
+fn cut_path(doc: &mut Document, cut: &VectorCut) -> Result<Outcome, CommandError> {
+    let position = doc.items.iter().position(|item| item.id == cut.item).expect("checked");
+    let item = &mut doc.items[position];
+    let ItemKind::Path { points, closed } = &mut item.kind else {
+        return Err(crate::kinds::wrong_kind(cut.item, "path", &item.kind));
+    };
+    if cut.index >= points.len() {
+        return Err(CommandError(format!("the path has {} points, so point {} does not exist", points.len(), cut.index)));
+    }
+    if *closed {
+        if points.len() + 1 > MAX_POINTS {
+            return Err(CommandError(format!("a path has 2 to {MAX_POINTS} points")));
+        }
+        let cut_point = points[cut.index];
+        points.rotate_left(cut.index);
+        points.push(cut_point);
+        *closed = false;
+        recenter(item);
+        return Ok(Outcome::default());
+    }
+    if cut.index == 0 || cut.index + 1 >= points.len() {
+        return Err(CommandError("an open path is cut at a point between its two ends".into()));
+    }
+    let second_points = points.split_off(cut.index);
+    points.push(second_points[0]);
+    // Both pieces start from the same transform, in the same local space, and each recentres on its own.
+    let mut second = item.clone();
+    recenter(item);
+    second.kind = ItemKind::Path { points: second_points, closed: false };
+    // The new path is its own thing: no shared sync group, notes or reactions of the first.
+    second.synced = None;
+    second.reactions.clear();
+    second.description = None;
+    second.id = doc.alloc_id();
+    recenter(&mut second);
+    let new_id = second.id;
+    doc.items.insert(position + 1, second);
+    Ok(Outcome { items: vec![new_id], ..Default::default() })
 }
 
 /// Moves a path's points so its local box is centred on its position again, and sets its size to that box.
@@ -595,5 +652,61 @@ mod tests {
         let band = doc.item(outcome.items[0]).unwrap();
         assert_eq!(band.style.fill, stroke);
         assert!((area(band) - 100.0 * width).abs() < 1.0, "{}", area(band));
+    }
+
+    /// A path of `count` corner points in a row, 100 units apart, on a new board.
+    fn row_path(count: usize, closed: bool) -> (Workspace, BoardId, Id) {
+        let (mut workspace, board) = board();
+        let points = (0..count).map(|step| PathPoint { p: v2(step as f32 * 100.0, 0.0), handle: V2::ZERO }).collect();
+        let create = PathCreate { board, points, closed, name: Some("Line".into()) };
+        let path = command::apply(&mut workspace, &Command::PathCreate(create), &stamp()).unwrap().items[0];
+        (workspace, board, path)
+    }
+
+    fn path_points(workspace: &Workspace, board: BoardId, item: Id) -> Vec<V2> {
+        let found = workspace.board(board).unwrap().doc.item(item).unwrap();
+        let ItemKind::Path { points, .. } = &found.kind else { panic!("not a path") };
+        points.iter().map(|point| found.transform.local_to_world(point.p)).collect()
+    }
+
+    #[test]
+    fn cutting_an_open_path_at_a_middle_point_splits_it_in_two_that_share_the_cut_point() {
+        let (mut workspace, board, path) = row_path(4, false);
+        let outcome = run(&mut workspace, VectorCommand::Cut(VectorCut { board, item: path, index: 2 })).unwrap();
+        let second = outcome.items[0];
+        let first_points = path_points(&workspace, board, path);
+        let second_points = path_points(&workspace, board, second);
+        assert_eq!(first_points, vec![v2(0.0, 0.0), v2(100.0, 0.0), v2(200.0, 0.0)]);
+        assert_eq!(second_points, vec![v2(200.0, 0.0), v2(300.0, 0.0)]);
+        let doc = &workspace.board(board).unwrap().doc;
+        let position = |id: Id| doc.items.iter().position(|item| item.id == id).unwrap();
+        assert_eq!(position(second), position(path) + 1, "the second piece sits right over the first");
+        assert_eq!(doc.item(second).unwrap().style, doc.item(path).unwrap().style);
+        assert_eq!(doc.item(second).unwrap().name, "Line");
+    }
+
+    #[test]
+    fn cutting_a_closed_path_opens_it_at_that_point_without_changing_its_shape() {
+        let (mut workspace, board, path) = row_path(3, true);
+        let outcome = run(&mut workspace, VectorCommand::Cut(VectorCut { board, item: path, index: 1 })).unwrap();
+        assert!(outcome.items.is_empty(), "no new path");
+        let doc = &workspace.board(board).unwrap().doc;
+        let ItemKind::Path { closed, .. } = &doc.item(path).unwrap().kind else { panic!("not a path") };
+        assert!(!closed);
+        let points = path_points(&workspace, board, path);
+        assert_eq!(points, vec![v2(100.0, 0.0), v2(200.0, 0.0), v2(0.0, 0.0), v2(100.0, 0.0)]);
+    }
+
+    #[test]
+    fn a_cut_at_an_end_or_past_the_last_point_is_refused_and_changes_nothing() {
+        let (mut workspace, board, path) = row_path(3, false);
+        for index in [0, 2, 3, usize::MAX] {
+            let refused = run(&mut workspace, VectorCommand::Cut(VectorCut { board, item: path, index }));
+            assert!(refused.is_err(), "index {index}");
+        }
+        assert_eq!(workspace.board(board).unwrap().doc.items.len(), 1);
+        assert_eq!(path_points(&workspace, board, path).len(), 3);
+        let rect = add(&mut workspace, board, ItemKind::Rect { radius: 0.0 }, v2(0.0, 0.0), v2(10.0, 10.0));
+        assert!(run(&mut workspace, VectorCommand::Cut(VectorCut { board, item: rect, index: 1 })).is_err());
     }
 }

@@ -59,16 +59,28 @@ const PENCIL: ActionInfo = ActionInfo {
     hint: "Draw freehand on this page.",
     run: pencil,
 };
+const BRUSH: ActionInfo = ActionInfo {
+    name: "Brush",
+    icon: crate::icons::Icon::PaintBrush,
+    hint: "Draw freehand with a brush: ink or marker.",
+    run: brush,
+};
 pub const PEN: ToolGroup = ToolGroup {
     name: "Pen",
-    entries: &[GroupEntry::Tool(Tool::Pen), GroupEntry::Action(&PENCIL, "Shift+P")],
+    entries: &[GroupEntry::Tool(Tool::Pen), GroupEntry::Action(&BRUSH, ""), GroupEntry::Action(&PENCIL, "Shift+P")],
 };
 pub const TEXT: ToolGroup = ToolGroup { name: "Text", entries: &[GroupEntry::Tool(Tool::Text)] };
 
 pub(super) fn pencil(app: &mut FrankApp) {
     if super::is_design_board(app) {
-        // ponytail: reuse the existing drawing session and its Draft brush bar rather than adding a second ink model.
+        // Draw mode's session and strokes, with Design's draw bar (`draw_bar.rs`).
         crate::canvas::begin_design_pencil(app);
+    }
+}
+
+fn brush(app: &mut FrankApp) {
+    if super::is_design_board(app) {
+        crate::canvas::begin_design_brush(app);
     }
 }
 

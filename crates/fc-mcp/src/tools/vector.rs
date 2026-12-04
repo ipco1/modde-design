@@ -1,14 +1,14 @@
 //! Tools for Design shapes and paint: groups and masks (`Command::Group`), polygons and stars (`Command::Polygon`,
 //! created with `item_create` and kind `{"Polygon": {"corners": 5, "star_ratio": 0.38}}`), design paint
 //! (`Command::Paint`: fills, gradients, image fills, stroke style, effects, blend mode) and vector edits
-//! (`Command::Vector`: edit a path's points, flatten, booleans, outline stroke).
+//! (`Command::Vector`: edit a path's points, cut a path at a point, flatten, booleans, outline stroke).
 
 use super::{Tool, kind_tool};
 use fc_core::kinds::group::{GroupCreate, GroupUngroup};
 use fc_core::kinds::polygon::PolygonUpdate;
 use fc_core::kinds::{GroupCommand, PolygonCommand};
 use fc_core::paint::{PaintCommand, PaintUpdate};
-use fc_core::vector::{VectorBoolean, VectorCommand, VectorEdit, VectorFlatten, VectorOutline};
+use fc_core::vector::{VectorBoolean, VectorCommand, VectorCut, VectorEdit, VectorFlatten, VectorOutline};
 
 pub(super) fn tools() -> Vec<Tool> {
     vec![
@@ -17,6 +17,7 @@ pub(super) fn tools() -> Vec<Tool> {
         kind_tool!("polygon_update", Polygon, PolygonCommand::Update, PolygonUpdate),
         kind_tool!("paint_update", Paint, PaintCommand::Update, PaintUpdate),
         kind_tool!("vector_edit", Vector, VectorCommand::Edit, VectorEdit),
+        kind_tool!("vector_cut", Vector, VectorCommand::Cut, VectorCut),
         kind_tool!("vector_flatten", Vector, VectorCommand::Flatten, VectorFlatten),
         kind_tool!("vector_boolean", Vector, VectorCommand::Boolean, VectorBoolean),
         kind_tool!("vector_outline", Vector, VectorCommand::Outline, VectorOutline),
@@ -49,6 +50,7 @@ pub(super) fn paint_tool_name(cmd: &PaintCommand) -> &'static str {
 pub(super) fn vector_tool_name(cmd: &VectorCommand) -> &'static str {
     match cmd {
         VectorCommand::Edit(_) => "vector_edit",
+        VectorCommand::Cut(_) => "vector_cut",
         VectorCommand::Flatten(_) => "vector_flatten",
         VectorCommand::Boolean(_) => "vector_boolean",
         VectorCommand::Outline(_) => "vector_outline",

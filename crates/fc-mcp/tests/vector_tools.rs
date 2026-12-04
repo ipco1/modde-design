@@ -116,6 +116,30 @@ fn vector_tools_edit_flatten_combine_and_outline() {
 }
 
 #[test]
+fn vector_cut_splits_an_open_path_and_opens_a_closed_one() {
+    let mut session = Session::new();
+    let board = design_space(&mut session);
+    let points: Vec<Value> = (0..4).map(|step| json!({ "p": { "x": step * 100, "y": 0 }, "handle": { "x": 0, "y": 0 } })).collect();
+    let line = ids(&session.ok("path_create", json!({ "board": board, "points": points })))[0];
+    let outcome = session.ok("vector_cut", json!({ "board": board, "item": line, "index": 1 }));
+    let second = ids(&outcome)[0];
+    let count = |item: u64| match session.item(board, item).kind {
+        fc_core::ItemKind::Path { points, .. } => points.len(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!((count(line), count(second)), (2, 3), "the cut point is shared by both pieces");
+    session.fail("vector_cut", json!({ "board": board, "item": line, "index": 0 }));
+    session.fail("vector_cut", json!({ "board": board, "item": line, "index": 9 }));
+
+    let ring = rect(&mut session, board, 400.0, [40.0, 40.0]);
+    session.ok("vector_flatten", json!({ "board": board, "items": [ring] }));
+    let opened = session.ok("vector_cut", json!({ "board": board, "item": ring, "index": 0 }));
+    let new_paths = opened["items"].as_array().map_or(0, Vec::len);
+    assert_eq!(new_paths, 0, "opening a closed path makes no new path");
+    assert!(matches!(session.item(board, ring).kind, fc_core::ItemKind::Path { closed: false, .. }));
+}
+
+#[test]
 fn an_angular_gradient_with_variable_stops_reorders_reads_back_and_follows_a_mode_switch() {
     let mut session = Session::new();
     let board = design_space(&mut session);

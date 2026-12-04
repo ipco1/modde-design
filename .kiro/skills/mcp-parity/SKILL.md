@@ -377,6 +377,8 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Fill and Stroke rows: eye and minus on the shape's own fill and stroke; "+" adds a stroke over the others, each with its own weight, order buttons | `paint_update` (`strokes`, `is_fill_visible`, `is_stroke_visible`), `item_style` (a transparent `fill`, a `stroke_width` of 0 removes), `design_apply` `strokes` | [x] |
 | Fills (solid, linear, radial, image), stroke position, dashes, caps, joins, effects (shadows, blurs), blend | `paint_update` | [x] |
 | Vector edit: move points and handles, add, delete, corner/smooth (double-click a path) | `vector_edit` (the whole point list) | [x] |
+| Vector edit bar: Cut (X) a path at a point (a closed path opens, an open one splits in two); Pen adds points at the end and closes; Lasso selects points (view state); Bend is the corner/smooth toggle | `vector_cut` (`index`), `vector_edit` | [x] |
+| Design draw bar (Move, Pen, Brush, Pencil, brush picker, weight, colour): drawn strokes are drawing strokes | `drawing_stroke_add` (`tool`, `color`, `width`) | [x] |
 | Flatten (Ctrl+E), Outline stroke (Ctrl+Shift+O), Boolean union/subtract/intersect/exclude | `vector_flatten`, `vector_outline`, `vector_boolean` | [x] |
 
 ### Design v2: the node tree (agent-first, 2026-11-27)
