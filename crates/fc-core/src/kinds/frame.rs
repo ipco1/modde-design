@@ -457,7 +457,12 @@ fn adopt_by_geometry(doc: &mut Document, was: &HashMap<Id, V2>) {
     };
     let mut changes: Vec<(Id, Option<Id>)> = Vec::new();
     for item in &doc.items {
-        if item.parent.is_some() || item.group.is_some()
+        // A pin thread is tied to its frame by its anchor (`comment::pin`), never by being a child: a child would be
+        // laid out and counted in the frame's size.
+        let is_pin = matches!(&item.kind, ItemKind::Comment(thread) if thread.is_pin());
+        if item.parent.is_some()
+            || item.group.is_some()
+            || is_pin
             || matches!(&item.kind, ItemKind::Frame(frame) if frame.role == FrameRole::Slice)
         {
             continue;

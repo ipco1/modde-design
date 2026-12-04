@@ -337,19 +337,19 @@ pub fn selection_section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<(
 /// and opens it for the first message. A refusal (the item is a comment, or gone) shows on the status line.
 pub fn comment_start(app: &mut FrankApp, item: Id) {
     let board = app.current;
-    begin_thread(app, CommentStart { board, item, ..Default::default() });
+    begin_thread(app, CommentStart { board, item: Some(item), ..Default::default() });
 }
 
 /// "Comment at this point" (the item's menu): a thread that points at `spot` on `item`.
 fn comment_at(app: &mut FrankApp, item: Id, spot: Spot) {
     let board = app.current;
-    begin_thread(app, CommentStart { board, item, spot: Some(spot), ..Default::default() });
+    begin_thread(app, CommentStart { board, item: Some(item), spot: Some(spot), ..Default::default() });
 }
 
 /// The Comment button of the text bar (DR10.5.1): a thread that quotes `quote`, the words selected in `item`'s text.
 pub fn comment_on_words(app: &mut FrankApp, item: Id, quote: TextQuote) {
     let board = app.current;
-    begin_thread(app, CommentStart { board, item, quote: Some(quote), ..Default::default() });
+    begin_thread(app, CommentStart { board, item: Some(item), quote: Some(quote), ..Default::default() });
 }
 
 /// Starts the thread `start` describes and opens it for the first message. Starting one shows the comments again if

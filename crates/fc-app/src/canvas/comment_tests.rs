@@ -7,15 +7,15 @@ use eframe::egui::{self, Modifiers, PointerButton, Pos2, Rect, vec2};
 use fc_core::kinds::comment::{CommentCommand, CommentResolve, CommentStart, CommentThread, Spot, TextQuote};
 use fc_core::{Command, Id, ItemKind, V2, command, v2};
 
-struct Harness {
-    ctx: egui::Context,
-    app: FrankApp,
+pub(super) struct Harness {
+    pub(super) ctx: egui::Context,
+    pub(super) app: FrankApp,
     time_secs: f64,
 }
 
 impl Harness {
     /// An app on a fresh project board, at zoom 1 with the world origin at (600, 400) of a 1200 × 800 view.
-    fn new(name: &str) -> Self {
+    pub(super) fn new(name: &str) -> Self {
         let dir = std::env::temp_dir().join(format!("fc-comment-canvas-test-{}-{name}", std::process::id()));
         let mut app = FrankApp::new(Some(dir));
         let create = command::ProjectCreate { name: "Test".into() };
@@ -30,7 +30,7 @@ impl Harness {
         harness
     }
 
-    fn frame(&mut self, events: Vec<egui::Event>) {
+    pub(super) fn frame(&mut self, events: Vec<egui::Event>) {
         self.time_secs += 1.0 / 60.0;
         let input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 800.0))),
@@ -43,17 +43,17 @@ impl Harness {
         output.textures_delta.clear(); // no renderer in tests
     }
 
-    fn screen(&self, world: V2) -> Pos2 {
+    pub(super) fn screen(&self, world: V2) -> Pos2 {
         self.app.canvas.cam.to_screen(self.app.canvas.rect, world)
     }
 
-    fn button(&mut self, pos: Pos2, is_pressed: bool) {
+    pub(super) fn button(&mut self, pos: Pos2, is_pressed: bool) {
         let button = PointerButton::Primary;
         let press = egui::Event::PointerButton { pos, button, pressed: is_pressed, modifiers: Modifiers::NONE };
         self.frame(vec![egui::Event::PointerMoved(pos), press]);
     }
 
-    fn click(&mut self, world: V2) {
+    pub(super) fn click(&mut self, world: V2) {
         let pos = self.screen(world);
         self.frame(vec![egui::Event::PointerMoved(pos)]);
         self.button(pos, true);
@@ -61,21 +61,55 @@ impl Harness {
         self.frame(vec![]);
     }
 
-    fn create(&mut self, kind: ItemKind, pos: V2, size: V2) -> Id {
+    /// The pointer moves to `world` and stays there for a frame.
+    pub(super) fn hover(&mut self, world: V2) {
+        let pos = self.screen(world);
+        self.frame(vec![egui::Event::PointerMoved(pos)]);
+        self.frame(vec![]);
+    }
+
+    /// Press at `from`, move to `to` in a few steps, release.
+    pub(super) fn drag(&mut self, from: V2, to: V2) {
+        let (start, end) = (self.screen(from), self.screen(to));
+        self.frame(vec![egui::Event::PointerMoved(start)]);
+        self.button(start, true);
+        for step in 1..=4 {
+            let at = start + (end - start) * (step as f32 / 4.0);
+            self.frame(vec![egui::Event::PointerMoved(at)]);
+        }
+        self.button(end, false);
+        self.frame(vec![]);
+    }
+
+    /// A key press and release in one frame.
+    pub(super) fn key(&mut self, key: egui::Key, modifiers: Modifiers) {
+        let press = |pressed| egui::Event::Key { key, physical_key: Some(key), pressed, repeat: false, modifiers };
+        self.frame(vec![egui::Event::ModifiersChanged(modifiers), press(true), press(false)]);
+        if modifiers != Modifiers::NONE {
+            self.frame(vec![egui::Event::ModifiersChanged(Modifiers::NONE)]);
+        }
+    }
+
+    /// Typed text.
+    pub(super) fn text(&mut self, text: &str) {
+        self.frame(vec![egui::Event::Text(text.to_owned())]);
+    }
+
+    pub(super) fn create(&mut self, kind: ItemKind, pos: V2, size: V2) -> Id {
         let board = self.app.current;
         let (pos, size) = (Some(pos), Some(size));
         let create = command::ItemCreate { board, kind, pos, size, name: None, wall: None, index: None };
         self.app.dispatch(Command::ItemCreate(create)).unwrap().items[0]
     }
 
-    fn start(&mut self, start: CommentStart) -> Id {
+    pub(super) fn start(&mut self, start: CommentStart) -> Id {
         self.app.dispatch(Command::Comment(CommentCommand::Start(start))).unwrap().items[0]
     }
 
     /// A thread on `item` that points at `spot`.
     fn start_at(&mut self, item: Id, spot: Spot) -> Id {
         let board = self.app.current;
-        self.start(CommentStart { board, item, spot: Some(spot), ..Default::default() })
+        self.start(CommentStart { board, item: Some(item), spot: Some(spot), ..Default::default() })
     }
 }
 

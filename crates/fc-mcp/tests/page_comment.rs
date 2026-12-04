@@ -401,3 +401,190 @@ fn the_guide_and_the_instructions_tell_an_agent_how_to_review_with_comments() {
         assert!(guide.contains(rule), "the guide says {rule:?}");
     }
 }
+
+// ------------------------------------------------------------------ pin threads, moving, deleting, unread, search
+
+fn frame_on(session: &mut Session, board: u64) -> u64 {
+    let args = json!({
+        "board": board, "kind": { "Frame": {} }, "pos": { "x": 0, "y": 0 }, "size": { "x": 400, "y": 200 }
+    });
+    session.ok("item_create", args)["items"][0].as_u64().unwrap()
+}
+
+fn pos_of(session: &Session, board: u64, item: u64) -> (f32, f32) {
+    let pos = session.item(board, item).transform.pos;
+    (pos.x, pos.y)
+}
+
+#[test]
+fn an_agent_pins_a_comment_free_or_on_an_item_and_comment_list_says_where_it_is() {
+    let mut session = Session::new();
+    let board = session.project();
+    let frame = frame_on(&mut session, board);
+    let free = session.ok(
+        "comment_start",
+        json!({ "board": board, "presentation": "pin", "at": { "x": 50, "y": 60 }, "text": "Look here" }),
+    )["items"][0]
+        .as_u64()
+        .unwrap();
+    let tied = session.ok(
+        "comment_start",
+        json!({ "board": board, "item": frame, "presentation": "pin", "spot": { "x": 0.75, "y": 0.5 }, "text": "And here" }),
+    )["items"][0]
+        .as_u64()
+        .unwrap();
+    assert_eq!(pos_of(&session, board, free), (50.0, 60.0));
+    assert_eq!(pos_of(&session, board, tied), (100.0, 0.0), "three quarters across the 400-wide frame");
+    assert!(thread_of(&session, board, tied).is_pin());
+
+    session.ok("items_move", json!({ "board": board, "moves": [{ "item": frame, "pos": { "x": 1000, "y": 0 } }] }));
+    assert_eq!(pos_of(&session, board, tied), (1100.0, 0.0), "the pin follows its frame and has no card beside it");
+
+    let listed = session.ok("comment_list", json!({ "board": board }));
+    let threads = listed["threads"].as_array().unwrap();
+    assert_eq!(threads[0]["presentation"], "pin");
+    assert_eq!(threads[0]["at"], json!({ "x": 50.0, "y": 60.0 }));
+    assert_eq!(threads[1]["anchor"], frame);
+    assert_eq!(threads[1]["at"], json!({ "x": 1100.0, "y": 0.0 }));
+}
+
+#[test]
+fn a_pin_about_an_area_and_a_pin_that_asks_for_too_much_is_a_tool_error() {
+    let mut session = Session::new();
+    let board = session.project();
+    let frame = frame_on(&mut session, board);
+    let area = json!({ "x": 0.25, "y": 0.5, "width": 0.5, "height": 0.25 });
+    let started = session.ok("comment_start", json!({
+        "board": board, "item": frame, "presentation": "pin", "area": area, "text": "This part"
+    }));
+    let pin = started["items"][0].as_u64().unwrap();
+    let saved = thread_of(&session, board, pin);
+    assert_eq!(saved.spot, Some(fc_core::kinds::comment::Spot { x: 0.25, y: 0.5 }), "the corner is the spot");
+    let listed = session.ok("comment_list", json!({ "board": board }));
+    assert_eq!(listed["threads"][0]["area"], area);
+
+    let before = session.item_count(board);
+    let too_wide = json!({ "x": 0.8, "y": 0.0, "width": 0.5, "height": 0.5 });
+    let error = session.fail("comment_start", json!({
+        "board": board, "item": frame, "presentation": "pin", "area": too_wide
+    }));
+    assert!(error.contains("inside"), "{error}");
+    let error = session.fail("comment_start", json!({ "board": board, "presentation": "pin", "text": "x" }));
+    assert!(error.contains("needs `at`"), "{error}");
+    let error = session.fail("comment_start", json!({ "board": board, "text": "x" }));
+    assert!(error.contains("send `item`"), "{error}");
+    assert_eq!(session.item_count(board), before, "nothing was created");
+}
+
+#[test]
+fn comment_move_drags_a_pin_between_a_frame_and_the_canvas_and_one_undo_puts_it_back() {
+    let mut session = Session::new();
+    let board = session.project();
+    let frame = frame_on(&mut session, board);
+    let started = session.ok(
+        "comment_start",
+        json!({ "board": board, "presentation": "pin", "at": { "x": 50, "y": 60 }, "text": "Look" }),
+    );
+    let pin = started["items"][0].as_u64().unwrap();
+    session.ok("history_checkpoint", json!({}));
+
+    let to = json!({ "kind": "anchored", "item": frame, "spot": { "x": 1.0, "y": 1.0 } });
+    session.ok("comment_move", json!({ "board": board, "item": pin, "to": to }));
+    assert_eq!(thread_of(&session, board, pin).anchor, Some(frame));
+    assert_eq!(pos_of(&session, board, pin), (200.0, 100.0), "the frame's bottom-right corner");
+    session.ok("history_undo", json!({}));
+    assert_eq!(thread_of(&session, board, pin).anchor, None, "one undo step");
+    assert_eq!(pos_of(&session, board, pin), (50.0, 60.0));
+
+    session.ok("comment_move", json!({ "board": board, "item": pin, "to": { "kind": "free", "at": { "x": -5, "y": -6 } } }));
+    assert_eq!(pos_of(&session, board, pin), (-5.0, -6.0));
+
+    let card = session.ok("comment_start", json!({ "board": board, "item": frame, "text": "A card" }));
+    let card = card["items"][0].as_u64().unwrap();
+    let error = session.fail("comment_move", json!({ "board": board, "item": card, "to": { "kind": "free", "at": { "x": 0, "y": 0 } } }));
+    assert!(error.contains("only a pin"), "{error}");
+}
+
+#[test]
+fn comment_delete_thread_removes_the_whole_thread_and_so_does_deleting_a_pin_s_first_message() {
+    let mut session = Session::new();
+    let board = session.project();
+    let first = session.ok(
+        "comment_start",
+        json!({ "board": board, "presentation": "pin", "at": { "x": 1, "y": 1 }, "text": "One" }),
+    )["items"][0]
+        .as_u64()
+        .unwrap();
+    session.ok("comment_add", json!({ "board": board, "item": first, "text": "Reply" }));
+    let before = session.item_count(board);
+    session.ok("comment_delete_thread", json!({ "board": board, "item": first }));
+    assert_eq!(session.item_count(board), before - 1);
+
+    let second = session.ok(
+        "comment_start",
+        json!({ "board": board, "presentation": "pin", "at": { "x": 2, "y": 2 }, "text": "Two" }),
+    )["items"][0]
+        .as_u64()
+        .unwrap();
+    session.ok("comment_delete", json!({ "board": board, "item": second, "comment": 1 }));
+    assert_eq!(session.item_count(board), before - 1, "deleting the first message deleted the thread");
+
+    let note = session.create(board, json!({ "Note": { "text": "n" } }));
+    let error = session.fail("comment_delete_thread", json!({ "board": board, "item": note }));
+    assert!(error.contains("comment"), "{error}");
+}
+
+#[test]
+fn comment_read_unread_makes_a_read_thread_unread_again_and_survives_a_restart() {
+    let mut session = Session::new();
+    let board = session.project();
+    let note = session.create(board, json!({ "Note": { "text": "Hero shot" } }));
+    let started = session.ok("comment_start", json!({ "board": board, "item": note, "text": "Warmer?" }));
+    let thread = started["items"][0].as_u64().unwrap();
+    session.ok("comment_read", json!({ "board": board, "threads": [thread] }));
+    let unread = session.ok("comment_list", json!({ "board": board, "filter": "unread" }));
+    assert!(unread["threads"].as_array().unwrap().is_empty());
+
+    let marked = session.ok("comment_read", json!({ "board": board, "threads": [thread], "unread": true }));
+    assert_eq!(marked["marked"], 1);
+    session.restart();
+    let unread = session.ok("comment_list", json!({ "board": board, "filter": "unread" }));
+    assert_eq!(unread["threads"][0]["thread"], thread, "unread again, also after a restart");
+
+    let error = session.fail("comment_read", json!({ "board": board, "unread": true }));
+    assert!(error.contains("needs `threads`"), "{error}");
+}
+
+#[test]
+fn comment_list_searches_by_text_or_person_and_sorts() {
+    let mut session = Session::new();
+    let board = session.project();
+    let note = session.create(board, json!({ "Note": { "text": "Hero shot" } }));
+    let warm = session.ok("comment_start", json!({ "board": board, "item": note, "text": "Warm tones" }));
+    let warm = warm["items"][0].as_u64().unwrap();
+    session.ok("comment_start", json!({ "board": board, "item": note, "text": "Crop tighter" }));
+
+    let found = session.ok("comment_list", json!({ "board": board, "query": "WARM" }));
+    assert_eq!(found["threads"].as_array().unwrap().len(), 1);
+    assert_eq!(found["threads"][0]["thread"], warm);
+    let by_agent = session.ok("comment_list", json!({ "board": board, "query": "@kiro" }));
+    assert_eq!(by_agent["threads"].as_array().unwrap().len(), 2, "both were written through kiro");
+    let mine = session.ok("comment_list", json!({ "board": board, "query": "@me" }));
+    assert!(mine["threads"].as_array().unwrap().is_empty(), "the agent's threads are not yours");
+    let sorted = session.ok("comment_list", json!({ "board": board, "sort": "unread" }));
+    assert_eq!(sorted["threads"].as_array().unwrap().len(), 2);
+    let project = session.ok("comment_list", json!({ "board": board, "scope": "project", "query": "crop", "sort": "newest" }));
+    assert_eq!(project["threads"].as_array().unwrap().len(), 1);
+    session.fail("comment_list", json!({ "board": board, "sort": "sideways" }));
+}
+
+#[test]
+fn a_thread_saved_before_pins_still_answers_comment_list_as_a_card() {
+    let mut session = Session::new();
+    let board = session.project();
+    let thread = session.create(board, json!({ "Comment": { "messages": [{ "text": "Old thread" }] } }));
+    let listed = session.ok("comment_list", json!({ "board": board }));
+    assert_eq!(listed["threads"][0]["presentation"], "card");
+    assert!(listed["threads"][0].get("at").is_none(), "{listed}");
+    assert!(!thread_of(&session, board, thread).is_pin());
+}

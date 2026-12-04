@@ -463,7 +463,7 @@ fn run(app: &mut FrankApp, ctx: &egui::Context, action: Action) {
         Action::Close => app.canvas.view.comments_panel.is_open = false,
         Action::MarkAllRead => {
             for board in boards_to_mark(&app.canvas.view.comments_panel, app.current) {
-                let read = CommentsRead { board, threads: Vec::new() };
+                let read = CommentsRead { board, threads: Vec::new(), ..Default::default() };
                 if let Err(error) = crate::resume::mark_comments_read(app, &read) {
                     app.status = error;
                 }
@@ -473,7 +473,13 @@ fn run(app: &mut FrankApp, ctx: &egui::Context, action: Action) {
             app.canvas.view.comments_panel.selected = Some((board, thread));
             // A thread on another board of the project: that board opens first, then the camera goes to the card.
             app.open_board(board);
-            super::center_on_item(app, thread);
+            let is_pin = app.doc.item(thread).is_some_and(|item| matches!(&item.kind, ItemKind::Comment(found) if found.is_pin()));
+            if is_pin {
+                // A pin thread opens as its popover, not as a selected card.
+                super::comment_mode::open_pin_thread(app, thread);
+            } else {
+                super::center_on_item(app, thread);
+            }
         }
         Action::Run(command) => {
             // A refusal (someone else's message) goes to the status line.
@@ -574,7 +580,7 @@ fn refresh(app: &FrankApp, state: &mut PanelState) {
     if state.list.as_ref().is_some_and(|listed| listed.key == key && !is_stale(listed)) {
         return;
     }
-    let query = ThreadQuery { anchor: None, filter: ThreadFilter::All };
+    let query = ThreadQuery { anchor: None, filter: ThreadFilter::All, ..Default::default() };
     let threads = match state.scope {
         Scope::Board => {
             let name = app.ws.board(app.current).map_or("", |found| found.name.as_str());
@@ -613,6 +619,7 @@ pub fn mark_selected_read(app: &mut FrankApp) {
     let read = CommentsRead {
         board: app.current,
         threads: vec![card],
+        ..Default::default()
     };
     if let Err(error) = crate::resume::mark_comments_read(app, &read) {
         app.status = error;

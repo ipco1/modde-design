@@ -746,7 +746,7 @@ impl Command {
             Table(c) => vec![c.item()],
             Kanban(c) => vec![c.item()],
             Drawing(c) => vec![c.item()],
-            Comment(c) => vec![c.item()],
+            Comment(c) => c.item().into_iter().collect(),
             Audio(c) => vec![c.item()],
             Image(c) => vec![c.item()],
             ImageStack(c) => vec![c.item()],

@@ -346,15 +346,16 @@ fn agent_comments_since(journal: &Journal, after: Option<OperationId>, people: &
             let Author::Agent { client } = &operation.stamp.by else { return None };
             let fc_core::Command::Comment(command) = &operation.command else { return None };
             let (board, item, text, event) = match command {
-                CommentCommand::Add(add) => (add.board, add.item, add.text.as_str(), CommentEvent::Replied),
+                CommentCommand::Add(add) => (add.board, Some(add.item), add.text.as_str(), CommentEvent::Replied),
                 CommentCommand::Start(start) => (start.board, start.item, start.text.as_str(), CommentEvent::Started),
                 CommentCommand::Resolve(resolve) if resolve.is_resolved => {
-                    (resolve.board, resolve.item, "", CommentEvent::Resolved)
+                    (resolve.board, Some(resolve.item), "", CommentEvent::Resolved)
                 }
                 _ => return None,
             };
             let mentions_user = people::mentioned(text, people).contains(&PersonId::LOCAL);
-            let target = NoticeTarget::Item { board, item };
+            // A free pin (`comment_start` with no item) points the notice at its board.
+            let target = item.map_or(NoticeTarget::Board(board), |item| NoticeTarget::Item { board, item });
             let by = client.clone();
             Some(AgentComment { by, target, event, text: richtext::plain_text(text), mentions_user })
         })
@@ -939,7 +940,7 @@ mod tests {
         let agent = Author::Agent { client: "kiro".into() };
         let key = TransactionKey::AgentTurn { turn: 1 };
         let start = |text: &str| {
-            let start = fc_core::kinds::comment::CommentStart { board, item, text: text.into(), ..Default::default() };
+            let start = fc_core::kinds::comment::CommentStart { board, item: Some(item), text: text.into(), ..Default::default() };
             Command::Comment(CommentCommand::Start(start))
         };
         app.dispatch_as(start("Too dark for the cover, @Me?"), agent.clone(), key).unwrap();
