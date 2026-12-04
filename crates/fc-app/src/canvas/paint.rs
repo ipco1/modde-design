@@ -9,7 +9,7 @@ use eframe::egui::{
     text::LayoutJob, vec2,
 };
 use fc_core::color::palette;
-use fc_core::{Rgba, Transform};
+use fc_core::{Id, Rgba, Transform};
 use std::sync::Arc;
 
 // Canvas colours. Chrome on the canvas (card surfaces, hairlines, meta text, skeletons) reads the theme tokens, so
@@ -212,6 +212,13 @@ pub struct Line<'a> {
     pub color: Color32,
 }
 
+/// Whether a painted line marks the words a search looked for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SearchMarks {
+    Off,
+    Words,
+}
+
 /// Which end of a line sits at the given x.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Anchor {
@@ -230,6 +237,10 @@ pub struct Geo {
     pub scale: f32,
     pub rotation: f32,
     pub opacity: f32,
+    /// The item whose words a search marks in what this `Geo` paints: lines drawn with [`Geo::content_line_mid`] and
+    /// rich text that calls `search::paint_card_words`. `None`: nothing is marked (the canvas sets it only for the
+    /// cards a search matched).
+    pub marked_item: Option<Id>,
 }
 
 impl Geo {
@@ -240,6 +251,7 @@ impl Geo {
             scale: cam.zoom * transform.scale,
             rotation: transform.rotation,
             opacity: transform.opacity,
+            marked_item: None,
         }
     }
 
@@ -290,13 +302,36 @@ impl Geo {
     /// Paints one line vertically centred on local `at.y`, starting at `at.x` (or ending there with
     /// `Anchor::End`). Returns its width in world units.
     pub fn line_mid(&self, painter: &Painter, line: Line<'_>, at: Vec2, max_width: f32, anchor: Anchor) -> f32 {
+        self.paint_line(painter, line, at, max_width, anchor, SearchMarks::Off)
+    }
+
+    /// [`Geo::line_mid`] for a line that is the card's own words (a title, a name): when a search matched the card
+    /// ([`Geo::marked_item`]), the words it looked for are marked behind the line. Lines of chrome (counts, times,
+    /// hints) use `line_mid`, which never marks, so a search for "min" doesn't mark "5 min ago".
+    pub fn content_line_mid(&self, painter: &Painter, line: Line<'_>, at: Vec2, max_width: f32, anchor: Anchor) -> f32 {
+        self.paint_line(painter, line, at, max_width, anchor, SearchMarks::Words)
+    }
+
+    fn paint_line(
+        &self,
+        painter: &Painter,
+        line: Line<'_>,
+        at: Vec2,
+        max_width: f32,
+        anchor: Anchor,
+        marks: SearchMarks,
+    ) -> f32 {
         let galley = self.galley(painter, line.text, line.font, line.color, max_width);
         let size = galley.size() / self.scale;
         let x = match anchor {
             Anchor::Start => at.x,
             Anchor::End => at.x - size.x,
         };
-        let shape = epaint::TextShape::new(self.at(vec2(x, at.y - size.y * 0.5)), galley, line.color);
+        let origin = self.at(vec2(x, at.y - size.y * 0.5));
+        if marks == SearchMarks::Words {
+            crate::search::paint_card_words(painter, self, &galley, origin);
+        }
+        let shape = epaint::TextShape::new(origin, galley, line.color);
         painter.add(shape.with_angle(self.rotation));
         size.x
     }

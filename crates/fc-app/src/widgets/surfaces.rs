@@ -6,6 +6,7 @@
 //! block also costs no repaints, so it is the same under reduced motion.
 
 use super::{IconButtonSize, SECTION_HEADER_HEIGHT, icon_button, separator};
+use crate::i18n::tr;
 use crate::icons::{self, Icon};
 use crate::theme;
 use eframe::egui::{self, Align2, Color32, Rect, Response, Sense, Stroke, Ui, Vec2, pos2, vec2};
@@ -40,6 +41,7 @@ pub fn popover_frame() -> egui::Frame {
 /// An empty state (`EmptyState`), centred in the space it gets: a 24 px icon, a semibold title, a secondary line
 /// and, when `action` isn't empty, one primary button. Returns the button's response when there is one.
 pub fn empty_state(ui: &mut Ui, icon: Icon, title: &str, text: &str, action: &str) -> Option<Response> {
+    let (title, text) = (tr(title), tr(text));
     let mut clicked = None;
     ui.vertical_centered(|ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
@@ -75,6 +77,7 @@ fn paint_centered_text(ui: &mut Ui, text: &str, wrap_width: f32) -> Rect {
 /// A modal's title row (`Modal`): semibold title on the left, the close button on the right, a hairline under
 /// both. Returns the close button's response; the caller closes on `clicked()` (and on Esc).
 pub fn modal_title_bar(ui: &mut Ui, title: &str) -> Response {
+    let title = tr(title);
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(vec2(width, MODAL_TITLE_HEIGHT), Sense::hover());
     let title_pos = pos2(rect.left(), rect.center().y);
@@ -115,6 +118,7 @@ pub fn collapsible_section(
     is_open_by_default: bool,
     add: impl FnOnce(&mut Ui),
 ) -> bool {
+    let title = tr(title);
     let memory = ui.make_persistent_id(id_salt).with("fc-section-open");
     let mut is_open = ui.data(|data| data.get_temp(memory)).unwrap_or(is_open_by_default);
     let width = ui.available_width();

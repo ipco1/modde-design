@@ -240,6 +240,147 @@ top 10 to build, starting with K2.3 (the HTML export writes one solid colour per
 no gradients, spot-checked in `export/code/emit.rs`). Owner's decision the same day: part I (collaboration,
 history, import) stays in scope, so the cut parks 156 rows, not 196; added to the file and to AGENTS.md
 section 3. Not verified: the cut is judgment from docs and public pages; nobody used Paper or Pen.
+## 2026-12-03 · Draft local merged with Motion tracks 1-6 (origin/main `82cb769`)
+
+`draft/local` (Draft tracks A-L, see the entry below) took `git merge --no-ff origin/main`, which brought thirteen
+Motion commits cut from the same base `889d398`: track 1 (anchor point, axis scale, size rows, viewer handles, held
+tool keys, polygon, star, line and pen, composition size), track 2 (motion blur on layers, compositions, render items and
+the viewer preview, layer list columns), track 3 (timeline snapping and time grid, marquee and range selection, bar
+stretch, row reorder, property groups, pan and maximize), track 4 (render queue and output: checkbox, fps, quality,
+fixed size, modules, overwrite, pause and stop, reorder, duplicate, range), track 5 (shortcut sets, scopes and focus,
+held and typed shortcuts, reserved keys, time units and typed time, `playhead_set`, Motion `view_set` fields, browser
+list view), track 6 (graph editor drags, curve editor, `keys_reverse`, `layers_duplicate`, more styles, stagger
+options, layer rename, lock and order, time layers in the trash) and the last commit (snap markers, work area, poster
+frame and nested start to the time grid, the `snaps_in_time` preference). Origin's commits touch no docs, so this entry
+is the only HISTORY change of the merge.
+
+Conflicts (five files; every other file merged without one, `mcp-parity` rows included):
+
+- `prefs.rs`: both sets of helper functions stay (`is_currency_code` from I, the shortcut set and composition defaults
+  from Motion).
+- `settings/keyboard_row.rs`: Motion's row buttons (reset, add another combination, remove) and reserved-keys state,
+  with I's `tr` on the shortcut names and L's kit tooltip on the buttons (the tooltip translates by itself).
+- `shortcuts.rs`: Motion's focus-scoped keyboard map, using L's cached `motion_bindings()` instead of building the list
+  every key press.
+- `fc-core/src/remote.rs`: the `large_enum_variant` allowance stays on `Request` as it was on this branch; Motion's
+  `expect` on `ViewCommand` came through unchanged and both lints are quiet.
+- `fc-render/src/lib.rs`: `blur` (Motion) next to `cutout` (J) and `poster`.
+
+Fixes after the merge: E's test built a `RenderItem` field by field and Motion added nine fields, so it uses
+`RenderItem::new`. Motion's tools took `tools/list` to 860 KB, over E's 800 KB budget test. The budget stays: every
+tool repeated a 420-byte `idempotency_key` description (332 tools, about 140 KB), so the description is now one short
+sentence that keeps `idempotent_replay` and `history_undo`, and the ten minutes, the refusal of the same key with other
+arguments and the replayed-ids caveat moved to the server instructions (sent once, and already in `draft_guide` and
+the README). Spanish lines for Settings › Motion and the shortcut row buttons were added to `es.tsv` (my wording,
+owner to review); Motion's other screens are not wrapped in `tr`, as before.
+
+Verified: `clippy --workspace --all-targets` reported 0 warnings, and `test --workspace --no-fail-fast` passed 3291
+tests (0 failed, 21 ignored) across 74 suites. Not verified: the app was not run and no person used the merged build
+(Motion's shortcuts and Draft's new screens together), and the scenario scripts were not run against it.
+
+## 2026-12-03 · Draft local: tracks A-L integrated (branch draft/local)
+
+Branch `draft/local`, cut from `main` `889d398`, holds twelve finished Draft branches merged with `git merge --no-ff`.
+Eleven came first (A, B, E, C, D, G, H, K, F, I, L); track J (`t3/draft-media-capture-squashed`) was merged last, with its patched winit
+taken from a git source instead of a vendored copy.
+
+- **A, board render for agents** (`t3/draft-board-agent-render`): `board_render` draws a Draft board from its data and
+  the project's files with a look for every card kind (notes sized to their words, images, GIF first frames, video
+  posters, links, to-dos, tables, kanban, boards, files, swatches, comments, walls), routed links, a `region` or
+  `items` to look at part of a board, card ids on request and a JPEG or PNG answer. The small pictures are made in
+  parallel within a time budget and kept between calls. `image_view` turns pictures upright by their EXIF
+  orientation, takes a `crop`, and shows a video's poster or a frame.
+- **B, batch board tools** (`t3/draft-batch-board-tools`): `items_create` takes pictures from the image bank and
+  addresses (`FromImageBank`, `FromUrl`) and lays out what it made (`masonry`, `tree`, `flow`) in one call; the
+  flow layout sends loop-closing arrows back up. `item_transform` takes a single `x` or `y`. Tool descriptions,
+  recipes and suggested prompts in `draft_guide`, and scenarios for the mood board and the board from an idea.
+- **E, MCP safety and file reading** (`t3/mcp-safety-file-reading`): long socket paths, one shared project lock
+  (`fc-core/src/project/lock.rs`, taken by the save thread and by an offline `fc-mcp`), bounded live connections,
+  paged `board_read`, batched live imports, tool sets (`--toolset`, `--only-tools`, `--without-tools`), files read
+  as UTF-16 or Windows-1252, office files refused with a hint, tool-list schema fixes and a host check script. The
+  app leaves SIGTERM to the close path.
+- **C, history and persistence** (`t3/draft-history-persistence-1`): the boards a person locked are kept in
+  `view-state.json` (`locked_boards`) and locked again at start; one save thread writes the small local files (view
+  state, reminders shown) next to the project and the record, and closing the window waits for it; a project the app
+  could not open keeps its view state; SIGTERM, SIGINT and SIGHUP close the window like Quit
+  (`fc-app/src/shutdown.rs`, the only signal handler); a failed command opens no transaction; the record compacts
+  safely, names each row's board, and the hourly version clock survives restarts.
+- **D, anchored comments** (`t3/anchored-comment-workflow`): `comment_start` and `comment_anchor` take a `quote` (some
+  words of a note or heading) or a `spot` (a place on an item); the text bar's Comment button, pins on a place,
+  stacked threads of one item, mentions picked in replies, a review section in `draft_guide` and its scenario,
+  linear passes over the board for threads.
+- **G, export and import** (`t3/draft-export-import`): board export reads sub-boards; a Notion export can be imported
+  (core, MCP tool and canvas menu).
+- **H, design space cards** (`t3/draft-design-space-card`): stored, versioned previews for space cards,
+  `space_list` for agents, pages left out of the space list, 3D spaces drawn, README rows.
+- **K, organisation, tasks and templates** (`t3/draft-organisation-tasks-templates`): delete from the Unsorted tray,
+  reorder favourites, synced copies in a tray, snapping while resizing with a locked aspect, search marks on more
+  cards, eight more templates, stale drags end, search words asked once a frame.
+- **F, Linux deep links** (`t3/draft-linux-deep-links`): a second launch hands its `fc://` link to the running window on
+  Linux and macOS (`remote/link_handover.rs`, `fc-net/src/link_socket.rs`), a Linux handler row in Settings, and the
+  search box closes on a board or page link.
+- **I, preferences and rich text** (`t3/draft-preferences-rich-text-1`): saved minimap, per-note text size, `/image`,
+  tag label colours, and the Spanish language with `tr` over the shared widgets and many call sites
+  (`fc-app/src/i18n.rs`, `i18n/es.tsv`).
+- **L, bugs, performance and kit polish** (`t3/draft-bugs-kit-polish-1`): a toolbar-tool drop leaves other drags
+  alone, Escape closes a popup before it clears the selection, the board index follows moved items, new text is laid
+  out within a per-frame budget, people can be removed (command, tool, menu), `check_references` lists every variant,
+  the projects tree and panels are remembered, control borders reach 3:1, `NumberInput`, edge resize handles on big
+  cards only, kit tooltips, `theme.rs` split into `theme/{palette,fonts,style}.rs`.
+- **J, media and capture** (`t3/draft-media-capture-squashed`): a link or an image dragged in from a browser lands on
+  the board (X11 `text/uri-list` and `text/x-moz-url`, Windows `CF_UNICODETEXT`), through winit 0.30.13 patched in the
+  root `Cargo.toml` (`[patch.crates-io]`, `github.com/ipco1/winit` rev `a1c2dce`, no vendored copy; drop the patch when
+  eframe moves to winit 0.31). The web clipper (`extension/web-clipper/`) sends a page, selected text or a picture to the
+  board's Unsorted tray with `tray_add` (`TrayCommand::Add`, `tray_clip`), credited to the page it came from. The image
+  menu's "Remove background" cuts a picture's plain background (`fc-render/src/cutout.rs`, `fc-core/src/cutout.rs`, MCP
+  `image_remove_background`). Media fixes: a pasted picture is encoded and the clipboard read on workers, skeleton cards
+  show at the drop point while files copy, a card that can't show its picture says why in a tooltip, and import and
+  paste edge cases.
+
+Conflicts (every other file merged without one; the `mcp-parity` skill's rows from each track are all kept):
+
+- **B**: `draft_guide.rs`. Step 2 is B's (web pictures, `layout`), step 3 is A's (`board_render` options).
+- **C**: `autosave.rs` keeps E's lock (`write_locked`, `append_now`, `LOCK_HOLDER`) and C's `LocalFile` jobs. A job
+  that is only local files takes no lock, because taking it creates the project folder and a view state alone must
+  not. `fc-mcp/README.md` keeps E's `history_undo` row and C's `history_list` row.
+- **D**: `fc-mcp/src/lib.rs`. D's review-comments sentence goes into E's split instructions (the base text, with the
+  Design and Motion paragraphs added only when those tools are listed).
+- **H**: `README.md` (A's `image_view` and `board_render` rows, H's `space_preview_read`, `space_list`,
+  `workspace_tree` rows, E's paged `board_read` row) and `draft_guide.rs` (both sets of text, plus H's design space
+  bullet).
+- **K**: `search/mod.rs` re-exports the union of both lists (`paint_card_words`, `words_this_frame`, `range_rects`).
+- **F**: `remote.rs`. The link handover starts inside E's `start_bounded`, before the socket is bound; both modules
+  are `cfg(unix)`.
+- **I**: `space_card.rs` (H's new sentence, wrapped in `tr`; its line in `es.tsv` now has the new text as key),
+  `comment_pins.rs` (D's hit area with I's `tr_count` tip), `cards/comment.rs` (D's `CommentAnchor` with `tr`),
+  `inspector/item.rs`, `versions/changes.rs` (imports of both).
+- **L**: `resume.rs` keeps C's queue to the save thread (L's worker thread is gone) with L's sidebar tracking, and
+  `save_on_exit` also notes a changed panel; `view_state.rs` keeps both `locked_boards` and `sidebar` in
+  `PersonView`; `keyboard_row.rs`, `free_wall.rs`, `todo/details.rs` and `comment_pins.rs` take both sides' imports
+  and calls (the kit tooltip translates by itself).
+
+- **J**: `tray.rs` and its tests keep K's `TrayDelete` and J's `TrayAdd` side by side (every match arm, struct and test
+  of both); J's note that synced copies don't follow their group is dropped, because K made them follow. The same
+  union in `fc-mcp/src/tools/organisation.rs` (`tray_delete` and `tray_add`), `fc-render/src/lib.rs` (`poster` and
+  `cutout`) and `import.rs` (`notion` and `web_drops`, `cutout` modules and state). `Cargo.toml`'s patch line and
+  `Cargo.lock`'s winit entry (git source `ipco1/winit`, rev `a1c2dce`) merged unchanged.
+
+Fixes after the merges: unused imports in `comment_pins.rs` (D's rewrite no longer uses L's); the guide test from B
+now lists `show_ids` (A) and `open_only` (D) as arguments, not tools. After J: its grid and card-size calls moved
+onto B's shared `place::grid_centers`, `place::MEDIA_CARD_WIDTH`, `place::DROP_GAP` and `ImportedAsset::card_size`;
+`tray_add` took 50 KB of `tools/list` because its `kind` carried the whole `ItemKind` schema, which broke E's 800 KB
+budget test, so the `kind` now has a short schema naming the six kinds a clip may be (the command still refuses any
+other with its own message); J's status lines, card failure messages and "Remove background" go through `tr` / `trf`.
+
+Flagged as invented: the Spanish sentence for the design space question in `es.tsv`, and fourteen short Spanish lines
+for J's strings (my wording, owner to review).
+Strings other tracks added after I's pass (comments' "About these words", the spot pin tip) are not in `es.tsv`
+and read in English until someone translates them.
+
+Verified: `clippy --workspace --all-targets` reported 0 warnings, and `test --workspace --no-fail-fast` passed 2993
+tests (0 failed, 21 ignored) across 69 suites (2916 across 66 before J); a check after each merge was clean. Not
+verified: the app was not run, no person used any of it (a drop from a real browser and the clipper extension included),
+and the scenario scripts (`scripts/scenarios/`) were not run against the merged build.
 
 ## 2026-12-03 · Merge origin/main into local main
 

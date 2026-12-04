@@ -1,7 +1,9 @@
 //! The list of design spaces the mode switcher's Design offers (DR5.21.15) when the open Draft board doesn't say
 //! which space to open: it has no space card while the project has spaces (their cards were removed, or they live
 //! on other boards), or it has cards of several spaces. Each row opens its space; a space no Draft board shows on a
-//! card says "No card". The last row makes a new space, as the switcher does on a project without spaces.
+//! card says "No card". The last row makes a new space, as the switcher does on a project without spaces. A space's
+//! other pages are not rows: they have no card, and opening the space opens its first page. Agents read the same
+//! list with `space_list`.
 //!
 //! The list is read from the workspace once, when it opens, so nothing per frame scans the project. It is a dark
 //! menu (`widgets::overlay`, the kit's `ContextMenu` / `MenuItem` / `MenuHeader`), dropped from where the switcher was
@@ -60,10 +62,10 @@ pub fn open(app: &mut FrankApp) {
     let spaces = app.read_workspace(|ws| fc_core::space_card::spaces_of_project(ws, project));
     let rows = spaces
         .into_iter()
-        .map(|(space, has_card)| SpaceRow {
+        .map(|(space, summary)| SpaceRow {
             space,
             name: app.ws.board(space).map(|board| board.name.clone()).unwrap_or_default(),
-            has_card,
+            has_card: summary.cards > 0,
         })
         .collect();
     app.design_ui.space_list = SpaceListState { rows: Some(rows), placed: None, enters_motion: false };

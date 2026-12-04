@@ -17,7 +17,7 @@ use crate::canvas::paint::{
     Anchor, CARD_RADIUS, Fonts, Geo, Line, card, overdue_fill, overdue_text, success_fill, success_text,
 };
 use crate::canvas::rich_card::{self, MEASURE_SCALE, RichContext, TextStyle};
-use crate::canvas::{Field, Part, emit};
+use crate::canvas::{Field, Part, ProjectChoices, emit};
 use crate::icons::Icon;
 use crate::richtext::cache;
 use crate::richtext::editor::RichEditor;
@@ -34,7 +34,7 @@ use crate::media::{MediaCache, MediaFrame};
 use fc_core::MediaKind;
 use fc_core::kinds::comment::{
     Comment, CommentAdd, CommentAnchor, CommentAttach, CommentDelete, CommentEdit, CommentReact, CommentResolve,
-    CommentStart, CommentThread, author_name,
+    CommentStart, CommentThread, Spot, TextQuote, author_name,
 };
 use fc_core::kinds::CommentCommand;
 use fc_core::project_info::{Person, ProjectInfo};
@@ -42,6 +42,7 @@ use fc_core::remote::DateFormat;
 use fc_core::{Author, BoardId, Command, Id, Item, ItemKind, V2, v2};
 use std::ops::ControlFlow;
 use std::sync::Arc;
+use crate::i18n::tr;
 
 /// Context menu entries that add this kind at the clicked point.
 pub const ADD: &[AddEntry] = &[AddEntry { label: "New comment", icon: Icon::ChatCenteredText, add: add_comment }];
@@ -76,6 +77,18 @@ const EXTRA_ROW_GAP: f32 = 6.0;
 /// Reaction chip height and the space between chips (world units).
 const REACTION_HEIGHT: f32 = 20.0;
 const REACTION_GAP: f32 = 4.0;
+/// The row under the header that shows the words a thread quotes (DR10.5.1): a bar in the accent colour, then the
+/// words in one line (world units).
+// ponytail: the kit's CommentThread has no quote line; this one is invented from its message rows.
+const QUOTE_ROW_HEIGHT: f32 = 28.0;
+const QUOTE_BAR_WIDTH: f32 = 2.0;
+/// The bar is this much shorter than its row at the top and the bottom.
+const QUOTE_BAR_INSET: f32 = 4.0;
+/// Space between the bar and the words.
+const QUOTE_TEXT_GAP: f32 = 8.0;
+const QUOTE_FONT: f32 = 12.0;
+/// Most characters of a quote the card shows: a line holds fewer, and a hand-edited file can hold far more.
+const QUOTE_PREVIEW_CHARS: usize = 120;
 /// Resolved chip in the header (world units).
 const CHIP_HEIGHT: f32 = 20.0;
 const CHIP_PAD: f32 = 8.0;
@@ -129,6 +142,7 @@ impl Card for CommentCard {
             is_anchor_deleted: inbox::anchor_is_deleted(paint.doc, thread),
         };
         paint_header(painter, geo, thread, &look);
+        paint_quote(painter, geo, thread, &look);
         paint_messages(painter, geo, thread, &layout, &look, editing.map(|state| state.target), paint.media);
         if let Some(reply_top) = layout.reply_top
             && editing.is_none_or(|state| state.target != EditTarget::Reply)
@@ -176,9 +190,11 @@ impl Card for CommentCard {
         let screen = Rect::from_min_size(edit.card.min + local.min.to_vec2() * edit.scale, local.size() * edit.scale);
         let params = LayoutParams { width: local.width().max(1.0), scale: edit.scale, look };
         let before = edit.buffer.clone();
+        // `@` offers the people of the workspace, so a mention is picked, not typed from memory (DR10.5.4).
+        let choices = ProjectChoices { ws: edit.ws, doc: edit.doc, board: edit.board };
         let output = ui
             .scope_builder(egui::UiBuilder::new().max_rect(screen), |ui| {
-                RichEditor::new(editor_id, edit.buffer, params).hint("Reply…").show(ui)
+                RichEditor::new(editor_id, edit.buffer, params).hint("Reply…").completions(&choices).show(ui)
             })
             .inner;
         state.reply_height = output.height.max(REPLY_FONT);
@@ -210,6 +226,7 @@ impl Card for CommentCard {
         let ItemKind::Comment(thread) = &item.kind else { return };
         let target = Target { board, item: item.id };
         comment_color_row(ui, item, board, edits);
+        about_rows(ui, thread);
         let label = if thread.is_resolved { "Reopen thread" } else { "Resolve thread" };
         if ui.button(label).clicked() {
             edits.push(target.resolve(!thread.is_resolved));
@@ -229,11 +246,22 @@ impl Card for CommentCard {
                 ui.label(egui::RichText::new(note).color(theme::text_secondary()));
             }
             reaction_buttons(ui, target, message, edits);
-            if message.posted.by == Author::User && ui.small_button("Delete").clicked() {
+            if message.posted.by == Author::User && ui.small_button(tr("Delete")).clicked() {
                 edits.push(target.delete(message.id));
             }
         }
-        ui.label(egui::RichText::new("Double-click the card to reply.").color(theme::text_secondary()));
+        ui.label(egui::RichText::new(tr("Double-click the card to reply.")).color(theme::text_secondary()));
+    }
+}
+
+/// What the thread is about inside its item, when it isn't the whole item (DR10.5.1): the words it quotes, or the
+/// place it points at.
+fn about_rows(ui: &mut egui::Ui, thread: &CommentThread) {
+    if let Some((_, quote)) = thread.anchored_quote() {
+        ui.label(egui::RichText::new("About these words").color(theme::text_secondary()));
+        ui.label(quote_preview(&quote.text));
+    } else if thread.anchored_spot().is_some() {
+        ui.label(egui::RichText::new("About a place on the item").color(theme::text_secondary()));
     }
 }
 
@@ -258,7 +286,7 @@ pub(crate) fn reaction_buttons(ui: &mut egui::Ui, target: Target, message: &Comm
 
 /// The thread's colour (DR10.5.7): the card's fill, from the shared palette, like a note's.
 fn comment_color_row(ui: &mut egui::Ui, item: &Item, board: BoardId, edits: &mut Vec<Command>) {
-    ui.label(egui::RichText::new("Colour").color(theme::text_secondary()));
+    ui.label(egui::RichText::new(tr("Colour")).color(theme::text_secondary()));
     let mut color = super::note::color_ref_of(item.style.fill);
     // ponytail: project colours aren't offered here, because `Card::inspector` doesn't get the workspace (a note's
     // colour row has the same limit).
@@ -280,6 +308,13 @@ pub fn selection_section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<(
             ui.close();
             comment_start(app, id);
         }
+        // Only when the menu was opened on the item: the thread then points at the place that was clicked.
+        if let Some(spot) = menu_spot(app, id)
+            && crate::canvas::menu::entry(ui, "Comment at this point", "")
+        {
+            ui.close();
+            comment_at(app, id, spot);
+        }
         return ControlFlow::Continue(());
     };
     let is_resolved = thread.is_resolved;
@@ -290,8 +325,8 @@ pub fn selection_section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<(
         ui.close();
     }
     // An anchored thread follows its item; detached, it stays where it is put.
-    if is_anchored && ui.button("Detach from item").clicked() {
-        let detach = CommentAnchor { board: app.current, item: id, target: None };
+    if is_anchored && ui.button(tr("Detach from item")).clicked() {
+        let detach = CommentAnchor { board: app.current, item: id, ..Default::default() };
         emit(app, Command::Comment(CommentCommand::Anchor(detach)));
         ui.close();
     }
@@ -301,13 +336,39 @@ pub fn selection_section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<(
 /// "Comment" on an item (its menu, the inspector's comment button): starts a thread anchored to `item`, next to it,
 /// and opens it for the first message. A refusal (the item is a comment, or gone) shows on the status line.
 pub fn comment_start(app: &mut FrankApp, item: Id) {
-    let start = CommentStart { board: app.current, item, text: String::new() };
+    let board = app.current;
+    begin_thread(app, CommentStart { board, item, ..Default::default() });
+}
+
+/// "Comment at this point" (the item's menu): a thread that points at `spot` on `item`.
+fn comment_at(app: &mut FrankApp, item: Id, spot: Spot) {
+    let board = app.current;
+    begin_thread(app, CommentStart { board, item, spot: Some(spot), ..Default::default() });
+}
+
+/// The Comment button of the text bar (DR10.5.1): a thread that quotes `quote`, the words selected in `item`'s text.
+pub fn comment_on_words(app: &mut FrankApp, item: Id, quote: TextQuote) {
+    let board = app.current;
+    begin_thread(app, CommentStart { board, item, quote: Some(quote), ..Default::default() });
+}
+
+/// Starts the thread `start` describes and opens it for the first message. Starting one shows the comments again if
+/// they were hidden: a card the user can't see can't be typed in.
+fn begin_thread(app: &mut FrankApp, start: CommentStart) {
     if let Ok(outcome) = app.dispatch(Command::Comment(CommentCommand::Start(start)))
         && let Some(&card) = outcome.items.first()
     {
+        app.canvas.view.are_comments_hidden = false;
         app.sel.set(card);
         app.canvas.start_editing(card, Field::Part(REPLY_PART));
     }
+}
+
+/// The place of `item` under the point where the context menu was opened, if that point is on the item.
+fn menu_spot(app: &FrankApp, item: Id) -> Option<Spot> {
+    let item = app.doc.item(item)?;
+    let transform = app.doc.transform_at(item, app.time);
+    Spot::at(&transform, app.canvas.menu_world)
 }
 
 /// "New comment" (the toolbar's comment button, `C` in Design): in a design space, a click on a layer starts a thread
@@ -322,6 +383,7 @@ fn add_comment(app: &mut FrankApp, point: V2) {
     }
     let kind = ItemKind::Comment(CommentThread::default());
     let Some(id) = create_item(app, kind, point, COMMENT_SIZE, None) else { return };
+    app.canvas.view.are_comments_hidden = false;
     app.sel.set(id);
     app.canvas.start_editing(id, Field::Part(REPLY_PART));
 }
@@ -448,6 +510,7 @@ fn edit_geo(edit: &PartEdit<'_>) -> Geo {
         scale: edit.scale,
         rotation: 0.0,
         opacity: 1.0,
+        marked_item: None,
     }
 }
 
@@ -517,7 +580,7 @@ fn thread_layout(
     let params = LayoutParams { width: message_width(card_width), scale: MEASURE_SCALE, look: look.clone() };
     let shown = if thread.is_resolved { 1 } else { thread.messages.len() };
     let mut rows = Vec::with_capacity(shown);
-    let mut y = HEADER_HEIGHT;
+    let mut y = HEADER_HEIGHT + quote_row_height(thread);
     for message in thread.messages.iter().take(shown) {
         let measured = cache::shared_layout(ctx, &message.text, &params);
         let top = y;
@@ -605,6 +668,30 @@ fn paint_header(painter: &Painter, geo: &Geo, thread: &CommentThread, look: &Thr
     );
 }
 
+/// Height of the row under the header that shows the words the thread quotes; none for a thread that doesn't.
+fn quote_row_height(thread: &CommentThread) -> f32 {
+    if thread.anchored_quote().is_some() { QUOTE_ROW_HEIGHT } else { 0.0 }
+}
+
+/// The first characters of a quote without their Markdown marks, for one line of the card or a row of the inspector.
+fn quote_preview(words: &str) -> String {
+    let start: String = words.chars().take(QUOTE_PREVIEW_CHARS).collect();
+    fc_core::richtext::plain_text(&start)
+}
+
+/// The words the thread quotes (DR10.5.1), without their markup, in one line under the header.
+fn paint_quote(painter: &Painter, geo: &Geo, thread: &CommentThread, look: &ThreadLook<'_>) {
+    let Some((_, quote)) = thread.anchored_quote() else { return };
+    let bar_min = vec2(PAD, HEADER_HEIGHT + QUOTE_BAR_INSET);
+    let bar_size = vec2(QUOTE_BAR_WIDTH, QUOTE_ROW_HEIGHT - QUOTE_BAR_INSET * 2.0);
+    geo.fill(painter, bar_min, bar_size, egui::CornerRadius::ZERO, theme::accent());
+    let words = quote_preview(&quote.text);
+    let line = Line { text: &words, font: look.fonts.regular(QUOTE_FONT), color: theme::text_secondary() };
+    let text_x = PAD + QUOTE_BAR_WIDTH + QUOTE_TEXT_GAP;
+    let mid = HEADER_HEIGHT + QUOTE_ROW_HEIGHT * 0.5;
+    geo.line_mid(painter, line, vec2(text_x, mid), geo.size.x - text_x - PAD, Anchor::Start);
+}
+
 /// A header chip: an icon and a word on a pill.
 struct HeaderChip<'a> {
     text: &'a str,
@@ -667,7 +754,9 @@ fn paint_messages(
         let is_edited_here = editing == Some(EditTarget::Message(message.id));
         if geo.rotation == 0.0 && !is_edited_here {
             let text = cache::shared_layout(painter.ctx(), &message.text, &params);
-            text.paint(painter, geo.at(vec2(TEXT_X, row.text_top)), geo.opacity * fade);
+            let origin = geo.at(vec2(TEXT_X, row.text_top));
+            crate::search::paint_card_words(painter, geo, &text.galley, origin);
+            text.paint(painter, origin, geo.opacity * fade);
             if let Some(top) = row.attachments_top {
                 paint_attachments(painter, geo, &message.attachments, top, media);
             }
@@ -829,6 +918,32 @@ mod tests {
         assert!(matches!(&commands[0], Command::Comment(CommentCommand::Add(add)) if add.text == "Darker"));
         assert!(matches!(&commands[1], Command::Comment(CommentCommand::Delete(delete)) if delete.comment.0 == 3));
         assert_eq!(commands.len(), 2);
+    }
+
+    #[test]
+    fn the_item_menu_offers_a_place_only_where_it_was_opened_on_the_item() {
+        let dir = std::env::temp_dir().join(format!("fc-comment-menu-spot-{}", std::process::id()));
+        let mut app = FrankApp::new(Some(dir));
+        let create = fc_core::command::ProjectCreate { name: "Test".into() };
+        let board = app.dispatch(Command::ProjectCreate(create)).unwrap().boards[0];
+        app.open_board(board);
+        let (pos, size) = (Some(v2(0.0, 0.0)), Some(v2(200.0, 100.0)));
+        let kind = ItemKind::Rect { radius: 0.0 };
+        let item = fc_core::command::ItemCreate { board, kind, pos, size, name: None, wall: None, index: None };
+        let rect = app.dispatch(Command::ItemCreate(item)).unwrap().items[0];
+        app.canvas.menu_world = v2(-100.0, 0.0);
+        assert_eq!(menu_spot(&app, rect), Some(Spot { x: 0.0, y: 0.5 }), "the middle of the left edge");
+        app.canvas.menu_world = v2(300.0, 0.0);
+        assert_eq!(menu_spot(&app, rect), None, "a menu opened beside the item points at no place of it");
+        assert_eq!(menu_spot(&app, 9_999), None, "an item that is gone has none");
+    }
+
+    #[test]
+    fn a_quote_is_shown_without_its_marks_and_never_longer_than_a_line_can_use() {
+        assert_eq!(quote_preview("**too dark** for the *cover*"), "too dark for the cover");
+        let hostile = "word ".repeat(1_000_000);
+        let shown = quote_preview(&hostile).chars().count();
+        assert!(shown <= QUOTE_PREVIEW_CHARS, "a hand-edited file can't make a huge label: {shown} characters");
     }
 
     #[test]

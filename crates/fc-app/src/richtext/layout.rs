@@ -86,9 +86,10 @@ enum Decoration {
     CheckBox { rect: Rect, is_checked: bool, edge: Color32 },
     FoldArrow { center: Pos2, size: f32, is_open: bool, color: Color32 },
     Rule { from: Pos2, to: Pos2, color: Color32 },
-    /// The empty box a video's poster goes in (DR5.3.3). Callers with a picture paint it over this box
-    /// ([`RichLayout::videos`]); without one, the box with a play mark is what shows.
-    Poster { rect: Rect },
+    /// The empty box a media block's picture goes in (DR5.3.3, DR6.6). Callers with a picture paint it over this
+    /// box ([`RichLayout::videos`]); without one, the grey box is what shows, with a play mark unless the block is a
+    /// picture (an image or a GIF file).
+    Poster { rect: Rect, has_play_mark: bool },
 }
 
 impl Decoration {
@@ -132,15 +133,20 @@ impl Decoration {
             Decoration::Rule { from, to, color } => {
                 Shape::line_segment([*from + origin, *to + origin], Stroke::new(hairline, fade(*color)))
             }
-            Decoration::Poster { rect } => poster_shape(rect.translate(origin), opacity, scale),
+            Decoration::Poster { rect, has_play_mark } => {
+                poster_shape(rect.translate(origin), *has_play_mark, opacity, scale)
+            }
         }
     }
 }
 
-/// The box of a video with no picture yet: a grey panel with a play mark in the middle.
-fn poster_shape(rect: Rect, opacity: f32, scale: f32) -> Shape {
+/// The box of a media block with no picture yet: a grey panel, with a play mark in the middle for a video.
+fn poster_shape(rect: Rect, has_play_mark: bool, opacity: f32, scale: f32) -> Shape {
     let corner = CornerRadius::same((BOX_CORNER * scale).round().clamp(0.0, 255.0) as u8);
     let panel = Shape::rect_filled(rect, corner, theme::bg_hover().gamma_multiply(opacity));
+    if !has_play_mark {
+        return panel;
+    }
     let half = (rect.height() * 0.12).clamp(4.0, 16.0 * scale.max(1.0));
     let center = rect.center();
     let mark = vec![
@@ -317,7 +323,7 @@ pub fn layout(ctx: &egui::Context, source: &str, params: &LayoutParams, mode: Mo
     galley.rect.max.y += trailing_space(&infos, &plans) * points_per_reference(params);
     let boxes = line_boxes(&galley, &row_counts);
     let numbers = list_numbers(&infos);
-    let decorations = ctx.fonts_mut(|fonts| {
+    let mut decorations = ctx.fonts_mut(|fonts| {
         decorate(fonts, &infos, &plans, &boxes, &numbers, params, caret.as_ref())
     });
     let (hits, edit_links) = match mode {
@@ -325,6 +331,11 @@ pub fn layout(ctx: &egui::Context, source: &str, params: &LayoutParams, mode: Mo
         Mode::Edit { .. } => (Vec::new(), link_hits(&galley, &link_runs)),
     };
     let videos = video_regions(source, &infos, &plans, &boxes, params);
+    let posters = videos.iter().map(|region| Decoration::Poster {
+        rect: region.rect,
+        has_play_mark: !region.source.is_picture_file(),
+    });
+    decorations.extend(posters);
     RichLayout {
         galley: Arc::new(galley),
         scale: params.scale,
@@ -644,7 +655,7 @@ impl LinePieces<'_> {
                 // Inline markup (`**`, backticks, `](address)`) never shows, even around the caret: the owner wants
                 // no Markdown in sight (2026-12-03). The caret steps over it (`edit::snap_caret`).
                 RunRole::Marker { .. } => look::hidden_format(),
-                _ => look::run_format(self.context, &run),
+                _ => look::run_format(self.context, &run, self.source),
             };
             if let (Some(target), false) = (&run.style.link, matches!(run.role, RunRole::Marker { .. })) {
                 let start = self.source[..run.range.start].chars().count();
@@ -680,7 +691,7 @@ impl LinePieces<'_> {
             for run in runs(self.source, cell.clone()) {
                 let format = match &run.role {
                     RunRole::Marker { .. } => self.marker(self.is_caret_line),
-                    _ => look::run_format(self.context, &run),
+                    _ => look::run_format(self.context, &run, self.source),
                 };
                 let space = if first { leading_space } else { 0.0 };
                 first = false;
@@ -696,7 +707,7 @@ impl LinePieces<'_> {
         for run in runs(self.source, cell) {
             let format = match &run.role {
                 RunRole::Marker { .. } => self.marker(self.is_caret_line),
-                _ => look::run_format(self.context, &run),
+                _ => look::run_format(self.context, &run, self.source),
             };
             job.append(&self.source[run.range], 0.0, format);
         }
@@ -817,9 +828,6 @@ fn decorate(
                     color: theme::border(),
                 };
                 decorations.push(rule);
-            }
-            LineKind::Video if plan.poster_height > 0.0 => {
-                decorations.push(Decoration::Poster { rect: poster_rect(plan, line_box, params) });
             }
             LineKind::TableHeader | LineKind::TableRow => {
                 let color = if line.kind == LineKind::TableHeader { theme::border_strong() } else { theme::border() };

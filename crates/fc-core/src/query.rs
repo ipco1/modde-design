@@ -8,6 +8,10 @@ use crate::wall;
 use crate::workspace::{BoardId, BoardKind, Workspace};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+
+mod page;
+pub use page::{MAX_PAGE_ITEMS, board_read_answer};
 
 /// Arguments of `workspace_tree` (none).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -30,9 +34,19 @@ pub struct BoardReadArgs {
     /// Only items whose box meets this world-space box.
     #[serde(default)]
     pub within: Option<crate::design_tree::WorldBox>,
+    /// At most this many items (1 to `MAX_PAGE_ITEMS`; more is lowered to it), taken in id order, which is the
+    /// order they were made in. Without it the answer is cut to what fits in `AUTO_COMPACT_CHARS` and says so.
+    #[serde(default)]
+    pub limit: Option<usize>,
+    /// Only the items with an id above this one: the previous answer's `next_after`, to read the next page of a
+    /// board too big for one answer. Leave it out for the first page.
+    #[serde(default)]
+    pub after: Option<Id>,
 }
 
-/// A full `board_read` answer longer than this (characters) comes back compact: an agent's tool result has a limit.
+/// The longest `board_read` answer (characters) when the agent doesn't pick a `limit`. A full answer over it comes
+/// back compact, and a compact one over it comes back as a page: an agent's tool result has a limit, and the
+/// 3 MB of 1 500 cards fits in none.
 pub const AUTO_COMPACT_CHARS: usize = 60_000;
 
 /// One item of a compact `board_read`.
@@ -64,8 +78,16 @@ pub struct CompactBoardView {
     pub kind: BoardKind,
     pub path: Vec<Crumb>,
     pub is_compact: bool,
+    /// Items on the board that match the filters, on every page together.
     pub item_count: usize,
+    /// Links of those items, on every page together (a compact answer lists none).
     pub link_count: usize,
+    /// More items follow this page: ask again with `after` set to `next_after`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_more: bool,
+    /// The id of this page's last item, for `after`, when `has_more`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_after: Option<Id>,
     pub items: Vec<CompactItem>,
 }
 
@@ -92,24 +114,24 @@ pub fn filter_view(view: &mut BoardView, args: &BoardReadArgs) {
     view.walls.retain(|wall| kept.contains(&wall.wall));
 }
 
+/// One line of a compact `board_read`.
+pub fn compact_item(item: &Item) -> CompactItem {
+    CompactItem {
+        id: item.id,
+        name: item.name.clone(),
+        kind: item.kind.label().to_owned(),
+        wall: item.parent,
+        frame: item.frame,
+        group: item.group,
+        x: item.transform.pos.x,
+        y: item.transform.pos.y,
+        width: item.transform.size.x,
+        height: item.transform.size.y,
+    }
+}
+
 /// The compact form of a board view.
 pub fn compact_view(view: &BoardView) -> CompactBoardView {
-    let items = view
-        .items
-        .iter()
-        .map(|item| CompactItem {
-            id: item.id,
-            name: item.name.clone(),
-            kind: item.kind.label().to_owned(),
-            wall: item.parent,
-            frame: item.frame,
-            group: item.group,
-            x: item.transform.pos.x,
-            y: item.transform.pos.y,
-            width: item.transform.size.x,
-            height: item.transform.size.y,
-        })
-        .collect();
     CompactBoardView {
         id: view.id,
         name: view.name.clone(),
@@ -118,7 +140,9 @@ pub fn compact_view(view: &BoardView) -> CompactBoardView {
         is_compact: true,
         item_count: view.items.len(),
         link_count: view.links.len(),
-        items,
+        has_more: false,
+        next_after: None,
+        items: view.items.iter().map(compact_item).collect(),
     }
 }
 
@@ -145,6 +169,15 @@ pub struct TreeNode {
     /// Ordered pages on a Design space root, including the original canvas.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub design_pages: Vec<crate::design_pages::DesignPage>,
+    /// On a design space (not one of its pages): how many cards show it on Draft, whether it is empty, its screens
+    /// and its cover. `space_list` lists these.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub space: Option<crate::space_card::SpaceSummary>,
+    /// On a project: its design spaces that no board shows on a card any more (`board_card_remove`). The tree
+    /// follows the cards, so they are not in `children`. Open one with `board_open`, or give it a card again with
+    /// `item_create` `{"BoardShortcut": {"board": <space>}}`; `space_list` lists them with the others.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cardless_spaces: Vec<TreeNode>,
     pub children: Vec<TreeNode>,
     /// On a project: its documents outside any board (DR5.3.8). Their hidden board is not a child.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -156,23 +189,67 @@ fn is_pages_board(ws: &Workspace, board: BoardId) -> bool {
     ws.board(board).is_some_and(|found| found.kind == BoardKind::Pages)
 }
 
-/// Projects and the boards/folders inside them, like the sidebar.
+/// Projects and the boards/folders inside them, like the sidebar. A project also lists its design spaces that have
+/// no card (`TreeNode::cardless_spaces`): the sidebar can't show them, but an agent must be able to find them.
 pub fn workspace_tree(ws: &Workspace) -> Vec<TreeNode> {
-    fn node(ws: &Workspace, id: BoardId, depth: usize) -> Option<TreeNode> {
-        let b = ws.board(id)?;
-        let children = if depth > 64 { Vec::new() } else { ws.children(id).into_iter().filter(|c| !is_pages_board(ws, *c)).filter_map(|c| node(ws, c, depth + 1)).collect() };
-        let cards = b.doc.items.iter().filter(|i| !matches!(i.kind, ItemKind::Wall { .. }) && !i.is_hidden).count();
-        let status = b.project.as_ref().filter(|_| b.parent.is_none()).map(|info| info.status);
-        let documents = if b.parent.is_none() { crate::project_pages::documents(ws, id) } else { Vec::new() };
-        let design_pages = if b.kind == BoardKind::Design && !b.settings.page.is_child {
-            crate::design_pages::read(ws, id).unwrap_or_default()
-        } else {
-            Vec::new()
-        };
-        let changed = b.changed.clone();
-        Some(TreeNode { id, name: b.name.clone(), kind: b.kind, cards, status, changed, design_pages, children, documents })
+    let draft_cards = crate::space_card::draft_card_counts(ws);
+    let mut tree: Vec<TreeNode> = ws.projects.iter().filter_map(|p| tree_node(ws, *p, 0, &draft_cards)).collect();
+    for project in &mut tree {
+        project.cardless_spaces = cardless_spaces(ws, project, &draft_cards);
     }
-    ws.projects.iter().filter_map(|p| node(ws, *p, 0)).collect()
+    tree
+}
+
+fn tree_node(ws: &Workspace, id: BoardId, depth: usize, draft_cards: &HashMap<BoardId, usize>) -> Option<TreeNode> {
+    let b = ws.board(id)?;
+    let children = if depth > 64 {
+        Vec::new()
+    } else {
+        let kids = ws.children(id).into_iter().filter(|c| !is_pages_board(ws, *c));
+        kids.filter_map(|c| tree_node(ws, c, depth + 1, draft_cards)).collect()
+    };
+    let cards = b.doc.items.iter().filter(|i| !matches!(i.kind, ItemKind::Wall { .. }) && !i.is_hidden).count();
+    let status = b.project.as_ref().filter(|_| b.parent.is_none()).map(|info| info.status);
+    let documents = if b.parent.is_none() { crate::project_pages::documents(ws, id) } else { Vec::new() };
+    let design_pages = if b.kind == BoardKind::Design && !b.settings.page.is_child {
+        crate::design_pages::read(ws, id).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let space = crate::space_card::summary(ws, id, draft_cards);
+    let changed = b.changed.clone();
+    Some(TreeNode {
+        id,
+        name: b.name.clone(),
+        kind: b.kind,
+        cards,
+        status,
+        changed,
+        design_pages,
+        space,
+        cardless_spaces: Vec::new(),
+        children,
+        documents,
+    })
+}
+
+/// The design spaces of `project` the tree below it doesn't reach, because no card opens them.
+fn cardless_spaces(ws: &Workspace, project: &TreeNode, draft_cards: &HashMap<BoardId, usize>) -> Vec<TreeNode> {
+    fn reached(node: &TreeNode, out: &mut HashSet<BoardId>) {
+        out.insert(node.id);
+        for child in &node.children {
+            reached(child, out);
+        }
+    }
+    let mut in_tree = HashSet::new();
+    reached(project, &mut in_tree);
+    ws.boards
+        .keys()
+        .copied()
+        .filter(|board| !in_tree.contains(board) && crate::space_card::is_space(ws, *board))
+        .filter(|board| ws.project_of(*board) == project.id)
+        .filter_map(|board| tree_node(ws, board, 0, draft_cards))
+        .collect()
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -287,5 +364,21 @@ mod tests {
         assert_eq!(v.path.iter().map(|c| c.id).collect::<Vec<_>>(), vec![p, a]);
         assert_eq!(board_search(&ws, "cell")[0].id, a);
         assert!(board_read(&ws, 99).is_none());
+    }
+
+    #[test]
+    fn the_tree_summarises_each_design_space_but_not_its_pages_or_other_boards() {
+        let mut ws = Workspace::default();
+        let project = ws.add_project("Manor");
+        let space = ws.add_child(project, "Screens", BoardKind::Design, V2::ZERO).unwrap();
+        let page = ws.add_design_page(space, "Page 2");
+        let tree = workspace_tree(&ws);
+        assert_eq!(tree[0].space, None, "a project is not a space");
+        let space_node = &tree[0].children[0];
+        assert_eq!(space_node.id, space);
+        let summary = crate::space_card::SpaceSummary { cards: 1, is_empty: true, frames: 0, cover: None };
+        assert_eq!(space_node.space, Some(summary), "its own card counts, and it holds nothing yet");
+        let page_node = space_node.children.iter().find(|node| node.id == page).expect("the page is under its space");
+        assert_eq!(page_node.space, None, "a page has no card of its own");
     }
 }

@@ -71,7 +71,7 @@ impl Card for WallCard {
             };
             let max_width = geo.size.x - WALL_TITLE_X - COUNT_INSET - count_width - TITLE_GAP;
             let line = Line { text, font: paint.fonts.strong(TITLE_FONT), color: text_color };
-            geo.line_mid(painter, line, vec2(WALL_TITLE_X, mid), max_width, Anchor::Start);
+            geo.content_line_mid(painter, line, vec2(WALL_TITLE_X, mid), max_width, Anchor::Start);
         }
         if count == 0 && geo.shows_text(HINT_FONT) {
             paint_slot_hint(paint, geo, "Drag cards here", colors.meta);

@@ -194,6 +194,16 @@ impl std::fmt::Display for BankError {
 
 impl std::error::Error for BankError {}
 
+impl BankError {
+    /// Whether the request never got an answer (see [`FetchError::is_unreachable`]).
+    pub fn is_unreachable(&self) -> bool {
+        match self {
+            BankError::Fetch(error) => error.is_unreachable(),
+            BankError::BadRequest(_) | BankError::BadAnswer(_) => false,
+        }
+    }
+}
+
 /// One page of free images that match `query` and `filters` (page 1 first).
 pub fn search(query: &str, filters: &BankFilters, page: u32) -> Result<BankPage, BankError> {
     let url = search_url(query, filters, page)?;
@@ -217,7 +227,18 @@ pub fn thumbnail(image: &BankImage) -> Result<Vec<u8>, FetchError> {
 
 /// Downloads the full picture into `assets/` and returns it with its credit ([`BankImage::origin`]).
 pub fn download(assets_dir: &Path, image: &BankImage) -> Result<(ImportedAsset, Origin), CardFetchError> {
-    let (asset, _url_origin) = cards::download_media(assets_dir, &image.url)?;
+    let limits = Limits { timeout: cards::MEDIA_TIMEOUT, max_bytes: cards::MEDIA_MAX_BYTES, ..Limits::default() };
+    download_with(assets_dir, image, limits)
+}
+
+/// [`download`] within `limits`: for a call that adds many images, holds each in memory and answers within a time
+/// budget.
+pub fn download_with(
+    assets_dir: &Path,
+    image: &BankImage,
+    limits: Limits,
+) -> Result<(ImportedAsset, Origin), CardFetchError> {
+    let (asset, _url_origin) = cards::download_media_with(assets_dir, &image.url, limits)?;
     Ok((asset, image.origin()))
 }
 

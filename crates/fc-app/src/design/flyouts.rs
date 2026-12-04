@@ -8,7 +8,7 @@
 use crate::app::FrankApp;
 use crate::tool::Tool;
 use crate::toolbar::ActionInfo;
-use crate::widgets::{self, MenuRowKind};
+use crate::widgets::{self, MenuRowKind, TooltipExt};
 use eframe::egui::{self, Id, PopupCloseBehavior, Rect, RectAlign, Sense, Ui};
 
 /// Width of the menu (screen points), as the kit's G-13 menus.
@@ -116,7 +116,7 @@ pub fn group_button(app: &mut FrankApp, ui: &Ui, rect: Rect, id: Id, group: &'st
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, is_active, group.name));
     widgets::paint_flyout_tool_button(ui, rect, &response, info.icon, is_active, is_open);
     let tooltip = format!("{} ({})", info.name, info.key_label());
-    let response = response.on_hover_text(tooltip);
+    let response = response.tooltip(&tooltip);
     let opens_flyout = response.interact_pointer_pos().is_none_or(|pos| pos.x > rect.right() - CARET_ZONE);
     let wants_menu = response.clicked() && (opens_flyout || is_active);
     if response.clicked() && !wants_menu {

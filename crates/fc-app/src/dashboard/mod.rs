@@ -39,6 +39,7 @@ use fc_core::{BoardId, Command};
 
 pub(crate) use menu::project_entries;
 pub(crate) use start::is_empty_project_root;
+use crate::i18n::trf;
 
 /// Ctrl+Shift+H opens or closes Home.
 pub const BINDINGS: &[Binding] = &[Binding {
@@ -289,7 +290,7 @@ fn duplicate(app: &mut FrankApp, project: BoardId) {
     if let Ok(outcome) = app.dispatch(Command::Project(ProjectCommand::Duplicate(duplicate)))
         && let Some(copy) = outcome.boards.first().and_then(|copy| app.ws.board(*copy))
     {
-        app.status = format!("Duplicated as \"{}\"", copy.name);
+        app.status = trf("Duplicated as \"{}\"", &[&copy.name]);
     }
 }
 
@@ -368,7 +369,6 @@ pub(crate) fn changed_label(at_ms: u64, now_ms: u64) -> String {
 
 /// "Nov 3, 2026" for a day counted from 1970-01-01 (proleptic Gregorian, Howard Hinnant's `civil_from_days`).
 fn calendar_date(days_since_epoch: u64) -> String {
-    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     let days = days_since_epoch + 719_468;
     let era = days / 146_097;
     let day_of_era = days % 146_097;
@@ -378,7 +378,7 @@ fn calendar_date(days_since_epoch: u64) -> String {
     let day = day_of_year - (153 * month_index + 2) / 5 + 1;
     let month = if month_index < 10 { month_index + 3 } else { month_index - 9 };
     let year = year_of_era + era * 400 + u64::from(month <= 2);
-    let month_name = MONTHS[usize::try_from(month - 1).unwrap_or(0)];
+    let month_name = crate::i18n::names::month_short(u8::try_from(month).unwrap_or(0));
     format!("{month_name} {day}, {year}")
 }
 

@@ -24,6 +24,7 @@ use fc_core::workspace::BOARD_CARD_SIZE;
 use fc_core::{Aabb, BoardId, BoardKind, Document, Id as ItemId, ItemKind, V2, Workspace, v2};
 use fc_core::{Command, command};
 use std::collections::HashSet;
+use crate::i18n::tr;
 
 /// Height of a tree row (`TreeRow`, 28).
 const ROW_HEIGHT: f32 = theme::LAYER_ROW_HEIGHT;
@@ -531,7 +532,8 @@ fn tree(app: &mut FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
     }
     if rows.is_empty() && !st.filter.trim().is_empty() {
         ui.add_space(8.0);
-        let empty = RichText::new("No boards match").font(theme::regular(theme::UI_MD)).color(theme::text_secondary());
+        let empty =
+            RichText::new(tr("No boards match")).font(theme::regular(theme::UI_MD)).color(theme::text_secondary());
         ui.label(empty);
     }
     ui.spacing_mut().item_spacing.y = 0.0;
@@ -621,7 +623,7 @@ fn place_row(ui: &mut Ui, icon: Icon, label: &str, tooltip: &str) -> egui::Respo
     icons::paint(painter, icon_rect, icon, theme::icon_default());
     let label_pos = pos2(icon_rect.right() + PANEL_PADDING, rect.center().y);
     let font = theme::regular(theme::UI_MD);
-    painter.text(label_pos, egui::Align2::LEFT_CENTER, label, font, theme::text_primary());
+    painter.text(label_pos, egui::Align2::LEFT_CENTER, tr(label), font, theme::text_primary());
     response.tooltip(tooltip)
 }
 

@@ -27,7 +27,9 @@ use fc_core::search::{LastSeen, SearchArgs, SearchIndex, SearchResults};
 use fc_core::{BoardId, BoardKind, Id};
 
 pub use describe::menu_section;
-pub use highlight::{paint_words, publish as publish_words, words_in};
+pub use highlight::{
+    paint_card_words, paint_words, publish as publish_words, range_rects, words_in, words_this_frame,
+};
 pub use mark::paint as paint_marks;
 
 /// Ctrl+K opens the search box (also over the page editor and the dashboard; in a text field Ctrl+K stays the
@@ -102,6 +104,11 @@ pub fn open_panel(app: &mut FrankApp) {
     if let Some(panel) = &mut app.search_ui.panel {
         panel.focus();
     }
+}
+
+/// Closes the search box, so a link that opened a board or a page is not left under it.
+pub fn close_panel(app: &mut FrankApp) {
+    app.search_ui.panel = None;
 }
 
 /// Opens the search box with `args` (a search link, MCP `search_open`).

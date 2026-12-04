@@ -1,9 +1,9 @@
 //! Offline mode: edit the project folder directly when the app isn't running.
 //!
-//! Every mutation takes `<project>/.lock`, reloads `workspace.json` if someone else changed it,
-//! applies the change and saves atomically with `project::save`. Changes go through an in-process
-//! [`Journal`]: each call is recorded, and the calls of one agent turn undo together. The journal's
-//! undo history is reset whenever the file changed behind our back.
+//! Every mutation takes the project lock (`<project>/.lock`, `fc_core::project::ProjectLock`, which the app's save
+//! thread takes too), reloads `workspace.json` if someone else changed it, applies the change and saves atomically
+//! with `project::save`. Changes go through an in-process [`Journal`]: each call is recorded, and the calls of one
+//! agent turn undo together. The journal's undo history is reset whenever the file changed behind our back.
 //!
 //! Closed transactions are appended to the project's operation record (`.history/journal.jsonl`,
 //! `fc_core::journal::record`) after every change and when the server stops, and the record is loaded with the
@@ -14,14 +14,14 @@ use fc_core::command::{Command, Outcome};
 use fc_core::ids::TransactionId;
 use fc_core::journal::record::{self, ActivityFilter};
 use fc_core::journal::{HistoryRow, Journal, TransactionKey, UndoReport};
+use fc_core::project::ProjectLock;
 use fc_core::versions::{self, VersionInfo, VersionReason, VersionRestore};
 use fc_core::{BoardId, Stamp, Workspace, project};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::SystemTime;
 
-pub const LOCK_FILE: &str = ".lock";
-const LOCK_WAIT: Duration = Duration::from_secs(2);
-const LOCK_STALE: Duration = Duration::from_secs(30);
+/// Who this server says holds the project lock, in the lock file.
+const LOCK_HOLDER: &str = "fc-mcp";
 
 /// What `workspace.json` looked like when we last read or wrote it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,7 +98,7 @@ impl Store {
 
     /// Applies every command (or none, on error) in the transaction `key`, and saves.
     pub fn apply(&mut self, cmds: &[Command], by: &Stamp, key: TransactionKey) -> Result<Vec<Outcome>, String> {
-        let _lock = Lock::take(&self.root)?;
+        let _lock = ProjectLock::take(&self.root, LOCK_HOLDER)?;
         let root = self.root.clone();
         let c = self.sync_locked()?;
         let before = c.ws.clone();
@@ -152,7 +152,7 @@ impl Store {
 
     /// Saves the project, or just `board`, as a named version.
     pub fn version_save(&mut self, name: &str, board: Option<BoardId>, by: &Stamp) -> Result<VersionInfo, String> {
-        let _lock = Lock::take(&self.root)?;
+        let _lock = ProjectLock::take(&self.root, LOCK_HOLDER)?;
         let root = self.root.clone();
         let c = self.sync_locked()?;
         versions::save_scoped(&root, &c.ws, board, name, VersionReason::Named, by)
@@ -168,7 +168,7 @@ impl Store {
     ) -> Result<Vec<BoardId>, String> {
         let version = versions::load(&self.root, restore.version)?;
         let root = self.root.clone();
-        let _lock = Lock::take(&root)?;
+        let _lock = ProjectLock::take(&root, LOCK_HOLDER)?;
         let c = self.sync_locked()?;
         versions::save(&root, &c.ws, "", VersionReason::BeforeRestore, by)?;
         let before = c.ws.clone();
@@ -206,7 +206,7 @@ impl Store {
         &mut self,
         change: impl FnOnce(&mut Workspace, &mut Journal) -> Result<UndoReport, String>,
     ) -> Result<UndoReport, String> {
-        let _lock = Lock::take(&self.root)?;
+        let _lock = ProjectLock::take(&self.root, LOCK_HOLDER)?;
         let root = self.root.clone();
         let c = self.sync_locked()?;
         let before = c.ws.clone();
@@ -243,7 +243,7 @@ fn save_record_locking(root: &Path, journal: &mut Journal) {
     if !journal.has_unsaved() {
         return;
     }
-    match Lock::take(root) {
+    match ProjectLock::take(root, LOCK_HOLDER) {
         Ok(_lock) => save_record(root, journal),
         Err(e) => eprintln!("fc-mcp: could not save the operation record: {e}"),
     }
@@ -260,69 +260,9 @@ fn save_record(root: &Path, journal: &mut Journal) {
     }
 }
 
-/// `<project>/.lock`, held while we read-modify-write the project. Removed on drop.
-#[derive(Debug)]
-struct Lock(PathBuf);
-
-impl Lock {
-    fn take(root: &Path) -> Result<Lock, String> {
-        use std::io::Write;
-        std::fs::create_dir_all(root).map_err(|e| format!("{}: {e}", root.display()))?;
-        let path = root.join(LOCK_FILE);
-        let deadline = Instant::now() + LOCK_WAIT;
-        loop {
-            match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
-                Ok(mut f) => {
-                    let _ = writeln!(f, "fc-mcp pid {}", std::process::id());
-                    return Ok(Lock(path));
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                    if is_stale(&path) {
-                        eprintln!("fc-mcp: removing stale lock {}", path.display());
-                        let _ = std::fs::remove_file(&path);
-                        continue;
-                    }
-                    if Instant::now() >= deadline {
-                        return Err(format!("the project is busy: {} is held by another process; try again", path.display()));
-                    }
-                    std::thread::sleep(Duration::from_millis(50));
-                }
-                Err(e) => return Err(format!("{}: {e}", path.display())),
-            }
-        }
-    }
-}
-
-fn is_stale(path: &Path) -> bool {
-    std::fs::metadata(path)
-        .and_then(|m| m.modified())
-        .ok()
-        .and_then(|t| t.elapsed().ok())
-        .is_some_and(|age| age > LOCK_STALE)
-}
-
-impl Drop for Lock {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn lock_is_exclusive_and_released() {
-        let dir = tempfile::tempdir().unwrap();
-        let a = Lock::take(dir.path()).unwrap();
-        assert!(dir.path().join(LOCK_FILE).exists());
-        let t = Instant::now();
-        assert!(Lock::take(dir.path()).unwrap_err().contains("busy"));
-        assert!(t.elapsed() >= LOCK_WAIT);
-        drop(a);
-        assert!(!dir.path().join(LOCK_FILE).exists());
-        drop(Lock::take(dir.path()).unwrap());
-    }
 
     #[test]
     fn the_record_is_appended_only_under_the_lock_and_kept_for_later_when_the_project_is_busy() {
@@ -345,7 +285,7 @@ mod tests {
         journal.apply(&mut ws, &create, &by, TransactionKey::Gesture).unwrap();
         journal.end_turn(&ws);
 
-        let other_server = Lock::take(dir.path()).unwrap();
+        let other_server = ProjectLock::take(dir.path(), "another server").unwrap();
         save_record_locking(dir.path(), &mut journal);
         assert!(journal.has_unsaved(), "a busy project keeps the transaction for the next try");
         assert!(record::read(dir.path()).unwrap().is_empty());
@@ -354,18 +294,6 @@ mod tests {
         save_record_locking(dir.path(), &mut journal);
         assert!(!journal.has_unsaved());
         assert_eq!(record::read(dir.path()).unwrap().len(), 1);
-        assert!(!dir.path().join(LOCK_FILE).exists(), "the lock is released");
-    }
-    #[test]
-    fn stale_lock_is_taken_over() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(LOCK_FILE);
-        let f = std::fs::File::create(&path).unwrap();
-        f.set_modified(SystemTime::now() - Duration::from_secs(60)).unwrap();
-        drop(f);
-        let t = Instant::now();
-        let lock = Lock::take(dir.path()).unwrap();
-        assert!(t.elapsed() < LOCK_WAIT);
-        drop(lock);
+        assert!(!dir.path().join(project::LOCK_FILE).exists(), "the lock is released");
     }
 }

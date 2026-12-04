@@ -67,7 +67,7 @@ pub enum BlockKind {
     Video { caption: String, source: VideoSource },
 }
 
-/// Which video a [`BlockKind::Video`] shows.
+/// Which video (or picture, see [`VideoSource::is_picture_file`]) a [`BlockKind::Video`] shows.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum VideoSource {
@@ -96,6 +96,17 @@ impl VideoSource {
         match self {
             VideoSource::Asset { asset } => format!("{}{asset}", Self::ASSET_PREFIX),
             VideoSource::Item { board, item } => LinkTarget::Item { board: *board, item: *item }.to_url(),
+        }
+    }
+
+    /// Whether the block shows a still or animated picture rather than a video (DR6.6 `/image`). A file says so by
+    /// its extension; a card's kind is on the card, which the text doesn't have, so a card is `false` here and the
+    /// page editor, which does have the board, decides.
+    pub fn is_picture_file(&self) -> bool {
+        use crate::assets::{MediaKind, media_kind_of};
+        match self {
+            VideoSource::Asset { asset } => matches!(media_kind_of(asset), Some(MediaKind::Image | MediaKind::Gif)),
+            VideoSource::Item { .. } => false,
         }
     }
 }

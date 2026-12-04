@@ -319,7 +319,7 @@ fn design_spaces_here(app: &FrankApp) -> Vec<BoardId> {
     let mut spaces: Vec<BoardId> = Vec::new();
     for item in &app.doc.items {
         let (ItemKind::BoardRef { board } | ItemKind::BoardShortcut { board }) = item.kind else { continue };
-        if is_design_space(&app.ws, board) && !spaces.contains(&board) {
+        if fc_core::space_card::is_space(&app.ws, board) && !spaces.contains(&board) {
             spaces.push(board);
         }
     }
@@ -342,7 +342,7 @@ pub fn open_or_create_design_space(app: &mut FrankApp) {
     }
     let project = app.ws.project_of(app.current);
     let has_spaces = app.ws.boards.values().any(|board| {
-        board.kind == BoardKind::Design && app.ws.project_of(board.id) == project
+        fc_core::space_card::is_space(&app.ws, board.id) && app.ws.project_of(board.id) == project
     });
     if has_spaces {
         space_list::open(app);

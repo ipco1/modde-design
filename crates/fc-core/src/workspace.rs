@@ -101,7 +101,7 @@ pub struct Workspace {
     /// People who can be mentioned or assigned. Always holds the local user.
     #[serde(default = "default_people")]
     pub people: Vec<Person>,
-    /// Boards and items in the quick list (DR7.7, `favourites.rs`), oldest first.
+    /// Boards and items in the quick list (DR7.7, `favourites.rs`), in the user's order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub favourites: Vec<crate::favourites::FavouriteTarget>,
     /// What was deleted, oldest first, with where it was (DR11.4, `trash.rs`).

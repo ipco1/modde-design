@@ -500,6 +500,24 @@ mod tests {
     }
 
     #[test]
+    fn flow_sends_a_retry_loop_back_up_and_keeps_the_steps_before_it_in_order() {
+        let (mut ws, board) = board();
+        let size = v2(100.0, 40.0);
+        // Made in the order a person would list them: brief, scout, permit, pick another place, shoot, cut.
+        let ids: Vec<Id> = (0..6).map(|number| note(&mut ws, board, v2(number as f32 * 150.0, 0.0), size)).collect();
+        let [brief, scout, permit, pick, shoot, cut] = ids[..] else { unreachable!("six notes") };
+        for (from, to) in [(brief, scout), (scout, permit), (permit, pick), (pick, scout), (permit, shoot), (shoot, cut)] {
+            link(&mut ws, board, from, to);
+        }
+        arrange(&mut ws, ArrangeCommand::Layout(layout(board, ids, LayoutShape::Flow))).unwrap();
+        let row = |id| top_left(&ws, board, id).y;
+        assert!(row(brief) < row(scout) && row(scout) < row(permit), "the steps before the loop run down the page");
+        assert!(row(permit) < row(pick) && row(pick) == row(shoot), "both ways out of the question are one row down");
+        assert!(row(shoot) < row(cut));
+        assert!(row(pick) > row(scout), "only the arrow back to the scout goes up");
+    }
+
+    #[test]
     fn tree_refuses_a_root_outside_the_items() {
         let (mut ws, board) = board();
         let a = note(&mut ws, board, v2(0.0, 0.0), v2(100.0, 40.0));

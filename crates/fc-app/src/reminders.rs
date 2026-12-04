@@ -22,9 +22,10 @@
 // The reminders shown are remembered in the project folder (`reminders/shown.rs`), so a restart shows only the
 // ones missed since (up to `CATCH_UP` back), once.
 
-mod shown;
+pub(crate) mod shown;
 
 use crate::app::FrankApp;
+use crate::autosave::LocalFile;
 use crate::icons::{self, Icon};
 use crate::theme;
 use crate::widgets::{self, ButtonKind, ButtonSize};
@@ -78,7 +79,6 @@ pub struct RemindersState {
     is_shown_loaded: bool,
     /// A reminder was shown since the file was last written.
     has_unsaved_shown: bool,
-    shown_saver: shown::Saver,
     /// The tasks assigned to the user at the last scan (`None` before the first), to notice new assignments.
     assigned_to_me: Option<HashSet<TaskRef>>,
     /// The newest operation of the log at the last scan.
@@ -182,7 +182,9 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     }
     let today = crate::clock::Today { date: &now.date, format: crate::prefs::get().date_format };
     fire_due(&mut app.reminders_ui, now.unix_ms, started_ms, today, switches);
-    save_shown(&mut app.reminders_ui, &app.root, now.unix_ms);
+    if let Some(json) = take_unsaved_shown(&mut app.reminders_ui, now.unix_ms) {
+        app.write_local_file(LocalFile::RemindersShown, json);
+    }
     if let Some(next) = app.reminders_ui.schedule.iter().find(|scheduled| scheduled.at_ms > now.unix_ms) {
         let wait = Duration::from_millis(u64::try_from(next.at_ms - now.unix_ms).unwrap_or(0));
         ctx.request_repaint_after(wait.min(MAX_WAKE));
@@ -206,14 +208,14 @@ fn load_shown(state: &mut RemindersState, root: &Path, now_ms: i64) {
     state.shown_log.splice(0..0, earlier);
 }
 
-/// Writes the list of shown reminders when one was shown since the last write.
-fn save_shown(state: &mut RemindersState, root: &Path, now_ms: i64) {
+/// The file's text when a reminder was shown since the last write, for the save thread.
+fn take_unsaved_shown(state: &mut RemindersState, now_ms: i64) -> Option<String> {
     if !state.has_unsaved_shown {
-        return;
+        return None;
     }
     state.has_unsaved_shown = false;
     shown::prune(&mut state.shown_log, now_ms);
-    state.shown_saver.save(root, state.shown_log.clone());
+    Some(shown::to_json(&state.shown_log))
 }
 
 /// Rebuilds the schedule, compares the user's assignments with the last scan's, and notices agents' new comments.
@@ -821,13 +823,9 @@ mod tests {
         load_shown(&mut first_run, &root, at);
         fire_due_on(&mut first_run, at, at - MINUTE_MS, "2026-11-26");
         assert_eq!(first_run.notices.len(), 1);
-        save_shown(&mut first_run, &root, at);
-        for _ in 0..100 {
-            if !shown::load(&root, at).is_empty() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        let json = take_unsaved_shown(&mut first_run, at).expect("a reminder was shown, so there is something to save");
+        assert!(take_unsaved_shown(&mut first_run, at).is_none(), "nothing more to save until another one is shown");
+        shown::write(&root, &json).unwrap();
         // The app starts again a minute later, inside the catch-up window: the reminder was shown already.
         let mut second_run = state_for(&ws);
         load_shown(&mut second_run, &root, at + MINUTE_MS);
@@ -853,7 +851,7 @@ mod tests {
         let agent = Author::Agent { client: "kiro".into() };
         let key = TransactionKey::AgentTurn { turn: 1 };
         let start = |text: &str| {
-            let start = fc_core::kinds::comment::CommentStart { board, item, text: text.into() };
+            let start = fc_core::kinds::comment::CommentStart { board, item, text: text.into(), ..Default::default() };
             Command::Comment(CommentCommand::Start(start))
         };
         app.dispatch_as(start("Too dark for the cover, @Me?"), agent.clone(), key).unwrap();

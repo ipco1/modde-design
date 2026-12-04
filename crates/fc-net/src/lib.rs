@@ -17,6 +17,8 @@
 
 pub mod cards;
 pub mod image_bank;
+#[cfg(unix)]
+pub mod link_socket;
 pub mod page;
 pub mod tiles;
 #[cfg(windows)]
@@ -96,6 +98,15 @@ impl std::fmt::Display for FetchError {
 }
 
 impl std::error::Error for FetchError {}
+
+impl FetchError {
+    /// Whether the request never got an answer: the connection failed or the server didn't speak in time. A server
+    /// that answered with an error status, a refused address or a body that was too large did answer, so the network
+    /// works. A few sites failing this way says little; many do say the computer is offline.
+    pub fn is_unreachable(&self) -> bool {
+        matches!(self, FetchError::Network(_) | FetchError::Timeout)
+    }
+}
 
 /// GETs `url` within `limits`, refusing non-public addresses at every hop (see the module docs). A body larger
 /// than `limits.max_bytes` is an error.
@@ -300,6 +311,17 @@ mod tests {
 
     fn ip(text: &str) -> IpAddr {
         text.parse().unwrap()
+    }
+
+    #[test]
+    fn only_a_request_that_got_no_answer_says_the_network_is_down() {
+        assert!(FetchError::Network("dns error".into()).is_unreachable());
+        assert!(FetchError::Timeout.is_unreachable());
+        assert!(!FetchError::Status(404).is_unreachable(), "a 404 is an answer");
+        assert!(!FetchError::BlockedAddress("localhost".into()).is_unreachable(), "refused before connecting");
+        assert!(!FetchError::BadUrl("x".into()).is_unreachable());
+        assert!(!FetchError::TooLarge { max_bytes: 1 }.is_unreachable());
+        assert!(!FetchError::TooManyRedirects.is_unreachable());
     }
 
     #[test]

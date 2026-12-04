@@ -12,6 +12,7 @@ use fc_core::{Command, Document, Id, V2, project};
 use std::collections::{HashMap, HashSet};
 use std::thread::JoinHandle;
 use std::time::Duration;
+use crate::i18n::trf;
 
 pub fn menu(app: &mut FrankApp, ui: &mut egui::Ui, at: V2) {
     let ctx = ui.ctx().clone();
@@ -221,7 +222,7 @@ fn copy_png(app: &mut FrankApp) {
             app.status = "Rendering selection for the clipboard".into();
             app.clipboard_ui.image_job = None;
         }
-        Err(error) => app.status = format!("Could not start copying as PNG: {error}"),
+        Err(error) => app.status = trf("Could not start copying as PNG: {}", &[&error]),
     }
 }
 
@@ -270,7 +271,7 @@ pub(super) fn poll_png(app: &mut FrankApp, ctx: &egui::Context) {
             ctx.copy_image(image);
             app.status = if skipped == 0 { "Copied as PNG".into() } else { format!("Copied as PNG; skipped {skipped} layers") };
         }
-        Ok(Err(error)) => app.status = format!("Could not copy as PNG: {error}"),
+        Ok(Err(error)) => app.status = trf("Could not copy as PNG: {}", &[&error]),
         Err(_) => app.status = "The clipboard image worker stopped unexpectedly".into(),
     }
 }

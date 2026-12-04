@@ -4,6 +4,7 @@
 //! Any other file is a generic file ([`import_any_file`], [`import_any_bytes`]) for a file or audio card (DR5.7,
 //! DR5.9). Every import refuses files over the local size limits ([`MAX_IMAGE_BYTES`], [`MAX_FILE_BYTES`]).
 
+use crate::math::{V2, v2};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -25,6 +26,15 @@ pub struct ImportedAsset {
     pub size: Option<(u32, u32)>,
     /// Original file name without directories, for a default caption.
     pub original_name: String,
+}
+
+impl ImportedAsset {
+    /// The size of the card that shows this asset on a board: the standard width, the height from its pixel size
+    /// (`place::media_card_size`).
+    pub fn card_size(&self) -> V2 {
+        let pixels = self.size.map(|(width, height)| v2(width as f32, height as f32));
+        crate::place::media_card_size(pixels, self.kind)
+    }
 }
 
 /// Largest image or GIF a project accepts (bytes). Storyflow's limit per image on its paid plans (owner's spec,
@@ -157,6 +167,14 @@ fn kind_from_ext(ext: &str) -> Option<MediaKind> {
         "mp4" | "m4v" | "mov" | "webm" | "mkv" | "avi" => Some(MediaKind::Video),
         _ => None,
     }
+}
+
+/// What kind of media the file named `asset` (`<hash>.<ext>`) is, from its extension. `None` for a name with none
+/// or an extension no media uses. Imports store the extension that fits the file's bytes, so for the project's own
+/// assets this is the kind the import decided.
+pub fn media_kind_of(asset: &str) -> Option<MediaKind> {
+    let (_, ext) = asset.rsplit_once('.')?;
+    kind_from_ext(ext)
 }
 
 fn path_ext(path: &Path) -> String {
@@ -436,6 +454,14 @@ mod tests {
             assert!(!is_asset_id(bad), "{bad}");
             assert_eq!(asset_path(dir, bad), dir.join(NO_SUCH_ASSET), "{bad}");
         }
+    }
+
+    #[test]
+    fn an_imported_asset_gets_the_card_its_pixel_size_asks_for() {
+        let asset = |kind, size| ImportedAsset { id: "x.png".into(), kind, size, original_name: "x".into() };
+        assert_eq!(asset(MediaKind::Image, Some((200, 100))).card_size(), v2(280.0, 140.0));
+        assert_eq!(asset(MediaKind::Video, None).card_size(), v2(280.0, 157.5), "a video of unknown size is 16:9");
+        assert_eq!(asset(MediaKind::Image, None).card_size(), v2(280.0, 210.0), "a picture of unknown size is 4:3");
     }
 
     /// A valid 1x1 RGBA PNG.

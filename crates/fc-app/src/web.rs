@@ -17,7 +17,8 @@ pub mod image_bank;
 mod player;
 
 use crate::app::FrankApp;
-use crate::net::{DoneResult, Job, NetWorkers};
+use crate::banner::{self, Banner};
+use crate::net::{DoneResult, Job, NetWorkers, Reach};
 use crate::theme;
 use crate::toast::{self, Toast};
 use crate::widgets::{self, ButtonKind, ButtonSize, MenuRowKind};
@@ -27,18 +28,19 @@ use fc_core::command::{Command, ItemCreate, ItemUpdate};
 use fc_core::origin::Origin;
 use fc_core::kinds::bookmark::{WebEmbed, is_image_url, kind_for_url};
 use fc_core::video::{self, WebFrame};
-use fc_core::{BoardId, Id, Item, ItemKind, MediaKind, V2, project, v2};
+use fc_core::{BoardId, Id, Item, ItemKind, V2, place, project, v2};
 use std::collections::HashSet;
 use std::ops::ControlFlow;
+use crate::i18n::{tr, trf};
 
-/// Width of an image card made from a URL (world units), like a dropped file's.
-const IMAGE_CARD_WIDTH: f32 = crate::import::CARD_W;
 /// Width of the "Add link" prompt's content (points).
 const PROMPT_WIDTH: f32 = 420.0;
 /// Gap between the prompt's field and the hint under it.
 const HINT_GAP: f32 = 8.0;
 /// Names the Retry action of the failed preview toast (`toast::take_clicked`).
 const RETRY_KEY: &str = "web-retry";
+/// The offline banner's action.
+const RETRY_NOW: &str = "Retry now";
 /// Key of the inspector's pending requests in egui's temporary data.
 const REQUESTS_KEY: &str = "fc-web-requests";
 
@@ -57,6 +59,8 @@ pub struct WebState {
     picking_image: HashSet<(BoardId, Id)>,
     /// The card whose preview failed last, for the error toast's Retry. A newer failure replaces it.
     retry: Option<(BoardId, Id)>,
+    /// Cards whose preview got no answer from the network, for the offline banner's "Retry now".
+    waiting_for_network: HashSet<(BoardId, Id)>,
     /// The image bank window (DR15.4).
     pub bank: image_bank::ImageBankState,
 }
@@ -138,7 +142,7 @@ pub fn add_url(app: &mut FrankApp, url: &str, at: V2) -> Option<Id> {
     if is_image_url(url) {
         let board = app.current;
         submit(app, Job::Media { board, url: url.to_owned(), at });
-        app.status = format!("Downloading {url}…");
+        app.status = trf("Downloading {}…", &[&url]);
         return None;
     }
     let item = create_card(app, app.current, url, at)?;
@@ -235,7 +239,7 @@ fn grab_frame_menu(app: &mut FrankApp, ui: &mut egui::Ui, item: Id, embed: &WebE
     ui.close();
     let board = app.current;
     submit(app, Job::WebFrame { board, item, embed: embed.clone(), still });
-    app.status = format!("Grabbing the {} of the video…", still.label().to_lowercase());
+    app.status = trf("Grabbing the {} of the video…", &[&tr(still.label()).to_lowercase()]);
 }
 
 /// Places a downloaded web video still next to its card, linked from it and credited to the video's page. Nothing
@@ -245,7 +249,7 @@ fn place_web_frame(app: &mut FrankApp, board: BoardId, video: Id, asset: Importe
     let create = match video::web_frame_create(doc, board, video, asset.id, asset.size, still) {
         Ok(create) => create,
         Err(error) => {
-            app.status = format!("Couldn't place the frame: {error}");
+            app.status = trf("Couldn't place the frame: {}", &[&error]);
             return;
         }
     };
@@ -257,7 +261,7 @@ fn place_web_frame(app: &mut FrankApp, board: BoardId, video: Id, asset: Importe
     if let Some(origin) = origin {
         let _ = app.dispatch(Command::ItemUpdate(origin));
     }
-    app.status = format!("Grabbed the {} of the video", still.label().to_lowercase());
+    app.status = trf("Grabbed the {} of the video", &[&tr(still.label()).to_lowercase()]);
     if board == app.current {
         app.sel.set(image);
     }
@@ -308,6 +312,7 @@ fn place_finished(app: &mut FrankApp, ctx: &egui::Context) {
         let was_image_pick = done.card.is_some_and(|card| app.web.picking_image.remove(&card));
         if let Some(card) = done.card {
             app.web.fetching.remove(&card);
+            note_network(app, card, &done.reach);
         }
         match done.result {
             DoneResult::Apply(command) => apply_if_still_there(app, done.card, command),
@@ -315,7 +320,7 @@ fn place_finished(app: &mut FrankApp, ctx: &egui::Context) {
             DoneResult::MediaFailed { board, at, url, reason } => {
                 // The download failed: keep the URL as a link card, like a page whose preview failed. The link card
                 // fetches its own preview, so the toast needs no Retry.
-                app.status = format!("Couldn't download {url}: {reason}");
+                app.status = trf("Couldn't download {}: {}", &[&url, &reason]);
                 toast::push(ctx, Toast::error("Couldn't download the image; added it as a link"));
                 if let Some(item) = create_card(app, board, &url, at)
                     && board == app.current
@@ -330,6 +335,40 @@ fn place_finished(app: &mut FrankApp, ctx: &egui::Context) {
             DoneResult::BankThumbnail { id, thumbnail } => image_bank::receive_thumbnail(app, ctx, id, thumbnail),
             DoneResult::WebFrame { board, item, asset, still } => place_web_frame(app, board, item, asset, still),
         }
+    }
+}
+
+/// Remembers the cards that couldn't reach the network, and forgets a card the moment it does.
+fn note_network(app: &mut FrankApp, card: (BoardId, Id), reach: &Reach) {
+    match reach {
+        Reach::Unreachable { .. } => {
+            app.web.waiting_for_network.insert(card);
+        }
+        Reach::Reached => {
+            app.web.waiting_for_network.remove(&card);
+        }
+        Reach::Unknown => {}
+    }
+}
+
+/// The offline banner under the top bar (E-03) while the web worker can't reach the network. Its "Retry now"
+/// fetches again the previews that got no answer.
+pub fn show_offline_banner(app: &mut FrankApp, ui: &mut egui::Ui) {
+    if !app.web.workers.reachability.is_offline() {
+        return;
+    }
+    if banner::show(ui, &Banner::offline(RETRY_NOW)) {
+        retry_waiting(app, ui.ctx());
+    }
+}
+
+/// Fetches again the previews that got no answer from the network, and starts counting failures from zero.
+fn retry_waiting(app: &mut FrankApp, ctx: &egui::Context) {
+    app.web.workers.reachability.reset();
+    let mut cards: Vec<(BoardId, Id)> = app.web.waiting_for_network.drain().collect();
+    cards.sort_unstable();
+    for (board, item) in cards {
+        fetch_preview(app, ctx, board, item);
     }
 }
 
@@ -388,14 +427,10 @@ fn place_media(app: &mut FrankApp, board: BoardId, at: V2, asset: ImportedAsset,
     }
 }
 
-/// [`IMAGE_CARD_WIDTH`] wide, as tall as the picture's aspect says (16:9 for a video, 4:3 when unknown).
+/// The size of an image card made from a URL: a dropped file's (`place::media_card_size`).
 fn image_card_size(asset: &ImportedAsset) -> V2 {
-    let aspect = match (asset.size, asset.kind) {
-        (Some((width, height)), _) if width > 0 && height > 0 => height as f32 / width as f32,
-        (_, MediaKind::Video) => 9.0 / 16.0,
-        _ => 3.0 / 4.0,
-    };
-    v2(IMAGE_CARD_WIDTH, IMAGE_CARD_WIDTH * aspect)
+    let pixels = asset.size.map(|(width, height)| v2(width as f32, height as f32));
+    place::media_card_size(pixels, asset.kind)
 }
 
 fn choose_image(app: &mut FrankApp, ctx: &egui::Context, board: BoardId, item: Id) {
@@ -486,9 +521,22 @@ fn show_prompt(app: &mut FrankApp, ctx: &egui::Context) {
     }
 }
 
+/// Tests of other modules: the web worker keeps its jobs instead of running them, so nothing reaches the network.
+#[cfg(test)]
+pub(crate) fn hold_jobs(app: &mut FrankApp) {
+    app.web.workers.held = Some(Vec::new());
+}
+
+/// Tests of other modules: how many jobs the web worker is holding (see [`hold_jobs`]).
+#[cfg(test)]
+pub(crate) fn held_job_count(app: &FrankApp) -> usize {
+    app.web.workers.held.as_ref().map_or(0, Vec::len)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fc_core::MediaKind;
 
     fn app() -> (FrankApp, std::path::PathBuf) {
         let dir = std::env::temp_dir().join(format!("fc-app-web-{}-{}", std::process::id(), rand_suffix()));
@@ -538,6 +586,25 @@ mod tests {
         report_failure(&mut app, &ctx, card, false, "No preview for example.com: timed out".to_owned());
         assert_eq!(app.web.retry, card);
         assert_eq!(app.status, "No preview for example.com: timed out");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn retry_now_fetches_again_only_the_previews_that_got_no_answer_and_forgets_the_failures() {
+        let (mut app, dir) = app();
+        let ctx = egui::Context::default();
+        let silent = add_url(&mut app, "https://silent.example/post", V2::ZERO).unwrap();
+        let answered = add_url(&mut app, "https://answered.example/post", V2::ZERO).unwrap();
+        app.web.workers.held = Some(Vec::new());
+        let board = app.current;
+        let unreachable = Reach::Unreachable { host: "silent.example".into() };
+        note_network(&mut app, (board, silent), &unreachable);
+        note_network(&mut app, (board, answered), &unreachable);
+        note_network(&mut app, (board, answered), &Reach::Reached);
+        retry_waiting(&mut app, &ctx);
+        assert_eq!(held_jobs(&app), 1, "one preview is asked again");
+        assert!(app.web.fetching.contains(&(board, silent)));
+        assert!(app.web.waiting_for_network.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -615,7 +682,7 @@ mod tests {
         let board = app.current;
         place_media(&mut app, board, V2::ZERO, asset, origin);
         let item = app.doc.item(app.sel.single().unwrap()).unwrap();
-        assert_eq!(item.transform.size, v2(IMAGE_CARD_WIDTH, IMAGE_CARD_WIDTH * 0.5));
+        assert_eq!(item.transform.size, v2(place::MEDIA_CARD_WIDTH, place::MEDIA_CARD_WIDTH * 0.5));
         assert_eq!(item.origin.as_ref().map(|origin| origin.site.as_str()), Some("example.com"));
         let _ = std::fs::remove_dir_all(&dir);
     }

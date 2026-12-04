@@ -18,6 +18,7 @@ use fc_core::color::ColorRef;
 use fc_core::color::palette::PaletteColor;
 use fc_core::kinds::file::Attachment;
 use fc_core::{Command, ItemKind, V2, command};
+use crate::i18n::tr;
 
 /// The menu section, after Paste and Add › (pen X-01, `docs/design/menus-and-bars.md`, Draft · empty canvas):
 /// Select all, View ›, Board background ›, Present ›, then the board's own entries and Import and export ›.
@@ -80,14 +81,15 @@ fn view_rows(app: &mut FrankApp, ui: &mut egui::Ui) {
         // View only; the list itself is `comment_list`.
         app.canvas.view.comments_panel.is_open = !is_panel_open;
     }
-    let prefs = &mut app.canvas.view.prefs;
-    if toggle_row(ui, prefs.is_minimap_shown, "Show minimap").clicked() {
-        prefs.is_minimap_shown = !prefs.is_minimap_shown;
+    let is_minimap_shown = app.canvas.view.prefs.is_minimap_shown;
+    if toggle_row(ui, is_minimap_shown, "Show minimap").clicked() {
+        // A saved preference, the same as Settings › Canvas's row (`prefs_set shows_minimap`).
+        super::set_minimap_shown(app, !is_minimap_shown);
     }
-    let creates_note = prefs.double_click_creates_note;
+    let creates_note = app.canvas.view.prefs.double_click_creates_note;
     if toggle_row(ui, creates_note, "Double-click adds a note").clicked() {
         // A saved preference, the same as Settings › Canvas's row (`prefs_set double_click_adds_note`).
-        prefs.double_click_creates_note = !creates_note;
+        app.canvas.view.prefs.double_click_creates_note = !creates_note;
         let set = fc_core::remote::PrefsSet { double_click_adds_note: Some(!creates_note), ..Default::default() };
         crate::settings::apply(app, &set);
     }
@@ -144,7 +146,7 @@ pub(super) fn add_upload_placeholder(app: &mut FrankApp, point: V2) {
 fn background_menu(app: &mut FrankApp, ui: &mut egui::Ui) {
     let Some(board) = app.ws.board(app.current) else { return };
     let current = board.settings.background.clone();
-    if ui.selectable_label(current == Background::Default, "Default").clicked() {
+    if ui.selectable_label(current == Background::Default, tr("Default")).clicked() {
         update_board(app, BoardUpdate { background: Some(Background::Default), ..board_update(app) });
         ui.close();
     }

@@ -12,13 +12,14 @@
 //! them must not end editing.
 
 use crate::icons::{self, Icon};
-use crate::richtext::editor::{caret_byte, edit_source, open_emoji_picker};
+use crate::richtext::editor::{caret_byte, edit_source, open_emoji_picker, selection as editor_selection};
 use crate::richtext::look::color32;
 use crate::theme;
 use crate::widgets::{self, MenuRowKind, TooltipExt};
 use eframe::egui::{self, Align2, LayerId, Order, Pos2, Rect, Sense, Stroke, Vec2, pos2, vec2};
 use fc_core::color::ColorRef;
 use fc_core::color::palette::{HIGHLIGHT_COLORS, PaletteColor, TEXT_COLORS, Theme};
+use fc_core::kinds::comment::{MAX_QUOTE_CHARS, TextQuote};
 use fc_core::project_info::{ProjectCommand, ProjectInfo, ProjectUpdate};
 use fc_core::richtext::edit::{self, BlockStyle, ColorAttribute, InlineMark, Selection, line_at};
 use fc_core::richtext::span_edit::{self, FontAttribute};
@@ -77,6 +78,8 @@ enum BarAction {
     Colors(ColorAttribute),
     Emoji,
     Hashtags,
+    /// Starts a comment thread that quotes the selected words (`BarOutput::comment_quote`).
+    Comment,
 }
 
 struct BarButton {
@@ -114,6 +117,9 @@ const GROUPS: [&[BarButton]; 4] = [
         button(Icon::Hash, "Show #words as tags in this project", BarAction::Hashtags),
     ],
 ];
+
+/// The Comment button after the groups (DR10.5.1): a thread about the selected words.
+const COMMENT_BUTTON: BarButton = button(Icon::ChatCircle, "Comment on the selected words", BarAction::Comment);
 
 /// What a row of the block-style dropdown sets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -160,6 +166,8 @@ pub struct BarFrame<'a> {
     pub board: BoardId,
     /// Words in a note's text, for the long-note suggestion. `None` for other cards.
     pub note_words: Option<usize>,
+    /// The text can be quoted by a comment (a note or a text card), so the Comment button works on a selection.
+    pub can_comment: bool,
 }
 
 /// What the bar did this frame.
@@ -174,6 +182,9 @@ pub struct BarOutput {
     /// The long-note suggestion's button was clicked: the editor stores the text, then converts the note into a
     /// page (DR5.1.3, `arrange_menu::convert_note_to_page`).
     pub wants_page: bool,
+    /// The Comment button was clicked: the selected words, for a thread that quotes them. The editor stores the
+    /// text, then starts the thread (`cards::comment_on_words`).
+    pub comment_quote: Option<TextQuote>,
 }
 
 /// Which list hangs under the bar.
@@ -214,6 +225,7 @@ pub fn show(ctx: &egui::Context, frame: &BarFrame<'_>, buffer: &mut String) -> B
         is_typing_in_bar: false,
         commands: Vec::new(),
         wants_page: false,
+        comment_quote: None,
     };
     let caret = caret_byte(ctx, frame.editor_id, buffer);
     let link_anchor = link_anchor(&state, buffer, caret);
@@ -355,14 +367,50 @@ fn button_row(
         }
     }
     divider(ui);
-    // ponytail: comments on a piece of text come with anchored comments (DR10.5); shown disabled until then.
-    let comment = ui.add_enabled_ui(false, |ui| {
+    comment_button(ui, frame, buffer, output);
+    open_button_left
+}
+
+/// The Comment button (DR10.5.1): starts a thread about the selected words. Greyed out, with the reason as its
+/// tooltip, while no words are selected or the card's text can't be quoted.
+fn comment_button(ui: &mut egui::Ui, frame: &BarFrame<'_>, buffer: &str, output: &mut BarOutput) {
+    let quote = selected_quote(ui.ctx(), frame, buffer);
+    if let Some(quote) = quote {
+        if icon_button(ui, &COMMENT_BUTTON, false, false).clicked() {
+            output.comment_quote = Some(quote);
+        }
+        return;
+    }
+    let reason = if frame.can_comment {
+        "Select some words to comment on them"
+    } else {
+        "Comments on words work in notes and headings. To comment on a page, use its card's menu."
+    };
+    let disabled = ui.add_enabled_ui(false, |ui| {
         let (rect, response) = ui.allocate_exact_size(Vec2::splat(BUTTON_SIDE), Sense::click());
-        paint_icon(ui, rect, Icon::ChatCircle, theme::icon_disabled());
+        paint_icon(ui, rect, COMMENT_BUTTON.icon, theme::icon_disabled());
         response
     });
-    comment.inner.tooltip_when_disabled("Comments on text are coming soon");
-    open_button_left
+    disabled.inner.tooltip_when_disabled(reason);
+}
+
+/// The words the editor has selected, as a quote, when the card's text can be quoted.
+fn selected_quote(ctx: &egui::Context, frame: &BarFrame<'_>, buffer: &str) -> Option<TextQuote> {
+    if !frame.can_comment {
+        return None;
+    }
+    quote_of_selection(buffer, editor_selection(ctx, frame.editor_id, buffer))
+}
+
+/// The words `selection` covers in `text`, as a quote: none for a caret or blank words, and the first
+/// `MAX_QUOTE_CHARS` characters of a longer selection.
+fn quote_of_selection(text: &str, selection: Selection) -> Option<TextQuote> {
+    let words = text.get(selection.start()..selection.end())?;
+    if words.trim().is_empty() {
+        return None;
+    }
+    let start = text[..selection.start()].chars().count();
+    Some(TextQuote { text: words.chars().take(MAX_QUOTE_CHARS).collect(), start })
 }
 
 /// `open` when `current` is something else, closed when it is already `open`.
@@ -376,7 +424,7 @@ fn is_on(action: BarAction, frame: &BarFrame<'_>, state: &BarState, buffer: &str
         BarAction::Colors(attribute) => state.dropdown == Dropdown::Colors(attribute),
         BarAction::Hashtags => frame.project.uses_hashtags,
         BarAction::Block(style) => caret_line_has(buffer, caret, style),
-        BarAction::Mark(_) | BarAction::Center | BarAction::Link | BarAction::Emoji => false,
+        BarAction::Mark(_) | BarAction::Center | BarAction::Link | BarAction::Emoji | BarAction::Comment => false,
     }
 }
 
@@ -398,6 +446,8 @@ fn run(
         BarAction::Link => output.is_changed |= edit_source(ctx, id, buffer, edit::insert_link),
         BarAction::Colors(attribute) => state.dropdown = toggled(state.dropdown, Dropdown::Colors(attribute)),
         BarAction::Emoji => open_emoji_picker(ctx, id, buffer),
+        // The Comment button is drawn by `comment_button`, which hands the words to the editor.
+        BarAction::Comment => {}
         BarAction::Hashtags => {
             let update = ProjectUpdate {
                 project: frame.board,
@@ -731,6 +781,84 @@ mod tests {
         assert_eq!(weight_label(None), "Weight");
         assert_eq!(weight_label(Some(600)), "Semibold");
         assert_eq!(weight_label(Some(650)), "650");
+    }
+
+    #[test]
+    fn the_selected_words_are_quoted_from_where_they_begin_in_characters() {
+        let text = "Año oscuro, too dark";
+        let start = text.find("too").unwrap();
+        let quote = quote_of_selection(text, Selection::new(start, text.len())).unwrap();
+        assert_eq!((quote.text.as_str(), quote.start), ("too dark", 12), "characters, not bytes");
+        let backwards = quote_of_selection(text, Selection::new(text.len(), start)).unwrap();
+        assert_eq!(backwards, quote, "a selection made right to left is the same words");
+    }
+
+    #[test]
+    fn a_caret_blank_words_or_a_bad_offset_quote_nothing_and_a_long_selection_is_cut() {
+        assert_eq!(quote_of_selection("too dark", Selection::caret(3)), None);
+        assert_eq!(quote_of_selection("too   dark", Selection::new(3, 6)), None, "only spaces");
+        assert_eq!(quote_of_selection("año", Selection::new(1, 2)), None, "inside a character");
+        assert_eq!(quote_of_selection("año", Selection::new(0, 99)), None, "past the end");
+        let long = "x".repeat(MAX_QUOTE_CHARS + 50);
+        let quote = quote_of_selection(&long, Selection::new(0, long.len())).unwrap();
+        assert_eq!(quote.text.chars().count(), MAX_QUOTE_CHARS);
+    }
+
+    const EDITOR: &str = "test-editor";
+
+    /// Runs one frame of the bar over a card, with `selected` (a range of characters) selected in the editor, and
+    /// returns what the bar did.
+    fn bar_frame(
+        ctx: &egui::Context,
+        events: Vec<egui::Event>,
+        can_comment: bool,
+        selected: std::ops::Range<usize>,
+    ) -> BarOutput {
+        use eframe::egui::text::{CCursor, CCursorRange};
+        let editor_id = egui::Id::unique(EDITOR);
+        let mut state = egui::text_edit::TextEditState::default();
+        let range = CCursorRange::two(CCursor::new(selected.start), CCursor::new(selected.end));
+        state.cursor.set_char_range(Some(range));
+        state.store(ctx, editor_id);
+        let project = ProjectInfo::default();
+        let card = Rect::from_min_size(pos2(100.0, 200.0), vec2(300.0, 80.0));
+        let frame = BarFrame { editor_id, card, project: &project, board: 1, note_words: None, can_comment };
+        let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 800.0)));
+        let input = egui::RawInput { screen_rect, events, ..Default::default() };
+        let mut buffer = "too dark for the cover".to_owned();
+        let mut output = None;
+        let mut full = ctx.run_ui(input, |_| output = Some(show(ctx, &frame, &mut buffer)));
+        full.textures_delta.clear(); // no renderer in tests
+        output.expect("the frame ran")
+    }
+
+    /// Clicks the bar's last button (Comment): the pointer moves there, then presses, then lets go.
+    fn click_the_comment_button(ctx: &egui::Context, can_comment: bool, selected: std::ops::Range<usize>) -> BarOutput {
+        bar_frame(ctx, vec![], can_comment, selected.clone());
+        let area = ctx.memory(|memory| memory.area_rect(layer(egui::Id::unique(EDITOR)).id)).expect("the bar was shown");
+        // The last button ends a few points inside the bar's right edge.
+        let at = pos2(area.right() - 22.0, area.center().y);
+        let button = egui::PointerButton::Primary;
+        let event = |pressed| egui::Event::PointerButton { pos: at, button, pressed, modifiers: Default::default() };
+        bar_frame(ctx, vec![egui::Event::PointerMoved(at)], can_comment, selected.clone());
+        bar_frame(ctx, vec![event(true)], can_comment, selected.clone());
+        bar_frame(ctx, vec![event(false)], can_comment, selected)
+    }
+
+    #[test]
+    fn a_click_on_the_comment_button_hands_over_the_selected_words() {
+        let ctx = egui::Context::default();
+        let output = click_the_comment_button(&ctx, true, 4..8);
+        assert_eq!(output.comment_quote, Some(TextQuote { text: "dark".into(), start: 4 }));
+        assert!(output.commands.is_empty() && !output.is_changed, "the text itself is not touched");
+    }
+
+    #[test]
+    fn with_no_words_selected_or_a_text_that_cannot_be_quoted_the_comment_button_does_nothing() {
+        let no_words = click_the_comment_button(&egui::Context::default(), true, 4..4);
+        assert_eq!(no_words.comment_quote, None, "a caret quotes nothing");
+        let page = click_the_comment_button(&egui::Context::default(), false, 4..8);
+        assert_eq!(page.comment_quote, None, "the button is greyed out where the text can't be quoted");
     }
 
     #[test]

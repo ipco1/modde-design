@@ -21,11 +21,11 @@ pub mod sync;
 mod tests;
 
 pub use clip::Clip;
-pub use create::{ItemRef, ItemsCreate, NewItem, NewLink};
+pub use create::{ItemRef, ItemsCreate, NewItem, NewLayout, NewLink};
 
 use crate::author::Stamp;
 use crate::board::BoardCommand;
-use crate::command::{self, Command, CommandError, ItemCreate, ItemsDuplicate, Outcome, default_size, free_spot};
+use crate::command::{Command, CommandError, ItemCreate, ItemsDuplicate, Outcome, default_size, free_spot};
 use crate::kinds;
 use crate::math::{V2, v2};
 use crate::model::{Document, Id, ItemKind, Style};
@@ -246,7 +246,7 @@ fn checked_clip(
             wall: None,
             index: None,
         };
-        command::check_references(ws, &Command::ItemCreate(as_new))?;
+        crate::references::check(ws, &Command::ItemCreate(as_new))?;
         let is_design_structure = matches!(&item.kind, ItemKind::Frame(frame) if !frame.role.is_artboard())
             || matches!(item.kind, ItemKind::Group(_));
         if !(allows_design_structure && is_design_structure) {
@@ -377,6 +377,8 @@ fn placed_items(cmd: &Command) -> Option<(BoardId, Vec<Id>)> {
     match cmd {
         C::ItemTransform(transform) => {
             let changes_place = transform.pos.is_some()
+                || transform.x.is_some()
+                || transform.y.is_some()
                 || transform.size.is_some()
                 || transform.rotation.is_some()
                 || transform.scale.is_some();

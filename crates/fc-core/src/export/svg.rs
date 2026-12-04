@@ -627,7 +627,7 @@ fn svg_body(bytes: &[u8]) -> Result<Body, String> {
 
 /// The path's `d`: the same segments `Item::path_outline` flattens (a straight line between two corner points,
 /// else a cubic curve whose handles mirror at each point).
-fn path_data(points: &[PathPoint], closed: bool) -> String {
+pub(crate) fn path_data(points: &[PathPoint], closed: bool) -> String {
     let mut d = String::new();
     let Some(first) = points.first() else { return d };
     let _ = write!(d, "M{} {}", num(first.p.x), num(first.p.y));

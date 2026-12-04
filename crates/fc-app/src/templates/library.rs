@@ -17,6 +17,7 @@ use fc_core::templates::{
 };
 use fc_core::{BoardId, Command, Document};
 use std::collections::HashMap;
+use crate::i18n::tr;
 
 /// The window's content: its width and the height the grid scrolls in (points).
 const CONTENT_WIDTH: f32 = 560.0;
@@ -311,7 +312,7 @@ fn tile_ring(is_chosen: bool, is_hovered: bool) -> egui::Color32 {
 
 fn details(ui: &mut Ui, library: &mut Library) -> Request {
     let Some(template) = library.chosen else {
-        let hint = RichText::new("Choose a template to see it here.").font(theme::regular(theme::UI_SM));
+        let hint = RichText::new(tr("Choose a template to see it here.")).font(theme::regular(theme::UI_SM));
         ui.label(hint.color(theme::text_secondary()));
         return Request::None;
     };

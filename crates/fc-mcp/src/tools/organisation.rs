@@ -4,12 +4,12 @@
 
 use super::{Desc, Tool, kind_tool, parse};
 use crate::Server;
-use fc_core::favourites::{FavouriteAdd, FavouriteCommand, FavouriteRemove};
+use fc_core::favourites::{FavouriteAdd, FavouriteCommand, FavouriteMove, FavouriteRemove};
 use fc_core::labels::{LabelAssign, LabelCommand, LabelCreate, LabelDelete, LabelPackAdd, LabelUnassign, LabelUpdate};
 use fc_core::organisation::{self, FavouriteListArgs, LabelItemsArgs, LabelUsageArgs, OrganisationRead, TrayReadArgs};
 use fc_core::reactions::{ReactionCommand, ReactionSet};
 use fc_core::remote::Request;
-use fc_core::tray::{TrayCommand, TrayPlace, TraySend};
+use fc_core::tray::{TrayAdd, TrayCommand, TrayDelete, TrayPlace, TraySend};
 use serde_json::Value;
 
 pub(super) fn tools() -> Vec<Tool> {
@@ -22,9 +22,12 @@ pub(super) fn tools() -> Vec<Tool> {
         kind_tool!("label_pack_add", Label, LabelCommand::PackAdd, LabelPackAdd),
         kind_tool!("tray_send", Tray, TrayCommand::Send, TraySend),
         kind_tool!("tray_place", Tray, TrayCommand::Place, TrayPlace),
+        kind_tool!("tray_delete", Tray, TrayCommand::Delete, TrayDelete),
+        kind_tool!("tray_add", Tray, TrayCommand::Add, TrayAdd),
         kind_tool!("reaction_set", Reaction, ReactionCommand::Set, ReactionSet),
         kind_tool!("favourite_add", Favourite, FavouriteCommand::Add, FavouriteAdd),
         kind_tool!("favourite_remove", Favourite, FavouriteCommand::Remove, FavouriteRemove),
+        kind_tool!("favourite_move", Favourite, FavouriteCommand::Move, FavouriteMove),
         Tool {
             name: "label_usage",
             desc: Desc::Schema("Lists a project's labels with their usage."),
@@ -69,6 +72,8 @@ pub(super) fn tray_tool_name(cmd: &TrayCommand) -> &'static str {
     match cmd {
         TrayCommand::Send(_) => "tray_send",
         TrayCommand::Place(_) => "tray_place",
+        TrayCommand::Delete(_) => "tray_delete",
+        TrayCommand::Add(_) => "tray_add",
     }
 }
 
@@ -84,6 +89,7 @@ pub(super) fn favourite_tool_name(cmd: &FavouriteCommand) -> &'static str {
     match cmd {
         FavouriteCommand::Add(_) => "favourite_add",
         FavouriteCommand::Remove(_) => "favourite_remove",
+        FavouriteCommand::Move(_) => "favourite_move",
     }
 }
 

@@ -1,12 +1,14 @@
 //! Comment marks on items (DR10.5.1, DR10.5.5, DR10.5.6): an item with unresolved comment threads wears a round pin
-//! on its top-right corner with their count; a click on the pin selects the item's first open thread (the thread
-//! card sits right next to the item, see `kinds/comment.rs`). "Hide comments" (`view_set comments_hidden`) removes
-//! the pins and the thread cards from view without touching the board.
+//! on its top-right corner with their count, and a thread that points at a place on the item (`Spot`) also has a
+//! small pin there. A click on a pin selects the thread (the one on the corner selects the item's first open
+//! thread); the thread card sits right next to the item, see `kinds/comment.rs`. "Hide comments"
+//! (`view_set comments_hidden`) removes the pins and the thread cards from view without touching the board.
 //!
 //! The pins come from `comment::inbox::pin_info`, read again only when the board or the person's read marks changed,
 //! and only the items near the view are visited, so a board of 1 000 cards with a few comments costs a map lookup
 //! per visible card. A pin with a message the person hasn't read is the accent colour, a read one is grey. Zoomed far
 //! out (`CLUSTER_BELOW_ZOOM`) the pins group into clusters (I3.6) and a click on a cluster zooms in on it.
+//! A thread about a place on an item (DR10.5.1) also gets a small pin with a dot at that place (`comment_marks.rs`).
 // ponytail: the pin is built from the lock badge's shape. The kit's CommentPin (default, unread, resolved, open) isn't
 // exported as an image, so unread is the accent fill and read a grey one; resolved threads have no pin.
 
@@ -15,16 +17,25 @@ use crate::app::FrankApp;
 use crate::theme;
 use eframe::egui::{self, Align2, Painter, Pos2, Rect, Sense, Stroke, vec2};
 use fc_core::ItemKind;
+use crate::widgets::TooltipExt;
 use fc_core::kinds::comment::inbox::{PinInfo, pin_info};
 use fc_core::kinds::comment::threads_on;
 use fc_core::view_state::CommentRead;
 use fc_core::{BoardId, Id};
 use std::collections::BTreeMap;
 
-/// Diameter of the pin (screen points, on the 4 px grid).
+/// Diameter of the count pin (screen points, on the 4 px grid).
 const PIN_SIZE: f32 = 20.0;
 /// Size of the area that takes the click, a little bigger than the pin.
 const PIN_HIT_SIZE: f32 = 24.0;
+/// Diameter of the pin on a place of an item: smaller than the count pin, so it hides little of a picture.
+const SPOT_SIZE: f32 = 16.0;
+/// Diameter of the dot inside a place's pin.
+const SPOT_DOT_SIZE: f32 = 4.0;
+/// How far the ring around the selected thread's pin goes beyond the pin.
+const SELECTED_RING_GAP: f32 = 4.0;
+/// Opacity of that ring.
+const SELECTED_RING_OPACITY: f32 = 0.3;
 /// Items smaller than this on screen get no pin (it would cover them).
 const MIN_ITEM_SIDE: f32 = 32.0;
 /// Counts above this show as "9+".
@@ -113,11 +124,15 @@ pub fn show(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect) {
     }
     let Some(near) = super::items_near_view(app) else { return };
     let (board, revision) = (app.current, app.doc_revision);
+    app.canvas.view.thread_marks.refresh(&app.doc, board, revision);
     let reads = crate::resume::comment_reads(&app.dashboard_ui.resume);
     let pins = app.canvas.view.pin_counts.refresh(&app.doc, board, revision, reads);
     if pins.is_empty() {
         return;
     }
+    let marks = &app.canvas.view.thread_marks;
+    let selected_thread = app.sel.single();
+    let mut opened: Option<Id> = None;
     let is_clustered = app.canvas.cam.zoom < CLUSTER_BELOW_ZOOM;
     let mut on_screen: Vec<ScreenPin> = Vec::new();
     for &index in &near {
@@ -134,6 +149,17 @@ pub fn show(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect) {
         }
         let center = app.canvas.cam.to_screen(rect, transform.corners()[1]);
         on_screen.push(ScreenPin { item: item.id, center, info });
+        for mark in marks.spots().get(&item.id).into_iter().flatten() {
+            let center = app.canvas.cam.to_screen(rect, mark.spot.world(&transform));
+            let is_selected = selected_thread == Some(mark.thread);
+            let id = ui.make_persistent_id(("fc-comment-spot", board, mark.thread));
+            let response = ui.interact(hit_area(center), id, Sense::click());
+            paint_spot_pin(painter, center, response.hovered(), is_selected);
+            response.clone().tooltip("Comment on this spot");
+            if response.clicked() {
+                opened = Some(mark.thread);
+            }
+        }
     }
     let clicked = if is_clustered {
         show_clusters(ui, painter, board, &on_screen)
@@ -148,6 +174,9 @@ pub fn show(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect) {
         }
         Some(Clicked::Cluster(center)) => app.canvas.cam.zoom_at(rect, center, CLUSTER_ZOOM_STEP),
         None => {}
+    }
+    if let Some(thread) = opened {
+        app.sel.set(thread);
     }
 }
 
@@ -221,6 +250,18 @@ fn paint_pin(painter: &Painter, center: Pos2, count: usize, has_unread: bool, is
     painter.circle(center, PIN_SIZE / 2.0, fill, Stroke::new(1.0, theme::bg_panel()));
     let label = if count > MAX_COUNT_SHOWN { format!("{MAX_COUNT_SHOWN}+") } else { count.to_string() };
     painter.text(center, Align2::CENTER_CENTER, label, theme::semibold(theme::UI_XS), ink);
+}
+
+/// A pin on a place of an item: a dot in the accent colour with a light ring, and a halo while its thread is
+/// selected.
+fn paint_spot_pin(painter: &Painter, center: Pos2, is_hovered: bool, is_selected: bool) {
+    if is_selected {
+        let halo = theme::accent().gamma_multiply(SELECTED_RING_OPACITY);
+        painter.circle_filled(center, SPOT_SIZE / 2.0 + SELECTED_RING_GAP, halo);
+    }
+    let fill = if is_hovered { theme::palette().accent_hover } else { theme::accent() };
+    painter.circle(center, SPOT_SIZE / 2.0, fill, Stroke::new(1.5, theme::bg_panel()));
+    painter.circle_filled(center, SPOT_DOT_SIZE / 2.0, theme::text_on_accent());
 }
 
 /// The first thread of `item` that isn't resolved, in board order.
@@ -297,5 +338,12 @@ mod tests {
         let clusters = cluster(&pins);
         assert!(clusters.len() < pins.len() / 4, "{} clusters", clusters.len());
         assert_eq!(clusters.iter().map(|group| group.items.len()).sum::<usize>(), 1_000);
+    }
+
+    #[test]
+    fn a_hit_area_is_centred_on_the_pin() {
+        let area = hit_area(Pos2::new(100.0, 50.0));
+        assert_eq!(area.center(), Pos2::new(100.0, 50.0));
+        assert_eq!(area.size(), vec2(PIN_HIT_SIZE, PIN_HIT_SIZE));
     }
 }

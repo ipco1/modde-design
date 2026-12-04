@@ -3,12 +3,15 @@
 //!
 //! Each template is a board of walls whose help notes say what goes in them and why, so it works as a guide on
 //! its own; the examples are sample content ("a haunted-house game") that the user can leave out. The catalogue
-//! follows Milanote's public template gallery, narrowed to what a creative project needs.
+//! follows Milanote's public template gallery (its categories: mood boards, briefs, storyboards, brainstorming, project
+//! plans, film, creative writing, photography, marketing, UX, brand, motion, game design, strategy, events), narrowed
+//! to what a creative project needs.
 //
 // ponytail: the sample content and the wall layouts are the lead's own writing, and the owner can rewrite them.
 
 mod boards;
 mod build;
+mod creative;
 mod guides;
 mod production;
 mod strategy;
@@ -44,6 +47,14 @@ pub enum SystemTemplate {
     StoryOutline,
     MeetingNotes,
     ContentCalendar,
+    VisionBoard,
+    BrandStrategy,
+    MotionBrief,
+    PhotoshootPlan,
+    GameDesign,
+    Worldbuilding,
+    WebsitePlan,
+    Retrospective,
 }
 
 /// What the library shows about a system template before building it.
@@ -55,7 +66,7 @@ pub struct SystemInfo {
 }
 
 impl SystemTemplate {
-    pub const ALL: [SystemTemplate; 22] = [
+    pub const ALL: [SystemTemplate; 30] = [
         SystemTemplate::MoodBoard,
         SystemTemplate::CreativeBrief,
         SystemTemplate::Storyboard,
@@ -78,6 +89,14 @@ impl SystemTemplate {
         SystemTemplate::StoryOutline,
         SystemTemplate::MeetingNotes,
         SystemTemplate::ContentCalendar,
+        SystemTemplate::VisionBoard,
+        SystemTemplate::BrandStrategy,
+        SystemTemplate::MotionBrief,
+        SystemTemplate::PhotoshootPlan,
+        SystemTemplate::GameDesign,
+        SystemTemplate::Worldbuilding,
+        SystemTemplate::WebsitePlan,
+        SystemTemplate::Retrospective,
     ];
 
     pub fn info(self) -> SystemInfo {
@@ -192,6 +211,48 @@ impl SystemTemplate {
                 "Your content pillars, where and how often you publish, and a kanban from idea to published.",
                 TemplateCategory::Planning,
             ),
+            SystemTemplate::VisionBoard => (
+                "Vision board",
+                "The finished thing in words, pictures and colours, why it matters, how you will know it works and \
+                 the first steps.",
+                TemplateCategory::Moodboards,
+            ),
+            SystemTemplate::BrandStrategy => (
+                "Brand strategy",
+                "Purpose, audience, positioning, personality, voice and values, written before any logo is drawn.",
+                TemplateCategory::Strategy,
+            ),
+            SystemTemplate::MotionBrief => (
+                "Motion brief",
+                "The idea, where it plays, style frames, beats, how things move, sound, assets and review rounds for \
+                 an animation.",
+                TemplateCategory::Briefs,
+            ),
+            SystemTemplate::PhotoshootPlan => (
+                "Photoshoot plan",
+                "Concept, look, locations, people, schedule and gear, with a shot table to tick off on the day.",
+                TemplateCategory::Storyboards,
+            ),
+            SystemTemplate::GameDesign => (
+                "Game design one-pager",
+                "The whole game on one page: concept, fantasy, core loop, mechanics, art, audio, scope and risks.",
+                TemplateCategory::Design,
+            ),
+            SystemTemplate::Worldbuilding => (
+                "Worldbuilding",
+                "Premise, geography, history, peoples, power, conflicts, daily life and secrets of an invented world.",
+                TemplateCategory::Writing,
+            ),
+            SystemTemplate::WebsitePlan => (
+                "Website plan",
+                "Goal, audience, look and tone, a table of pages, the content to write and a launch checklist.",
+                TemplateCategory::Design,
+            ),
+            SystemTemplate::Retrospective => (
+                "Retrospective",
+                "What went well, what did not, what puzzled you, ideas to try and the actions someone owns.",
+                TemplateCategory::Planning,
+            ),
         };
         SystemInfo { name, description, category }
     }
@@ -222,13 +283,21 @@ pub fn content(template: SystemTemplate) -> TemplateContent {
         SystemTemplate::StoryOutline => production::story_outline(),
         SystemTemplate::MeetingNotes => production::meeting_notes(),
         SystemTemplate::ContentCalendar => production::content_calendar(),
+        SystemTemplate::VisionBoard => creative::vision_board(),
+        SystemTemplate::BrandStrategy => creative::brand_strategy(),
+        SystemTemplate::MotionBrief => creative::motion_brief(),
+        SystemTemplate::PhotoshootPlan => creative::photoshoot_plan(),
+        SystemTemplate::GameDesign => creative::game_design(),
+        SystemTemplate::Worldbuilding => creative::worldbuilding(),
+        SystemTemplate::WebsitePlan => creative::website_plan(),
+        SystemTemplate::Retrospective => creative::retrospective(),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::ItemKind;
+    use crate::model::{Id, ItemKind};
 
     #[test]
     fn every_system_template_has_a_root_board_with_cards_and_some_sample_content() {
@@ -302,6 +371,61 @@ mod tests {
         assert_eq!(table.columns.len(), 6);
         assert_eq!(table.rows.len(), 8);
         assert!(table.rows.iter().all(|row| row.cells.len() == 1), "rows hold only their number");
+    }
+
+    #[test]
+    fn every_wall_of_a_creative_template_keeps_a_help_note_when_the_samples_are_dropped() {
+        let creative = [
+            SystemTemplate::VisionBoard,
+            SystemTemplate::BrandStrategy,
+            SystemTemplate::MotionBrief,
+            SystemTemplate::PhotoshootPlan,
+            SystemTemplate::GameDesign,
+            SystemTemplate::Worldbuilding,
+            SystemTemplate::WebsitePlan,
+            SystemTemplate::Retrospective,
+        ];
+        for template in creative {
+            for board in content(template).boards {
+                let is_sample: std::collections::HashSet<Id> = board.sample_items.iter().copied().collect();
+                let walls = board.doc.items.iter().filter(|item| matches!(item.kind, ItemKind::Wall { .. }));
+                for wall in walls.filter(|wall| !is_sample.contains(&wall.id)) {
+                    let has_structure = board
+                        .doc
+                        .items
+                        .iter()
+                        .any(|card| card.parent == Some(wall.id) && !is_sample.contains(&card.id));
+                    assert!(has_structure, "{template:?}: wall {} says nothing without its examples", wall.id);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_photoshoot_and_website_plans_end_in_a_table_of_numbered_rows_under_all_their_walls() {
+        for template in [SystemTemplate::PhotoshootPlan, SystemTemplate::WebsitePlan] {
+            let content = content(template);
+            let doc = &content.root().expect("the plan has a board").doc;
+            let table = doc.items.iter().find(|item| matches!(item.kind, ItemKind::Table(_))).expect("a table");
+            let ItemKind::Table(rows) = &table.kind else { unreachable!("found as a table") };
+            assert_eq!(rows.rows.len(), 6, "{template:?}");
+            let walls_bottom = doc
+                .items
+                .iter()
+                .filter(|item| matches!(item.kind, ItemKind::Wall { .. }))
+                .map(|wall| wall.transform.aabb().max.y)
+                .fold(0.0, f32::max);
+            assert!(table.transform.aabb().min.y >= walls_bottom, "{template:?}: the table overlaps a wall");
+        }
+    }
+
+    #[test]
+    fn the_catalogue_has_thirty_templates_in_every_category_but_the_users_default() {
+        assert_eq!(SystemTemplate::ALL.len(), 30);
+        for category in TemplateCategory::ALL.into_iter().filter(|category| *category != TemplateCategory::Other) {
+            let count = SystemTemplate::ALL.iter().filter(|template| template.info().category == category).count();
+            assert!(count >= 1, "{category:?}");
+        }
     }
 
     #[test]

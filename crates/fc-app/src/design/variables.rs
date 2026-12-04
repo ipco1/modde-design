@@ -386,7 +386,7 @@ fn mode_header(ui: &mut Ui, state: &mut VariablesState, mode: &str, edits: &mut 
     if !is_renaming {
         let label = egui::RichText::new(mode_label(mode)).font(theme::regular(theme::UI_SM));
         let response = ui.add(egui::Label::new(label.color(theme::text_secondary())).sense(Sense::click()));
-        let response = response.on_hover_text("Double-click to rename the mode");
+        let response = response.tooltip("Double-click to rename the mode");
         if response.double_clicked() {
             state.renaming_mode = Some((mode.to_owned(), mode.to_owned()));
         }
@@ -527,7 +527,7 @@ fn value_cell(
     let field_width = VALUE_COLUMN_WIDTH - COLUMN_GAP;
     if let Some(target) = value.as_ref().and_then(variables::alias_of) {
         let text = egui::RichText::new(format!("→ {target}")).font(theme::regular(theme::UI_SM));
-        ui.label(text.color(theme::accent_text())).on_hover_text("An alias: it takes this variable's value");
+        ui.label(text.color(theme::accent_text())).tooltip("An alias: it takes this variable's value");
         return None;
     }
     match variable.kind {
@@ -603,7 +603,7 @@ fn easing_cell(
     if response.lost_focus() && is_editing {
         state.easing_edit = None;
     }
-    let response = response.on_hover_text("A preset (ease_out), cubic-bezier(x1, y1, x2, y2) or spring(0.3)");
+    let response = response.tooltip("A preset (ease_out), cubic-bezier(x1, y1, x2, y2) or spring(0.3)");
     if response.changed() && parses && text != stored { Some(VariableValue::Text(text)) } else { None }
 }
 

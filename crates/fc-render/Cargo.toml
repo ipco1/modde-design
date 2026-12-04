@@ -9,6 +9,8 @@ license.workspace = true
 fc-core.workspace = true
 fc-fonts.workspace = true
 resvg.workspace = true
+# Reads and writes the pictures `cutout` works on (PNG, JPEG, WebP); the same build the app and the MCP server use.
+image.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

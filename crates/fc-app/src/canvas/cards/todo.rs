@@ -42,7 +42,7 @@ use std::ops::Range;
 
 /// The due-date and assignee looks My tasks and the calendar share with the card (DR8.4, DR8.5).
 pub use chips::{due_label, initial, person_fill};
-pub use details::{parse_due, parse_time};
+pub use details::{is_open as is_details_open, parse_due, parse_time};
 
 /// Context menu entries that add this kind at the clicked point.
 pub const ADD: &[AddEntry] = &[AddEntry { label: "New to-do list", icon: Icon::CheckSquare, add: add_list }];
@@ -285,6 +285,7 @@ fn paint_task_text(paint: &CardPaint<'_>, geo: &Geo, task: &Task, row: &TaskRow,
         paint.painter.add(shape.with_opacity_factor(geo.opacity).with_angle(geo.rotation));
         return;
     }
+    crate::search::paint_card_words(paint.painter, geo, &layout.galley, origin);
     layout.paint(paint.painter, origin, geo.opacity);
 }
 

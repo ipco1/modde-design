@@ -41,6 +41,7 @@ use fc_core::kinds::drawing::{
 use fc_core::kinds::{Drawing, DrawingCommand, Stroke as InkStroke, StrokePoint, StrokeTool};
 use fc_core::{Aabb, BoardId, Command, Id, ItemKind, Outcome, Rgba, V2, command, v2};
 use std::ops::ControlFlow;
+use crate::i18n::trf;
 
 /// Pencil and highlighter widths the bar offers (world units at 100 % zoom).
 const PENCIL_WIDTHS: [f32; 3] = [2.0, 4.0, 8.0];
@@ -64,6 +65,9 @@ const INK_SMOOTHING: f32 = 0.35;
 const BAR_EDGE: f32 = 16.0;
 const BAR_PADDING: i8 = 8;
 const BAR_GAP: f32 = 4.0;
+/// The draw bar's width in one row, padding included (screen points; a test measures the real bar against it). A
+/// canvas narrower than this plus the edges gets the bar in two rows.
+const BAR_ONE_ROW_WIDTH: f32 = 880.0;
 /// Height of the bar's group dividers.
 const DIVIDER_HEIGHT: f32 = 20.0;
 /// An ink swatch: its slot width and the swatch's diameter; the selected one gets an accent ring around it.
@@ -647,6 +651,23 @@ fn paint_drawings_over_dim(app: &FrankApp, painter: &Painter, rect: Rect) {
     }
 }
 
+/// How the draw bar's buttons are laid out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BarRows {
+    /// The kit's bar: everything in one row.
+    One,
+    /// The pen row (tools, inks, widths) over the action row (ink effect, magnet, hide, undo, Discard, Save), for a
+    /// canvas too narrow for one row (a window of 1100 points with both panels docked is about 620 wide).
+    // ponytail: two rows is my answer to a bar the kit draws only in one; a compact bar like the toolbar's would
+    // hide controls instead.
+    Two,
+}
+
+/// The rows a canvas `canvas_width` wide gives the draw bar.
+fn bar_rows(canvas_width: f32) -> BarRows {
+    if canvas_width < BAR_ONE_ROW_WIDTH + 2.0 * BAR_EDGE { BarRows::Two } else { BarRows::One }
+}
+
 /// While the Draw tool is on: the draw bar at the bottom of the canvas, where the floating toolbar sits (the
 /// toolbar steps aside, `toolbar::show`), and the "Draw mode" pill at the top.
 pub fn bar(app: &mut FrankApp, ui: &egui::Ui) {
@@ -656,18 +677,14 @@ pub fn bar(app: &mut FrankApp, ui: &egui::Ui) {
     let rect = app.canvas.rect;
     mode_pill(ui.ctx(), rect);
     let frame = theme::island_frame().inner_margin(Margin::same(BAR_PADDING)).outer_margin(Margin::ZERO);
+    let rows = bar_rows(rect.width());
     egui::Area::new(egui::Id::unique("fc-draw-bar"))
         .order(Order::Foreground)
         .fixed_pos(pos2(rect.center().x, rect.bottom() - BAR_EDGE).round())
         .pivot(Align2::CENTER_BOTTOM)
         .constrain(false)
         .show(ui.ctx(), |ui| {
-            frame.show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = BAR_GAP;
-                    bar_contents(app, ui);
-                });
-            });
+            frame.show(ui, |ui| bar_contents(app, ui, rows));
         });
 }
 
@@ -690,7 +707,34 @@ fn mode_pill(ctx: &egui::Context, canvas: Rect) {
 }
 
 /// The bar, left to right: draw tools | inks | widths, ink effect | magnet, hide drawings | undo | Discard, Save.
-fn bar_contents(app: &mut FrankApp, ui: &mut egui::Ui) {
+/// In two rows the line breaks before the ink effect.
+fn bar_contents(app: &mut FrankApp, ui: &mut egui::Ui, rows: BarRows) {
+    match rows {
+        BarRows::One => {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = BAR_GAP;
+                pen_row(app, ui);
+                action_row(app, ui);
+            });
+        }
+        BarRows::Two => {
+            ui.spacing_mut().item_spacing.y = BAR_GAP;
+            ui.vertical(|ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = BAR_GAP;
+                    pen_row(app, ui);
+                });
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = BAR_GAP;
+                    action_row(app, ui);
+                });
+            });
+        }
+    }
+}
+
+/// The bar's first half: draw tools | inks | widths.
+fn pen_row(app: &mut FrankApp, ui: &mut egui::Ui) {
     for info in &DRAW_TOOLS {
         let is_current = app.canvas.draw.tool == info.tool;
         let button = widgets::tool_button(ui, info.icon, is_current, false);
@@ -705,6 +749,10 @@ fn bar_contents(app: &mut FrankApp, ui: &mut egui::Ui) {
     ui.add_enabled_ui(has_pen, |ui| ink_swatches(app, ui));
     widgets::vertical_separator(ui, DIVIDER_HEIGHT);
     ui.add_enabled_ui(has_pen, |ui| pen_widths(app, ui));
+}
+
+/// The bar's second half: ink effect | magnet, hide drawings | undo | Discard, Save.
+fn action_row(app: &mut FrankApp, ui: &mut egui::Ui) {
     let is_pencil = app.canvas.draw.tool == DrawTool::Pencil;
     ui.add_enabled_ui(is_pencil, |ui| {
         let draw = &mut app.canvas.draw;
@@ -797,7 +845,7 @@ fn pen_widths(app: &mut FrankApp, ui: &mut egui::Ui) {
         let dot = WIDTH_DOT_MIN + WIDTH_DOT_STEP * index as f32;
         ui.painter().circle_filled(rect.center(), dot, dot_color);
         // The tooltip's text is built only while the dot is hovered.
-        let response = if response.hovered() { response.tooltip(&format!("{width} wide")) } else { response };
+        let response = if response.hovered() { response.tooltip(&trf("{} wide", &[&width])) } else { response };
         if response.clicked()
             && let Some(pen) = app.canvas.draw.pen_mut()
         {
@@ -829,6 +877,47 @@ pub fn stick_section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_canvas_too_narrow_for_the_bar_gets_it_in_two_rows() {
+        assert_eq!(bar_rows(1440.0 - 480.0), BarRows::One, "both panels docked at 1440 points leave 960");
+        assert_eq!(bar_rows(1100.0 - 480.0), BarRows::Two, "both panels docked at 1100 points leave 620");
+        let narrowest_for_one_row = BAR_ONE_ROW_WIDTH + 2.0 * BAR_EDGE;
+        assert_eq!(bar_rows(narrowest_for_one_row), BarRows::One);
+        assert_eq!(bar_rows(narrowest_for_one_row - 1.0), BarRows::Two);
+    }
+
+    /// The width of the bar's widest row as the app draws it, padding included.
+    fn drawn_bar_width(rows: BarRows) -> f32 {
+        let dir = std::env::temp_dir().join(format!("fc-draw-bar-{}-{rows:?}", std::process::id()));
+        let mut app = FrankApp::new(Some(dir.clone()));
+        app.tool = Tool::Draw;
+        let ctx = egui::Context::default();
+        crate::theme::apply(&ctx);
+        let frame = |ctx: &egui::Context, add: &mut dyn FnMut(&mut egui::Ui)| {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 900.0))),
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| add(ui));
+            output.textures_delta.clear();
+        };
+        frame(&ctx, &mut |_| {}); // the app's fonts load one frame after `theme::apply`
+        let mut width = 0.0;
+        frame(&ctx, &mut |ui| {
+            width = ui.scope(|ui| bar_contents(&mut app, ui, rows)).response.rect.width();
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+        width + f32::from(BAR_PADDING) * 2.0
+    }
+
+    #[test]
+    fn the_bar_in_one_row_is_no_wider_than_the_width_that_chooses_it_and_two_rows_fit_a_narrow_canvas() {
+        let one_row = drawn_bar_width(BarRows::One);
+        assert!(one_row <= BAR_ONE_ROW_WIDTH, "the one-row bar is {one_row} points wide");
+        let two_rows = drawn_bar_width(BarRows::Two);
+        assert!(two_rows + 2.0 * BAR_EDGE <= 620.0, "the wider of the two rows is {two_rows} points");
+    }
 
     #[test]
     fn the_ink_effect_thins_a_fast_pen_and_keeps_a_slow_one_full() {

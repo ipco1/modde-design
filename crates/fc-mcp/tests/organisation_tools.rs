@@ -57,6 +57,42 @@ fn items_go_to_the_tray_and_back_over_mcp() {
 }
 
 #[test]
+fn a_tray_entry_is_deleted_straight_from_the_tray_over_mcp_and_restored_into_it() {
+    let mut session = Session::new();
+    let board = session.project();
+    let item = note(&mut session, board, "fog");
+    let other = note(&mut session, board, "mist");
+    session.ok("tray_send", json!({ "board": board, "items": [item, other] }));
+
+    let deleted = session.ok("tray_delete", json!({ "board": board, "items": [item] }));
+
+    assert_eq!(deleted["items"], json!([item]), "{deleted}");
+    let tray = session.ok("tray_read", json!({ "board": board }));
+    assert_eq!(tray["count"], 1, "{tray}");
+    assert_eq!(session.item_count(board), 0, "it was never placed on the canvas");
+    let rows = session.ok("trash_list", json!({}))["result"].clone();
+    assert_eq!(rows[0]["from_tray"], true, "{rows}");
+    assert_eq!(rows[0]["label"], "Note “fog”");
+
+    session.ok("trash_restore", json!({ "entries": [rows[0]["entry"]] }));
+
+    let tray = session.ok("tray_read", json!({ "board": board }));
+    assert_eq!(tray["count"], 2, "it is back in the tray: {tray}");
+    assert_eq!(session.item_count(board), 0, "and not on the canvas");
+}
+
+#[test]
+fn deleting_from_the_tray_what_is_not_in_it_is_a_tool_error() {
+    let mut session = Session::new();
+    let board = session.project();
+    let on_canvas = note(&mut session, board, "fog");
+    assert!(session.fail("tray_delete", json!({ "board": board, "items": [on_canvas] })).contains("not in the tray"));
+    assert!(session.fail("tray_delete", json!({ "board": board, "items": [] })).contains("no tray items"));
+    assert!(session.fail("tray_delete", json!({ "board": 999, "items": [1] })).contains("does not exist"));
+    assert_eq!(session.item_count(board), 1, "nothing changed");
+}
+
+#[test]
 fn moving_items_to_a_board_without_a_point_fills_its_tray() {
     let mut session = Session::new();
     let board = session.project();
@@ -93,4 +129,33 @@ fn favourites_are_added_listed_and_removed_over_mcp() {
     assert_eq!(list["result"][1]["kind"], "Note");
     session.ok("favourite_remove", json!({ "target": { "type": "board", "board": board } }));
     assert_eq!(session.ok("favourite_list", json!({}))["result"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn favourites_are_put_in_another_order_over_mcp() {
+    let mut session = Session::new();
+    let manor = session.project();
+    let cellar = session.ok("board_create", json!({ "parent": manor, "name": "Cellar" }))["boards"][0].clone();
+    let attic = session.ok("board_create", json!({ "parent": manor, "name": "Attic" }))["boards"][0].clone();
+    for board in [json!(manor), cellar.clone(), attic.clone()] {
+        session.ok("favourite_add", json!({ "target": { "type": "board", "board": board } }));
+    }
+    let names = |session: &mut Session| -> Vec<String> {
+        let list = session.ok("favourite_list", json!({}));
+        list["result"].as_array().unwrap().iter().map(|row| row["name"].as_str().unwrap().to_owned()).collect()
+    };
+    assert_eq!(names(&mut session), ["Manor", "Cellar", "Attic"]);
+
+    session.ok(
+        "favourite_move",
+        json!({ "target": { "type": "board", "board": attic }, "before": { "type": "board", "board": manor } }),
+    );
+    assert_eq!(names(&mut session), ["Attic", "Manor", "Cellar"]);
+
+    session.ok("favourite_move", json!({ "target": { "type": "board", "board": attic } }));
+    assert_eq!(names(&mut session), ["Manor", "Cellar", "Attic"], "without `before` it goes last");
+
+    let stranger = session.ok("board_create", json!({ "parent": manor, "name": "Crypt" }))["boards"][0].clone();
+    let error = session.fail("favourite_move", json!({ "target": { "type": "board", "board": stranger } }));
+    assert!(error.contains("not a favourite"), "{error}");
 }

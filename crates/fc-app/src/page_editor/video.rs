@@ -1,12 +1,14 @@
-//! Videos in the large page editor (DR5.3.3): each video block of the text is a poster with a play mark in the
-//! space the layout reserved above its caption line. Click it to play it in place, click again to stop.
+//! Videos and pictures in the large page editor (DR5.3.3, DR6.6): each media block of the text is a poster with a
+//! play mark in the space the layout reserved above its caption line. Click a video to play it in place, click
+//! again to stop. A picture (an image or a GIF's first frame) is drawn whole inside the box and has no mark.
 //!
-//! What a block shows is a file of the project (`![](asset:<file>)`) or a video card (`![](fc://item/<board>/<item>)`);
-//! a card that was deleted shows "Video not found" and the line stays in the text. A page can hold many videos, so
-//! work follows what is on screen: only posters inside the scroll area's clip rectangle are asked of the media
-//! cache, they decode at the size shown, and only one video plays at a time. That one is asked for as hovered: the
-//! user clicked it, so it plays outside the media cache's budget for the board's videos (`MAX_PLAYING`) and the
-//! board's own playback never takes its place.
+//! What a block shows is a file of the project (`![](asset:<file>)`, its kind from its extension: the `/Image` list
+//! writes these) or a card (`![](fc://item/<board>/<item>)`, its kind from the card); a card that was deleted shows
+//! "Video not found" and the line stays in the text. A page can hold many blocks, so work follows what is on
+//! screen: only posters inside the scroll area's clip rectangle are asked of the media cache, they decode at the
+//! size shown, and only one video plays at a time. That one is asked for as hovered: the user clicked it, so it
+//! plays outside the media cache's budget for the board's videos (`MAX_PLAYING`) and the board's own playback never
+//! takes its place.
 //!
 //! "Add a video from a file" (the page options menu) copies the file into the project on a thread, then puts a
 //! video block in the text with `page_video_insert`'s command, below the line the caret is on.
@@ -61,15 +63,17 @@ struct Upload {
     handle: JoinHandle<Result<ImportedAsset, String>>,
 }
 
-/// The asset a video block shows: its own file, or the file of the video card it names. `None` when the card is
-/// gone or is not a video.
-pub(super) fn asset_of<'a>(shown: &'a Shown<'_>, source: &'a VideoSource) -> Option<&'a str> {
+/// The file a media block shows and what it is: its own file (the kind from its extension, a video when the name
+/// says nothing), or the file of the card it names (the card's kind). `None` when the card is gone or isn't media.
+pub(super) fn media_of<'a>(shown: &'a Shown<'_>, source: &'a VideoSource) -> Option<(&'a str, MediaKind)> {
     match source {
-        VideoSource::Asset { asset } => Some(asset.as_str()),
+        VideoSource::Asset { asset } => {
+            Some((asset.as_str(), fc_core::assets::media_kind_of(asset).unwrap_or(MediaKind::Video)))
+        }
         VideoSource::Item { board, item } => {
             let doc = board_doc(shown.ws, shown.doc, shown.open.board, *board)?;
             match &doc.item(*item)?.kind {
-                ItemKind::Media { asset, media: MediaKind::Video } => Some(asset.as_str()),
+                ItemKind::Media { asset, media } => Some((asset.as_str(), *media)),
                 _ => None,
             }
         }
@@ -94,35 +98,52 @@ pub(super) fn paint_posters(
         }
         let response = ui.interact(rect, base.with(("video", region.line)), Sense::click());
         let is_playing = state.playing.as_ref() == Some(&region.source);
-        match asset_of(shown, &region.source) {
-            Some(asset) => {
+        let block = media_of(shown, &region.source);
+        match block {
+            Some((asset, kind)) => {
                 let display_px = rect.width() * pixels_per_point;
-                paint_picture(ui, media, asset, rect, is_playing, display_px);
-                paint_mark(ui.painter(), rect, is_playing, response.hovered());
+                paint_picture(ui, media, asset, kind, rect, is_playing, display_px);
+                if kind != MediaKind::Image {
+                    paint_mark(ui.painter(), rect, is_playing, response.hovered());
+                }
             }
             None => paint_missing(ui.painter(), rect),
         }
-        let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-        if response.clicked() && asset_of(shown, &region.source).is_some() {
+        // A picture has nothing to play: only a video or a GIF answers a click.
+        let can_play = block.is_some_and(|(_, kind)| kind != MediaKind::Image);
+        let response = if can_play { response.on_hover_cursor(egui::CursorIcon::PointingHand) } else { response };
+        if response.clicked() && can_play {
             state.playing = if is_playing { None } else { Some(region.source.clone()) };
         }
     }
 }
 
-/// The video's picture: its poster, or the playing frames. A grey block while it decodes.
-fn paint_picture(ui: &mut egui::Ui, media: &mut MediaCache, asset: &str, rect: Rect, is_playing: bool, display_px: f32) {
+/// The block's picture: a video's poster or its playing frames, an image whole. A grey block while it decodes.
+fn paint_picture(
+    ui: &mut egui::Ui,
+    media: &mut MediaCache,
+    asset: &str,
+    kind: MediaKind,
+    rect: Rect,
+    is_playing: bool,
+    display_px: f32,
+) {
     let ctx = ui.ctx().clone();
     let frame = if is_playing {
         // Hovered, so the budget of the board's videos doesn't hold it back: playing it was an explicit click.
-        media.frame_sized(&ctx, asset, MediaKind::Video, true, true, display_px)
+        media.frame_sized(&ctx, asset, kind, true, true, display_px)
     } else {
-        media.still_sized(&ctx, asset, MediaKind::Video, display_px)
+        media.still_sized(&ctx, asset, kind, display_px)
     };
     match frame {
         MediaFrame::Ready { texture, size } => {
-            let uv = crate::canvas::cover_uv(size, rect.size());
+            let (target, uv) = match kind {
+                MediaKind::Image => (contained(size, rect), Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0))),
+                MediaKind::Video | MediaKind::Gif => (rect, crate::canvas::cover_uv(size, rect.size())),
+            };
             // White is the texture's tint (the picture as it is), not a chrome colour.
-            let shape = egui::epaint::RectShape::filled(rect, theme::RADIUS_LG, Color32::WHITE).with_texture(texture, uv);
+            let shape =
+                egui::epaint::RectShape::filled(target, theme::RADIUS_LG, Color32::WHITE).with_texture(texture, uv);
             ui.painter().add(shape);
         }
         MediaFrame::Loading => {
@@ -131,6 +152,15 @@ fn paint_picture(ui: &mut egui::Ui, media: &mut MediaCache, asset: &str, rect: R
         }
         MediaFrame::Failed(_) => widgets::paint_skeleton(ui.painter(), rect, theme::RADIUS_LG),
     }
+}
+
+/// The largest box of the picture's own proportions that fits inside `rect`, centred in it.
+fn contained(natural: egui::Vec2, rect: Rect) -> Rect {
+    if natural.x <= 0.0 || natural.y <= 0.0 {
+        return rect;
+    }
+    let scale = (rect.width() / natural.x).min(rect.height() / natural.y);
+    Rect::from_center_size(rect.center(), natural * scale)
 }
 
 /// The play disc over a still poster; a pause disc over a playing one while the pointer is on it.
@@ -145,7 +175,7 @@ fn paint_mark(painter: &egui::Painter, rect: Rect, is_playing: bool, is_hovered:
     icons::paint(painter, mark, icon, on_scrim());
 }
 
-/// A video block whose card is gone (E-03 style: a danger edge, a warning icon and why).
+/// A media block whose card is gone (E-03 style: a danger edge, a warning icon and why).
 fn paint_missing(painter: &egui::Painter, rect: Rect) {
     painter.rect_filled(rect, theme::RADIUS_LG, theme::bg_hover());
     let edge = egui::Stroke::new(1.0, theme::danger());

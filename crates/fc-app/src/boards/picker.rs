@@ -12,6 +12,7 @@ use eframe::egui::{self, Align2, RichText, Sense, Stroke, StrokeKind, Vec2};
 use fc_core::board_icon::IconChoices;
 use fc_core::board_settings::{BoardUpdate, CardIcon};
 use fc_core::BoardId;
+use crate::i18n::{tr, trf};
 
 const WINDOW_WIDTH: f32 = 320.0;
 /// One icon choice (points), on the 4 px grid.
@@ -53,7 +54,7 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     let shown = modal.show(ctx, |ui| {
             ui.set_width(WINDOW_WIDTH);
             // A long board name is cut by the title bar's width.
-            if widgets::modal_title_bar(ui, &format!("Icon for {name}")).clicked() {
+            if widgets::modal_title_bar(ui, &trf("Icon for {}", &[&name])).clicked() {
                 is_open = false;
             }
             let search = widgets::Input::search(&mut picker.search).hint("Search icons").width(WINDOW_WIDTH);
@@ -86,7 +87,8 @@ fn contents(ui: &mut egui::Ui, choices: &IconChoices, search: &str, mut view: Ch
     if !search.trim().is_empty() {
         heading(ui, "Results");
         if choices.search_results.is_empty() {
-            ui.label(RichText::new("No icons match").font(theme::regular(theme::UI_SM)).color(theme::text_secondary()));
+            let text = RichText::new(tr("No icons match"));
+            ui.label(text.font(theme::regular(theme::UI_SM)).color(theme::text_secondary()));
         }
         egui::ScrollArea::vertical().max_height(SEARCH_RESULTS_MAX_HEIGHT).show(ui, |ui| {
             library_row(ui, &choices.search_results, &mut view);

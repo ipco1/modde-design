@@ -83,6 +83,15 @@ pub struct ThreadSummary {
     pub anchor: Option<Id>,
     /// The item it was about is gone (deleted; it comes back with the item if it is restored from the trash).
     pub anchor_is_deleted: bool,
+    /// The words of the item's text it is about, if it quotes some.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quote: Option<super::TextQuote>,
+    /// Whether the quoted words are still in the item's text (the canvas marks them only then); present with `quote`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is_quote_in_text: Option<bool>,
+    /// The place on the item it points at, if it points at one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spot: Option<super::Spot>,
     pub is_resolved: bool,
     /// Has a message by someone else that the local person hasn't read.
     pub is_unread: bool,
@@ -153,6 +162,9 @@ fn summarize(doc: &Document, board: BoardId, card: Id, thread: &CommentThread, u
         thread: card,
         anchor: thread.anchor,
         anchor_is_deleted: anchor_is_deleted(doc, thread),
+        quote: thread.anchored_quote().map(|(_, quote)| quote.clone()),
+        is_quote_in_text: thread.anchored_quote().map(|(target, quote)| super::is_quote_in_text(doc, target, quote)),
+        spot: thread.anchored_spot().map(|(_, spot)| spot),
         is_resolved: thread.is_resolved,
         is_unread: unread > 0,
         unread_count: unread,

@@ -6,7 +6,7 @@
 
 use super::{HALF_FIELD_WIDTH, labelled};
 use crate::icons::Icon;
-use crate::widgets::{self, IconButtonSize, SelectOption};
+use crate::widgets::{self, IconButtonSize, SelectOption, TooltipExt};
 use eframe::egui;
 use fc_core::auto_layout::grid::{GridCell, MAX_TRACKS};
 use fc_core::auto_layout::AutoLayout;
@@ -42,13 +42,13 @@ pub(super) fn grid_rows(
     ui.horizontal(|ui| {
         let mut columns = u16::try_from(layout.columns.len().max(1)).unwrap_or(max_tracks);
         let field = egui::DragValue::new(&mut columns).speed(0.1).range(1..=max_tracks);
-        if labelled(ui, "Cols", field).on_hover_text("Columns, sharing the width").changed() {
+        if labelled(ui, "Cols", field).tooltip("Columns, sharing the width").changed() {
             let props = NodeProps { columns: Some(TracksValue::Count(columns)), ..NodeProps::default() };
             commands.push(update(board, frame, props));
         }
         let mut rows = u16::try_from(layout.rows.len()).unwrap_or(max_tracks);
         let field = egui::DragValue::new(&mut rows).speed(0.1).range(0..=max_tracks);
-        if labelled(ui, "Rows", field).on_hover_text("Rows (0: as many as the children need)").changed() {
+        if labelled(ui, "Rows", field).tooltip("Rows (0: as many as the children need)").changed() {
             let rows = if rows == 0 { TracksValue::Tracks(vec![]) } else { TracksValue::Count(rows) };
             commands.push(update(board, frame, NodeProps { rows: Some(rows), ..NodeProps::default() }));
         }

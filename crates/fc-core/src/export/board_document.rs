@@ -7,6 +7,10 @@
 //! image is a line naming it; the files themselves are in `board_files` (DR14.1.4).
 //!
 //! Only the board's own cards are read, never the Design frames' contents (a frame is a layout, not prose).
+//!
+//! The boards inside the board are left out unless the caller hands over [`SubBoards`] (`include_boards`): then each
+//! board card is read as a heading with its name and that board's own reading order under it, and so on down the
+//! levels. A board that contains itself through a loop is read once.
 
 use crate::arrange::{index_by_id, reading_sequence};
 use crate::export::document::{self, ExportDocument};
@@ -15,6 +19,7 @@ use crate::kinds::table::{self, csv};
 use crate::kinds::todo::TodoList;
 use crate::model::{Document, Id, Item, ItemKind};
 use crate::project_info::ProjectColor;
+use crate::workspace::BoardId;
 use crate::richtext::lines::{LineKind, lines, video_markdown};
 use crate::richtext::{RichText, VideoSource, escape_plain, plain_text};
 use crate::assets::MediaKind;
@@ -25,6 +30,10 @@ use std::collections::HashMap;
 /// Blocks in one document. A board holds hundreds of cards; the cap keeps a hostile or runaway board from
 /// building a document nobody can open.
 const MAX_BLOCKS: usize = 20_000;
+/// Levels of boards read inside one another. A project is a few levels deep; the cap stops a runaway chain.
+const MAX_SUB_BOARD_DEPTH: usize = 6;
+/// Boards [`SubBoards::gather`] reads in one export.
+const MAX_SUB_BOARDS: usize = 500;
 /// Rows of one table in the document. Longer tables are cut with a note.
 const MAX_TABLE_ROWS: usize = 500;
 
@@ -48,10 +57,77 @@ impl DocumentFormat {
     }
 }
 
+/// The boards inside an exported board (the ones its board cards open, and the ones inside those), read once by
+/// the caller so the export itself needs no workspace.
+#[derive(Clone, Debug, Default)]
+pub struct SubBoards {
+    /// The exported board, so a card that leads back to it is not read again.
+    root: Option<BoardId>,
+    boards: HashMap<BoardId, (String, Document)>,
+}
+
+impl SubBoards {
+    /// Reads every board reachable from the board cards of `doc` (board `root`) through `fetch`, which gives a
+    /// board's name and content or `None` when it is gone. At most [`MAX_SUB_BOARDS`] boards.
+    pub fn gather(root: BoardId, doc: &Document, mut fetch: impl FnMut(BoardId) -> Option<(String, Document)>) -> Self {
+        let mut found = SubBoards { root: Some(root), boards: HashMap::new() };
+        let mut pending: Vec<BoardId> = board_cards(doc).collect();
+        while let Some(board) = pending.pop() {
+            if found.boards.len() >= MAX_SUB_BOARDS {
+                break;
+            }
+            if board == root || found.boards.contains_key(&board) {
+                continue;
+            }
+            let Some((name, content)) = fetch(board) else { continue };
+            pending.extend(board_cards(&content));
+            found.boards.insert(board, (name, content));
+        }
+        found
+    }
+
+    /// Whether no board was gathered.
+    pub fn is_empty(&self) -> bool {
+        self.boards.is_empty()
+    }
+
+    /// `doc` with the items of every gathered board added after its own, for the zip of every file.
+    pub fn merged_into(&self, doc: &Document) -> Document {
+        let mut merged = doc.clone();
+        let mut ids: Vec<&BoardId> = self.boards.keys().collect();
+        ids.sort_unstable();
+        for id in ids {
+            merged.items.extend(self.boards[id].1.items.iter().filter(|item| !item.is_hidden).cloned());
+        }
+        merged
+    }
+}
+
+/// The boards a document's board cards open.
+fn board_cards(doc: &Document) -> impl Iterator<Item = BoardId> + '_ {
+    doc.items.iter().filter(|item| !item.is_hidden).filter_map(|item| match item.kind {
+        ItemKind::BoardRef { board } => Some(board),
+        _ => None,
+    })
+}
+
 /// The board as the Markdown dialect, without its title: blocks separated by a blank line, ending with a line
 /// break (empty for a board with no words).
 pub fn markdown_body(doc: &Document) -> String {
+    markdown_body_with(doc, &SubBoards::default())
+}
+
+/// [`markdown_body`] with the boards in `sub_boards` read under their board cards.
+pub fn markdown_body_with(doc: &Document, sub_boards: &SubBoards) -> String {
     let mut blocks = Vec::new();
+    let mut open_boards: Vec<BoardId> = sub_boards.root.into_iter().collect();
+    read_board(doc, sub_boards, &mut open_boards, &mut blocks);
+    blocks.truncate(MAX_BLOCKS);
+    if blocks.is_empty() { String::new() } else { format!("{}\n", blocks.join("\n\n")) }
+}
+
+/// Adds the blocks of `doc` in reading order. `open_boards` holds the boards being read, outermost first.
+fn read_board(doc: &Document, sub_boards: &SubBoards, open_boards: &mut Vec<BoardId>, blocks: &mut Vec<String>) {
     let index = index_by_id(doc);
     // What is inside a hidden frame is hidden too (a linked copy of another page's component, for one).
     let hidden_content = crate::kinds::frame::hidden_content(doc);
@@ -65,22 +141,52 @@ pub fn markdown_body(doc: &Document) -> String {
         if item.parent.is_some_and(|wall| index.contains_key(&wall)) {
             continue;
         }
-        blocks.extend(item_blocks(item));
+        read_item(item, sub_boards, open_boards, blocks);
         for card in children.get(&item.id).into_iter().flatten() {
-            blocks.extend(item_blocks(card));
+            read_item(card, sub_boards, open_boards, blocks);
         }
         if blocks.len() >= MAX_BLOCKS {
-            blocks.truncate(MAX_BLOCKS);
-            break;
+            return;
         }
     }
-    if blocks.is_empty() { String::new() } else { format!("{}\n", blocks.join("\n\n")) }
+}
+
+/// The blocks of one item; a board card with its board gathered is that board, read under a heading.
+fn read_item(item: &Item, sub_boards: &SubBoards, open_boards: &mut Vec<BoardId>, blocks: &mut Vec<String>) {
+    let ItemKind::BoardRef { board } = item.kind else {
+        blocks.extend(item_blocks(item));
+        return;
+    };
+    let depth = open_boards.len();
+    let Some((name, content)) = sub_boards.boards.get(&board) else { return };
+    if open_boards.contains(&board) || depth > MAX_SUB_BOARD_DEPTH {
+        return;
+    }
+    // The title is level 1, a board inside it level 2, the boards deeper level 3 (the dialect has three).
+    let title = heading(if depth <= 1 { 2 } else { 3 }, name);
+    if !title.is_empty() {
+        blocks.push(title);
+    }
+    open_boards.push(board);
+    read_board(content, sub_boards, open_boards, blocks);
+    open_boards.pop();
 }
 
 /// A board as a document in `format`: the bytes of the file. `title` is the board's name; `project_colors` the
 /// project's, for coloured text.
 pub fn export(title: &str, doc: &Document, format: DocumentFormat, project_colors: &[ProjectColor]) -> Vec<u8> {
-    let body = markdown_body(doc);
+    export_with(title, doc, &SubBoards::default(), format, project_colors)
+}
+
+/// [`export`] with the boards in `sub_boards` read under their board cards (DR14.1.3 "include sub-boards").
+pub fn export_with(
+    title: &str,
+    doc: &Document,
+    sub_boards: &SubBoards,
+    format: DocumentFormat,
+    project_colors: &[ProjectColor],
+) -> Vec<u8> {
+    let body = markdown_body_with(doc, sub_boards);
     let title = title.trim();
     match format {
         DocumentFormat::Markdown => with_title(title, &body, |title| format!("# {}", escape_plain(title))).into_bytes(),
@@ -411,6 +517,56 @@ mod tests {
         assert_eq!(written("```\ncode\n```"), "```\ncode\n```");
         assert_eq!(written("::: More\nx\n:::"), "::: More\nx\n:::");
         assert_eq!(written("  plain  "), "plain");
+    }
+
+    fn board_card(doc: &mut Document, board: BoardId, at: V2) {
+        doc.add_item(ItemKind::BoardRef { board }, at, v2(200.0, 100.0));
+    }
+
+    #[test]
+    fn boards_inside_are_left_out_unless_asked_for_and_then_read_under_their_name() {
+        let mut inner = doc_with(vec![(note("inside"), v2(0.0, 0.0))]);
+        board_card(&mut inner, 30, v2(0.0, 300.0));
+        let deep = doc_with(vec![(note("deeper"), v2(0.0, 0.0))]);
+        let mut top = doc_with(vec![(note("before"), v2(0.0, 0.0))]);
+        board_card(&mut top, 20, v2(0.0, 300.0));
+        top.add_item(note("after"), v2(0.0, 600.0), v2(200.0, 100.0));
+        assert_eq!(markdown_body(&top), "before\n\nafter\n");
+        let boards = SubBoards::gather(10, &top, |id| match id {
+            20 => Some(("Scenes".to_owned(), inner.clone())),
+            30 => Some(("Props".to_owned(), deep.clone())),
+            _ => None,
+        });
+        assert_eq!(markdown_body_with(&top, &boards), "before\n\n## Scenes\n\ninside\n\n### Props\n\ndeeper\n\nafter\n");
+    }
+
+    #[test]
+    fn boards_that_lead_back_to_each_other_are_read_once() {
+        let mut first = doc_with(vec![(note("one"), v2(0.0, 0.0))]);
+        board_card(&mut first, 2, v2(0.0, 300.0));
+        let mut second = doc_with(vec![(note("two"), v2(0.0, 0.0))]);
+        board_card(&mut second, 1, v2(0.0, 300.0));
+        let boards = SubBoards::gather(1, &first, |id| (id == 2).then(|| ("Second".to_owned(), second.clone())));
+        assert_eq!(markdown_body_with(&first, &boards), "one\n\n## Second\n\ntwo\n");
+    }
+
+    #[test]
+    fn a_board_card_of_a_board_that_is_gone_reads_as_nothing() {
+        let mut top = doc_with(vec![(note("a"), v2(0.0, 0.0))]);
+        board_card(&mut top, 99, v2(0.0, 300.0));
+        let boards = SubBoards::gather(1, &top, |_| None);
+        assert!(boards.is_empty());
+        assert_eq!(markdown_body_with(&top, &boards), "a\n");
+    }
+
+    #[test]
+    fn the_zip_of_files_also_takes_the_files_of_the_boards_inside() {
+        let mut inner = Document::default();
+        inner.add_item(ItemKind::Media { asset: "bb22.png".into(), media: MediaKind::Image }, v2(0.0, 0.0), v2(10.0, 10.0));
+        let mut top = Document::default();
+        board_card(&mut top, 2, v2(0.0, 0.0));
+        let boards = SubBoards::gather(1, &top, |_| Some(("In".to_owned(), inner.clone())));
+        assert_eq!(boards.merged_into(&top).items.len(), 2);
     }
 
     #[test]

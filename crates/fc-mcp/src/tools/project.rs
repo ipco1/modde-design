@@ -36,10 +36,12 @@ pub(super) fn tools() -> Vec<Tool> {
             name: "view_state_read",
             desc: Desc::Hand(
                 "Reads where the user left each project, like reopening it: the project open last, the board open \
-                 last in each project, the camera (centre in world units and zoom) of each board, and the boards and \
-                 documents opened lately (the dashboard's Recent row), newest first. To take the user there, call \
-                 board_open and then view_set with that camera. The app saves it within a second of a change; a \
-                 board deleted since may still be listed.",
+                 last in each project, the camera (centre in world units and zoom) of each board, the boards and \
+                 documents opened lately (the dashboard's Recent row), newest first, and `locked_boards`, the boards \
+                 the user locked for editing (Lock editing; the app locks them again when it starts, and an agent \
+                 can still edit them). To take the user there, call board_open and then view_set with that camera. \
+                 The app saves it within a second of a change and when it closes; a board deleted since may still be \
+                 listed.",
             ),
             schema: || schemars::schema_for!(ViewStateReadArgs),
             run: |s, args| {

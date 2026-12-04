@@ -18,6 +18,7 @@ use fc_core::kinds::table::{
 };
 use fc_core::kinds::{CellAlign, ColumnKind, FilterRule, SortOrder, TableCommand};
 use fc_core::Command;
+use crate::i18n::tr;
 
 const ALIGNMENTS: [(CellAlign, &str); 4] = [
     (CellAlign::Auto, "Automatic"),
@@ -279,7 +280,7 @@ fn column_menu(
         }
     });
     ui.separator();
-    if ui.button(egui::RichText::new("Delete column").color(theme::danger())).clicked() {
+    if ui.button(egui::RichText::new(tr("Delete column")).color(theme::danger())).clicked() {
         ui.close();
         push(frame, commands, TableCommand::ColumnDelete(TableColumnDelete { board, item, column }));
     }
@@ -324,8 +325,8 @@ fn filter_menu(ui: &mut egui::Ui, frame: &Frame<'_>, state: &mut OpenState, inde
         | ColumnKind::Rating => {
             let half = FILTER_FIELD_WIDTH * 0.5;
             ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut state.filter.min).hint_text("From").desired_width(half));
-                ui.add(egui::TextEdit::singleline(&mut state.filter.max).hint_text("To").desired_width(half));
+                ui.add(egui::TextEdit::singleline(&mut state.filter.min).hint_text(tr("From")).desired_width(half));
+                ui.add(egui::TextEdit::singleline(&mut state.filter.max).hint_text(tr("To")).desired_width(half));
             });
             if entry(ui, "Show between") {
                 let read = |text: &str| {
@@ -336,7 +337,7 @@ fn filter_menu(ui: &mut egui::Ui, frame: &Frame<'_>, state: &mut OpenState, inde
             }
         }
         ColumnKind::Text | ColumnKind::Url | ColumnKind::Email | ColumnKind::Phone | ColumnKind::Document => {
-            let field = egui::TextEdit::singleline(&mut state.filter.text).hint_text("Contains");
+            let field = egui::TextEdit::singleline(&mut state.filter.text).hint_text(tr("Contains"));
             ui.add(field.desired_width(FILTER_FIELD_WIDTH));
             if entry(ui, "Show matching") && !state.filter.text.trim().is_empty() {
                 set(FilterRule::Contains { text: state.filter.text.trim().to_owned() });

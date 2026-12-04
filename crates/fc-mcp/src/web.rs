@@ -3,7 +3,6 @@
 //! project's assets, and apply ordinary commands, so every change undoes with the agent's turn.
 
 use crate::Server;
-use crate::media::card_size;
 use fc_core::command::{Command, ItemCreate, ItemUpdate, Outcome};
 use fc_core::kinds::bookmark::{is_image_url, kind_for_url};
 use fc_core::kinds::{Bookmark, BookmarkCommand, MapCommand, Place};
@@ -116,7 +115,7 @@ fn add_image(server: &mut Server, args: &UrlAdd, url: &str) -> Result<Id, AddErr
         board: args.board,
         kind: ItemKind::Media { asset: asset.id.clone(), media: asset.kind },
         pos: placed(args),
-        size: Some(card_size(&asset)),
+        size: Some(asset.card_size()),
         name: Some(name),
         wall: args.wall,
         index: args.index,

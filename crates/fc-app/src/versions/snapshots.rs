@@ -2,6 +2,7 @@
 //! serialising a large workspace. Each job is a `JoinHandle` checked with `is_finished` once per frame.
 
 use super::VersionsState;
+use fc_core::author::unix_ms_now;
 use fc_core::ids::VersionId;
 use fc_core::versions::{self, VersionInfo, VersionReason};
 use fc_core::{BoardId, Stamp, Workspace};
@@ -135,8 +136,14 @@ pub(super) fn apply_finished(state: &mut VersionsState, finished: Vec<Finished>)
             Finished::Saved(Err(error)) | Finished::Deleted(Err(error)) | Finished::Renamed(Err(error)) => {
                 state.error = Some(error);
             }
-            Finished::Listed(Ok(listed)) => state.versions = Some(listed),
+            Finished::Listed(Ok(listed)) => {
+                // Never taken one: due at the first edit. Otherwise the hour counts from the newest.
+                state.last_auto_ms.get_or_insert(versions::last_automatic_ms(&listed).unwrap_or(0));
+                state.versions = Some(listed);
+            }
             Finished::Listed(Err(error)) => {
+                // Unreadable index: count the hour from now, as if this session had just taken one.
+                state.last_auto_ms.get_or_insert(unix_ms_now());
                 state.versions = Some(Vec::new());
                 state.error = Some(error);
             }

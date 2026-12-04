@@ -52,10 +52,12 @@ pub fn handle(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect
     if let Some(icon) = cursor(app.tool) {
         ui.ctx().set_cursor_icon(icon);
     }
-    if matches!(app.canvas.drag, Drag::None)
-        && let Some((id, grab)) = crate::design::handles::grab_at(app, screen, rect)
-    {
-        ui.ctx().set_cursor_icon(crate::design::handles::cursor(app, id, grab));
+    if matches!(app.canvas.drag, Drag::None) {
+        if let Some((id, grab)) = crate::design::handles::grab_at(app, screen, rect) {
+            ui.ctx().set_cursor_icon(crate::design::handles::cursor(app, id, grab));
+        } else if let Some((id, sign)) = super::handles::resize_grab_at(app, screen, rect) {
+            ui.ctx().set_cursor_icon(super::handles::resize_cursor(app, id, sign));
+        }
     }
 
     if response.drag_started_by(PointerButton::Primary) {
@@ -113,6 +115,11 @@ pub fn handle_drops(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response
 
 /// A tool button dragged from the toolbar and released over the canvas puts its card down there (DR4.1.1).
 fn drop_dragged_tool(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect: Rect) {
+    // `dnd_release_payload` takes the payload whatever its type, so look at the type first: another drag released
+    // over the canvas (a design asset, a calendar pill) stays for the widget that owns it.
+    if !egui::DragAndDrop::has_payload_of_type::<DraggedTool>(ui.ctx()) {
+        return;
+    }
     let Some(dragged) = response.dnd_release_payload::<DraggedTool>() else { return };
     let Some(screen) = ui.input(|i| i.pointer.latest_pos()) else { return };
     let point = app.canvas.cam.to_world(rect, screen);

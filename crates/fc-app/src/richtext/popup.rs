@@ -12,8 +12,8 @@
 use super::emoji::{self, PickerState};
 use crate::theme;
 use eframe::egui::{self, Event, Key, LayerId, Order, Rect, Sense, vec2};
-use fc_core::richtext::complete::{self, Snippet, Trigger, TriggerKind, slash_matches};
-use fc_core::richtext::complete::{SlashAction, date_text};
+use fc_core::richtext::complete::{self, Snippet, Trigger, TriggerKind};
+use fc_core::richtext::complete::{SLASH_COMMANDS, SlashAction, SlashCommand, date_text};
 use fc_core::richtext::edit::Edited;
 use std::sync::Arc;
 
@@ -50,6 +50,16 @@ pub trait CompletionSource {
     fn videos(&self) -> Vec<LinkChoice> {
         Vec::new()
     }
+    /// The picture cards (images and GIFs) a document can show (`/Image`, DR6.6); each choice's `source` is the
+    /// picture block. Called once, when the list opens. Texts that are not documents never ask.
+    fn images(&self) -> Vec<LinkChoice> {
+        Vec::new()
+    }
+    /// `text` (a command's name, a "no match" row) in the user's language. This module doesn't know the languages;
+    /// the app's source does. The text as written when it has no translation.
+    fn words<'a>(&self, text: &'a str) -> &'a str {
+        text
+    }
 }
 
 /// One board or item to link to.
@@ -69,6 +79,8 @@ pub enum PendingKind {
     LinkItem,
     /// The video cards to put in a document.
     Video,
+    /// The picture cards to put in a document.
+    Image,
     Emoji,
 }
 
@@ -219,7 +231,7 @@ pub fn show(ui: &egui::Ui, frame: &PopupFrame<'_>, keys: PopupKeys) -> Option<Ed
             show_list(ctx, &mut state, frame, &request, choices, &keys)
         }
         RequestKind::Pending(kind) => {
-            let choices = link_choices(&state.links, &request.query, kind);
+            let choices = link_choices(&state.links, &request.query, kind, frame.source);
             show_list(ctx, &mut state, frame, &request, choices, &keys)
         }
     };
@@ -263,7 +275,7 @@ fn close(state: &mut PopupState, request: &Request) {
 fn trigger_choices(ctx: &egui::Context, kind: TriggerKind, query: &str, frame: &PopupFrame<'_>) -> Vec<Choice> {
     match kind {
         TriggerKind::Mention => mention_choices(&frame.source.people(), &frame.source.agents(), query),
-        TriggerKind::Slash => slash_choices(query, frame.is_document),
+        TriggerKind::Slash => slash_choices(query, frame.is_document, frame.source),
         TriggerKind::Emoji => emoji::search(ctx, query, emoji::MAX_RESULTS)
             .into_iter()
             .map(|found| Choice {
@@ -298,23 +310,40 @@ fn mention_choices(people: &[String], agents: &[String], query: &str) -> Vec<Cho
         .collect()
 }
 
-fn slash_choices(query: &str, is_document: bool) -> Vec<Choice> {
-    slash_matches(query, is_document)
+/// The `/` commands that match `query`, best first, named in the user's language. A command matches by its English
+/// name and keywords and by its translated name, so "/enc" finds "Heading" in Spanish.
+fn slash_choices(query: &str, is_document: bool, source: &dyn CompletionSource) -> Vec<Choice> {
+    let offered = SLASH_COMMANDS.iter().filter(|command| is_document || !command.is_document_only);
+    let mut ranked: Vec<(usize, &SlashCommand)> =
+        offered.filter_map(|command| slash_rank(query, command, source).map(|rank| (rank, command))).collect();
+    ranked.sort_by_key(|(rank, _)| *rank);
+    ranked
         .into_iter()
-        .map(|command| {
+        .map(|(_, command)| {
             let action = match command.action {
                 SlashAction::Emoji => ChoiceAction::Open(PendingKind::Emoji),
                 SlashAction::LinkBoard => ChoiceAction::Open(PendingKind::LinkBoard),
                 SlashAction::LinkItem => ChoiceAction::Open(PendingKind::LinkItem),
                 SlashAction::Video => ChoiceAction::Open(PendingKind::Video),
+                SlashAction::Image => ChoiceAction::Open(PendingKind::Image),
                 SlashAction::Date => ChoiceAction::Insert(Snippet::new(date_text(now_unix_secs()))),
                 SlashAction::Insert { .. } | SlashAction::Mention => {
                     ChoiceAction::Insert(command.snippet().unwrap_or_else(|| Snippet::new("")))
                 }
             };
-            Choice { label: command.name.to_owned(), detail: String::new(), action }
+            Choice { label: source.words(command.name).to_owned(), detail: String::new(), action }
         })
         .collect()
+}
+
+/// How well `query` matches `command`: the better of its English name with keywords and its translated name.
+fn slash_rank(query: &str, command: &SlashCommand, source: &dyn CompletionSource) -> Option<usize> {
+    let english = complete::match_rank(query, command.name, command.keywords);
+    let translated = complete::match_rank(query, source.words(command.name), "");
+    match (english, translated) {
+        (Some(english), Some(translated)) => Some(english.min(translated)),
+        (english, translated) => english.or(translated),
+    }
 }
 
 fn now_unix_secs() -> u64 {
@@ -322,7 +351,7 @@ fn now_unix_secs() -> u64 {
     since_epoch.map_or(0, |elapsed| elapsed.as_secs())
 }
 
-fn link_choices(links: &[LinkChoice], query: &str, kind: PendingKind) -> Vec<Choice> {
+fn link_choices(links: &[LinkChoice], query: &str, kind: PendingKind, source: &dyn CompletionSource) -> Vec<Choice> {
     let mut ranked: Vec<(usize, &LinkChoice)> = links
         .iter()
         .filter_map(|link| complete::match_rank(query, &link.label, &link.detail).map(|rank| (rank, link)))
@@ -332,9 +361,11 @@ fn link_choices(links: &[LinkChoice], query: &str, kind: PendingKind) -> Vec<Cho
         PendingKind::LinkBoard => "No board matches",
         PendingKind::LinkItem | PendingKind::Emoji => "No item matches",
         PendingKind::Video => "No video card matches",
+        PendingKind::Image => "No image card matches",
     };
     if ranked.is_empty() {
-        return vec![Choice { label: empty_label.into(), detail: String::new(), action: ChoiceAction::Nothing }];
+        let label = source.words(empty_label).to_owned();
+        return vec![Choice { label, detail: String::new(), action: ChoiceAction::Nothing }];
     }
     ranked
         .into_iter()
@@ -490,6 +521,7 @@ fn apply_pick(state: &mut PopupState, frame: &PopupFrame<'_>, request: &Request,
                 PendingKind::LinkBoard => Arc::from(frame.source.boards()),
                 PendingKind::LinkItem => Arc::from(frame.source.items()),
                 PendingKind::Video => Arc::from(frame.source.videos()),
+                PendingKind::Image => Arc::from(frame.source.images()),
                 PendingKind::Emoji => Arc::from(Vec::new()),
             };
             state.pending = Some(Pending { kind, start: request.start });
@@ -500,14 +532,16 @@ fn apply_pick(state: &mut PopupState, frame: &PopupFrame<'_>, request: &Request,
         state.pending = None;
     }
     let snippet = match request.kind {
-        RequestKind::Pending(PendingKind::Video) => on_its_own_line(frame.text, request.start, snippet),
+        RequestKind::Pending(PendingKind::Video | PendingKind::Image) => {
+            on_its_own_line(frame.text, request.start, snippet)
+        }
         RequestKind::Pending(_) | RequestKind::Trigger(_) => snippet,
     };
     Some(complete::replace_trigger(frame.text, &trigger, frame.caret, &snippet))
 }
 
-/// A video block must sit alone on its line: a line break goes before it unless the command was typed at the start
-/// of a line, and another after it.
+/// A video or picture block must sit alone on its line: a line break goes before it unless the command was typed at
+/// the start of a line, and another after it.
 fn on_its_own_line(text: &str, start: usize, snippet: Snippet) -> Snippet {
     let is_line_start = start == 0 || text.get(..start).is_some_and(|before| before.ends_with('\n'));
     let lead = if is_line_start { "" } else { "\n" };
@@ -532,6 +566,37 @@ mod tests {
 
         fn items(&self) -> Vec<LinkChoice> {
             Vec::new()
+        }
+
+        fn images(&self) -> Vec<LinkChoice> {
+            let source = "![Sunset on the moor](asset:ab12cd.png)".to_owned();
+            vec![LinkChoice { label: "Sunset on the moor".into(), detail: "Image".into(), source }]
+        }
+    }
+
+    /// A source that names a few commands in another language, as the app's does.
+    struct Spanish;
+
+    impl CompletionSource for Spanish {
+        fn people(&self) -> Vec<String> {
+            Vec::new()
+        }
+
+        fn boards(&self) -> Vec<LinkChoice> {
+            Vec::new()
+        }
+
+        fn items(&self) -> Vec<LinkChoice> {
+            Vec::new()
+        }
+
+        fn words<'a>(&self, text: &'a str) -> &'a str {
+            match text {
+                "Heading" => "Encabezado",
+                "Image" => "Imagen",
+                "No image card matches" => "Ninguna imagen coincide",
+                other => other,
+            }
         }
     }
 
@@ -581,12 +646,61 @@ mod tests {
         let popup_frame = frame(typed, &source);
         let opened = request(&mut state, &popup_frame).unwrap();
         assert_eq!(opened.query, "mood");
-        let choices = link_choices(&state.links, &opened.query, PendingKind::LinkBoard);
+        let choices = link_choices(&state.links, &opened.query, PendingKind::LinkBoard, &source);
         let ChoiceAction::Insert(snippet) = &choices[0].action else { panic!("an insert") };
         let pick = Picked::Choice(ChoiceAction::Insert(snippet.clone()));
         let edited = apply_pick(&mut state, &popup_frame, &opened, pick).unwrap();
         assert_eq!(edited.text, "[Moodboard](fc://board/7)");
         assert_eq!(state.pending, None);
+    }
+
+    #[test]
+    fn slash_image_is_offered_in_documents_only_and_opens_the_list_of_pictures() {
+        let source = People(Vec::new());
+        assert!(slash_choices("image", false, &source).is_empty(), "a note can't hold a picture inline");
+        let choices = slash_choices("image", true, &source);
+        assert_eq!(choices[0].label, "Image");
+        assert!(matches!(choices[0].action, ChoiceAction::Open(PendingKind::Image)));
+    }
+
+    #[test]
+    fn picking_image_lists_the_pictures_and_a_pick_goes_on_a_line_of_its_own() {
+        let source = People(Vec::new());
+        let document = |text| PopupFrame { is_document: true, ..frame(text, &source) };
+        let mut state = PopupState::default();
+        let popup_frame = document("see\n/image");
+        let opened = request(&mut state, &popup_frame).unwrap();
+        let open = Picked::Choice(ChoiceAction::Open(PendingKind::Image));
+        let edited = apply_pick(&mut state, &popup_frame, &opened, open).unwrap();
+        assert_eq!(edited.text, "see\n", "the command is removed and its list opens there");
+        assert_eq!(state.pending, Some(Pending { kind: PendingKind::Image, start: 4 }));
+        assert_eq!(state.links.len(), 1);
+
+        let popup_frame = document("see\nsun");
+        let opened = request(&mut state, &popup_frame).unwrap();
+        let choices = link_choices(&state.links, &opened.query, PendingKind::Image, &source);
+        assert_eq!(choices[0].label, "Sunset on the moor");
+        let ChoiceAction::Insert(snippet) = &choices[0].action else { panic!("an insert") };
+        let pick = Picked::Choice(ChoiceAction::Insert(snippet.clone()));
+        let edited = apply_pick(&mut state, &popup_frame, &opened, pick).unwrap();
+        assert_eq!(edited.text, "see\n![Sunset on the moor](asset:ab12cd.png)\n");
+        assert_eq!(state.pending, None);
+        let none = link_choices(&state.links, "zzz", PendingKind::Image, &source);
+        assert_eq!(none[0].label, "No image card matches");
+    }
+
+    #[test]
+    fn the_sources_words_name_the_commands_and_the_search_finds_them_by_the_translated_name_too() {
+        let source = Spanish;
+        let by_translation = slash_choices("encab", false, &source);
+        assert_eq!(by_translation[0].label, "Encabezado");
+        let by_english = slash_choices("head", false, &source);
+        assert!(by_english.iter().any(|choice| choice.label == "Encabezado"), "English still finds it");
+        let image = slash_choices("imag", true, &source);
+        assert_eq!(image[0].label, "Imagen");
+        let none = link_choices(&[], "x", PendingKind::Image, &source);
+        assert_eq!(none[0].label, "Ninguna imagen coincide");
+        assert_eq!(slash_choices("encab", false, &People(Vec::new())).len(), 0, "English names only without words()");
     }
 
     #[test]
@@ -618,10 +732,11 @@ mod tests {
 
     #[test]
     fn slash_date_inserts_a_date_and_slash_emoji_opens_the_picker() {
-        let choices = slash_choices("date", false);
+        let source = People(Vec::new());
+        let choices = slash_choices("date", false, &source);
         let ChoiceAction::Insert(snippet) = &choices[0].action else { panic!("an insert") };
         assert_eq!(snippet.text.len(), "2026-11-22".len());
-        let choices = slash_choices("emoji", false);
+        let choices = slash_choices("emoji", false, &source);
         assert!(matches!(choices[0].action, ChoiceAction::Open(PendingKind::Emoji)));
     }
 }

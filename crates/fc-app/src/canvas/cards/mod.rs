@@ -40,12 +40,12 @@ pub use audio::{clock, source_of as audio_source};
 pub use kanban::drop_ticket_cards;
 pub use table::drop_page_on_table_row;
 pub use wall::{MIN_WALL_WIDTH, is_wall_item, paint_drop_target as paint_wall_drop_slot};
-pub use comment::comment_start;
+pub use comment::{comment_on_words, comment_start};
 pub(crate) use comment::{Target as CommentTarget, reaction_buttons as comment_reaction_buttons};
 pub use comment::selection_section as comment_selection_section;
 pub use free_wall::menu_section as free_wall_menu_section;
 pub use page::word_label;
-pub use todo::{due_label, initial, parse_due, parse_time, person_fill};
+pub use todo::{due_label, initial, is_details_open, parse_due, parse_time, person_fill};
 pub use guide::TITLE_PART as GUIDE_TITLE_PART;
 pub use frame::title_rect as frame_title_rect;
 /// An entry of a card's `ADD` slice.

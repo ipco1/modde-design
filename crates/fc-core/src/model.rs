@@ -27,6 +27,13 @@ pub type Id = u64;
 /// instead of opening it and dropping what it doesn't know on the next save.
 pub const FILE_VERSION: u32 = 7;
 
+/// The body text size of a note nobody resized the text of (world units); `Item::font_size` is `None` at it.
+pub const NOTE_FONT_SIZE: f32 = 14.0;
+/// The sizes a note's text can have (world units): below the first nobody reads it, above the second one word fills
+/// the card.
+pub const MIN_NOTE_FONT_SIZE: f32 = 8.0;
+pub const MAX_NOTE_FONT_SIZE: f32 = 96.0;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Rgba(pub [u8; 4]);
 
@@ -389,6 +396,11 @@ pub struct Item {
     /// label's own look (the app font, semibold).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub typeface: Option<crate::typeface::Typeface>,
+    /// Body text size of a note (DR5.1), in world units: the headings, small text and spacing inside it scale with
+    /// it. `None`: the standard size, [`NOTE_FONT_SIZE`]. Set with `item_update` `font_size`; other kinds keep
+    /// their own size (a text label's is in its kind).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_size: Option<f32>,
     /// The Design group this item is a member of (`kinds/group.rs`). `None`: in no group.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<Id>,
@@ -454,6 +466,7 @@ impl Item {
             image: None,
             description: None,
             typeface: None,
+            font_size: None,
             group: None,
             frame: None,
             corners: None,

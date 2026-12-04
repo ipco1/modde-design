@@ -31,6 +31,7 @@ use fc_core::kinds::image::ImageCrop;
 use fc_core::kinds::image_stack::{ImageStackPull, ImageStackReorder};
 use fc_core::kinds::{Crop, ImageCommand, ImageEdits, ImageStackCommand, Ratio};
 use fc_core::{AssetId, BoardId, Command, Id, ItemKind, MediaKind, V2};
+use crate::i18n::trf;
 
 // ponytail: the viewer's dark backdrop, its sizes and the crop overlay are my choice (no Pencil frame for the
 // viewer yet). The backdrop is the dark theme's canvas in both themes, because it frames a picture (content), like
@@ -670,7 +671,7 @@ fn top_bar(app: &mut FrankApp, ui: &mut egui::Ui, screen: Rect, viewer: &mut Vie
 fn title_and_position(ui: &mut egui::Ui, viewer: &Viewer, shown: &Shown) {
     let position = match (shown.is_stack, viewer.mode) {
         (false, _) => String::new(),
-        (true, Mode::Grid) => format!("{} images", shown.count),
+        (true, Mode::Grid) => trf("{} images", &[&shown.count]),
         (true, Mode::Single) => format!("{} / {}", viewer.target.index + 1, shown.count),
     };
     let small = theme::regular(theme::UI_SM);

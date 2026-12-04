@@ -4,6 +4,8 @@
 use super::*;
 use crate::canvas;
 use eframe::egui::{Modifiers, Pos2, Rect, vec2};
+use fc_core::ids::{ColumnId, RowId, TaskId};
+use fc_core::kinds::{Bookmark, Page, Table, TableColumn, TableRow, Task, TodoList};
 use fc_core::{BoardKind, Command, ItemKind, V2, command, v2};
 
 const SCREEN: Rect = Rect::from_min_max(Pos2::ZERO, Pos2::new(1200.0, 800.0));
@@ -271,4 +273,82 @@ fn a_document_result_opens_the_page_editor_and_the_documents_board_is_not_a_resu
     assert!(crate::page_editor::is_open(&harness.app));
     assert_eq!(harness.app.current, project, "the documents board is never opened as a canvas");
     assert!(harness.app.sel.items.is_empty(), "no card of the project's canvas gets selected");
+}
+/// The marks painted on one card of `kind` while the find bar looks for "ghost".
+fn marks_on(name: &str, kind: ItemKind, size: V2) -> usize {
+    let mut harness = Harness::new(name);
+    let create = command::ItemCreate {
+        board: harness.app.current,
+        kind,
+        pos: Some(v2(0.0, 0.0)),
+        size: Some(size),
+        name: None,
+        wall: None,
+        index: None,
+    };
+    harness.app.dispatch(Command::ItemCreate(create)).unwrap();
+    harness.key(Key::F, Modifiers::COMMAND);
+    harness.app.search_ui.find.as_mut().expect("Ctrl+F opens the find bar").query = "ghost".into();
+    harness.frame(vec![]);
+    harness.frame(vec![]);
+    harness.painted_marks()
+}
+
+#[test]
+fn a_page_card_marks_the_words_in_its_title_and_in_its_preview() {
+    let page = Page {
+        title: "Ghost stories".into(),
+        content: "Two tales and one ghost in the cellar".into(),
+        shows_preview: true,
+        ..Default::default()
+    };
+    assert_eq!(marks_on("marks-page", ItemKind::Page(page), v2(320.0, 240.0)), 2);
+}
+
+#[test]
+fn a_to_do_marks_the_words_of_its_tasks_but_not_its_hints() {
+    let task = Task { id: TaskId(1), text: "Hang the ghost sheet".into(), ..Default::default() };
+    let other = Task { id: TaskId(2), text: "Buy candles".into(), ..Default::default() };
+    let list = TodoList { title: "Rituals".into(), tasks: vec![task, other] };
+    assert_eq!(marks_on("marks-todo", ItemKind::Todo(list), v2(320.0, 200.0)), 1);
+}
+
+#[test]
+fn a_table_marks_the_words_in_its_cells() {
+    let column = TableColumn { id: ColumnId(1), ..TableColumn::named("Name") };
+    let cells = |text: &str| [(ColumnId(1), text.to_owned())].into_iter().collect();
+    let rows = vec![
+        TableRow { id: RowId(1), cells: cells("a ghost"), ..Default::default() },
+        TableRow { id: RowId(2), cells: cells("a candle"), ..Default::default() },
+    ];
+    let table = Table { columns: vec![column], rows, ..Default::default() };
+    assert_eq!(marks_on("marks-table", ItemKind::Table(table), v2(400.0, 160.0)), 1);
+}
+
+#[test]
+fn a_wall_marks_the_words_in_its_title() {
+    assert_eq!(marks_on("marks-wall", ItemKind::Wall { title: "Ghost cards".into() }, v2(280.0, 200.0)), 1);
+}
+
+#[test]
+fn a_link_card_marks_the_words_in_its_title_and_description() {
+    let bookmark = Bookmark {
+        url: "https://example.com/tours".into(),
+        title: "Ghost tours".into(),
+        description: "An evening with the ghost of the manor".into(),
+        image: None,
+        favicon: None,
+        domain: "example.com".into(),
+        shows_image: false,
+        shows_text: true,
+        aspect_ratio: None,
+        embed: None,
+    };
+    assert_eq!(marks_on("marks-link", ItemKind::Bookmark(bookmark), v2(320.0, 200.0)), 2);
+}
+
+#[test]
+fn a_card_that_does_not_match_gets_no_marks_even_when_a_line_has_the_word() {
+    let page = Page { title: "Candles".into(), content: String::new(), ..Default::default() };
+    assert_eq!(marks_on("marks-none", ItemKind::Page(page), v2(320.0, 240.0)), 0);
 }

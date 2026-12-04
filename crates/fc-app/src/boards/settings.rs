@@ -22,6 +22,7 @@ use fc_core::color::ColorRef;
 use fc_core::color::palette::{PaletteColor, Theme};
 use fc_core::project_info::ProjectInfo;
 use fc_core::{AssetId, BoardId, BoardKind, ItemKind, MediaKind};
+use crate::i18n::tr;
 
 const WINDOW_WIDTH: f32 = 296.0;
 /// Board images offered as a background, at most (the newest kept), so a 100-image board stays one short row set.
@@ -221,7 +222,7 @@ fn icon_row(ui: &mut egui::Ui, media: &mut MediaCache, shown: &Shown, actions: &
 
 fn color_row(ui: &mut egui::Ui, shown: &Shown, actions: &mut Actions) {
     let is_neutral = shown.settings.color.is_none();
-    if ui.selectable_label(is_neutral, "None").clicked() && !is_neutral {
+    if ui.selectable_label(is_neutral, tr("None")).clicked() && !is_neutral {
         actions.updates.push(BoardUpdate { color: Some(None), ..update(shown) });
     }
     // The picker needs a starting colour; with none chosen yet it starts on grey and nothing is ringed.
@@ -233,7 +234,7 @@ fn color_row(ui: &mut egui::Ui, shown: &Shown, actions: &mut Actions) {
 
 fn background_rows(ui: &mut egui::Ui, media: &mut MediaCache, shown: &Shown, actions: &mut Actions) {
     let current = &shown.settings.background;
-    if ui.selectable_label(*current == Background::Default, "Default").clicked() {
+    if ui.selectable_label(*current == Background::Default, tr("Default")).clicked() {
         actions.updates.push(BoardUpdate { background: Some(Background::Default), ..update(shown) });
     }
     ui.collapsing("Colour", |ui| {

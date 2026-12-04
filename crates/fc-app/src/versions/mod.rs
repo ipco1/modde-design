@@ -78,10 +78,14 @@ pub struct VersionsState {
     diff: Option<(VersionId, u64, VersionDiff)>,
     name_draft: String,
     error: Option<String>,
-    /// When the last automatic version was taken (this session; starts at the first frame).
+    /// When the newest automatic version was taken, in this session or an earlier one. `None` until the saved list
+    /// has been read (the first frame asks for it), so "at most hourly" holds across restarts.
     last_auto_ms: Option<u64>,
+    /// The saved list was asked for to learn `last_auto_ms`.
+    has_asked_for_last_auto: bool,
     /// The journal revision seen last frame, to tell whether the user edited since the last automatic version.
-    seen_revision: u64,
+    /// `None` before the first frame: opening the project is not an edit.
+    seen_revision: Option<u64>,
     has_edits_since_auto: bool,
     /// The agent turn a version was taken before, so a big turn gets one version.
     snapshot_taken_for: Option<TransactionId>,
@@ -341,9 +345,12 @@ fn undo_last_agent_turn(app: &mut FrankApp) {
 /// while the user edits.
 fn take_automatic_versions(app: &mut FrankApp, now_ms: u64) {
     let state = &mut app.versions_ui;
-    let last_auto = *state.last_auto_ms.get_or_insert(now_ms);
-    if app.journal.revision() != state.seen_revision {
-        state.seen_revision = app.journal.revision();
+    if !state.has_asked_for_last_auto {
+        state.has_asked_for_last_auto = true;
+        state.workers.list(&app.root);
+    }
+    let revision = app.journal.revision();
+    if state.seen_revision.replace(revision).is_some_and(|seen| seen != revision) {
         state.has_edits_since_auto = true;
     }
     let open = app.journal.open_transaction();
@@ -357,7 +364,8 @@ fn take_automatic_versions(app: &mut FrankApp, now_ms: u64) {
         let reason = VersionReason::BeforeAgentTurn { client };
         state.workers.save(&app.root, before_turn, None, String::new(), reason, stamp);
     }
-    if state.has_edits_since_auto && now_ms.saturating_sub(last_auto) >= versions::AUTO_EVERY_MS {
+    let is_hourly_due = state.last_auto_ms.is_some_and(|last| now_ms.saturating_sub(last) >= versions::AUTO_EVERY_MS);
+    if state.has_edits_since_auto && is_hourly_due {
         state.has_edits_since_auto = false;
         state.last_auto_ms = Some(now_ms);
         let baseline = app.journal.before_open_transaction().clone();
@@ -553,7 +561,7 @@ fn size_label(bytes: u64) -> String {
     const MB: u64 = 1_024 * KB;
     if bytes >= MB {
         let tenths = (bytes * 10 + MB / 2) / MB;
-        format!("{}.{} MB", tenths / 10, tenths % 10)
+        format!("{} MB", crate::i18n::numbers::number_label(tenths as f64 / 10.0, 1))
     } else {
         format!("{} KB", bytes.div_ceil(KB))
     }
@@ -592,6 +600,65 @@ mod tests {
         let created = created.expect("the change of the earlier session is listed");
         assert!(!created.is_undoable, "undo steps don't survive a restart");
         assert_eq!(created.info.author, Author::User);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An app on a temp project that has one automatic version saved `age_ms` ago, as after a restart.
+    fn app_with_an_automatic_version(name: &str, age_ms: u64) -> (FrankApp, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("fc-auto-version-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let app = FrankApp::new(Some(dir.clone()));
+        let stamp = Stamp::new(Author::User, unix_ms_now() - age_ms);
+        versions::save(&dir, &app.snapshot(), "", VersionReason::Hourly, &stamp).unwrap();
+        (app, dir)
+    }
+
+    /// Runs frames until the version workers (listing, saving) are done.
+    fn settle_workers(app: &mut FrankApp, ctx: &egui::Context) {
+        for _ in 0..500 {
+            tick(app, ctx);
+            if !app.versions_ui.workers.is_busy() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("the version workers never finished");
+    }
+
+    fn user_adds_a_note(app: &mut FrankApp) {
+        use fc_core::command::{Command, ItemCreate};
+        let kind = fc_core::ItemKind::Note { text: "an edit".into() };
+        let pos = Some(fc_core::v2(0.0, 0.0));
+        let create = ItemCreate { board: app.current, kind, pos, size: None, name: None, wall: None, index: None };
+        app.dispatch(Command::ItemCreate(create)).unwrap();
+    }
+
+    #[test]
+    fn an_automatic_version_is_not_taken_again_within_the_hour_after_a_restart() {
+        let (mut app, dir) = app_with_an_automatic_version("recent", 10 * MS_PER_MINUTE);
+        let ctx = egui::Context::default();
+        settle_workers(&mut app, &ctx);
+        user_adds_a_note(&mut app);
+        settle_workers(&mut app, &ctx);
+        assert_eq!(versions::list(&dir).unwrap().len(), 1, "the version of ten minutes ago still counts");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_first_edit_after_a_restart_saves_the_project_as_it_was_when_the_last_version_is_over_an_hour_old() {
+        let (mut app, dir) = app_with_an_automatic_version("old", 2 * MS_PER_HOUR);
+        let ctx = egui::Context::default();
+        settle_workers(&mut app, &ctx);
+        assert_eq!(versions::list(&dir).unwrap().len(), 1, "opening the project is not an edit");
+        let items_before: usize = app.snapshot().boards.values().map(|board| board.doc.items.len()).sum();
+
+        user_adds_a_note(&mut app);
+        settle_workers(&mut app, &ctx);
+
+        let listed = versions::list(&dir).unwrap();
+        assert_eq!(listed.len(), 2, "one more automatic version");
+        assert_eq!(listed[0].reason, VersionReason::Hourly, "newest first");
+        assert_eq!(listed[0].item_count, items_before, "the project as it was before the edit");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

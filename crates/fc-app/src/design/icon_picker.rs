@@ -10,7 +10,7 @@ use crate::app::FrankApp;
 use crate::canvas;
 use crate::icons::Icon;
 use crate::theme;
-use crate::widgets::{self, IconButtonSize};
+use crate::widgets::{self, IconButtonSize, TooltipExt};
 use eframe::egui::{self, Rect, Sense, Ui, vec2};
 use fc_core::design_tree::{DesignApply, DesignCommand, DesignOp, NodeProps, NodeRef, NodeSpec, NodeType};
 use fc_core::design_tree::apply::{InsertOp, UpdateOp};
@@ -111,7 +111,7 @@ fn grid(ui: &mut Ui, names: &[&'static str]) -> Option<&'static str> {
                 let cell_min = row_rect.min + vec2(column as f32 * CELL_SIDE, 0.0);
                 let cell = Rect::from_min_size(cell_min, egui::Vec2::splat(CELL_SIDE));
                 let cell_id = ui.scope_id().with(("icon", *name));
-                let response = ui.interact(cell, cell_id, Sense::click()).on_hover_text(*name);
+                let response = ui.interact(cell, cell_id, Sense::click()).tooltip(name);
                 if response.hovered() {
                     ui.painter().rect_filled(cell, theme::RADIUS_MD, theme::bg_hover());
                 }

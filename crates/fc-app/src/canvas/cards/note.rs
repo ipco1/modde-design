@@ -2,7 +2,7 @@
 //! palette; a transparent note has no card behind its text.
 
 use super::{Card, CardPaint, CardView, DoubleClick, update};
-use crate::widgets::TooltipExt;
+use crate::widgets::{self, TooltipExt};
 use crate::canvas::Field;
 use crate::canvas::paint::{CARD_RADIUS, card_shadow, radius};
 use crate::theme;
@@ -14,11 +14,14 @@ use fc_core::color::ColorRef;
 use fc_core::color::palette::{PALETTE, Theme};
 use fc_core::project_info::ProjectInfo;
 use fc_core::{BoardId, Command, Id, Item, ItemKind, Rgba, V2, command, v2};
+use crate::i18n::tr;
 
 /// Inner padding of a note (world units).
 pub const NOTE_PAD: f32 = 12.0;
-/// Note text size (world units).
-pub const NOTE_FONT: f32 = 14.0;
+/// The text size of a note that has none of its own (world units).
+pub const NOTE_FONT: f32 = fc_core::NOTE_FONT_SIZE;
+/// Units the text size field moves per point of a drag.
+const TEXT_SIZE_DRAG_SPEED: f64 = 0.25;
 /// A note is never shorter than this (world units).
 const MIN_NOTE_HEIGHT: f32 = 48.0;
 /// Note heights snap to this grid, so tiny text metrics don't jitter the wall layout.
@@ -42,7 +45,9 @@ impl Card for NoteCard {
         let ctx = paint.painter.ctx();
         let context = RichContext::for_board(ctx, paint.ws, paint.board);
         let rich = self.rich_text(view.item, Field::Main, size, &context)?;
-        let measured = rich_card::measure(ctx, &rich, rich.width);
+        // Not measured yet while this frame's layout time is spent: the note shows without its text, keeps its size
+        // and measures on a later frame.
+        let measured = rich_card::try_measure(ctx, &rich, rich.width)?;
         if text.is_empty() && view.editing.is_none() {
             paint_placeholder(paint, view);
         } else {
@@ -65,7 +70,7 @@ impl Card for NoteCard {
     fn rich_text<'a>(&self, item: &'a Item, field: Field, size: V2, context: &RichContext) -> Option<CardText<'a>> {
         let (ItemKind::Note { text }, Field::Main) = (&item.kind, field) else { return None };
         let style = TextStyle {
-            font_size: NOTE_FONT,
+            font_size: font_size_of(item),
             weight: Weight::Regular,
             text_color: item.style.text_color,
             background: rich_card::background_of(item.style.fill),
@@ -93,6 +98,7 @@ impl Card for NoteCard {
     fn inspector(&self, ui: &mut egui::Ui, item: &Item, board: BoardId, edits: &mut Vec<Command>) {
         let ItemKind::Note { text } = &item.kind else { return };
         note_color_rows(ui, item, board, edits);
+        text_size_row(ui, item, board, edits);
         let mut text = text.clone();
         let field = egui::TextEdit::multiline(&mut text).desired_rows(4).desired_width(f32::INFINITY);
         if ui.add(field).tooltip("The note's text as Markdown").changed() {
@@ -116,15 +122,37 @@ fn is_transparent(item: &Item) -> bool {
     item.style.fill.0[3] == 0
 }
 
+/// The size of a note's text: its own (DR5.1) or the standard one.
+fn font_size_of(item: &Item) -> f32 {
+    item.font_size.unwrap_or(NOTE_FONT)
+}
+
 fn paint_placeholder(paint: &CardPaint<'_>, view: &CardView<'_>) {
     let geo = view.geo;
-    if !geo.shows_text(NOTE_FONT) {
+    let font_size = font_size_of(view.item);
+    if !geo.shows_text(font_size) {
         return;
     }
     let wrap_width = view.transform.size.x - NOTE_PAD * 2.0;
     let pad = vec2(NOTE_PAD, NOTE_PAD);
-    let (shape, _) = geo.text_block(paint.painter, "Empty note", NOTE_FONT, wrap_width, pad, theme::text_secondary());
+    let empty = tr("Empty note");
+    let (shape, _) = geo.text_block(paint.painter, empty, font_size, wrap_width, pad, theme::text_secondary());
     paint.painter.add(shape);
+}
+
+/// The note's text size (DR5.1): a number field in world units. The standard size, which a note starts with,
+/// takes it back to the default (`item_update` `font_size`).
+fn text_size_row(ui: &mut egui::Ui, item: &Item, board: BoardId, edits: &mut Vec<Command>) {
+    let mut size = font_size_of(item);
+    widgets::property_row(ui, "Text size", |ui| {
+        let range = fc_core::MIN_NOTE_FONT_SIZE..=fc_core::MAX_NOTE_FONT_SIZE;
+        let field = egui::DragValue::new(&mut size).range(range).speed(TEXT_SIZE_DRAG_SPEED).suffix(" px");
+        let width = ui.available_width();
+        if widgets::drag_value(ui, field, width).changed() {
+            let change = command::ItemUpdate { font_size: Some(size), ..update(board, item.id) };
+            edits.push(Command::ItemUpdate(change));
+        }
+    });
 }
 
 /// The note's colour (DR5.1, from the shared palette DR6.1) and its Transparent switch.
@@ -139,7 +167,7 @@ fn note_color_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, edits: &mut V
             edits.push(Command::ItemStyle(command::ItemStyle { fill: Some(fill), ..style(board, item.id) }));
         }
     }
-    if ui.checkbox(&mut is_transparent, "Transparent").changed() {
+    if ui.checkbox(&mut is_transparent, tr("Transparent")).changed() {
         let fill = if is_transparent { Rgba([255, 255, 255, 0]) } else { OPAQUE_NOTE_FILL };
         edits.push(Command::ItemStyle(command::ItemStyle { fill: Some(fill), ..style(board, item.id) }));
     }

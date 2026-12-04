@@ -29,6 +29,8 @@ mod storage;
 mod app_tests;
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+mod i18n_coverage_tests;
 pub(crate) mod updates;
 
 pub(crate) use agent::{ConfigLayout, mcp_config};
@@ -233,7 +235,7 @@ fn header(ui: &mut Ui) -> Rect {
     let (rect, _) = ui.allocate_exact_size(vec2(WINDOW_WIDTH, HEADER_HEIGHT), Sense::hover());
     let title_pos = pos2(rect.left() + HEADER_PADDING_LEFT, rect.center().y);
     let font = theme::semibold(theme::UI_MD);
-    ui.painter().text(title_pos, egui::Align2::LEFT_CENTER, "Settings", font, theme::text_primary());
+    ui.painter().text(title_pos, egui::Align2::LEFT_CENTER, crate::i18n::tr("Settings"), font, theme::text_primary());
     rect
 }
 

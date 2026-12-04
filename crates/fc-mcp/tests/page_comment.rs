@@ -214,3 +214,148 @@ fn comment_list_says_when_the_anchored_layer_was_deleted() {
     let list = session.ok("comment_list", json!({ "board": board }));
     assert_eq!(list["threads"][0]["anchor_is_deleted"], true);
 }
+
+// ------------------------------------------------------------------ a thread about words or a place (DR10.5.1)
+
+fn thread_of(session: &common::Session, board: u64, thread: u64) -> fc_core::kinds::CommentThread {
+    match session.item(board, thread).kind {
+        ItemKind::Comment(saved) => saved,
+        other => panic!("not a comment: {other:?}"),
+    }
+}
+
+#[test]
+fn an_agent_review_comment_quotes_some_words_and_comment_list_says_when_they_are_edited_away() {
+    let mut session = Session::new();
+    let board = session.project();
+    let note = session.create(board, json!({ "Note": { "text": "Moody light, too dark for the cover" } }));
+    let args = json!({
+        "board": board, "item": note, "text": "Lift the shadows?", "quote": { "text": "too dark", "start": 0 }
+    });
+    let started = session.ok("comment_start", args);
+    let thread = started["items"][0].as_u64().unwrap();
+    let saved = thread_of(&session, board, thread);
+    assert_eq!(saved.anchor, Some(note));
+    let quote = saved.quote.expect("the thread quotes the words");
+    assert_eq!((quote.text.as_str(), quote.start), ("too dark", 13), "the place the words really begin at");
+    assert_eq!(saved.messages[0].posted.by, fc_core::Author::Agent { client: "kiro".into() }, "marked as the agent's");
+
+    let listed = session.ok("comment_list", json!({ "board": board, "item": note }));
+    assert_eq!(listed["threads"][0]["quote"], json!({ "text": "too dark", "start": 13 }));
+    assert_eq!(listed["threads"][0]["is_quote_in_text"], true);
+
+    let edit = json!({ "board": board, "item": note, "text": "Moody light, far too bright" });
+    session.ok("item_update", edit);
+    let listed = session.ok("comment_list", json!({ "board": board, "item": note }));
+    assert_eq!(listed["threads"][0]["is_quote_in_text"], false, "the words were edited away");
+    assert_eq!(listed["threads"][0]["quote"]["text"], "too dark", "the thread keeps them");
+    assert_eq!(listed["open_counts"][note.to_string()], 1, "it still counts on its item");
+}
+
+#[test]
+fn a_review_comment_on_words_that_are_not_there_or_on_an_item_with_no_text_is_a_tool_error_that_creates_nothing() {
+    let mut session = Session::new();
+    let board = session.project();
+    let note = session.create(board, json!({ "Note": { "text": "Moody light" } }));
+    let wall = session.create(board, json!({ "Wall": { "title": "Refs" } }));
+    let before = session.item_count(board);
+    let missing = json!({ "board": board, "item": note, "text": "x", "quote": { "text": "too dark" } });
+    let error = session.fail("comment_start", missing);
+    assert!(error.contains("not in item") && error.contains("Markdown marks included"), "{error}");
+    let no_text = json!({ "board": board, "item": wall, "text": "x", "quote": { "text": "Refs" } });
+    assert!(session.fail("comment_start", no_text).contains("no text to quote"));
+    let both = json!({
+        "board": board, "item": note, "text": "x",
+        "quote": { "text": "Moody" }, "spot": { "x": 0.5, "y": 0.5 }
+    });
+    assert!(session.fail("comment_start", both).contains("not both"));
+    assert_eq!(session.item_count(board), before, "refused calls change nothing");
+}
+
+#[test]
+fn a_review_comment_points_at_a_place_on_an_item_and_a_place_off_the_item_is_refused() {
+    let mut session = Session::new();
+    let board = session.project();
+    let image = session.create(board, json!({ "Note": { "text": "Hero shot" } }));
+    let args = json!({ "board": board, "item": image, "text": "Blown highlights here", "spot": { "x": 0.8, "y": 0.2 } });
+    let thread = session.ok("comment_start", args)["items"][0].as_u64().unwrap();
+    let saved = thread_of(&session, board, thread);
+    assert_eq!(saved.spot, Some(fc_core::kinds::comment::Spot { x: 0.8, y: 0.2 }));
+    assert_eq!(saved.quote, None);
+    let listed = session.ok("comment_list", json!({ "board": board }));
+    // The answer is JSON numbers made from f32, so 0.8 comes back as 0.800000011920929.
+    let spot = &listed["threads"][0]["spot"];
+    assert!((spot["x"].as_f64().unwrap() - 0.8).abs() < 1e-6 && (spot["y"].as_f64().unwrap() - 0.2).abs() < 1e-6);
+    assert!(listed["threads"][0].get("quote").is_none(), "no quote key for a thread about a place");
+
+    let off = json!({ "board": board, "item": image, "text": "x", "spot": { "x": 1.4, "y": 0.2 } });
+    assert!(session.fail("comment_start", off).contains("between 0 and 1"));
+}
+
+#[test]
+fn comment_anchor_changes_what_a_thread_is_about_and_detaching_clears_it() {
+    let mut session = Session::new();
+    let board = session.project();
+    let note = session.create(board, json!({ "Note": { "text": "Moody light, too dark" } }));
+    let started = session.ok("comment_start", json!({ "board": board, "item": note, "text": "Hm" }));
+    let thread = started["items"][0].as_u64().unwrap();
+
+    let quote = json!({ "text": "too dark" });
+    session.ok("comment_anchor", json!({ "board": board, "item": thread, "target": note, "quote": quote }));
+    assert_eq!(thread_of(&session, board, thread).quote.map(|quote| quote.start), Some(13));
+    let place = json!({ "x": 0.1, "y": 0.9 });
+    session.ok("comment_anchor", json!({ "board": board, "item": thread, "target": note, "spot": place }));
+    let saved = thread_of(&session, board, thread);
+    assert_eq!((saved.quote, saved.spot.is_some()), (None, true), "a place replaces the words");
+    session.ok("comment_anchor", json!({ "board": board, "item": thread, "target": note }));
+    let saved = thread_of(&session, board, thread);
+    assert_eq!((saved.anchor, saved.spot), (Some(note), None), "no words and no place: the whole item");
+
+    let detach_with_words = json!({ "board": board, "item": thread, "quote": { "text": "too dark" } });
+    assert!(session.fail("comment_anchor", detach_with_words).contains("send `target`"));
+    session.ok("comment_anchor", json!({ "board": board, "item": thread }));
+    assert_eq!(thread_of(&session, board, thread).anchor, None, "detached");
+}
+
+#[test]
+fn item_create_checks_the_shape_of_a_thread_made_with_words_or_a_place() {
+    let mut session = Session::new();
+    let board = session.project();
+    let note = session.create(board, json!({ "Note": { "text": "Moody light" } }));
+    let free = json!({ "Comment": { "quote": { "text": "Moody" } } });
+    let error = session.fail("item_create", json!({ "board": board, "kind": free }));
+    assert!(error.contains("set `anchor`"), "{error}");
+    let both = json!({ "Comment": { "anchor": note, "quote": { "text": "Moody" }, "spot": { "x": 0.5, "y": 0.5 } } });
+    assert!(session.fail("item_create", json!({ "board": board, "kind": both })).contains("not both"));
+    let fine = json!({ "Comment": { "anchor": note, "spot": { "x": 0.5, "y": 0.5 } } });
+    session.ok("item_create", json!({ "board": board, "kind": fine }));
+}
+
+#[test]
+fn the_comment_tools_describe_quote_and_spot_to_the_agent() {
+    let mut session = Session::new();
+    let list = session.rpc("tools/list", json!({}));
+    let tools = list["result"]["tools"].as_array().unwrap();
+    for name in ["comment_start", "comment_anchor"] {
+        let tool = tools.iter().find(|tool| tool["name"] == name).unwrap();
+        let properties = &tool["inputSchema"]["properties"];
+        assert!(properties.get("quote").is_some() && properties.get("spot").is_some(), "{name} takes quote and spot");
+    }
+    let schema = tools.iter().find(|tool| tool["name"] == "comment_start").unwrap()["inputSchema"].to_string();
+    assert!(schema.contains("Markdown marks included") && schema.contains("top-left"), "{schema}");
+}
+
+#[test]
+fn the_guide_and_the_instructions_tell_an_agent_how_to_review_with_comments() {
+    let mut session = Session::new();
+    let init = session.rpc("initialize", json!({ "protocolVersion": "2025-06-18" }));
+    let instructions = init["result"]["instructions"].as_str().unwrap();
+    for rule in ["comment_start", "quote", "spot", "comment_list"] {
+        assert!(instructions.contains(rule), "the instructions say {rule:?}");
+    }
+    let guide = session.ok("draft_guide", json!({}));
+    let guide = guide["guide"].as_str().unwrap();
+    for rule in ["## 7. Review with comments", "`quote`", "`spot`", "`comment_list`", "`comment_add`", "marked as yours"] {
+        assert!(guide.contains(rule), "the guide says {rule:?}");
+    }
+}

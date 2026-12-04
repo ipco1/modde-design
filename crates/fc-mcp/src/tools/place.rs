@@ -52,10 +52,7 @@ pub(super) fn tools() -> Vec<Tool> {
                 let (doc, _) = server.board_doc(find.board)?;
                 let pos = match find.near {
                     Some(near) => {
-                        let Some(item) = doc.item(near) else {
-                            return Err(format!("item {near} does not exist on board {}", find.board));
-                        };
-                        place::free_spot_near(&doc, doc.transform_at(item, 0.0).aabb(), find.size, find.side)
+                        place::free_spot_beside_item(&doc, near, find.size, find.side).map_err(|error| error.0)?
                     }
                     None => fc_core::command::free_spot(&doc) + find.size * 0.5,
                 };

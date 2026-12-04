@@ -16,8 +16,9 @@ mod pdf;
 
 use crate::app::FrankApp;
 use crate::canvas::Camera;
-use crate::canvas::menu::{divider, entry, submenu};
+use crate::canvas::menu::{divider, entry, submenu, toggle_entry};
 use eframe::egui::{self, ColorImage};
+use fc_core::export::board_document::SubBoards;
 use fc_core::math::{Aabb, v2};
 use fc_core::remote::{BoardExport, BoardExported, ExportFormat, Response};
 use fc_core::{BoardId, Id};
@@ -26,6 +27,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
+use crate::i18n::trf;
 
 /// How long a tile is shown before it is captured, so images and video posters can decode (seconds).
 // ponytail: a fixed wait; ask the media cache whether everything on screen is decoded instead.
@@ -40,6 +42,9 @@ const JPEG_QUALITY_HIGH: u8 = 95;
 pub struct ExportState {
     job: Option<Job>,
     written: (Sender<WriteResult>, Receiver<WriteResult>),
+    /// The export menu's "Include sub-boards" switch: documents and zips also take the boards inside the board.
+    // ponytail: a menu switch kept for the session, not a saved preference; the kit has no export dialog.
+    include_boards: bool,
 }
 
 impl ExportState {
@@ -51,7 +56,7 @@ impl ExportState {
 
 impl Default for ExportState {
     fn default() -> Self {
-        ExportState { job: None, written: channel() }
+        ExportState { job: None, written: channel(), include_boards: false }
     }
 }
 
@@ -361,6 +366,7 @@ pub fn poll(app: &mut FrankApp) {
 pub fn menu_entries(app: &mut FrankApp, ui: &mut egui::Ui) {
     let mut picked = None;
     let mut picked_document = None;
+    let mut include_boards = app.export_ui.include_boards;
     submenu(ui, "Export board", true, |ui| {
         for (label, format, is_high_quality) in EXPORT_CHOICES {
             if entry(ui, label, "") {
@@ -368,8 +374,9 @@ pub fn menu_entries(app: &mut FrankApp, ui: &mut egui::Ui) {
             }
         }
         divider(ui);
-        picked_document = document_choices(ui);
+        picked_document = document_choices(ui, &mut include_boards);
     });
+    app.export_ui.include_boards = include_boards;
     if let Some((format, is_high_quality)) = picked {
         ui.close();
         export_with_dialog(app, format, is_high_quality, Vec::new());
@@ -385,6 +392,10 @@ pub fn menu_entries(app: &mut FrankApp, ui: &mut egui::Ui) {
     if entry(ui, "Import project…", "") {
         ui.close();
         import_project_with_dialog(app);
+    }
+    if entry(ui, "Import Notion export…", "") {
+        ui.close();
+        crate::import::notion::pick_and_start(app);
     }
 }
 
@@ -404,13 +415,16 @@ const DOCUMENT_CHOICES: [(&str, ExportFormat); 4] = [
     ("All files as zip", ExportFormat::Zip),
 ];
 
-/// Lists [`DOCUMENT_CHOICES`] in an open submenu and returns the one clicked.
-fn document_choices(ui: &mut egui::Ui) -> Option<ExportFormat> {
+/// Lists [`DOCUMENT_CHOICES`] and the "Include sub-boards" switch in an open submenu and returns the format clicked.
+fn document_choices(ui: &mut egui::Ui, include_boards: &mut bool) -> Option<ExportFormat> {
     let mut picked = None;
     for (label, format) in DOCUMENT_CHOICES {
         if entry(ui, label, "") {
             picked = Some(format);
         }
+    }
+    if toggle_entry(ui, *include_boards, "Include sub-boards") {
+        *include_boards = !*include_boards;
     }
     picked
 }
@@ -419,6 +433,7 @@ fn document_choices(ui: &mut egui::Ui) -> Option<ExportFormat> {
 pub fn selection_section(app: &mut FrankApp, ui: &mut egui::Ui) -> std::ops::ControlFlow<()> {
     let mut picked = None;
     let mut picked_document = None;
+    let mut include_boards = app.export_ui.include_boards;
     submenu(ui, "Export selection", true, |ui| {
         for (label, format, is_high_quality) in EXPORT_CHOICES {
             if entry(ui, label, "") {
@@ -426,8 +441,9 @@ pub fn selection_section(app: &mut FrankApp, ui: &mut egui::Ui) -> std::ops::Con
             }
         }
         divider(ui);
-        picked_document = document_choices(ui);
+        picked_document = document_choices(ui, &mut include_boards);
     });
+    app.export_ui.include_boards = include_boards;
     if let Some((format, is_high_quality)) = picked {
         ui.close();
         export_with_dialog(app, format, is_high_quality, app.sel.items.clone());
@@ -462,6 +478,7 @@ fn export_with_dialog(app: &mut FrankApp, format: ExportFormat, is_high_quality:
         items,
         zone: single_zone,
         is_high_quality,
+        include_boards: false,
         // The user chose this file in the save dialog, which asks before replacing one.
         overwrite: true,
     };
@@ -482,11 +499,12 @@ fn export_document_with_dialog(app: &mut FrankApp, format: ExportFormat, items: 
     let Some(path) = dialog.save_file() else { return };
     // One copy of the cards for the thread, made at the click.
     let board = fc_core::export::board_document::only_items(&app.doc, &items);
+    let sub_boards = if app.export_ui.include_boards { sub_boards_of(app, &board) } else { SubBoards::default() };
     let colors = app.ws.project_info(app.current).colors.clone();
     let assets_dir = fc_core::project::assets_dir(&app.root);
     let written = app.export_ui.written.0.clone();
     std::thread::spawn(move || {
-        let result = fc_core::export::board_files::write_file(&board, &name, format, &colors, &assets_dir, &path);
+        let result = fc_core::export::board_files::write_file(&board, &sub_boards, &name, format, &colors, &assets_dir, &path);
         let message = match result {
             Ok(exported) => format!("Exported {} ({} bytes)", exported.path, exported.bytes),
             Err(error) => format!("Could not export the board: {error}"),
@@ -494,6 +512,15 @@ fn export_document_with_dialog(app: &mut FrankApp, format: ExportFormat, items: 
         // The app only hangs up at shutdown.
         let _ = written.send(WriteResult { message });
     });
+}
+
+/// The boards inside `board`, copied for the writer thread. The open board's own content is `app.doc`, but a board
+/// inside it is stored in the workspace.
+fn sub_boards_of(app: &mut FrankApp, board: &fc_core::Document) -> SubBoards {
+    let current = app.current;
+    app.read_workspace(|ws| {
+        SubBoards::gather(current, board, |id| ws.board(id).map(|found| (found.name.clone(), found.doc.clone())))
+    })
 }
 
 fn export_project_with_dialog(app: &mut FrankApp) {
@@ -529,6 +556,6 @@ fn import_project_with_dialog(app: &mut FrankApp) {
         && let Some(&project) = outcome.boards.first()
     {
         app.open_board(project);
-        app.status = format!("Imported {}", path.display());
+        app.status = trf("Imported {}", &[&path.display()]);
     }
 }

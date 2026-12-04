@@ -3,11 +3,12 @@
 //! recording, conflict, keys the system keeps, a warning that a panel shortcut covers an app one, and off. The row
 //! only answers what was clicked; the page turns it into a preference change.
 
+use crate::i18n::tr;
 use crate::icons::{self, Icon};
 use crate::shortcuts::catalog::Entry;
 use crate::shortcuts::chord;
 use crate::theme;
-use crate::widgets::{self, ButtonKind, ButtonSize};
+use crate::widgets::{self, ButtonKind, ButtonSize, TooltipExt};
 use eframe::egui::{
     self, Align, Align2, Id, KeyboardShortcut, Layout, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
 };
@@ -174,13 +175,13 @@ pub fn show(ui: &mut Ui, view: &RowView<'_>) -> Option<RowAction> {
     match view.state {
         RowState::Conflict { chord, other_name, can_take } => {
             let message = conflict_message(&chord, other_name, can_take);
-            if let Some(answer) = conflict_line(ui, line, &message, view.entry.name, can_take) {
+            if let Some(answer) = conflict_line(ui, line, &message, tr(view.entry.name), can_take) {
                 action = Some(answer);
             }
         }
         RowState::Reserved { chord, reason } => {
             let message = format!("{} is kept by the operating system, which {reason}.", chord::label(&chord));
-            if let Some(answer) = conflict_line(ui, line, &message, view.entry.name, false) {
+            if let Some(answer) = conflict_line(ui, line, &message, tr(view.entry.name), false) {
                 action = Some(answer);
             }
         }
@@ -212,7 +213,7 @@ fn keys_button(ui: &mut Ui, rect: Rect, view: &RowView<'_>) -> bool {
         RowState::Recording { .. } => "Press the new keys, or Esc to cancel",
         RowState::Idle | RowState::Conflict { .. } | RowState::Reserved { .. } => "Click to change the keys",
     };
-    response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(hint).clicked()
+    response.on_hover_cursor(egui::CursorIcon::PointingHand).tooltip(hint).clicked()
 }
 
 /// One of the small buttons on a hovered row (remove, add, reset). Returns whether it was clicked.
@@ -225,7 +226,7 @@ fn row_button(ui: &mut Ui, rect: Rect, id: (&str, &str), icon: Icon, tooltip: &s
     let icon_rect = Rect::from_center_size(rect.center(), egui::Vec2::splat(theme::ICON_SIZE));
     icons::paint(painter, icon_rect, icon, theme::icon_secondary());
     // ponytail: the pen's reset has no tooltip; an icon alone needs a name, and so do the remove and add buttons.
-    response.on_hover_text(tooltip).clicked()
+    response.tooltip(tooltip).clicked()
 }
 
 /// The action's name, 8 px in, clipped before the keys; grey while the shortcut is off.
@@ -235,7 +236,7 @@ fn paint_label(ui: &Ui, main: Rect, right: f32, view: &RowView<'_>) {
     let left = main.left() + ROW_PADDING_X;
     let clip = Rect::from_min_max(pos2(left, main.top()), pos2(right.max(left), main.bottom()));
     let position = pos2(left, main.center().y);
-    ui.painter().with_clip_rect(clip).text(position, Align2::LEFT_CENTER, view.entry.name, font, color);
+    ui.painter().with_clip_rect(clip).text(position, Align2::LEFT_CENTER, tr(view.entry.name), font, color);
 }
 
 /// Draws `chords` as key caps ending at `right`, centred on `center_y`; "No keys" when there are none. `typed`

@@ -18,6 +18,7 @@ use fc_core::kinds::audio::{Audio, AudioUpdate, LoopRegion};
 use fc_core::kinds::AudioCommand;
 use fc_core::{BoardId, Command, Id, Item, ItemKind, V2};
 use std::path::Path;
+use crate::i18n::tr;
 
 /// Context menu and toolbar entry: picks sound files, which land at the point as audio cards.
 pub const ADD: &[AddEntry] = &[AddEntry {
@@ -100,12 +101,12 @@ impl Card for AudioCard {
         let update = || AudioUpdate { board, item: item.id, ..Default::default() };
         let mut push = |update: AudioUpdate| edits.push(Command::Audio(AudioCommand::Update(update)));
         let mut title = audio.title.clone();
-        let title_field = egui::TextEdit::singleline(&mut title).hint_text("Title").desired_width(f32::INFINITY);
+        let title_field = egui::TextEdit::singleline(&mut title).hint_text(tr("Title")).desired_width(f32::INFINITY);
         if ui.add(title_field).changed() {
             push(AudioUpdate { title: Some(title), ..update() });
         }
         if audio.asset.is_none() {
-            ui.label("Streaming link");
+            ui.label(tr("Streaming link"));
             if let Some(url) = web::url_field(ui, item.id, audio.url.as_deref().unwrap_or_default()) {
                 push(AudioUpdate { url: Some(Some(url)), ..update() });
             }
@@ -113,7 +114,7 @@ impl Card for AudioCard {
         if let Some(region) = loop_region_fields(ui, audio.loop_region) {
             push(AudioUpdate { loop_region: Some(region), ..update() });
         }
-        if audio.cover.is_some() && ui.button("Remove cover").clicked() {
+        if audio.cover.is_some() && ui.button(tr("Remove cover")).clicked() {
             push(AudioUpdate { cover: Some(None), ..update() });
         }
     }
@@ -138,7 +139,7 @@ pub fn clock(ms: u64) -> String {
 fn loop_region_fields(ui: &mut egui::Ui, region: Option<LoopRegion>) -> Option<Option<LoopRegion>> {
     let mut is_looping = region.is_some();
     let mut changed = None;
-    if ui.checkbox(&mut is_looping, "Loop a region").changed() {
+    if ui.checkbox(&mut is_looping, tr("Loop a region")).changed() {
         let default_region = LoopRegion { start_ms: 0, end_ms: 10_000 };
         changed = Some(if is_looping { Some(default_region) } else { None });
     }
@@ -146,10 +147,10 @@ fn loop_region_fields(ui: &mut egui::Ui, region: Option<LoopRegion>) -> Option<O
     let mut start_s = region.start_ms as f64 / 1000.0;
     let mut end_s = region.end_ms as f64 / 1000.0;
     ui.horizontal(|ui| {
-        ui.label("From");
+        ui.label(tr("From"));
         let start_field = egui::DragValue::new(&mut start_s).range(0.0..=f64::MAX).speed(0.1).suffix(" s");
         let start = crate::widgets::drag_value(ui, start_field, 72.0);
-        ui.label("to");
+        ui.label(tr("to"));
         let end_field = egui::DragValue::new(&mut end_s).range(0.0..=f64::MAX).speed(0.1).suffix(" s");
         let end = crate::widgets::drag_value(ui, end_field, 72.0);
         let start_ms = (start_s * 1000.0).round() as u64;

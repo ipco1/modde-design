@@ -32,6 +32,8 @@ fn note_with_agent_thread(app: &mut FrankApp) -> (Id, Id) {
         board: app.current,
         item: note,
         text: "Too dark?".into(),
+        quote: None,
+        spot: None,
     };
     let agent = fc_core::Author::Agent { client: "kiro".into() };
     let command = Command::Comment(CommentCommand::Start(start));

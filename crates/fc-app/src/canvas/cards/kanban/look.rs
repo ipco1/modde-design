@@ -92,11 +92,10 @@ pub fn rgba(color: Color32) -> Rgba {
 
 /// `YYYY-MM-DD` as "Oct 31". Anything else is shown as it is.
 pub fn short_date(date: &str) -> String {
-    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    let month = date.get(5..7).and_then(|month| month.parse::<usize>().ok());
+    let month = date.get(5..7).and_then(|month| month.parse::<u8>().ok());
     let day = date.get(8..10).and_then(|day| day.parse::<u32>().ok());
     match (month, day) {
-        (Some(month @ 1..=12), Some(day)) => format!("{} {day}", MONTHS[month - 1]),
+        (Some(month @ 1..=12), Some(day)) => format!("{} {day}", crate::i18n::names::month_short(month)),
         _ => date.to_owned(),
     }
 }

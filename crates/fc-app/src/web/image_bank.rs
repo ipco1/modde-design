@@ -19,6 +19,7 @@ use eframe::egui::{self, Color32, Key, RichText, Sense, Stroke, StrokeKind, vec2
 use fc_core::{BoardId, V2, v2};
 use fc_net::image_bank::{BankFilters, BankImage, BankPage, MAX_PAGE, Orientation};
 use std::collections::HashMap;
+use crate::i18n::trf;
 
 /// Width of the window's content (points): four tiles and their gaps.
 const WINDOW_WIDTH: f32 = COLUMNS as f32 * TILE_WIDTH + (COLUMNS - 1) as f32 * TILE_GAP;
@@ -388,9 +389,9 @@ fn add(app: &mut FrankApp, window: &mut BankWindow, image: BankImage) {
     let at = window.at + v2(offset, offset);
     window.placed += 1;
     let title = if image.title.is_empty() { "the image".to_owned() } else { format!("“{}”", image.title) };
-    app.status = format!("Adding {title} from the image bank…");
+    app.status = trf("Adding {} from the image bank…", &[&title]);
     if let Some(ctx) = app.web.ctx.clone() {
-        toast::push(&ctx, Toast::info(format!("Adding {title}…")));
+        toast::push(&ctx, Toast::info(trf("Adding {}…", &[&title])));
     }
     super::submit(app, Job::BankImage { board: window.board, image, at });
 }

@@ -7,6 +7,7 @@ use eframe::egui::{self, Pos2, Shape, StrokeKind, epaint};
 use fc_core::kinds::PolygonCommand;
 use fc_core::kinds::polygon::{MAX_CORNERS, MIN_CORNERS, PolygonUpdate};
 use fc_core::{BoardId, Command, Item, ItemKind, V2, command, v2};
+use crate::i18n::tr;
 
 /// Corner radii the inspector slider offers (world units).
 const INSPECTOR_RADII: std::ops::RangeInclusive<f32> = 0.0..=120.0;
@@ -63,7 +64,7 @@ impl Card for EllipseCard {
     }
 
     fn inspector(&self, ui: &mut egui::Ui, _item: &Item, _board: BoardId, _edits: &mut Vec<Command>) {
-        ui.label("Ellipse");
+        ui.label(tr("Ellipse"));
     }
 }
 

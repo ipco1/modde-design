@@ -18,6 +18,7 @@ cargo install --path crates/fc-mcp       # or put it on $PATH as `fc-mcp`
 fc-mcp                                   # project: $FRANKENCANVAS_HOME or ~/Documents/Frankencanvas
 fc-mcp --project ~/Documents/Frankencanvas
 fc-mcp --project /tmp/fc-test --offline  # never talk to a running app
+fc-mcp --toolset draft                   # the mood board's tools only: no Design, no Motion (see below)
 ```
 
 `--project` accepts a leading `~/`, which `fc-mcp` expands itself, because harnesses start servers without a shell.
@@ -76,7 +77,8 @@ or commit a `.mcp.json` at the repo root with the same `mcpServers` block as the
 and `disabled`.
 
 **Claude Desktop**: `claude_desktop_config.json` (macOS: `~/Library/Application Support/Claude/`, Windows: `%APPDATA%\Claude\`).
-It takes the same `mcpServers` block. Live mode needs Unix sockets, so on Windows only offline mode works.
+It takes the same `mcpServers` block. Live mode reaches the app through a Unix socket, or a same-user named pipe on
+Windows.
 
 The clients below were set up from their official pages as read on 2026-12-02. Each says only what its page says;
 check the page when a client updates.
@@ -148,6 +150,63 @@ The page lists `${userHome}` and `${workspaceFolder}` among the variables it res
 Terminal UI also reads `.cursor/mcp.json`. Hosted Cloud Agents don't read `~/.cursor/mcp.json`, so they can't run
 this local server.
 
+## How many tools a host takes
+
+The server lists 313 tools, and a host puts every tool's name, description and schema into the model's context:
+`tools/list` is 776 KB, about 320 000 tokens. Measured with Claude Code 2.1.335 on 2026-12-03 (Haiku, one
+`workspace_tree` call), when the list was 976 KB the first request of the session carried 397 303 tokens of tool
+definitions and cost 0.42 USD before the question was read; with `--toolset draft` (229 tools) it carried 197 903
+tokens and cost 0.21 USD. Hosts have limits of their own: VS Code's Copilot Chat refuses a request with more than
+128 tools ("Cannot have more than 128 tools per request") and Cursor warns past about 40 (both as users report them in
+the products' issue trackers; check the host's own page). So a host that loads every tool can be slow, costly or
+refuse, and a smaller list is for it:
+
+| Flags | Tools | `tools/list` |
+|:--|--:|--:|
+| none | 313 | 776 KB |
+| `--toolset draft` (no Design, no Motion) | 229 | 475 KB |
+| `--toolset draft --without-tools table_,kanban_,todo_,task_,label_,template_,guide_` | 166 | 371 KB |
+| `--only-tools workspace_tree,board_,item_create,items_,media_import,url_add,image_bank_,file_read_text,document_import,page_,history_,place_,arrange_layout,wall_,link_,search,view_set,app_status,draft_guide` | 71 | 235 KB |
+
+`--only-tools` keeps the tools whose names start with one of the prefixes, `--without-tools` drops them (after
+`--toolset`), and both take a comma-separated list and can be repeated. A prefix is the start of a name, so `items_`
+matches `items_create` but not `item_create`. A tool that isn't listed doesn't exist for the agent: calling it is an
+unknown tool. The instructions the server sends on `initialize` leave out the Design and Motion paragraphs when their
+tools aren't listed. In a host's config the flags go in `args`:
+`["--project", "~/Documents/Frankencanvas", "--toolset", "draft"]`. Gemini CLI can also trim a server's tools on its
+own side: `gemini mcp add` takes `--include-tools` and `--exclude-tools` (comma-separated names).
+
+Two things made the full list shorter without taking a tool away: a clip (what `items_copy` answers and `items_paste`
+takes) is described in a few lines instead of listing every kind of card, which was 90 KB in each of the two paste
+tools; and a tool whose arguments are a tagged enum (`document_tabs`: `op` is `list`, `open` or `close`) is listed as
+one object with an `op` enum, since some hosts refuse `oneOf` at the top of a schema.
+
+## Trying it from real hosts
+
+`scripts/scenarios/mcp_host_check.py` starts the server the way a host does (no shell, a bare environment, pipes,
+a different working folder) and checks what hosts rely on: the handshake for each protocol version, notifications and
+ids, a tool list every host can load (names, one object per schema, no broken `$ref`), the errors a host expects,
+CRLF lines and pipelined requests, an agent's working session (a project, 120 notes, paged reads, an import, a render,
+a file read, undo), the limits and idempotency keys over the wire, a busy project, a killed server, and a 65 MB line.
+`--app target/debug/frankencanvas` also opens the app on a throwaway project in a folder deeper than a socket address
+allows, runs a live session (a batch import, paging, undo), and ends the app with SIGTERM: an app that closes on the
+signal must leave the socket removed and the last change saved, and one that is ended on the spot must start again
+over the dead socket file. It keeps the app's preferences in a throwaway home, so it leaves nothing in yours.
+
+```bash
+python3 scripts/scenarios/mcp_host_check.py --server target/debug/fc-mcp --app target/debug/frankencanvas --big
+```
+
+Tried by hand on 2026-12-03, with real hosts and a throwaway project:
+
+| Host | What was tried | What happened |
+|:--|:--|:--|
+| Claude Code 2.1.335 | `claude mcp list`, then `claude -p` with `--mcp-config` and one `workspace_tree` call (Haiku) | Connected and answered. It cost 397 303 tokens of tool definitions on the first request (see above), which is why `--toolset` exists. |
+| Kiro CLI 3.8.1 | `kiro-cli chat --no-interactive` with the server in `.kiro/settings/mcp.json`, one `workspace_tree` call | Loaded and answered in 10 s, with the whole list and with `--toolset draft`. |
+
+Not tried: Cursor, VS Code, Gemini CLI, Codex and ChatGPT were not on that machine. Their setup steps above come
+from their documentation, and the script checks what they depend on.
+
 ## Ids and coordinates
 
 - The workspace is a tree of boards. Top-level boards are projects. A child board or folder appears as a card
@@ -192,7 +251,7 @@ this local server.
 | `item_create` | Add a note, text, wall, scene, rectangle, ellipse, icon, or a media card for an imported asset (`"Ellipse"`, `{"Ellipse": {}}` and a kind sent as a JSON string all work; new shapes have no stroke). `near` (an item id) with `side` (`right` default, `below`, `left`, `above`) puts it beside that item in the first free spot, like Create next; not with `pos` or `wall` |
 | `path_create` | Draw with the Pen tool |
 | `item_update` | Edit note text, wall/scene title, scene body, caption, name, font size, radius, closed |
-| `item_transform` | Move, resize, rotate, scale or fade one item |
+| `item_transform` | Move, resize, rotate, scale or fade one item; `x` or `y` alone moves one coordinate (the inspector's X and Y fields), and an animated item gets a key only for that one |
 | `items_move` | Drag a selection |
 | `item_style` | Inspector Style: fill, stroke, stroke width, text colour |
 | `items_duplicate` | Ctrl+D |
@@ -202,7 +261,7 @@ this local server.
 | `link_create`, `link_update`, `link_delete` | Connect tool, link label, delete a link |
 | `line_create`, `link_style` | Line tool with free ends; line style, routing, width, colour, arrowheads, anchors |
 | `key_set`, `key_remove` | Motion keyframes (the Motion UI is parked) |
-| `people_add`, `people_rename` | Renaming someone, or adding a name without assigning it; renaming someone (the people list is local until accounts exist) |
+| `people_add`, `people_rename`, `people_remove` | Adding a name without assigning it; renaming someone; removing someone, who then comes off every task, ticket, table person cell and reaction (the local user stays) (the people list is local until accounts exist) |
 | `task_list` | My tasks and the calendar (DR8.4, DR8.5): to-do tasks and kanban tickets assigned to the user (or `everyone`), across projects, grouped by date (`overdue`, `today`, `this_week`, `later`, `no_date`, `earlier`), with `from`/`to` for a month or week; `today` defaults to the answering machine's local date |
 | `task_update` | A row of My tasks or a pill of the calendar: done, due date and time, reminder, assignees, `state` (kanban column) of a to-do task or a ticket (`task: {"kind": "todo", ...}` or `{"kind": "ticket", ...}`); done moves a ticket to its kanban's last column |
 | `task_assign_new` | "Assign someone new…" under a task's or ticket's assignees: adds the person and assigns them in one step (DR8.3) |
@@ -210,7 +269,7 @@ this local server.
 | `project_update` | Project details dialog or the new project dialog: description, cover, status; the status menu; dragging a project to another kanban column on the dashboard |
 | `project_duplicate` | "Duplicate project" in a project's menu (dashboard or sidebar): boards, items, colours, fonts and labels with fresh ids, no comment cards, no history |
 | `project_list` | Open the projects dashboard (Ctrl+Shift+H): every project with status, cover, owner, last change and counts, filtered by status and sorted like the table |
-| `view_state_read` | Where the user left each project (last board, camera per board) and the dashboard's Recent row |
+| `view_state_read` | Where the user left each project (last board, camera per board), the dashboard's Recent row and the boards the user locked for editing (`locked_boards`) |
 | `project_color_create`, `project_color_update` | Add a project colour (Brand colours), rename or change it (swatch inspector: name, value, eyedropper, "Show in every colour picker") |
 | `project_font_create` | Add a project font |
 | `board_update` | Board settings: icon, colour, background, grid, snap, start zoom |
@@ -218,9 +277,11 @@ this local server.
 | `board_duplicate` | "Duplicate" in the project tree or a board card's menu: the board and every board inside it |
 | `board_info` | Look at a board card or crumb: icon shown, colour, summary by sort, stable link `fc://board/<id>/<slug>` |
 | `board_icon_suggest`, `board_icon_upload` | The icon picker's lists (by name, per word, initials, search); "Upload image" as the icon |
-| `items_create` | Agent only (no single gesture makes many cards): many items and their links in one call and one undo step. Items name each other by `key` (a card into a wall made in the same call, links between new items); an item without `pos` or `wall` goes beside `near` (or the previous one) on `side` without overlaps. Refused items come back in `skipped` with their reason; the rest is made |
+| `items_create` | Agent only (no single gesture makes many cards): many items and their links in one call and one undo step. Items name each other by `key` (a card into a wall made in the same call, links between new items); an item without `pos` or `wall` goes beside `near` (or the previous one) on `side` without overlaps. An entry can also be a credited picture from the image bank (`FromImageBank`) or an address (`FromUrl`: a picture, web video, map or link card with its preview), and `layout` arranges the result (`tree`, `flow`, `masonry`…). Refused items come back in `skipped` with their reason, counted in your own list; the rest is made. See "Building a board in few calls" |
 | `place_find_space` | Read: a free spot of a given size beside an item (`side`), or right of the content, like Pencil's `find_empty_space_on_canvas` |
 | `items_lock` | Lock / unlock items (a locked item can't be moved, resized, rotated or deleted) |
+| `tray_send`, `tray_place`, `tray_delete`, `tray_read` | The Unsorted tray: "Send to Unsorted tray", an entry dragged (or clicked) onto the canvas, an entry's trash button or "Delete" (it goes to the project's trash and `trash_restore` puts it back in the tray), the tray panel's list |
+| `favourite_add`, `favourite_remove`, `favourite_move`, `favourite_list` | The sidebar's Favourites: star a board or an item, take it off, drag a row (or its menu's Move up / Move down) in front of another, read the list in the user's order |
 | `items_sync` | The "Make synced" button on the toast after Ctrl+D on a Draft board: each `items[i]` becomes a synced copy of `with[i]` (it takes that item's content and joins its group). Items of different kinds, frames, groups, zones, free walls, board cards and drawings are refused, and a refusal changes nothing |
 | `arrange_align` | Align the selection's left, center, right, top, middle or bottom; or to another item (`to`) with an `inset` |
 | `page_section_replace` | Rewrite one section of a page (the text under a heading, down to the next heading of the same or a higher level) without sending the whole text; `include_heading` replaces the heading too |
@@ -229,7 +290,7 @@ this local server.
 | `page_video_insert` | The editor's `/Video` and "Add a video from a file": a video block (`![caption](asset:file)` or a video card's `fc://item/…` address) put in a page's text, before source line `line` or at the end; the source is a video card of the project or an asset, and a card that is not a video is an error |
 | `page_export` | The page editor's Export menu: Markdown or plain text come back as text, Word (`.docx`) and PDF are files written to `path`. A PDF answers `missing_glyphs` and a `note` when the bundled fonts lack some of its characters (CJK, Arabic, emoji: they print as empty boxes; Word keeps them) |
 | `pages_export` | The canvas's "Export pages" on page cards: several pages (`items`, or every page on the board) as one zip of Markdown, plain text, Word or PDF files named after their titles; a zip of PDFs answers `missing_glyphs` too |
-| `board_export` | The canvas menu's "Export board": PNG, JPEG and PDF are pictures the app draws (live mode only); `markdown`, `plain_text` and `word` write the board's words in reading order as a document, `zip` writes every file of the board under the cards' names. Those four work without the app, and `items` limits any of them to those cards |
+| `board_export` | The canvas menu's "Export board": PNG, JPEG and PDF are pictures the app draws (live mode only); `markdown`, `plain_text` and `word` write the board's words in reading order as a document, `zip` writes every file of the board under the cards' names. Those four work without the app, `items` limits any of them to those cards, and `include_boards` also reads the boards inside (a heading with each board's name; the zip holds their files too) |
 | `swatch_create` | Canvas menu "Swatch": swatches for one or more colours, in a row |
 | `swatch_palette_from_image` | Select an image, "Extract palette": 5–8 swatches of its main colours under it |
 | `font_import` | Canvas menu "Upload a font…": a TTF/OTF/TTC file becomes a project font and a font card |
@@ -240,15 +301,18 @@ this local server.
 | `image_stack_reorder`, `image_stack_pull` | Move an image inside a stack (0 = top), take one out as a card |
 | `image_crop`, `image_adjust`, `image_replace` | Crop (with a fixed ratio), brightness/contrast/saturation, put another file in a media card (a file from a URL becomes its credit). Crop and replace read the file's pixel size when you leave `source_size` out. The credit itself is `item_update`'s `origin` (`url`, `site`, `author`, `author_url`) |
 | `image_info`, `project_images` | Read the file behind an image card or stack (absolute path, size, credit); list every image of a project once (the gallery) |
-| `image_view` | Look at an image or GIF card, or an image stack's images: MCP image blocks, scaled to `max_side` (JPEG, or PNG with transparency) |
-| `board_render` | A sketch of a Draft board (or some items) as an MCP image: images as pictures, notes, walls, scenes and pages with their first words, other cards as labelled boxes, links as lines. To check a mood board you built or compare a board with a screenshot |
-| `space_preview_read` | The picture a Design space card shows (its cover frame, or the whole space) as an MCP image. Choose the cover with `frame_update` `is_cover` |
+| `image_view` | Look at an image or GIF card, a video card (its poster frame, or the frame at `at_ms`) or an image stack's images: MCP image blocks, upright by the file's orientation, scaled to `max_side` (JPEG, or PNG with transparency). `crop` zooms into a part, to read a screenshot |
+| `board_render` | A picture of a Draft board, drawn from its data and the project's files (no app needed), as an MCP image: every card has its own look (notes and pages with their words, images, GIFs as their first frame, videos as their poster frame, links with their preview, to-dos, tables, kanban boards, boards, files, swatches, comments, walls), and links are arrows with their labels. `region` draws one part of a big board, `items` some cards, `show_ids` writes each card's id on it. The small pictures are made once, in parallel, and kept for the next call. To check a mood board you built or compare a board with a screenshot |
+| `space_preview_read` | The picture a Design space card shows (its cover frame, or all its visible layers; 3D layers drawn) as an MCP image, with a `version` that changes whenever the space does. Choose the cover with `frame_update` `is_cover` |
+| `space_list` | The design spaces of a project (or of every project), as the Design switcher lists them: how many cards show each (`cards`: 0 is "No card"), whether it is empty, its screens (`frames`) and its `cover`. A space's other pages are not listed |
 | `image_export` | Saves an image card's whole picture with its drawings baked in as a PNG; returns a copy no side longer than 1024 px to look at |
 | `todo_update`, `todo_task_add`, `todo_task_update`, `todo_task_delete`, `todo_task_move`, `todo_clear_done` | Edit a to-do list and its tasks |
 | `table_update`, `table_column_*` (add, update, delete, move), `table_row_*` (add, delete, move), `table_cell_set` | Edit a table |
 | `kanban_update`, `kanban_column_*` (add, update, delete, move), `kanban_ticket_*` (add, update, move, delete) | Edit a kanban |
 | `drawing_stroke_add`, `drawing_strokes_erase`, `drawing_update` | Draw, erase strokes, stick a drawing to a card |
 | `comment_add`, `comment_edit`, `comment_delete`, `comment_resolve` | Reply in a comment card, edit or delete your own message, resolve |
+| `comment_start`, `comment_anchor` | "Comment" on an item (its menu, the inspector): a thread next to the item that follows it, signed as yours when an agent starts it (a review comment). `quote` makes it about some words of a note or a text card (the text bar's Comment button on a selection; the canvas marks them, and they are found again when the text changes), `spot` about a place on the item ("Comment at this point"; `x` and `y` are fractions of its width and height from its top-left corner). `comment_anchor` moves a thread to another item or detaches it |
+| `comment_list` | The comment threads of a board, for one item or only the open ones: who started each, the first message, the people it mentions, the words it quotes (and whether they are still in the text) or the place it points at, and the open-comment count of each item |
 | `template_list`, `template_read` | The template library: search and filter by category or origin (`system`, `user`); read a template's boards, cards (which are sample content) and guide steps |
 | `template_suggest` | The bar of suggested templates on an empty board ("Start from a template"): up to four templates for a board, chosen by the board's name and your own templates, each with its name and description |
 | `template_apply` | "Use template" in the library, the suggestions on an empty board, "Start from" in the new project dialog: the content lands on a board like a paste, sub-boards become boards inside it; `keeps_sample: false` leaves the sample cards out |
@@ -256,21 +320,22 @@ this local server.
 | `template_suggestions_set` | "Don't suggest" under the template suggestions on an empty board |
 | `guide_create`, `guide_step_add`, `guide_step_update`, `guide_flip_all` | "New guide", a step's "Add a step", editing a step's front (your work) and back (the guide), the done check and the flip button, "Show every back" / "Show every front" |
 | `guide_read` | The guides on a board with every step's front and back, progress and the first step not done: the context to help with the user's current step |
-| `workspace_tree` | Look at the sidebar |
-| `board_read` | Open a board and look at it: items, links, walls, breadcrumb; filter with `ids`, `kinds`, `within`; `compact: true` (automatic past 60 000 characters) |
+| `workspace_tree` | Look at the sidebar. A design space shows its `space` summary (cards, empty, screens, cover); a project also lists its `cardless_spaces`, the spaces no card opens, which the sidebar can't show |
+| `board_read` | Open a board and look at it: items, links, walls, breadcrumb; filter with `ids`, `kinds`, `within`; `compact: true` (automatic past 60 000 characters). A board too big for one answer comes back a page at a time: `has_more` and `next_after` say where it goes on, `after` asks for the next page and `limit` picks the page size (see "Big boards") |
 | `board_search` | Sidebar search |
 | `search` | The search box (Ctrl+K): board names and every item's words (notes, pages, tasks, cells, tickets, captions, comments, labels, image descriptions), with kind, label, person, date, project and board filters, sort by relevance, last seen or last changed; each hit has the board path, a snippet with byte ranges of the matches and its `fc://item/…` link, and the results the search's `fc://search?…` link. Empty: the recents. With `board`: find in the board (Ctrl+F). Live mode answers from the app's index |
 | `item_describe` | Item menu "Describe for search…": what an image shows, in words and tags, so search finds it by content (DR12.3; look at the image with `image_info`'s path first). `search` with `is_described: false` lists the images still to describe |
 | `search_open` | Open the search box with a search, like pasting a search link (live only) |
-| `history_undo`, `history_redo` | The agent's own Ctrl+Z, Ctrl+Shift+Z: its last turn (never the user's edits) |
-| `history_list`, `history_transaction_undo` | History window, Changes tab: the recent transactions, and Undo on one of them (an agent turn after later user edits; what changed since is kept and listed) |
+| `history_undo`, `history_redo` | The agent's own Ctrl+Z, Ctrl+Shift+Z: its last turn (never the user's edits). The answer says `changed` (whether anything came back), how many things `reverted`, and what it left alone as `kept` |
+| `history_list`, `history_transaction_undo` | History window, Changes tab: the transactions of this session and of earlier ones (the project's saved record, `.history/journal.jsonl`), filtered by `since`/`until`, `author`, `kinds` and `board`, and Undo on one of this session's (an agent turn after later user edits; what changed since is kept and listed) |
 | `history_checkpoint` | Ends the agent's turn (see below) |
 | `trash_list`, `trash_restore`, `trash_delete`, `trash_empty` | Trash window: what was deleted and where it was, Restore, Delete forever, Empty trash (deletes always go to the trash, Motion compositions too; retention is `project_update`'s `trash_retention_days`) |
 | `version_list`, `version_save`, `version_compare`, `version_restore`, `version_delete` | History window, Versions tab: named and automatic versions of the project folder (`.history/`), what changed since, restore a project or one item |
-| `media_import` | Drop, paste or pick images, GIFs and videos (paths, base64 or web URLs; at a point or into a wall) |
+| `media_import` | Drop, paste or pick images, GIFs and videos (paths, base64 or web URLs; at a point or into a wall). All the cards or none; in the running app they arrive as one request |
 | `file_import` | Drop, paste or pick any files: file cards (type icon, name, size), audio cards for sounds, media cards for images and videos; with `item`, "Choose file…" into a file card or "Choose sound…" / "Choose cover…" on an audio card |
 | `file_export` | "Save a copy…" of a file card's file, an audio card's sound or a media card's original (never overwrites) |
 | `document_import` | Drop a Word or Markdown file (a formatted page), a PDF card's menu "Import text as a page" / "Add pages as images", the page toast's "Split into cards": `into` `page`, `cards` or `images`; from a `file` or a file card `item` |
+| `notion_import` | Canvas menu "Import Notion export…", a zip file card's "Import as Notion export": a Notion Markdown & CSV zip as pages, tables (a database's CSV), pictures and files, a board per page with sub-pages; `file` (path or base64) and `at`; HTML exports and zips of zips are refused with what to do |
 | `file_read_text` | Read a PDF, Word, Excel, CSV, HTML or text file (or a web page) in chunks, to make notes from it: `file` (path, base64 or `url`) or a file card (`board` + `item`); `offset` and `limit` (default 20 000, at most 50 000 characters), `has_more` and `next_offset` say how to go on; a PDF takes `pages` and marks `[page N]`, a workbook `sheet`. Changes nothing |
 | `draft_guide` | How to work on a Draft board: when to ask, the assumptions card, reading sources, crediting, never inventing, retrying safely; read it once (also summed up in `initialize`'s `instructions`) |
 | `video_frame_grab` | "Grab frame" under a selected video: the frame at a time as an image next to the video, linked from it, with the video's origin; on a YouTube or Vimeo card, "Grab frame ›" with a still the service publishes (`still`: cover, start, middle, end) |
@@ -511,7 +576,8 @@ The older one-op tools (`item_create`, `item_style`, `layout_set`, `frame_create
 an item they create or move lands in the frame under its centre, as a drop does in the app. `design_apply` and
 `design_move` never guess: their parents are what you say.
 
-## Harness configuration
+## Tool results and errors
+
 Every result has the form `{"content": [{"type": "text", "text": <pretty JSON>}], "structuredContent": {...}, "isError": false}`.
 Array results are wrapped as `{"result": [...]}`. A failure, such as "board 12 does not exist", comes back as a
 result with `isError: true` and a plain text message. Protocol errors use JSON-RPC codes: -32601 for an unknown
@@ -529,10 +595,89 @@ Each file is copied into `<project>/assets/` under a content-hash name, so ident
 type comes from its magic bytes. One media card is created per file: 280 units wide, with the height from the image
 aspect ratio (videos 16:9, unknown sizes 4:3). Several files form a grid of `ceil(sqrt(n))` columns with a 16-unit
 gap, centered on `at`. The default `at` is to the right of the board's content. Pass `wall` (and `index`) to stack
-the cards in a wall instead. The result is `{"items": [ids], "skipped": [{"name", "reason"}]}`. If no file could be
-imported, the call is an error.
+the cards in a wall instead. The result is `{"items": [ids], "skipped": [{"name", "reason"}]}`: a file that can't
+be read is skipped with its reason, and the cards of the others are made together, all or none (one request to the
+running app, one save offline). If no file could be imported, the call is an error.
 
 Paths are read with the permissions of the user running `fc-mcp`. Only images, GIFs and videos are accepted.
+
+## Building a board in few calls (Draft agents)
+
+`items_create` is the call that builds (DR16.5.2, DR16.5.8). One call is one command, so the whole board it makes is
+one undo step, and a repeat with the same `idempotency_key` makes nothing twice.
+
+**What an entry is.** Each of `items` takes the fields `item_create` takes (`kind`, `pos`, `size`, `name`, `wall`,
+`index`, `near`, `side`) plus a `key`, a `caption` and an `origin` (the credit of something you were given). `kind` is
+any item kind (`{"Note": …}`, `{"Wall": …}`, `{"Todo": …}`, `{"Kanban": …}`), or:
+
+| `kind` | What it makes |
+|:--|:--|
+| `{"Media": {"asset": "<id>", "media": "Image"}}` | A picture already in the project (`media_import` made it; `project_images` lists them). The file must be there; the card takes the file's proportions |
+| `{"FromImageBank": {"image": "<id>"}}` | The image `image_bank_search` gave, downloaded and credited to its author, source and licence. The credit is read again from Openverse, so it can't be made up |
+| `{"FromUrl": {"url": "https://…"}}` | What `url_add` makes: a picture address (png, jpg, gif, webp) becomes an image card that says where it came from, a YouTube or Vimeo address a web video, a Google Maps address a map (without its map picture: `map_preview_fetch` adds it), any other page a link card with its title, description and picture |
+
+An item without `pos` or `wall` goes in the first free spot beside the previous one (or beside `near`, on `side`), and
+slides past whatever is in the way, so nothing overlaps. `links` draw arrows between keys of the call or ids on the
+board. `layout` arranges what the call made once its links exist: `{"shape": "tree", "center": "<root key>"}` for a
+mind map, `flow` for a flow chart, `masonry` (with `columns`, `column_width`), `grid`, `row`, `stack` or `orbit`. It
+takes the items that aren't stacked in a wall, in the order the call lists them; the cards of a wall follow their wall.
+
+**Web entries are bounded.** At most 40 a call, six at a time, 32 MB and 30 s for each picture, and about 40 s in all
+for starting fetches; an entry not started in time is skipped and says so, and the rest is made. A picture that can't
+be downloaded keeps a link card with its address (as `url_add` does), and `notes` says why. An address that is on this
+computer or the local network, or isn't `http` or `https`, is refused and no card is made. An entry from the web takes
+its credit from the web: passing `origin` with it is refused.
+
+**What comes back** is the command's outcome: `items` (the ids made, in order), `links`, `names` (each `key` and its
+new id), `skipped` (each with `part` `item`, `link` or `layout`, `index` in the call's own list, `key` and `reason`)
+and `notes`. A link to an entry that was skipped is skipped too. When nothing at all can be made the call is an error
+that lists why, and nothing changes.
+
+```json
+{ "board": 1,
+  "items": [
+    { "key": "fog", "kind": { "Wall": { "title": "Fog" } } },
+    { "kind": { "FromImageBank": { "image": "0f3c…" } }, "wall": "fog" },
+    { "kind": { "FromUrl": { "url": "https://example.com/lighthouse-history" } }, "wall": "fog" },
+    { "kind": { "Note": { "text": "Fog rolls in at dusk." } }, "wall": "fog" } ],
+  "layout": { "shape": "masonry", "columns": 3 } }
+```
+
+```json
+{ "board": 1,
+  "items": [ { "key": "hub", "kind": { "Note": { "text": "Lighthouse" } } },
+             { "key": "mood", "kind": { "Note": { "text": "Mood" } } },
+             { "key": "fog", "kind": { "Note": { "text": "Fog" } } } ],
+  "links": [ { "from": "hub", "to": "mood" }, { "from": "mood", "to": "fog", "label": "has" } ],
+  "layout": { "shape": "tree", "center": "hub" } }
+```
+
+### Suggested prompts (DR17)
+
+What a user can send to an agent for each thing Draft's agents do, the tools the agent chains (`draft_guide` has the
+same recipes), and the calls it takes without the questions it asks first. They are written to be pasted; text in
+curly braces is the user's.
+
+| Capability | Prompt | Tools | Calls |
+|:--|:--|:--|--:|
+| Board from an idea | "Build a board from this idea: {the idea}. Ask me up to two short rounds of questions first if it is big. Use a wall for each theme, notes for the details and a to-do for what has to be done, put your assumptions in a note, and look at the board before you answer." | `workspace_tree`, `items_create`, `board_render`, `history_checkpoint` | 5 |
+| Mood board | "Make a mood board for {the project}: at least 12 free images with their credits, in walls by theme, laid out in masonry, plus a palette. Only use images the image bank gave you." | `image_bank_search`, `items_create`, `swatch_palette_from_image`, `board_render` | 10 |
+| Colour palette | "Take the main colours of the images on this board and keep them as named project colours." | `project_images`, `swatch_palette_from_image`, `project_color_create` | 3 |
+| Mind map | "Turn the ideas on this board into a mind map around {the centre idea}. Connect them and lay them out as a tree." | `board_read`, `items_create`, `arrange_connect`, `arrange_layout`, `board_render` | 3 |
+| Flow chart | "Draw {the process} as a flow chart, one box per step, arrows with a label, laid out top to bottom." | `items_create`, `board_render` | 3 |
+| Work plan | "Turn these ideas into a plan: phases, tasks with a due date and who does them, as a kanban." | `board_read`, `items_create`, `task_update` | 4 |
+| Tidy a messy board | "Group the cards on this board by theme into walls, line them up, and move exact duplicates to the trash. Don't delete anything else." | `board_read`, `items_create`, `wall_insert`, `arrange_align`, `arrange_layout`, `items_delete`, `board_render` | 7 |
+| Summarise or draft | "Write one page that summarises the notes of this board, or split the page {title} into one card per heading." | `board_read`, `page_update`, `arrange_convert`, `page_section_replace` | 3 |
+| Review | "Review this board: leave a comment on each card that has a gap, a contradiction or a next step." | `board_read`, `comment_start`, `board_render` | 3 |
+| Guide with a framework | "Help me with the step I am on in the guide {name}." | `guide_read` | 2 |
+| Rebuild from a screenshot | "Recreate the board in this screenshot with real cards: {the picture}." | `image_view`, `items_create`, `board_render` | 4 |
+| Read sources | "Read {the files or pages} and make one note per key point, each saying where it comes from." | `file_read_text`, `items_create` | 2 per source |
+
+The behaviours the spec asks of an agent (at most two rounds of questions before a big board, a card with its
+assumptions, next steps at the end, no invented URLs or numbers, say what it could not read) are in the server's
+`instructions`, in `draft_guide`, and at the end of the description of the tools that put content on a board
+(`items_create`, `item_create`, `url_add`, `image_bank_add`, `media_import`, `file_read_text`, `document_import`),
+so a host that shows only the tool list still hands them to the agent.
 
 ## Reading sources, limits and retries (Draft agents)
 
@@ -545,6 +690,11 @@ characters from `offset` and says `has_more` and `next_offset`, plus `total_char
 has no text". Then one `items_create` call makes all the notes of that source. To keep a whole document on the board
 instead, `document_import` does it in one call (a page, cards split by headings, or a PDF's pages as images).
 `bookmark_preview_fetch` only refreshes a link card's title and picture; to read a page's words use `file_read_text`.
+
+A text file is read as UTF-8, UTF-16 (when it starts with a byte order mark: Excel's "Unicode Text") or, when it
+isn't valid UTF-8, as Windows-1252 (Excel's "CSV (comma delimited)" in most of the world), and `notes` says which, so
+accented letters arrive as letters. Word `.doc`, `.odt`, `.rtf`, `.pages`, presentations and e-books are refused with
+a message that says to save them as `.docx`, PDF or plain text; an old `.xls` the same way (save it as `.xlsx`).
 
 Why calamine for Excel: the other choice was to leave Excel out. It is pure Rust, MIT, maintained (0.39, November
 2026, about 21 million downloads), reads the five spreadsheet formats with one call and unpacks with the same `zip`
@@ -619,10 +769,12 @@ them; `history_checkpoint` sends `Request::Checkpoint`. Offline, the server's ow
 The server decides the mode on every call:
 
 - **Live**: the app is running and listens on `<project>/.frankencanvas.sock`. The call is forwarded as a
-  `fc_core::remote::Request` (Apply, UndoOwn/RedoOwn/UndoTransaction/History, Tree/Read/Search, TrashList,
-  VersionSave/VersionCompare/VersionRestore, View, Status). The app applies it on its next
-  frame, as one undo step, so the user watches the agent work. `media_import` copies the files into the shared
-  assets folder itself and then sends one Apply per card.
+  `fc_core::remote::Request` (Apply, ApplyBatch, UndoOwn/RedoOwn/UndoTransaction/History, Tree/Read/Search,
+  TrashList, VersionSave/VersionCompare/VersionRestore, View, Status). The app applies it on its next frame, as
+  one undo step with the rest of the agent's turn, so the user watches the agent work, and its status line names
+  the agent and the change (`Kiro: item_create`). `media_import` and `file_import` copy the files into the shared
+  assets folder themselves and then send all their cards as one `ApplyBatch`: all or none, in one frame. An app
+  from before `ApplyBatch` answers `invalid request`, and the server sends the cards one by one instead.
 - **Offline**: there is no socket, or the connection is refused, or `--offline` is set. The server edits the
   project folder itself. It takes `<project>/.lock` (waits up to 2 s; a lock older than 30 s counts as stale and is
   removed), loads `workspace.json`, applies the command, saves atomically and releases the lock. Undo and redo use
@@ -635,7 +787,42 @@ If the app accepts the connection but doesn't answer within 12 s, the call fails
 because the app may already have applied the change.
 
 Don't use `--offline` while the app has the same project open: the app keeps its own copy in memory and will
-overwrite the file on its next save.
+overwrite the file on its next save. If it happens anyway, the two never write at once: the app's save thread takes
+the same `<project>/.lock` around every write of `workspace.json` and of the operation record (for up to 2 s; a save
+that finds the project busy is reported and tried again at the next autosave), so the file is never half of one
+and half of the other. What the app writes is the app's copy, so a change the offline server made in between is lost.
+
+**The socket and the app's threads** (what keeps a long session safe):
+
+- A project folder whose path is too long for a Unix socket address (about 100 bytes) works on Linux. The app and the
+  server both open the socket through the folder (`/proc/self/fd/<n>/.frankencanvas.sock`), so the file stays
+  where it always was and nothing depends on the environment a host starts the server with. On macOS such a path
+  is refused with a message that names the limit: keep the project folder under about 100 bytes there.
+- The app serves at most 16 connections at once (one agent session needs one at a time, plus its hello), closes one
+  that sends nothing for 60 s or stops reading its answer for 30 s, and tells a client past the cap to wait. The
+  server shows that refusal as a tool error.
+- Closing the window (Quit, or a signal the app turns into a close) saves what is queued and drops the live server,
+  which removes the socket file, and only the file this window made, never one a newer window made since. A process
+  that is killed outright leaves its socket file behind; the next start finds nothing listening on it and replaces it.
+
+### Big boards
+
+`board_read` of 1 500 cards is about 3 MB, which no host takes in one tool result. So no answer is longer than
+60 000 characters unless the agent picks a `limit`: the whole board when it fits, a compact list (one line per item)
+when the full cards don't, and a page of that list when even it doesn't. A page holds items in id order (the order
+they were made in, which doesn't change when someone brings a card forward) and each link comes with the page of its
+lower item id, so every link is on one page. The answer says `item_count` and `link_count` for the whole board
+(after the filters), and while more follows `has_more: true` and `next_after`:
+
+```json
+{ "board": 12, "compact": true }                    →  { "is_compact": true, "item_count": 1500, "has_more": true,
+                                                          "next_after": 655, "items": [ ... 655 lines ... ] }
+{ "board": 12, "compact": true, "after": 655 }      →  the next page, and so on until `has_more` is gone
+{ "board": 12, "ids": [3, 9, 40] }                  →  just those cards, in full
+{ "board": 12, "limit": 20 }                        →  20 full cards (a `limit` is kept even over 60 000 characters,
+                                                          up to 1 000 items; the form turns compact by itself when
+                                                          they are too big)
+```
 
 ## Tests
 

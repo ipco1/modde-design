@@ -10,11 +10,12 @@
 //! `transition.rs` moves the view between them the way the preference `slide_transition` says: glide, fade or cut
 //! (reduced motion always cuts). Recording a presentation to a video is not built.
 //!
-//! **Lock editing** is a view setting of this window, for the user at it, kept per board while the app runs (not a
-//! board setting, which every collaborator and agent would share; DR13.4 says "for the current user"). A locked
-//! board pans, zooms, presents and selects for inspection, but the canvas takes no edit input: no tool, no drag of
-//! items, no edit keys on the selection,
-//! no context menu entries that change the board. Agents can still edit it. MCP: `view_set` `editing_locked`.
+//! **Lock editing** is a view setting of this window, for the user at it, kept per board (not a board setting,
+//! which every collaborator and agent would share; DR13.4 says "for the current user"). It is remembered across
+//! restarts with the rest of the person's view state (`resume.rs`: [`restore_locks`] at start, saved when it
+//! changes). A locked board pans, zooms, presents and selects for inspection, but the canvas takes no edit input: no
+//! tool, no drag of items, no edit keys on the selection, no context menu entries that change the board. Agents can
+//! still edit it. MCP: `view_set` `editing_locked`.
 //!
 //! Neither changes the project, so neither is a `Command`.
 
@@ -31,6 +32,7 @@ use fc_core::math::Aabb;
 use fc_core::remote::{PresentMode, PresentSet, PresentStatus};
 use fc_core::{BoardId, Id};
 use std::collections::HashSet;
+use crate::i18n::tr;
 
 /// Ctrl+Alt+P presents (spec appendix A).
 pub const BINDINGS: &[Binding] = &[Binding {
@@ -148,6 +150,11 @@ pub fn set_locked(app: &mut FrankApp, is_locked: bool) {
     } else {
         app.present_ui.locked_boards.remove(&app.current);
     }
+}
+
+/// Locks the boards the person had locked when the app last closed. Called once at start, before the first frame.
+pub fn restore_locks(app: &mut FrankApp, boards: &[BoardId]) {
+    app.present_ui.locked_boards.extend(boards.iter().copied().filter(|board| app.ws.board(*board).is_some()));
 }
 
 /// Ctrl+Alt+P: the zones when the board has some, else the selection when there is one, else the whole board.
@@ -505,8 +512,8 @@ pub fn show_lock_pill(app: &mut FrankApp, ui: &mut egui::Ui, rect: egui::Rect) {
                 .inner_margin(egui::Margin::symmetric(12, 6))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new("Editing locked").color(theme::text_secondary()));
-                        if ui.button("Unlock").clicked() {
+                        ui.label(egui::RichText::new(tr("Editing locked")).color(theme::text_secondary()));
+                        if ui.button(tr("Unlock")).clicked() {
                             set_locked(app, false);
                         }
                     });

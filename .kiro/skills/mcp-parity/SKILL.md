@@ -80,7 +80,7 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Open, select or close a tab in this workspace | `document_tabs` (live view) | [x] |
 | Follow a board or item link in the current workspace | `link_open` (live view); Windows activation resolves the configured startup workspace | [x] |
 | Open another local workspace in a separate window | — | UI-only file picker and native window, not a document edit |
-| Enable or disable the Windows handler for Modde links | — | UI-only; per-user OS registration requires an explicit local user gesture |
+| Enable or disable the Windows or Linux handler for Modde links | — | UI-only; per-user OS registration requires an explicit local user gesture |
 
 ### Items on a board
 | Action (UI) | Planned tool | Status |
@@ -105,7 +105,8 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Play / pause a video | — | UI-only: hover/selection playback is viewport feedback; the file is unchanged |
 | Image bank: search free images, add one with its credit (toolbar More / canvas menu "Image bank…", DR15.4) | `image_bank_search` (read; `commercial_use` and `orientation` are the window's filters), `image_bank_add` | [x] |
 | Play a YouTube / Vimeo card in the mini player (double-click, "Play in mini player") | — | UI-only: playback in a browser window; the card is unchanged |
-| Drag a link or an image in from a browser | `url_add`, `media_import` `{url}` | blocked in the app (winit 0.30 drops non-file URIs on X11 and reads only `CF_HDROP` on Windows; fixed on winit master, not in a release eframe uses); paste works |
+| Drag a link or an image in from a browser (a page becomes a link card, an image address an image card once it has downloaded; several land in a grid at the drop point) | `url_add`, `media_import` `{url}` | [x] on Linux (X11, XWayland) and Windows through the patched winit (`ipco1/winit`, root `Cargo.toml`); macOS and native Wayland have no browser drops, and paste (Ctrl+V of a link or an image) works everywhere |
+| Web clipper (DR15.1): save a page, the text you selected or pictures from the browser extension into a board's Unsorted tray (toolbar popup, right-click menu); the extension talks to `fc-clip-host`, which runs the tool | `tray_clip` (fetches pages and pictures), `tray_add` (the command: items made straight in the tray) | [x] (`extension/web-clipper/`) |
 
 ### View and app
 | Action (UI) | Planned tool | Status |
@@ -125,7 +126,7 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Export board as image/PDF (canvas menu Export board ▸, item menu Export selection ▸) | `board_export` (live only: the app draws it) | [x] |
 | Export the board's words as Markdown, text or Word, in reading order; every file of the board in one zip (Export board ▸ / Export selection ▸, DR14.1.3, DR14.1.4) | `board_export` `format` `markdown`, `plain_text`, `word`, `zip` (written from the data: live or offline; `items` limits it) | [x] |
 | Present the board, the selection or the zones; next/previous slide (Ctrl+Alt+P, arrows, Esc) | `present` (live) | [x] |
-| Lock editing for me (canvas menu, window menu, Draft inspector); select and inspect while locked | `view_set` `editing_locked`, `app_status`, `selection_set` (live) | [x] local only; server roles not included |
+| Lock editing for me (canvas menu, window menu, Draft inspector); select and inspect while locked; the lock is remembered across restarts | `view_set` `editing_locked`, `app_status`, `selection_set` (live); `view_state_read` lists `locked_boards` | [x] local only; server roles not included |
 | Local agent cursor | Live command side effect, not a document edit | [x] Unix socket and same-user Windows named pipe; remote people need a server |
 | Hide or show all comments (canvas menu View ▸ Show comments) | `view_set` `comments_hidden` (live) | [x] |
 | Preferences: undo/redo buttons, 12/24 h clock, shortcuts on/off, new board grid and zoom; Settings › General (open on start, restore zoom and position, projects folder, check for updates) and Appearance (System theme, interface scale, reduce motion) | `prefs_set` (live) | [x] |
@@ -143,6 +144,10 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Design › Keyboard marquee selects visible layers | `selection_set` for the resulting selection; toolbar focus and marquee gestures are local UI state | [x] |
 | Templates suggested on an empty board, chosen from its name and your own templates | `template_suggest` (read) | [x] |
 | Settings › Canvas › Drawing: ink effect and magnet on when draw mode starts | `prefs_set` `draws_with_ink_effect`, `draws_with_magnet` (live) | [x] |
+| Settings › Language and region: interface language (English, Español), number format, default currency | `prefs_set` `language`, `number_format`, `currency` (live; the MCP text stays English) | [x] |
+| Minimap on/off (toolbar, View menu, board inspector) is saved with the preference | `prefs_set` `shows_minimap` (live); `view_set` `minimap` stays for this session | [x] |
+| Note inspector › Text size (8–96, 14 clears it) | `item_update` `font_size` on a note | [x] |
+| `/image` in a large page editor (a picture block `![caption](asset:<file>)`); `#tags` drawn in their label's colour | `page_update` with that Markdown line; the tag colour is the project label (`project_color_*`) | [x] |
 | Agent-only (no UI yet): many items and their links in one call, find free space near an item, replace one page section, look at an image or a board, read a file's text in chunks (PDF, Word, Excel, CSV, HTML, web page), how to work on a Draft board | `items_create`, `place_find_space`, `page_section_replace`, `image_view`, `board_render`, `file_read_text`, `draft_guide` | [x] (UI: Layout menu lacks Tree/Flow; no section replace in the page editor) |
 | Layout menu: Mind map from the first selected, Flow chart | `arrange_layout` `tree`, `flow` | [x] |
 | Frame menu "Set as cover" / "Remove as cover"; the Design space card's picture | `frame_update` `is_cover`; `space_preview_read` (read, MCP image) | [x] |
@@ -220,6 +225,8 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Hashtags setting (DR6.10) | `project_update` (`uses_hashtags`) | [x] |
 | Remove a project from recents (Home's project menu) | `recent_remove` (view state; live or offline) | [x] |
 | Add a project to favourites (Home's project menu) | `favourite_add`, `favourite_remove` | [x] |
+| Reorder favourites (drag a row of the sidebar's Favourites, or its menu's Move up / Move down) | `favourite_move` (`before`, the favourite it goes in front of; none = last) | [x] |
+| Delete an entry straight from the Unsorted tray (the entry's trash button or menu "Delete"); Restore from the trash puts it back in the tray | `tray_delete`, `trash_restore` (`trash_list` rows say `from_tray`) | [x] |
 | Open Home, its section, status filter, order and view | — | UI-only: view state |
 
 ### Boards (DR2)
@@ -234,7 +241,8 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Back / forward (Alt+←/→), deep link | `board_open` | [x] |
 | Open a board in a new tab (board card menu, project tree "Open in new tab") | `document_tabs` `open` (live) | [x] (a board in a second OS window is not built: the tab strip is the in-window model) |
 | Open an `fc://` link: `fc://board/..`, `fc://item/..`, `fc://page/..`, `fc://search?q=..` (command line, a launch handed to the running app, a click in another program) | `link_open` `url` (live) | [x] |
-| Register `fc://` with the operating system (Settings > General > Open Modde links, Windows) | — | UI-only: this computer's per-user registry key, never the project; an agent shouldn't change the user's system |
+| Register `fc://` with the operating system (Settings > General > Open Modde links, Windows and Linux) | — | UI-only: this computer's per-user registry key (Windows) or desktop entry and `mimeapps.list` default (Linux), never the project; an agent shouldn't change the user's system |
+| A second launch with a link hands it to the window that has the project open (`xdg-open fc://board/3`; Windows pipe, Linux and macOS Unix socket `.frankencanvas-link.sock`) | `link_open` `url` (live) | [x] the socket is the user's own click, so "Server for agents stopped" does not block it |
 | A document outside any board in the project tree: new, open, copy link, delete | `project_page_create`; `workspace_tree` lists a project's `documents`; edit with `page_update`, delete with `items_delete` (both on the document's `board`), open with `page_open` / `link_open` | [x] |
 
 ### Canvas view (DR3)
@@ -265,6 +273,7 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | A video in a page (`/Video`, "Add a video from a file" in the page options, DR5.3.3) | `page_video_insert` (a file or a video card); the picture and play are UI-only | [x] |
 | Link card, web video, map (add a URL, refresh preview) | `url_add`, `bookmark_update`, `bookmark_preview_fetch`, `map_update`, `map_preview_fetch` | [x] |
 | Image: crop, adjust, replace, credit, info, gallery | `image_crop`, `image_adjust`, `image_replace`, `item_update` (`origin`), `image_info`, `project_images` | [x] |
+| Image menu "Remove background" (a picture whose edges are one flat colour; refuses a busy background and says why) | `image_remove_background` (`ImageCommand::RemoveBackground`; undo brings the original back) | [x] |
 | Image stack: stack, unstack, reorder, take out | `image_stack_create`, `image_stack_split`, `image_stack_reorder`, `image_stack_pull` | [x] |
 | Image viewer zoom and pan | — | UI-only: viewing |
 | File card: import, fill, page, save a copy | `file_import`, `file_update`, `file_export` | [x] |
@@ -280,7 +289,7 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Font picker's Recent section | — | UI-only: this computer's list in `prefs.json` |
 | Eyedropper | — | UI-only: reads screen pixels, the picked colour goes through the swatch/colour commands |
 | To-do: tasks, subtasks, move, transfer, clear done, title suggestion | `todo_update`, `todo_task_add`, `todo_task_update`, `todo_task_delete`, `todo_task_move`, `todo_task_transfer`, `todo_clear_done`, `todo_suggest_title` (read) | [x] |
-| People for assignees and mentions ("Add a person…") | `people_add`, `people_rename` | [x] |
+| People for assignees and mentions ("Add a person…"; right-click a person in an assignees list, "Remove from people") | `people_add`, `people_rename`, `people_remove` | [x] |
 | Table: columns, rows, cells, styles, merge, sort, filter, row pages, CSV | `table_*` (18 tools) | [x] |
 | Kanban: columns, tickets, detach / attach ticket cards | `kanban_*` (11 tools) | [x] |
 | Lines: free ends, style, routing, reconnect, waypoints | `line_create`, `link_style`, `link_reconnect`, `link_update` | [x] |
@@ -292,7 +301,10 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Comments panel open or closed, pins grouped into clusters at low zoom | — | UI-only: view state |
 | `@` list offers the agents that wrote in a thread | `comment_list` (`mentions`) reads the result | [x] |
 | Comment on an item (item menu or inspector "Comment"): a thread anchored next to it, following it; detach; the open-comment count on each item; the thread's colour (inspector) | `comment_start`, `comment_anchor`, `comment_list` (read; `open_counts`), `item_style` `fill` | [x] |
-| Mentions in comments (`@name`): a notice when an agent mentions the user | notices are UI-only (Settings > Notifications); the text is `comment_start` / `comment_add` | UI-only |
+| Comment on some words of a note or a heading (the text bar's Comment button with a selection; the canvas marks the words, the card quotes them) | `comment_start` / `comment_anchor` `quote`; `comment_list` shows `quote` and `is_quote_in_text` | [x] |
+| Comment on a place of an item (item menu "Comment at this point"; a pin on the item) | `comment_start` / `comment_anchor` `spot` (fractions of the item's width and height); `comment_list` shows `spot` | [x] |
+| Mentions in comments (`@name`): a notice when an agent mentions the user; `@` in a reply offers the people list | notices are UI-only (Settings > Notifications); the text is `comment_start` / `comment_add` | UI-only |
+| Agent review comments on a board: anchored, marked as the agent's | `comment_start` (`quote`, `spot`), `comment_list`; `draft_guide` §7 says how | [x] |
 
 ### Rich text (DR6)
 | Action (UI) | Tool | Status |
@@ -318,6 +330,9 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Delete a space's card and keep the space (Delete; last card asks) | `board_card_remove` (or `items_delete` to trash the space too) | [x] |
 | Drop images, colours, fonts on a space's card | `board_copy_items` | [x] |
 | Another card of this space (Ctrl+D, card menu), link a space on another board | `item_create` `BoardShortcut` | [x] |
+| The mode switcher's list of the project's spaces, with "No card" on the ones no Draft board shows (a space's other pages are not spaces) | `space_list` (read; `cards`, `is_empty`, `frames`, `cover`; `workspace_tree` carries the same `space` summary) | [x] |
+| The picture on a space's card, versioned and kept on disk (redrawn when the space changes; text in the project's fonts; 3D layers drawn) | `space_preview_read` (read, MCP image; `version` changes whenever the space does) | [x] |
+| Restore a deleted space from its shortcut card's Restore button | `trash_restore` | [x] |
 
 ### Design mode (spec Requirement 6) and SVG export (Requirement 5)
 | Action (UI) | Tool | Status |
@@ -430,7 +445,7 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 ### Status (2026-11-22, after the DR1–DR6 run)
 147 tools then, 208 after the Design layout run (2026-11-26), 218 after Design v2 (2026-11-27), 262 after Motion core (2026-12-01), 267 after Motion output (2026-12-01), 268 after MOA3/MOA4 (`keys_scale`, 2026-12-01), 270 after MOA5–MOA7 (`motion_path_set`, `composition_nest`, 2026-12-01) (`fc-mcp/tests/handler.rs` `ALL_TOOLS`, checked
 against `tools/list`; `every_command_variant_has_a_tool` reads the `Command` schema). Every tool has an MCP test (`tests/core_tools.rs` covers the older board and item
-tools). Gaps: story preview tools, board export, pages outside a board (DR5.3.8), removing people (DR10).
+tools). Gaps: story preview tools, board export, pages outside a board (DR5.3.8).
 `image_origin_set` was removed: the credit is `item_update`'s `origin`.
 
 ## Don'ts

@@ -2,7 +2,8 @@
 //! an existing space onto another board. The rules and commands are `fc_core::space_card`.
 //!
 //! - Delete (DR5.21.9): a space's card goes and the space stays. When it was the space's last card, a small window
-//!   asks whether to trash the space too (default: keep it, it stays in the project tree).
+//!   asks whether to trash the space too (default: keep it). The project tree follows the cards, so a space with no
+//!   card is not in it: the Design switcher's list ("No card") and "Link a design space ▸" are the ways back.
 //! - Duplicate (DR5.21.13): Ctrl+D on a space's card adds another card of the same space (a shortcut); the card
 //!   menu's "Duplicate space" copies the design (`board_duplicate`).
 //! - Drop (DR5.21.12): images, image stacks, swatches and fonts dropped on a space's card are copied into the space's
@@ -17,6 +18,7 @@ use fc_core::board::BoardCommand;
 use fc_core::command::{self, ItemCreate};
 use fc_core::space_card::{self, BoardCardRemove, BoardCopyItems};
 use fc_core::{BoardId, BoardKind, Command, Id, ItemKind, V2};
+use crate::i18n::tr;
 
 /// A space's last card was deleted; the window asks what happens to the space.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,12 +71,16 @@ pub fn show_last_card_question(app: &mut FrankApp, ctx: &egui::Context) {
         .show(ctx, |ui| {
             let question = format!("This is the last card of \u{201c}{name}\u{201d}. Move the design space to the trash too?");
             ui.label(question);
-            ui.label("If you keep it, it stays in the project tree and you can add a card for it again.");
+            let keeps = concat!(
+                "If you keep it, it has no card until you link it again: the Design switcher lists it as ",
+                "\u{201c}No card\u{201d}, and a board's menu \u{201c}Link a design space\u{201d} puts a card back."
+            );
+            ui.label(tr(keeps));
             ui.horizontal(|ui| {
-                if ui.button("Keep the space").clicked() {
+                if ui.button(tr("Keep the space")).clicked() {
                     answer = Some(false);
                 }
-                if ui.button("Trash the space too").clicked() {
+                if ui.button(tr("Trash the space too")).clicked() {
                     answer = Some(true);
                 }
             });
@@ -142,17 +148,20 @@ pub fn copy_into_space_card(app: &mut FrankApp, items: &[Id], card: Id, origins:
     true
 }
 
+/// The design spaces a card on `board` can link to: the project's spaces other than `board` itself. A space's other
+/// pages are Design boards too, but they have no card of their own, so they are not offered.
+fn linkable_spaces(ws: &fc_core::Workspace, board: BoardId) -> Vec<(BoardId, String)> {
+    let project = ws.project_of(board);
+    ws.boards
+        .values()
+        .filter(|found| found.id != board && space_card::is_space(ws, found.id) && ws.project_of(found.id) == project)
+        .map(|found| (found.id, found.name.clone()))
+        .collect()
+}
+
 /// The canvas menu's "Link a design space ▸": a card of any design space of this project at `point`.
 pub fn link_menu(app: &mut FrankApp, ui: &mut egui::Ui, point: V2) {
-    let project = app.ws.project_of(app.current);
-    let spaces: Vec<(BoardId, String)> = app
-        .ws
-        .boards
-        .values()
-        .filter(|board| board.kind == BoardKind::Design && board.id != app.current)
-        .filter(|board| app.ws.project_of(board.id) == project)
-        .map(|board| (board.id, board.name.clone()))
-        .collect();
+    let spaces = linkable_spaces(&app.ws, app.current);
     if spaces.is_empty() {
         return;
     }
@@ -179,5 +188,42 @@ pub fn link_menu(app: &mut FrankApp, ui: &mut egui::Ui, point: V2) {
         && let Some(&card) = outcome.items.first()
     {
         app.sel.set(card);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fc_core::author::{Author, Stamp};
+    use fc_core::command::BoardCreate;
+    use fc_core::design_pages::{CreatePage, PagesCommand};
+    use fc_core::{Outcome, Workspace};
+
+    fn apply(ws: &mut Workspace, cmd: Command) -> Outcome {
+        command::apply(ws, &cmd, &Stamp::new(Author::User, 1)).unwrap()
+    }
+
+    fn create(ws: &mut Workspace, parent: BoardId, name: &str, kind: BoardKind) -> BoardId {
+        let create = BoardCreate { parent, name: name.into(), kind, at: None, wall: None, index: None };
+        apply(ws, Command::BoardCreate(create)).boards[0]
+    }
+
+    #[test]
+    fn the_link_menu_offers_the_projects_other_spaces_and_never_their_pages() {
+        let mut ws = Workspace::default();
+        let project = ws.add_project("Brand");
+        let moodboard = create(&mut ws, project, "Mood", BoardKind::Board);
+        let logo = create(&mut ws, project, "Logo", BoardKind::Design);
+        let site = create(&mut ws, project, "Site", BoardKind::Design);
+        let page = apply(&mut ws, Command::DesignPages(PagesCommand::Create(CreatePage { board: site, name: None })));
+        let page = page.boards[0];
+        let elsewhere = ws.add_project("Elsewhere");
+        let other = create(&mut ws, elsewhere, "Other", BoardKind::Design);
+
+        let from_mood = linkable_spaces(&ws, moodboard);
+        assert_eq!(from_mood, [(logo, "Logo".to_owned()), (site, "Site".to_owned())], "no page, no other project");
+        let from_logo = linkable_spaces(&ws, logo);
+        assert_eq!(from_logo, [(site, "Site".to_owned())], "a space doesn't offer itself");
+        assert!(!from_mood.iter().any(|(board, _)| *board == page || *board == other));
     }
 }

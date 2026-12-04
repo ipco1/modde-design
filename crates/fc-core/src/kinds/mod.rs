@@ -105,10 +105,7 @@ pub(crate) fn prepare_new(kind: &mut ItemKind, stamp: &Stamp) -> Result<(), Comm
         ItemKind::Kanban(kanban) => kanban.prepare_new(),
         ItemKind::Ticket(ticket) => ticket.check(),
         ItemKind::Drawing(drawing) => drawing.check(),
-        ItemKind::Comment(thread) => {
-            thread.prepare_new(stamp);
-            Ok(())
-        }
+        ItemKind::Comment(thread) => thread.prepare_new(stamp),
         ItemKind::Audio(audio) => audio.check(),
         ItemKind::Frame(frame) if !frame.role.is_artboard() => error("create sections and slices with design_apply"),
         // The cover is chosen with `frame_update`, which keeps one per board; a new frame starts as a plain one.

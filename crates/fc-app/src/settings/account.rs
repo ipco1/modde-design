@@ -8,6 +8,7 @@ use crate::icons::{self, Icon};
 use crate::theme;
 use crate::widgets::{self, ButtonKind, ButtonSize};
 use eframe::egui::{self, Align, Layout, RichText, Sense, Ui};
+use crate::i18n::tr;
 
 /// The empty state: a 40 px icon, then 12 px between its lines (pen).
 const ICON_SIZE: f32 = 40.0;
@@ -28,7 +29,7 @@ pub fn show(_app: &mut FrankApp, ui: &mut Ui) {
         let (icon_rect, _) = ui.allocate_exact_size(egui::Vec2::splat(ICON_SIZE), Sense::hover());
         icons::paint(ui.painter(), icon_rect, Icon::UserCircle, theme::icon_secondary());
         ui.add_space(GAP);
-        let title = RichText::new("You are not signed in").font(theme::semibold(15.0)).color(theme::text_primary());
+        let title = RichText::new(tr("You are not signed in")).font(theme::semibold(15.0)).color(theme::text_primary());
         ui.label(title);
         ui.add_space(GAP);
         let body = "Everything works on this computer. Sign in to sync between computers and to share boards.";

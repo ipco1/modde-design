@@ -45,7 +45,7 @@ const ALL_TOOLS: &[&str] = &[
     // Item kinds.
     "page_update", "bookmark_update", "map_update", "file_update", "image_stack_create", "image_stack_split",
     "image_stack_reorder", "image_stack_pull",
-    "image_crop", "image_adjust", "image_replace", "image_info", "project_images",
+    "image_crop", "image_adjust", "image_replace", "image_remove_background", "image_info", "project_images",
     "swatch_update", "font_update",
     "swatch_create", "swatch_palette_from_image", "font_import", "font_system_list", "font_search", "project_font_embed",
     "todo_update", "todo_task_add", "todo_task_update", "todo_task_delete", "todo_task_move", "todo_clear_done",
@@ -68,17 +68,20 @@ const ALL_TOOLS: &[&str] = &[
     // Rich text by structure.
     "rich_text_check_toggle", "rich_text_fold_toggle", "rich_text_read",
     // Files, video frames.
-    "file_import", "document_import", "file_export", "video_frame_grab",
+    "file_import", "document_import", "notion_import", "file_export", "video_frame_grab",
     // Page editor reads and the live editor.
     "page_read", "page_export", "page_open",
     // The people list (assignees, mentions).
-    "people_add", "people_rename",
+    "people_add", "people_rename", "people_remove",
     // Search (DR12).
     "search", "item_describe", "search_open",
     // Organisation: labels, the Unsorted tray, reactions, favourites.
     "label_create", "label_update", "label_delete", "label_assign", "label_unassign", "label_pack_add",
-    "label_usage", "label_items", "tray_send", "tray_place", "tray_read", "reaction_set", "favourite_add",
+    "label_usage", "label_items", "tray_send", "tray_place", "tray_add", "tray_clip", "tray_read", "reaction_set",
+    "favourite_add",
     "favourite_remove", "favourite_list",
+    // Draft local, track K: delete from the tray, reorder favourites.
+    "tray_delete", "favourite_move",
     // Trash.
     "trash_list", "trash_restore", "trash_delete", "trash_empty",
     // Undo per author and the version history.
@@ -99,6 +102,8 @@ const ALL_TOOLS: &[&str] = &[
     "shortcut_preset_save",
     // Draft partials, track E: a design space's preview, an image with its drawings baked in.
     "space_preview_read", "image_export",
+    // The design spaces of a project and how many cards show each (DR5.21.15).
+    "space_list",
     // Draft, track C: pages as documents, a video in a page.
     "pages_export", "page_video_insert",
     "text_typography", "layout_set", "layout_remove", "layout_child", "layout_wrap",
@@ -513,7 +518,7 @@ fn live_mode_forwards_requests_to_the_app() {
     let r = call("history_undo", json!({}));
     assert_eq!((r["isError"].clone(), r["content"][0]["text"].clone()), (json!(true), json!("nothing to undo")));
     assert_eq!(call("workspace_tree", json!({}))["structuredContent"], json!({ "result": [] }));
-    assert_eq!(call("history_redo", json!({}))["structuredContent"], json!({}));
+    assert_eq!(call("history_redo", json!({}))["structuredContent"], json!({ "changed": false, "reverted": 0 }));
 
     let seen = app.join().unwrap();
     assert!(matches!(&seen[0], Request::Apply { command: fc_core::Command::BoardCreate(c), .. } if c.name == "Live" && c.parent == 1));

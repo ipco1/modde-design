@@ -1,4 +1,5 @@
-//! Where each person left each project (DR1.2) and what they opened lately (DR1.4.4).
+//! Where each person left each project (DR1.2), what they opened lately (DR1.4.4) and which boards they locked for
+//! editing (DR13.4).
 //!
 //! This is view state, not content: it lives in its own file next to `workspace.json`
 //! (`<root>/view-state.json`), outside undo and outside the commands. Opening a project goes back to the board
@@ -6,6 +7,7 @@
 //!
 //! Positions are world units. A camera is stored as the world point at the centre of the canvas and the zoom, so it
 //! means the same thing in any window size. The file is disposable: a missing or broken one reads as empty.
+//! Fields are only ever added, each with `#[serde(default)]`, so a file from an older build still loads.
 
 use crate::ids::{CommentId, PersonId};
 use crate::math::V2;
@@ -23,6 +25,9 @@ pub const MAX_RECENT: usize = 24;
 /// Comment threads whose read mark is kept per person. A mark is ~50 bytes of JSON, so a full list is ~100 KB; past
 /// this the least recently read thread is forgotten and shows as unread again.
 pub const MAX_COMMENT_READS: usize = 2_000;
+/// Boards a person can keep locked at once. Each takes ~8 bytes of JSON. Nobody locks this many by hand; past it
+/// the boards with the highest ids are not remembered.
+pub const MAX_LOCKED_BOARDS: usize = 500;
 
 pub fn view_state_path(root: &Path) -> PathBuf {
     root.join(VIEW_STATE_FILE)
@@ -63,6 +68,14 @@ pub struct PersonView {
     /// How far the person has read each comment thread, the least recently read first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub comment_reads: Vec<CommentRead>,
+    /// Boards this person locked for editing (DR13.4): they pan, zoom and select there, but the canvas takes no
+    /// edit input. Sorted, without repeats. It is a setting of this person's window, not of the board, so agents
+    /// and other people are not stopped by it.
+    #[serde(default)]
+    pub locked_boards: Vec<BoardId>,
+    /// The side panels as the person left them.
+    #[serde(default, skip_serializing_if = "SidebarView::is_default")]
+    pub sidebar: SidebarView,
 }
 
 /// How far a person has read one comment thread: every message up to `last_read` is read, later ones are unread
@@ -73,6 +86,28 @@ pub struct CommentRead {
     /// The thread's comment card.
     pub thread: Id,
     pub last_read: CommentId,
+}
+
+/// The side panels as a person left them, so the next run opens them the same way: which boards of the projects tree
+/// show the boards inside them, and which panels are open. A panel the person never touched is `None`, and the app's
+/// own default applies.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct SidebarView {
+    /// The boards whose row is open in the projects tree, in id order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expanded: Vec<BoardId>,
+    /// The projects panel on the left is open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_projects_open: Option<bool>,
+    /// The properties panel on the right is open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_inspector_open: Option<bool>,
+}
+
+impl SidebarView {
+    fn is_default(&self) -> bool {
+        *self == SidebarView::default()
+    }
 }
 
 /// Where a person left one project.
@@ -223,6 +258,18 @@ impl PersonView {
         true
     }
 
+    /// Replaces the locked boards: sorted, without repeats, at most [`MAX_LOCKED_BOARDS`] (the lowest ids stay).
+    /// Returns whether the saved list changed.
+    pub fn set_locked_boards(&mut self, boards: impl IntoIterator<Item = BoardId>) -> bool {
+        let mut locked: Vec<BoardId> = boards.into_iter().collect();
+        locked.sort_unstable();
+        locked.dedup();
+        locked.truncate(MAX_LOCKED_BOARDS);
+        let is_changed = locked != self.locked_boards;
+        self.locked_boards = locked;
+        is_changed
+    }
+
     /// The board to open for `project`: the one left open last, if it still exists inside the project, else the
     /// project's root board.
     pub fn resume_board(&self, ws: &Workspace, project: BoardId) -> BoardId {
@@ -246,6 +293,9 @@ impl PersonView {
             RecentTarget::Board { board } => exists(board),
             RecentTarget::Document { board, item } => ws.board(board).is_some_and(|b| b.doc.item(item).is_some()),
         });
+        let still_there: Vec<BoardId> = self.locked_boards.iter().copied().filter(|board| exists(*board)).collect();
+        self.set_locked_boards(still_there);
+        self.sidebar.expanded.retain(|board| exists(*board));
     }
 }
 
@@ -326,6 +376,24 @@ mod tests {
     }
 
     #[test]
+    fn the_sidebar_state_round_trips_loses_deleted_boards_and_an_old_file_reads_without_it() {
+        let (mut ws, project, cellar) = manor();
+        let mut state = ViewState::default();
+        state.person_mut(PersonId::LOCAL).sidebar =
+            SidebarView { expanded: vec![project, cellar], is_projects_open: Some(false), is_inspector_open: None };
+        let json = state.to_json();
+        assert_eq!(serde_json::from_str::<ViewState>(&json).unwrap(), state);
+        ws.delete(cellar);
+        state.prune(&ws);
+        assert_eq!(state.person(PersonId::LOCAL).unwrap().sidebar.expanded, vec![project]);
+        let untouched = ViewState::default().to_json();
+        assert!(!untouched.contains("sidebar"), "a person who never touched the panels has nothing to save");
+        let old_file = r#"{ "people": [ { "person": 0, "cameras": [], "recent": [] } ] }"#;
+        let loaded: ViewState = serde_json::from_str(old_file).unwrap();
+        assert_eq!(loaded.person(PersonId::LOCAL).unwrap().sidebar, SidebarView::default());
+    }
+
+    #[test]
     fn the_file_round_trips_and_a_broken_file_reads_as_empty() {
         let dir = tempfile::tempdir().unwrap();
         let mut state = ViewState::default();
@@ -334,6 +402,65 @@ mod tests {
         assert_eq!(ViewState::load(dir.path()), state);
         std::fs::write(view_state_path(dir.path()), "{ broken").unwrap();
         assert_eq!(ViewState::load(dir.path()), ViewState::default());
+    }
+
+    #[test]
+    fn locked_boards_are_kept_sorted_without_repeats_and_within_their_budget() {
+        let mut view = PersonView::default();
+        assert!(view.set_locked_boards([9, 3, 9, 5]));
+        assert_eq!(view.locked_boards, vec![3, 5, 9]);
+        assert!(!view.set_locked_boards([5, 3, 9]), "the same boards in another order change nothing");
+        assert!(view.set_locked_boards([]));
+        assert!(view.locked_boards.is_empty());
+
+        let too_many = (0..MAX_LOCKED_BOARDS as u64 + 50).rev();
+        view.set_locked_boards(too_many);
+        assert_eq!(view.locked_boards.len(), MAX_LOCKED_BOARDS);
+        assert_eq!(view.locked_boards.first(), Some(&0), "the lowest ids stay");
+    }
+
+    #[test]
+    fn locks_survive_the_file_and_a_board_that_no_longer_exists_is_forgotten() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut ws, project, cellar) = manor();
+        let attic = ws.add_child(project, "Attic", BoardKind::Board, V2::ZERO).unwrap();
+        let mut state = ViewState::default();
+        state.person_mut(PersonId::LOCAL).set_locked_boards([attic, cellar]);
+        write(dir.path(), &state.to_json()).unwrap();
+
+        let mut loaded = ViewState::load(dir.path());
+        assert_eq!(loaded.person(PersonId::LOCAL).unwrap().locked_boards, vec![cellar, attic]);
+        ws.delete(attic);
+        loaded.prune(&ws);
+        assert_eq!(loaded.person(PersonId::LOCAL).unwrap().locked_boards, vec![cellar]);
+    }
+
+    #[test]
+    fn a_file_written_before_locks_existed_loads_with_none() {
+        let old = serde_json::json!({
+            "people": [{ "person": 0, "last_project": 1, "projects": [], "cameras": [], "recent": [] }]
+        });
+        let state: ViewState = serde_json::from_value(old).unwrap();
+        let person = state.person(PersonId::LOCAL).expect("the person is read");
+        assert_eq!(person.last_project, Some(1));
+        assert!(person.locked_boards.is_empty());
+    }
+
+    #[test]
+    fn hand_edited_locks_cannot_break_the_file_or_grow_it_without_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let wrong_type = r#"{ "people": [ { "person": 0, "locked_boards": ["cellar", -1, null] } ] }"#;
+        std::fs::write(view_state_path(dir.path()), wrong_type).unwrap();
+        assert_eq!(ViewState::load(dir.path()), ViewState::default(), "a broken file reads as empty, no panic");
+
+        let (ws, project, cellar) = manor();
+        let ids: Vec<u64> = (0..MAX_LOCKED_BOARDS as u64 * 20).chain([project, cellar, cellar]).collect();
+        let huge = serde_json::json!({ "people": [{ "person": 0, "locked_boards": ids }] });
+        let mut state: ViewState = serde_json::from_value(huge).unwrap();
+        state.prune(&ws);
+        let mut expected = vec![project, cellar];
+        expected.sort_unstable();
+        assert_eq!(state.person(PersonId::LOCAL).unwrap().locked_boards, expected, "only boards that exist, once");
     }
 
     #[test]

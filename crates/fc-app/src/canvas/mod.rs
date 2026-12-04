@@ -18,6 +18,8 @@ pub(crate) mod camera;
 pub mod cards;
 mod connectors;
 #[cfg(test)]
+mod comment_tests;
+#[cfg(test)]
 mod create_select_tests;
 mod create;
 pub(crate) mod drag;
@@ -34,8 +36,10 @@ mod ink;
 pub(crate) mod keyboard;
 pub(crate) mod items;
 mod links;
+mod comment_marks;
 mod comment_pins;
 mod comments_panel;
+mod comment_quotes;
 mod lock_badge;
 mod media_controls;
 pub(crate) mod menu;
@@ -73,7 +77,7 @@ pub use links::inspector as link_inspector;
 pub use pointer::pointer_world;
 pub use rich_card::{center_on_item, link_exists, start_typing_on_selection, strike_broken_links};
 pub use selection_keys::BINDINGS as SELECTION_BINDINGS;
-pub use view::apply_view_set;
+pub use view::{apply_view_set, set_minimap_shown};
 pub use paint::{cover_uv, overdue_fill, overdue_text};
 pub use editor::{ProjectChoices, stop_editing};
 pub use format_bar::{BAR_GAP as FORMAT_BAR_GAP, BarFrame, layer as format_bar_layer, show as show_format_bar};
@@ -313,6 +317,8 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     app.canvas.rect = rect;
     // The words a search marks inside the cards, for the card painters below.
     crate::search::publish_words(app, ui.ctx());
+    // The words comment threads quote, for the same painters.
+    comment_quotes::publish(app, ui.ctx());
     let is_press_elsewhere = pointer::note_press(app, ui.ctx(), rect);
     app.canvas.was_board_clicked = response.clicked() && !is_press_elsewhere;
     let is_tool_dragging = !matches!(app.canvas.drag, Drag::None);

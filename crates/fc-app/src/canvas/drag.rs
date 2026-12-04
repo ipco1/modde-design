@@ -13,8 +13,8 @@
 use super::cards;
 use super::create::{CLICKED_SHAPE_SIZE, create_item, pen_add_point, place_with_tool};
 use super::handles::{
-    HANDLE_GRAB_SLOP, HANDLE_RADIUS, angle, handles, is_resizable, is_rotatable, scale_corners, selection_box, selection_corners,
-    world_corners,
+    HANDLE_GRAB_SLOP, HANDLE_RADIUS, angle, handles, is_resizable, is_rotatable, resize_handles, scale_corners,
+    selection_box, selection_corners, world_corners,
 };
 use super::hit::hit;
 use fc_core::kinds::Polygon;
@@ -262,9 +262,8 @@ fn handle_drag(app: &mut FrankApp, screen: Pos2, rect: Rect) -> Option<Drag> {
         return Some(Drag::Connect { from: id });
     }
     if is_resizable(item) {
-        let signs = [v2(-1.0, -1.0), v2(1.0, -1.0), v2(1.0, 1.0), v2(-1.0, 1.0)];
-        for (corner, sign) in handles.corners.iter().zip(signs) {
-            if is_near(*corner) {
+        for (position, sign) in resize_handles(item, handles) {
+            if is_near(position) {
                 let original_kind = Box::new(item.kind.clone());
                 return Some(Drag::Resize { id, corner: sign, original: transform, original_kind });
             }
@@ -522,10 +521,14 @@ fn update_resize(app: &mut FrankApp, resize: &Resize, point: V2, held: Held) {
     // and so does everything with Alt.
     let center_local = if is_from_center { V2::ZERO } else { anchor + v2(corner.x * size.x, corner.y * size.y) * 0.5 };
     let mut center = original.local_to_world(center_local);
-    if !keeps_aspect && !is_from_center && !snap::is_grid_snapping(app) {
-        // A width-only card (note, wall, ticket, kanban) grabbed by a corner snaps its side edge only.
-        let snap_corner = if rule == ResizeRule::WidthOnly { v2(corner.x, 0.0) } else { corner };
-        (_, size) = crate::design::guides::snap_resized(app, id, original, center, size, snap_corner);
+    if !is_from_center && !snap::is_grid_snapping(app) {
+        size = if keeps_aspect {
+            snap_size_keeping_aspect(app, resize, center, size)
+        } else {
+            // A width-only card (note, wall, ticket, kanban) grabbed by a corner snaps its side edge only.
+            let snap_corner = if rule == ResizeRule::WidthOnly { v2(corner.x, 0.0) } else { corner };
+            crate::design::guides::snap_resized(app, id, original, center, size, snap_corner).1
+        };
         // The snap can pull an edge past the minimum size (or past the other edge): clamp again and put the
         // centre back from the edge that stays put.
         size = size.max(v2(MIN_RESIZE, MIN_RESIZE));
@@ -563,6 +566,27 @@ fn update_resize(app: &mut FrankApp, resize: &Resize, point: V2, held: Held) {
     if let Some(font_size) = text_font {
         let update = command::ItemUpdate { board, item: id, font_size: Some(font_size), ..Default::default() };
         emit(app, Command::ItemUpdate(update));
+    }
+}
+
+/// The size of a resize that keeps its aspect ratio once the edge the pointer pulled snaps to a guide (DR3.5.3).
+/// The moving edge of each axis is tried alone against the guides and the nearer snap wins; the other side then
+/// follows, so the ratio of `resize.original` holds. `center` and `size` are the resize before snapping (world units).
+fn snap_size_keeping_aspect(app: &FrankApp, resize: &Resize, center: V2, size: V2) -> V2 {
+    let Resize { id, corner, original, .. } = *resize;
+    let ratio = original.size.x / original.size.y.max(1e-3);
+    let snapped_along = |moving: V2| crate::design::guides::snap_resized(app, id, original, center, size, moving).1;
+    let by_width = if corner.x == 0.0 { size } else { snapped_along(v2(corner.x, 0.0)) };
+    let by_height = if corner.y == 0.0 { size } else { snapped_along(v2(0.0, corner.y)) };
+    let (width_change, height_change) = ((by_width.x - size.x).abs(), (by_height.y - size.y).abs());
+    let from_width = || v2(by_width.x, by_width.x / ratio);
+    let from_height = || v2(by_height.y * ratio, by_height.y);
+    match (width_change > 0.0, height_change > 0.0) {
+        (false, false) => size,
+        (true, false) => from_width(),
+        (false, true) => from_height(),
+        (true, true) if width_change <= height_change => from_width(),
+        (true, true) => from_height(),
     }
 }
 

@@ -4,6 +4,7 @@
 //! egui's own `on_hover_text` draws a light popup; [`TooltipExt::tooltip`] draws the kit's dark one. It shows for a
 //! disabled widget too, so a "Soon" control can say why it is off.
 
+use crate::i18n::tr;
 use crate::theme;
 use eframe::egui::{self, Align2, Response, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
@@ -94,6 +95,7 @@ fn show_tooltip(response: &Response, text: &str, shortcut: &str, hint: &str) {
     if text.is_empty() {
         return;
     }
+    let (text, hint) = (tr(text), tr(hint));
     describe_for_accessibility(response, text);
     kit_tooltip(response).show(|ui| {
         let palette = theme::palette();
@@ -114,6 +116,24 @@ fn show_tooltip(response: &Response, text: &str, shortcut: &str, hint: &str) {
             let hint = egui::RichText::new(hint).font(font).color(palette.text_on_tooltip_secondary);
             ui.add(egui::Label::new(hint).wrap());
         }
+    });
+}
+
+/// Shows `text` in the kit's tooltip at the pointer, for something painted without a widget of its own (the reason
+/// a card can't show its picture). `layer` is the layer it is painted in and `id` names the tooltip. Call it only
+/// while that thing is hovered: the tooltip stays open for as long as it is called.
+pub fn tooltip_at_pointer(ctx: &egui::Context, layer: egui::LayerId, id: egui::Id, text: &str) {
+    if text.is_empty() {
+        return;
+    }
+    let mut tooltip = egui::Tooltip::always_open(ctx.clone(), layer, id, egui::PopupAnchor::Pointer);
+    tooltip.popup = tooltip.popup.frame(tooltip_frame());
+    tooltip.show(|ui| {
+        ui.set_max_width(TOOLTIP_HINT_WIDTH);
+        let label = egui::RichText::new(text)
+            .font(theme::regular(theme::UI_SM))
+            .color(theme::palette().text_on_tooltip);
+        ui.add(egui::Label::new(label).wrap());
     });
 }
 

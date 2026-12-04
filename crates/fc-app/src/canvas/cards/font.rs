@@ -20,6 +20,7 @@ use fc_core::kinds::FontCommand;
 use fc_core::kinds::font::{DEFAULT_SAMPLE, FontSample, FontSampleUpdate, weight_name};
 use fc_core::project_info::{FontSource, ProjectFont, ProjectFontCreate};
 use fc_core::{Id, Item, ItemKind, V2, v2};
+use crate::i18n::tr;
 
 /// Context menu and toolbar entries: a font card for the project's first font, or for an uploaded file.
 pub const ADD: &[AddEntry] = &[
@@ -255,7 +256,7 @@ fn weight_choice(ui: &mut egui::Ui, sample: &FontSample, font: &ProjectFont) -> 
     available.sort_unstable();
     available.dedup();
     let mut picked = None;
-    ui.label("Weights");
+    ui.label(tr("Weights"));
     ui.horizontal_wrapped(|ui| {
         for weight in available {
             let mut is_shown = shown.contains(&weight);
@@ -279,7 +280,7 @@ fn weight_choice(ui: &mut egui::Ui, sample: &FontSample, font: &ProjectFont) -> 
 fn add_font_fields(ui: &mut egui::Ui, app: &mut FrankApp, item: Id) {
     ui.collapsing("Use an installed font", |ui| {
         let Some(families) = fonts::system_families(ui.ctx()) else {
-            ui.label(egui::RichText::new("Looking for installed fonts…").color(theme::text_secondary()));
+            ui.label(egui::RichText::new(tr("Looking for installed fonts…")).color(theme::text_secondary()));
             return;
         };
         let needle = filter_field(ui, "font-card-filter");
@@ -315,7 +316,7 @@ fn add_font_fields(ui: &mut egui::Ui, app: &mut FrankApp, item: Id) {
             fonts::show_new_font(app, create, item);
         }
     });
-    if ui.button("Upload a font file…").clicked() {
+    if ui.button(tr("Upload a font file…")).clicked() {
         fonts::upload_dialog(app, UploadTarget::Card { item });
     }
 }
@@ -324,7 +325,7 @@ fn add_font_fields(ui: &mut egui::Ui, app: &mut FrankApp, item: Id) {
 fn filter_field(ui: &mut egui::Ui, id: &str) -> String {
     let filter_id = ui.make_persistent_id(id);
     let mut filter = ui.data(|data| data.get_temp::<String>(filter_id)).unwrap_or_default();
-    let field = egui::TextEdit::singleline(&mut filter).hint_text("Search fonts").desired_width(f32::INFINITY);
+    let field = egui::TextEdit::singleline(&mut filter).hint_text(tr("Search fonts")).desired_width(f32::INFINITY);
     if ui.add(field).changed() {
         ui.data_mut(|data| data.insert_temp(filter_id, filter.clone()));
     }

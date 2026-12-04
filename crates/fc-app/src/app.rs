@@ -12,7 +12,7 @@
 //!   `dashboard_ui`, ...), and has one entry the frame loop calls (`dashboard::show`, ...). An area
 //!   adds fields to its own struct, not to `FrankApp`.
 
-use crate::autosave::Autosave;
+use crate::autosave::{Autosave, LocalFile};
 use crate::canvas::CanvasState;
 use crate::media::MediaCache;
 use crate::shortcuts::{Binding, Keys, Scope, command, command_shift};
@@ -29,6 +29,7 @@ use fc_core::{
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::Instant;
+use crate::i18n::trf;
 
 /// Save, undo and redo. Redo is also Ctrl+Y.
 pub const BINDINGS: &[Binding] = &[
@@ -263,6 +264,23 @@ impl FrankApp {
         self.dispatch_inner(cmd, author, key, false)
     }
 
+    /// [`FrankApp::dispatch_as`] for several commands that apply together or not at all (an agent's batch): one
+    /// frame, one transaction. On error nothing changes and the message goes to the status line.
+    pub fn dispatch_all_as(
+        &mut self, cmds: &[Command], author: Author, key: TransactionKey,
+    ) -> Result<Vec<Outcome>, CommandError> {
+        let path_before = self.ws.path(self.current);
+        self.put_doc();
+        let stamp = Stamp::now(author);
+        let result = self.journal.apply_all(&mut self.ws, cmds, &stamp, key);
+        self.after_ws_change(&path_before);
+        match &result {
+            Ok(_) => self.dirty_since_save = true,
+            Err(error) => self.status = error.to_string(),
+        }
+        result
+    }
+
     fn dispatch_inner(
         &mut self, cmd: Command, author: Author, key: TransactionKey, respects_edit_locks: bool,
     ) -> Result<Outcome, CommandError> {
@@ -397,7 +415,7 @@ impl FrankApp {
         let snapshot = self.snapshot();
         self.dirty_since_save = false;
         match self.autosave.flush(snapshot) {
-            Ok(()) => self.status = format!("Saved to {}", self.root.display()),
+            Ok(()) => self.status = trf("Saved to {}", &[&self.root.display()]),
             Err(error) => self.report_save_failure(&error),
         }
     }
@@ -405,7 +423,7 @@ impl FrankApp {
     /// A save that failed: the changes stay unsaved (the next autosave retries) and an error toast says why.
     fn report_save_failure(&mut self, error: &dyn std::fmt::Display) {
         self.dirty_since_save = true;
-        self.status = format!("Save failed: {error}");
+        self.status = trf("Save failed: {}", &[&error]);
         self.is_status_an_error = true;
     }
 
@@ -450,7 +468,17 @@ impl FrankApp {
     /// earlier sessions (A0.4.1). Once, at start, before the first transaction closes (ids continue after the saved
     /// ones). A record that can't be read is logged: it is history, and the project opens without it.
     fn load_record(&mut self) {
-        match fc_core::journal::record::load(&self.root) {
+        let loaded = if fc_core::journal::record::record_path(&self.root).exists() {
+            // Loading compacts a long record, which replaces its file: only with the project lock, since an
+            // offline `fc-mcp` appends to it under the same lock. While the project stays busy, read it as it is.
+            match fc_core::project::ProjectLock::take(&self.root, crate::autosave::LOCK_HOLDER) {
+                Ok(_lock) => fc_core::journal::record::load(&self.root),
+                Err(_busy) => fc_core::journal::record::read(&self.root),
+            }
+        } else {
+            Ok(Vec::new())
+        };
+        match loaded {
             Ok(saved) => self.journal.load_record(saved),
             Err(error) => eprintln!("modde: could not read the operation record: {error}"),
         }
@@ -464,22 +492,40 @@ impl FrankApp {
         }
     }
 
+    /// Queues the whole text of a small local file (the view state, the reminders shown) for the save thread, which
+    /// quitting waits for.
+    pub(crate) fn write_local_file(&mut self, file: LocalFile, text: String) {
+        self.autosave.write_local(file, text);
+    }
+
     /// Ctrl+Z: undoes the user's own last transaction. An agent's turns undo from the History panel.
     pub fn undo(&mut self) {
+        self.undo_reported();
+    }
+
+    /// [`FrankApp::undo`], saying whether anything changed back.
+    pub fn undo_reported(&mut self) -> bool {
         if self.local_history_blocked(false) {
-            return;
+            return false;
         }
         let report = self.with_history(|ws, journal| journal.undo_own(ws, &Author::User));
         self.status = crate::versions::undo_status(&report, crate::versions::UndoMove::Undo);
+        report.is_changed()
     }
 
     /// Ctrl+Shift+Z: redoes what the user undid last.
     pub fn redo(&mut self) {
+        self.redo_reported();
+    }
+
+    /// [`FrankApp::redo`], saying whether anything changed back.
+    pub fn redo_reported(&mut self) -> bool {
         if self.local_history_blocked(true) {
-            return;
+            return false;
         }
         let report = self.with_history(|ws, journal| journal.redo_own(ws, &Author::User));
         self.status = crate::versions::undo_status(&report, crate::versions::UndoMove::Redo);
+        report.is_changed()
     }
 
     fn local_history_blocked(&mut self, is_redo: bool) -> bool {
@@ -565,6 +611,7 @@ impl FrankApp {
                 .frame(widgets::docked_frame())
                 .show(ui, |ui| topbar::show(self, ui));
         }
+        crate::web::show_offline_banner(self, ui);
         if self.show_projects && !is_compact {
             egui::Panel::left("projects")
                 .default_size(theme::PANEL_LEFT_WIDTH)
@@ -679,6 +726,8 @@ impl eframe::App for FrankApp {
             self.autosave.send(snapshot, Instant::now());
             self.dirty_since_save = false;
         }
+        // Where the person leaves the project goes out before the save thread is joined, not a second later.
+        resume::save_on_exit(self);
         self.autosave.finish();
     }
 }
@@ -777,6 +826,71 @@ mod tests {
         app.at_rest(&ctx);
         assert!(app.journal.can_undo(), "the command became an undo step");
         assert!(!app.has_uncommitted_changes);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn note_on(board: BoardId, text: &str) -> Command {
+        Command::ItemCreate(command::ItemCreate {
+            board,
+            kind: ItemKind::Note { text: text.into() },
+            pos: None,
+            size: None,
+            name: None,
+            wall: None,
+            index: None,
+        })
+    }
+
+    #[test]
+    fn a_refused_agent_command_leaves_no_empty_turn_in_the_history() {
+        let dir = std::env::temp_dir().join(format!("fc-app-refused-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut app = FrankApp::new(Some(dir.clone()));
+        let ctx = egui::Context::default();
+        app.at_rest(&ctx);
+        let loaded = app.snapshot();
+        app.journal.reset(&loaded);
+        let agent = Author::Agent { client: "kiro".into() };
+        let key = TransactionKey::AgentTurn { turn: 1 };
+
+        let refused = app.dispatch_as(note_on(app.current + 1_000, "nowhere"), agent, key);
+
+        assert!(refused.is_err(), "the board doesn't exist");
+        assert!(app.journal.history().is_empty(), "no row for a command that did nothing");
+        assert!(!app.journal.can_undo(), "nothing to undo");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn closing_the_window_saves_a_change_made_inside_the_save_interval() {
+        let dir = std::env::temp_dir().join(format!("fc-app-quit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut app = FrankApp::new(Some(dir.clone()));
+        let ctx = egui::Context::default();
+        let board = app.current;
+        app.dispatch(note_on(board, "first")).unwrap();
+        app.autosave(&ctx);
+        app.dispatch(note_on(board, "second")).unwrap();
+        app.autosave(&ctx);
+        assert!(app.dirty_since_save, "the second change waits for the interval, as a signal would find it");
+
+        eframe::App::on_exit(&mut app);
+
+        let saved = project::load(&dir).unwrap().expect("the project was saved");
+        let texts: Vec<String> = saved
+            .board(board)
+            .unwrap()
+            .doc
+            .items
+            .iter()
+            .filter_map(|item| match &item.kind {
+                ItemKind::Note { text } => Some(text.clone()),
+                _ => None,
+            })
+            .collect();
+        assert!(texts.contains(&"first".to_owned()) && texts.contains(&"second".to_owned()), "{texts:?}");
+        let record = fc_core::journal::record::read(&dir).unwrap();
+        assert_eq!(record.len(), 1, "the user's gesture closed on the way out and joined the record");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

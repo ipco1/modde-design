@@ -1,7 +1,7 @@
 use super::*;
 use crate::author::{Author, Stamp};
 use crate::command::{
-    ItemCreate, ItemPos, ItemTransform, ItemUpdate, ItemsDelete, ItemsMove, LinkCreate, WallInsert, apply,
+    self, ItemCreate, ItemPos, ItemTransform, ItemUpdate, ItemsDelete, ItemsMove, LinkCreate, WallInsert, apply,
 };
 use crate::color::ColorRef;
 use crate::ids::{LabelId, SyncGroupId};
@@ -361,6 +361,77 @@ fn breaking_the_sync_frees_the_copy_and_a_lone_original_too() {
     assert_eq!(note_text(&ws, project, original), "shared");
 }
 
+fn send_to_tray(ws: &mut Workspace, board: BoardId, items: Vec<Id>) {
+    let send = crate::tray::TraySend { board, items };
+    run(ws, Command::Tray(crate::tray::TrayCommand::Send(send)));
+}
+
+#[test]
+fn a_synced_copy_waiting_in_the_tray_follows_its_group_so_placing_it_brings_no_stale_text() {
+    let (mut ws, project, cellar) = two_boards();
+    let original = create(&mut ws, project, note("first draft"), V2::ZERO, None);
+    let copy = synced_copy(&mut ws, project, vec![original], Some(cellar)).items[0];
+    send_to_tray(&mut ws, cellar, vec![copy]);
+
+    let edit = ItemUpdate { board: project, item: original, text: Some("final".into()), ..Default::default() };
+    let later = Stamp::new(Author::Agent { client: "kiro".into() }, 2_000);
+    apply(&mut ws, &Command::ItemUpdate(edit), &later).unwrap();
+
+    let waiting = &ws.board(cellar).unwrap().doc.tray.items[0];
+    assert!(matches!(&waiting.kind, ItemKind::Note { text } if text == "final"));
+    assert_eq!(waiting.edited, Some(later.clone()));
+    assert_eq!(ws.board(cellar).unwrap().changed, Some(later), "the tray's board is stamped as edited");
+    let place = crate::tray::TrayPlace { board: cellar, items: vec![copy], at: Some(V2::ZERO) };
+    run(&mut ws, Command::Tray(crate::tray::TrayCommand::Place(place)));
+    assert_eq!(note_text(&ws, cellar, copy), "final");
+}
+
+#[test]
+fn an_edit_made_after_a_copy_was_placed_still_reaches_the_copy_that_stays_in_the_tray() {
+    let (mut ws, project, _) = two_boards();
+    let original = create(&mut ws, project, note("one"), V2::ZERO, None);
+    let copies = synced_copy(&mut ws, project, vec![original], None).items;
+    send_to_tray(&mut ws, project, copies.clone());
+
+    let edit = ItemUpdate { board: project, item: original, text: Some("two".into()), ..Default::default() };
+    run(&mut ws, Command::ItemUpdate(edit));
+
+    let waiting = &ws.board(project).unwrap().doc.tray.items[0];
+    assert!(matches!(&waiting.kind, ItemKind::Note { text } if text == "two"));
+}
+
+#[test]
+fn a_member_waiting_in_the_tray_keeps_a_group_alive_when_another_copy_leaves_it() {
+    let (mut ws, project, cellar) = two_boards();
+    let original = create(&mut ws, project, note("shared"), V2::ZERO, None);
+    let on_canvas = synced_copy(&mut ws, project, vec![original], Some(cellar)).items[0];
+    let waiting = synced_copy(&mut ws, project, vec![original], Some(cellar)).items[0];
+    send_to_tray(&mut ws, cellar, vec![waiting]);
+
+    run(&mut ws, Command::Items(ItemsCommand::Unsync(ItemsUnsync { board: cellar, items: vec![on_canvas] })));
+
+    assert!(item(&ws, cellar, on_canvas).synced.is_none());
+    let group = item(&ws, project, original).synced;
+    assert!(group.is_some(), "the original and the copy in the tray are still two members");
+    assert_eq!(ws.board(cellar).unwrap().doc.tray.items[0].synced, group);
+}
+
+#[test]
+fn duplicating_a_board_gives_the_items_in_its_tray_the_copys_own_groups() {
+    let (mut ws, _, cellar) = two_boards();
+    let original = create(&mut ws, cellar, note("shared"), V2::ZERO, None);
+    let twin = synced_copy(&mut ws, cellar, vec![original], None).items[0];
+    send_to_tray(&mut ws, cellar, vec![twin]);
+    let group = item(&ws, cellar, original).synced;
+
+    let request = crate::board::BoardDuplicate { board: cellar, at: None };
+    let outcome = run(&mut ws, Command::Board(crate::board::BoardCommand::Duplicate(request)));
+
+    let copied = &ws.board(outcome.boards[0]).unwrap().doc;
+    assert_ne!(copied.items[0].synced, group, "not synced with the original board");
+    assert_eq!(copied.tray.items[0].synced, copied.items[0].synced, "the copy's two members still share a group");
+}
+
 #[test]
 fn syncing_a_duplicate_with_its_original_makes_them_one_group_and_edits_travel() {
     let (mut ws, project, _) = two_boards();
@@ -489,7 +560,12 @@ fn a_synced_wall_syncs_each_of_its_cards() {
 
 /// A thread started on `target`.
 fn thread_on(ws: &mut Workspace, board: BoardId, target: Id) -> Id {
-    let start = crate::kinds::comment::CommentStart { board, item: target, text: "Darker?".into() };
+    let start = crate::kinds::comment::CommentStart {
+        board,
+        item: target,
+        text: "Darker?".into(),
+        ..Default::default()
+    };
     run(ws, Command::Comment(crate::kinds::CommentCommand::Start(start))).items[0]
 }
 
@@ -524,6 +600,61 @@ fn duplicating_a_thread_alone_makes_a_free_comment() {
     let copy = run(&mut ws, Command::ItemsDuplicate(duplicate)).items[0];
     assert_eq!(anchor_of(&ws, board, copy), None, "a copy must not claim the old item");
     assert_eq!(anchor_of(&ws, board, thread), Some(target));
+}
+
+/// A thread about the words `words` (or the place `spot`) of `target`.
+fn focused_thread_on(
+    ws: &mut Workspace,
+    board: BoardId,
+    target: Id,
+    words: Option<&str>,
+    spot: Option<crate::kinds::comment::Spot>,
+) -> Id {
+    let quote = words.map(|text| crate::kinds::comment::TextQuote { text: text.into(), start: 0 });
+    let start = crate::kinds::comment::CommentStart { board, item: target, quote, spot, ..Default::default() };
+    run(ws, Command::Comment(crate::kinds::CommentCommand::Start(start))).items[0]
+}
+
+fn thread_data(ws: &Workspace, board: BoardId, thread: Id) -> crate::kinds::comment::CommentThread {
+    match &item(ws, board, thread).kind {
+        ItemKind::Comment(thread) => thread.clone(),
+        other => panic!("not a thread: {other:?}"),
+    }
+}
+
+#[test]
+fn a_copied_item_takes_its_threads_with_the_words_and_the_place_they_are_about() {
+    use crate::kinds::comment::Spot;
+    let (mut ws, board, _) = two_boards();
+    let target = create(&mut ws, board, note("too dark"), v2(100.0, 100.0), None);
+    let about_words = focused_thread_on(&mut ws, board, target, Some("dark"), None);
+    let about_place = focused_thread_on(&mut ws, board, target, None, Some(Spot { x: 0.2, y: 0.8 }));
+    let duplicate = ItemsDuplicate { board, items: vec![target], offset: Some(v2(0.0, 300.0)) };
+    let copies = run(&mut ws, Command::ItemsDuplicate(duplicate)).items;
+    assert_eq!(copies.len(), 3, "the note and its two threads");
+    let copied_words = thread_data(&ws, board, copies[1]);
+    assert_eq!(copied_words.anchor, Some(copies[0]));
+    assert_eq!(copied_words.quote.map(|quote| quote.text), Some("dark".to_owned()), "about the same words");
+    assert_eq!(thread_data(&ws, board, copies[2]).spot, Some(Spot { x: 0.2, y: 0.8 }), "about the same place");
+    let original = thread_data(&ws, board, about_words);
+    assert_eq!((original.anchor, original.quote.is_some()), (Some(target), true), "the original is untouched");
+    assert!(thread_data(&ws, board, about_place).spot.is_some());
+}
+
+#[test]
+fn a_thread_pasted_without_its_item_forgets_the_words_and_the_place() {
+    use crate::kinds::comment::Spot;
+    let (mut ws, project, cellar) = two_boards();
+    let target = create(&mut ws, project, note("too dark"), v2(100.0, 100.0), None);
+    let about_words = focused_thread_on(&mut ws, project, target, Some("dark"), None);
+    let about_place = focused_thread_on(&mut ws, project, target, None, Some(Spot { x: 0.5, y: 0.5 }));
+    let clip = Clip::copy(&ws.board(project).unwrap().doc, &[about_words, about_place]);
+    let paste = ItemsPaste { board: cellar, clip, at: Some(V2::ZERO) };
+    let pasted = run(&mut ws, Command::Items(ItemsCommand::Paste(paste))).items;
+    for thread in pasted {
+        let data = thread_data(&ws, cellar, thread);
+        assert_eq!((data.anchor, data.quote, data.spot), (None, None, None), "a free comment is about no item");
+    }
 }
 
 #[test]

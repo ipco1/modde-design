@@ -22,7 +22,7 @@ use crate::arrange::{self, ArrangeCommand};
 use crate::author::Stamp;
 use crate::board::{self, BoardCommand};
 use crate::color::ColorRef;
-use crate::ids::{ColorId, FontId, LabelId, PersonId};
+use crate::ids::{ColorId, FontId, LabelId};
 use crate::kinds::{
     self, AudioCommand, BookmarkCommand, CommentCommand, DrawingCommand, FileCommand, FontCommand, ImageCommand,
     ImageStackCommand, ImageStackCreate, ImageStackSplit, KanbanCommand, MapCommand, PageCommand, SwatchCommand, TableCommand, TodoCommand,
@@ -32,7 +32,7 @@ use crate::kinds::swatch::SwatchCreate;
 use crate::people::PeopleCommand;
 use crate::tasks::TaskCommand;
 use crate::math::{V2, v2};
-use crate::model::{Document, Id, ItemKind, PathPoint, Rgba};
+use crate::model::{Document, Id, ItemKind, MAX_NOTE_FONT_SIZE, MIN_NOTE_FONT_SIZE, NOTE_FONT_SIZE, PathPoint, Rgba};
 use crate::motion::{Ease, Prop};
 use crate::patch;
 use crate::place::{self, PlaceCommand};
@@ -51,6 +51,9 @@ const FREE_SPOT_GAP: f32 = 48.0;
 /// Link widths a link accepts (world units).
 const MIN_LINK_WIDTH: f32 = 0.5;
 const MAX_LINK_WIDTH: f32 = 64.0;
+/// A note whose text size is this close to the standard one has none of its own, so a size set and set back isn't
+/// stored (`Item::font_size`).
+const NOTE_FONT_SIZE_TOLERANCE: f32 = 0.01;
 
 /// One user action. Serialized as `{"type": "board_create", ...fields}`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -244,7 +247,9 @@ pub struct ItemUpdate {
     /// Text under the item. Every kind has one.
     #[serde(default)]
     pub caption: Option<String>,
-    /// Text label font size, 4–1000 world units. Values outside are clamped.
+    /// Text size in world units. On a text label: 4–1000, and a value outside is clamped. On a note: its body text
+    /// size, 8–96, and a value outside is refused; the standard size, 14, takes the note back to the default.
+    /// The inspector's "Text size" field of a note sends this.
     #[serde(default)]
     pub font_size: Option<f32>,
     /// Rectangle corner radius.
@@ -305,6 +310,13 @@ pub struct ItemTransform {
     /// New center.
     #[serde(default)]
     pub pos: Option<V2>,
+    /// New center x alone (the inspector's X field). Wins over `pos`'s x. Only this coordinate changes, so an
+    /// animated item records one key and the other coordinate stays as it is.
+    #[serde(default)]
+    pub x: Option<f32>,
+    /// New center y alone (the inspector's Y field). Wins over `pos`'s y.
+    #[serde(default)]
+    pub y: Option<f32>,
     #[serde(default)]
     pub size: Option<V2>,
     /// Radians, clockwise.
@@ -567,9 +579,9 @@ pub struct Outcome {
 /// One refused part of a batch command, and why. Partial success is data: the other parts were applied.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Skipped {
-    /// `item` or `link`.
+    /// `item`, `link` or `layout`.
     pub part: SkippedPart,
-    /// Its position in the call's `items` or `links` list, from 0.
+    /// Its position in the call's `items` or `links` list, from 0 (always 0 for the one `layout`).
     pub index: usize,
     /// The item's `key`, when the call gave it one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -583,6 +595,8 @@ pub struct Skipped {
 pub enum SkippedPart {
     Item,
     Link,
+    /// The call's `layout`: its items were made but not arranged.
+    Layout,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -608,7 +622,7 @@ impl Command {
         use Command::*;
         if matches!(self, Board(_) | BoardRename(_) | BoardDelete(_) | BoardMove(_) | ItemsDelete(_)
             | Project(_) | DesignPages(_) | Place(_) | Label(_) | Trash(_) | Template(_) | Variables(_)
-            | Todo(_) | Kanban(_) | Task(_)
+            | Todo(_) | Kanban(_) | Task(_) | People(PeopleCommand::Remove(_))
             | Items(items::ItemsCommand::SyncedCopy(_) | items::ItemsCommand::Unsync(_)))
         {
             return true;
@@ -776,10 +790,12 @@ impl Command {
 /// Applies a command made by `stamp.by` at `stamp.at_ms`, and stamps what it created or changed.
 /// On error nothing is changed.
 pub fn apply(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<Outcome, CommandError> {
-    check_references(ws, cmd)?;
+    crate::references::check(ws, cmd)?;
     crate::project_pages::check_documents_board(ws, cmd)?;
     items::check_unlocked(ws, cmd)?;
+    let mut also_changed = crate::stamps::changed_before(ws, cmd);
     let outcome = apply_unstamped(ws, cmd, stamp)?;
+    also_changed.extend(crate::stamps::changed_after(ws, cmd));
     kinds::free_wall::after_apply(ws, cmd, &outcome);
     // Deletes and other workspace-level commands change members too: every group fits its members again.
     if let Some(doc) = cmd.board().and_then(|board| ws.board_mut(board)).map(|board| &mut board.doc) {
@@ -790,6 +806,7 @@ pub fn apply(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<Outcome
     crate::tasks::sync_after(ws, cmd, &outcome, stamp);
     items::propagate_synced(ws, cmd, stamp);
     stamp_changes(ws, cmd, &outcome, stamp);
+    crate::stamps::mark_changed(ws, &also_changed, stamp);
     Ok(outcome)
 }
 
@@ -808,7 +825,7 @@ pub(crate) fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) 
         C::SwatchCreate(create) => kinds::swatch::create(ws, create),
         C::People(people) => crate::people::apply(ws, people),
         C::Label(label) => crate::labels::apply(ws, label),
-        C::Tray(tray) => crate::tray::apply(ws, tray),
+        C::Tray(tray) => crate::tray::apply(ws, tray, stamp),
         C::Reaction(reaction) => crate::reactions::apply(ws, reaction),
         C::Favourite(favourite) => crate::favourites::apply(ws, favourite),
         C::Trash(trash) => crate::trash::apply(ws, trash, stamp),
@@ -975,6 +992,9 @@ fn apply_doc(
             if size.x <= 0.0 || size.y <= 0.0 || !size.x.is_finite() || !size.y.is_finite() {
                 return err("size must be positive");
             }
+            if c.pos.is_some_and(|pos| !pos.x.is_finite() || !pos.y.is_finite()) {
+                return err("pos must be finite numbers");
+            }
             let mut kind = c.kind.clone();
             kinds::prepare_new(&mut kind, stamp)?;
             let pos = c.pos.unwrap_or_else(|| free_spot(doc) + size * 0.5);
@@ -1032,8 +1052,8 @@ fn apply_doc(
                 }
             }
             let props = [
-                (Prop::X, c.pos.map(|p| p.x)),
-                (Prop::Y, c.pos.map(|p| p.y)),
+                (Prop::X, c.x.or(c.pos.map(|p| p.x))),
+                (Prop::Y, c.y.or(c.pos.map(|p| p.y))),
                 (Prop::Rotation, c.rotation),
                 (Prop::Scale, c.scale),
                 (Prop::Opacity, c.opacity),
@@ -1316,8 +1336,11 @@ fn item_update(doc: &mut Document, c: &ItemUpdate) -> Result<Outcome, CommandErr
     if c.body.is_some() && !matches!(it.kind, ItemKind::Scene { .. }) {
         return Err(bad("body"));
     }
-    if c.font_size.is_some() && !matches!(it.kind, ItemKind::Text { .. }) {
+    if c.font_size.is_some() && !matches!(it.kind, ItemKind::Text { .. } | ItemKind::Note { .. }) {
         return Err(bad("font_size"));
+    }
+    if let (ItemKind::Note { .. }, Some(size)) = (&it.kind, c.font_size) {
+        check_note_font_size(size)?;
     }
     if c.radius.is_some() && !matches!(it.kind, ItemKind::Rect { .. }) {
         return Err(bad("radius"));
@@ -1352,6 +1375,9 @@ fn item_update(doc: &mut Document, c: &ItemUpdate) -> Result<Outcome, CommandErr
     {
         *title = new_title.clone();
     }
+    if let (ItemKind::Note { .. }, Some(size)) = (&it.kind, c.font_size) {
+        it.font_size = if (size - NOTE_FONT_SIZE).abs() < NOTE_FONT_SIZE_TOLERANCE { None } else { Some(size) };
+    }
     match &mut it.kind {
         ItemKind::Scene { body, .. } if c.body.is_some() => *body = c.body.clone().expect("checked"),
         ItemKind::Text { font_size, .. } if c.font_size.is_some() => *font_size = c.font_size.expect("checked").clamp(4.0, 1000.0),
@@ -1374,6 +1400,15 @@ fn item_update(doc: &mut Document, c: &ItemUpdate) -> Result<Outcome, CommandErr
 }
 
 // ------------------------------------------------------------------ helpers
+
+/// A note's text size within [`MIN_NOTE_FONT_SIZE`]–[`MAX_NOTE_FONT_SIZE`]. A refusal says the range, so an agent
+/// that sent 200 learns it and doesn't get 96 silently.
+fn check_note_font_size(size: f32) -> Result<(), CommandError> {
+    if size.is_finite() && (MIN_NOTE_FONT_SIZE..=MAX_NOTE_FONT_SIZE).contains(&size) {
+        return Ok(());
+    }
+    Err(CommandError(format!("a note's text size is {MIN_NOTE_FONT_SIZE}–{MAX_NOTE_FONT_SIZE}, not {size}")))
+}
 
 /// Default size of a new item of this kind.
 pub fn default_size(kind: &ItemKind) -> V2 {
@@ -1548,66 +1583,6 @@ pub(crate) fn with_attached_drawings(doc: &Document, items: &[Id]) -> Vec<Id> {
     all
 }
 
-/// Refuses commands that point at project colours, fonts, labels or people that don't exist.
-pub(crate) fn check_references(ws: &Workspace, cmd: &Command) -> Result<(), CommandError> {
-    let check_color = |color: ColorId| match ws.color(color) {
-        Some(_) => Ok(()),
-        None => err(format!("colour {color} does not exist; create it with project_color_create")),
-    };
-    let check_font = |font: FontId| match ws.font(font) {
-        Some(_) => Ok(()),
-        None => err(format!("font {font} does not exist; create it with project_font_create")),
-    };
-    let check_people = |people: Vec<PersonId>| {
-        let is_known = |person: &PersonId| ws.people.iter().any(|known| known.id == *person);
-        match people.into_iter().find(|person| !is_known(person)) {
-            Some(person) => err(format!("person {person} is not in the people list")),
-            None => Ok(()),
-        }
-    };
-    let check_labels = |board: BoardId, labels: &[LabelId]| {
-        let known = &ws.project_info(board).labels;
-        match labels.iter().find(|label| !known.iter().any(|k| k.id == **label)) {
-            Some(label) => err(format!("label {label} does not exist in this project")),
-            None => Ok(()),
-        }
-    };
-    let check_kind_references = |create: &ItemCreate| match &create.kind {
-        ItemKind::Swatch(swatch) => check_color(swatch.color),
-        ItemKind::Font(sample) => check_font(sample.font),
-        ItemKind::Todo(list) => check_people(list.assignees().collect()),
-        ItemKind::Kanban(kanban) => {
-            check_people(kanban.assignees().collect())?;
-            let labels: Vec<LabelId> = kanban.tickets.iter().flat_map(|t| t.labels.iter().copied()).collect();
-            check_labels(create.board, &labels)
-        }
-        ItemKind::BoardShortcut { board } => crate::board::check_shortcut_target(ws, *board),
-        ItemKind::Ticket(ticket) => {
-            check_people(ticket.assignees.clone())?;
-            check_labels(create.board, &ticket.labels)
-        }
-        _ => Ok(()),
-    };
-    match cmd {
-        Command::ItemCreate(create) => {
-            for asset in kinds::asset_ids(&create.kind) {
-                kinds::image::check_asset_id(asset)?;
-            }
-            check_kind_references(create)
-        }
-        Command::Swatch(SwatchCommand::Update(update)) => update.color.map_or(Ok(()), check_color),
-        Command::Font(FontCommand::Update(update)) => update.font.map_or(Ok(()), check_font),
-        Command::Todo(TodoCommand::TaskUpdate(update)) => {
-            check_people(update.assignees.clone().unwrap_or_default())
-        }
-        Command::Kanban(KanbanCommand::TicketUpdate(update)) => {
-            check_people(update.assignees.clone().unwrap_or_default())?;
-            check_labels(update.board, update.labels.as_deref().unwrap_or_default())
-        }
-        _ => Ok(()),
-    }
-}
-
 /// Writes `stamp` on what `cmd` created (`created` and `edited`) and changed (`edited`), and as the
 /// last change of its board and that board's project.
 fn stamp_changes(ws: &mut Workspace, cmd: &Command, outcome: &Outcome, stamp: &Stamp) {
@@ -1768,6 +1743,64 @@ mod tests {
         assert!(matches!(w.board(p).unwrap().doc.item(t).unwrap().kind, ItemKind::Text { font_size, .. } if font_size == 20.0));
         run(&mut w, Command::ItemTransform(ItemTransform { board: p, item: t, size: Some(v2(160.0, 80.0)), scale_content: true, ..Default::default() }));
         assert!(matches!(w.board(p).unwrap().doc.item(t).unwrap().kind, ItemKind::Text { font_size, .. } if font_size == 40.0));
+    }
+
+    #[test]
+    fn transform_moves_one_coordinate_and_writes_no_key_for_the_other() {
+        let (mut w, p) = ws();
+        let create = ItemCreate { board: p, kind: ItemKind::Ellipse, pos: Some(v2(10.0, 20.0)), size: None, name: None, wall: None, index: None };
+        let a = run(&mut w, Command::ItemCreate(create)).items[0];
+        // Only y is animated, so a write to y at another time would add a key to its track.
+        run(&mut w, Command::KeySet(KeySet { board: p, item: a, prop: Prop::Y, time: 0.0, value: 20.0, ease: None }));
+        run(&mut w, Command::ItemTransform(ItemTransform { board: p, item: a, x: Some(50.0), time: 1.0, ..Default::default() }));
+        let doc = &w.board(p).unwrap().doc;
+        assert_eq!(doc.item(a).unwrap().transform.pos.x, 50.0);
+        assert_eq!(doc.timeline.track(a, Prop::Y).unwrap().keys.len(), 1, "no key for the coordinate that wasn't edited");
+        // A `pos` carries both coordinates, so it still keys y.
+        run(&mut w, Command::ItemTransform(ItemTransform { board: p, item: a, pos: Some(v2(60.0, 20.0)), time: 1.0, ..Default::default() }));
+        assert_eq!(w.board(p).unwrap().doc.timeline.track(a, Prop::Y).unwrap().keys.len(), 2);
+    }
+
+    #[test]
+    fn transform_x_and_y_win_over_the_same_coordinate_of_pos() {
+        let (mut w, p) = ws();
+        let create = ItemCreate { board: p, kind: ItemKind::Ellipse, pos: Some(V2::ZERO), size: None, name: None, wall: None, index: None };
+        let a = run(&mut w, Command::ItemCreate(create)).items[0];
+        let x_over_pos = ItemTransform { board: p, item: a, pos: Some(v2(1.0, 2.0)), x: Some(9.0), ..Default::default() };
+        run(&mut w, Command::ItemTransform(x_over_pos));
+        assert_eq!(w.board(p).unwrap().doc.item(a).unwrap().transform.pos, v2(9.0, 2.0));
+        let y_over_pos = ItemTransform { board: p, item: a, pos: Some(v2(1.0, 2.0)), y: Some(7.0), ..Default::default() };
+        run(&mut w, Command::ItemTransform(y_over_pos));
+        assert_eq!(w.board(p).unwrap().doc.item(a).unwrap().transform.pos, v2(1.0, 7.0));
+        let not_a_number = ItemTransform { board: p, item: a, x: Some(f32::NAN), ..Default::default() };
+        run(&mut w, Command::ItemTransform(not_a_number));
+        assert_eq!(w.board(p).unwrap().doc.item(a).unwrap().transform.pos, v2(1.0, 7.0), "a coordinate that isn't a number is ignored");
+    }
+
+    #[test]
+    fn a_locked_item_refuses_a_move_of_one_coordinate() {
+        use crate::items::{ItemsCommand, ItemsLock};
+        let (mut w, p) = ws();
+        let create = ItemCreate { board: p, kind: ItemKind::Ellipse, pos: Some(V2::ZERO), size: None, name: None, wall: None, index: None };
+        let a = run(&mut w, Command::ItemCreate(create)).items[0];
+        run(&mut w, Command::Items(ItemsCommand::Lock(ItemsLock { board: p, items: vec![a], is_locked: true })));
+        for (x, y) in [(Some(5.0), None), (None, Some(5.0))] {
+            let move_one = ItemTransform { board: p, item: a, x, y, ..Default::default() };
+            let error = apply_as_user(&mut w, &Command::ItemTransform(move_one)).unwrap_err();
+            assert!(error.0.contains("locked"), "{error}");
+        }
+        assert_eq!(w.board(p).unwrap().doc.item(a).unwrap().transform.pos, V2::ZERO);
+    }
+
+    #[test]
+    fn item_create_refuses_a_position_that_is_not_a_finite_number() {
+        let (mut w, p) = ws();
+        for pos in [v2(f32::NAN, 0.0), v2(0.0, f32::INFINITY), v2(f32::NEG_INFINITY, f32::NAN)] {
+            let create = ItemCreate { board: p, kind: ItemKind::Ellipse, pos: Some(pos), size: None, name: None, wall: None, index: None };
+            let error = apply_as_user(&mut w, &Command::ItemCreate(create)).unwrap_err();
+            assert!(error.0.contains("pos must be finite"), "{error}");
+        }
+        assert!(w.board(p).unwrap().doc.items.is_empty());
     }
 
     #[test]

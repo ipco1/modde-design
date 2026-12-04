@@ -30,6 +30,7 @@ use fc_core::board::{BoardCommand, BoardMoveItems};
 use fc_core::command::Order;
 use fc_core::{BoardId, BoardKind, Command, Id, ItemKind, MediaKind, V2};
 use std::ops::ControlFlow;
+use crate::i18n::trf;
 
 /// Width of the context menu and its submenus (`ContextMenu` in the kit), outer edge to outer edge.
 pub const MENU_WIDTH: f32 = 240.0;
@@ -466,10 +467,17 @@ pub fn entry_if(ui: &mut egui::Ui, is_enabled: bool, label: &str, shortcut: &str
     .inner
 }
 
-/// A red entry for destructive actions (Delete).
-pub fn danger_entry(ui: &mut egui::Ui, is_enabled: bool, label: &str, shortcut: &str) -> bool {
-    ui.add_enabled_ui(is_enabled, |ui| widgets::menu_row(ui, MenuRowKind::Danger, None, label, shortcut).clicked())
-        .inner
+/// What a greyed-out Delete says: every item it would act on is locked.
+pub const DELETE_LOCKED_HINT: &str = "Locked items can't be deleted. Unlock them first (Ctrl+Shift+L).";
+
+/// A red entry for destructive actions (Delete). `why_disabled` is its tooltip while greyed out; empty for none.
+pub fn danger_entry(ui: &mut egui::Ui, is_enabled: bool, label: &str, shortcut: &str, why_disabled: &str) -> bool {
+    ui.add_enabled_ui(is_enabled, |ui| {
+        let response = widgets::menu_row(ui, MenuRowKind::Danger, None, label, shortcut);
+        let response = if why_disabled.is_empty() { response } else { response.tooltip_when_disabled(why_disabled) };
+        response.clicked()
+    })
+    .inner
 }
 
 /// An on/off entry: a check mark in the icon slot while `is_on`. Returns true when clicked.
@@ -621,7 +629,7 @@ fn lock_and_delete(app: &mut FrankApp, ui: &mut egui::Ui) {
 
 fn delete_entry(app: &mut FrankApp, ui: &mut egui::Ui) {
     let has_unlocked = app.sel.items.iter().any(|id| !clipboard::is_locked(app, *id));
-    if danger_entry(ui, has_unlocked, "Delete", "Del") {
+    if danger_entry(ui, has_unlocked, "Delete", "Del", DELETE_LOCKED_HINT) {
         clipboard::delete_selection(app);
         ui.close();
     }
@@ -665,7 +673,7 @@ pub fn move_selection_to(app: &mut FrankApp, to: BoardId) {
     let move_items = BoardMoveItems { from, items: movable, to, at: None };
     if app.dispatch(Command::Board(BoardCommand::MoveItems(move_items))).is_ok() {
         app.sel.clear();
-        app.status = format!("Moved to {name}'s Unsorted tray");
+        app.status = trf("Moved to {}'s Unsorted tray", &[&name]);
     }
 }
 

@@ -22,6 +22,7 @@ use eframe::egui::{self, Color32, Stroke, Vec2, epaint, vec2};
 use fc_core::kinds::file::{Attachment, FILE_ROW_HEIGHT, FileType, FileUpdate, PDF_PAGE_RATIO};
 use fc_core::kinds::FileCommand;
 use fc_core::{BoardId, Command, Id, Item, ItemKind, V2, v2};
+use crate::i18n::tr;
 
 /// The canvas menu's one upload entry (the toolbar's Upload button opens the same picker): any files, which land
 /// at the point as media, audio or file cards.
@@ -114,11 +115,12 @@ impl Card for FileCard {
         let update = || FileUpdate { board, item: item.id, ..Default::default() };
         let mut push = |update: FileUpdate| edits.push(Command::File(FileCommand::Update(update)));
         if attachment.is_placeholder() {
-            ui.label("Drop a file on the card, or double-click it to choose one.");
+            ui.label(tr("Drop a file on the card, or double-click it to choose one."));
             return;
         }
         let mut file_name = attachment.file_name.clone();
-        let name_field = egui::TextEdit::singleline(&mut file_name).hint_text("File name").desired_width(f32::INFINITY);
+        let name_field =
+            egui::TextEdit::singleline(&mut file_name).hint_text(tr("File name")).desired_width(f32::INFINITY);
         if ui.add(name_field).changed() && !file_name.contains(['/', '\\']) {
             push(FileUpdate { file_name: Some(file_name), ..update() });
         }
@@ -130,7 +132,7 @@ impl Card for FileCard {
             }
             let mut page = attachment.preview_page + 1;
             ui.horizontal(|ui| {
-                ui.label("Page shown");
+                ui.label(tr("Page shown"));
                 let page_field = egui::DragValue::new(&mut page).range(1..=u32::MAX);
                 if crate::widgets::drag_value(ui, page_field, 56.0).changed() {
                     push(FileUpdate { preview_page: Some(page.saturating_sub(1)), ..update() });
@@ -256,7 +258,7 @@ fn paint_row(paint: &CardPaint<'_>, geo: &Geo, attachment: &Attachment, top: f32
     let text_width = geo.size.x - text_left - PAD;
     let name = shown_name(attachment);
     let name_line = Line { text: name, font: paint.fonts.strong(NAME_FONT), color: theme::text_primary() };
-    geo.line_mid(painter, name_line, vec2(text_left, middle - LINE_SPACING * 0.5), text_width, Anchor::Start);
+    geo.content_line_mid(painter, name_line, vec2(text_left, middle - LINE_SPACING * 0.5), text_width, Anchor::Start);
     let meta = meta_line(attachment);
     let meta_line = Line { text: &meta, font: paint.fonts.regular(META_FONT), color: theme::text_secondary() };
     geo.line_mid(painter, meta_line, vec2(text_left, middle + LINE_SPACING * 0.5), text_width, Anchor::Start);
@@ -285,7 +287,8 @@ pub fn readable_size(size_bytes: u64) -> String {
         value /= 1024.0;
         unit += 1;
     }
-    if value < 10.0 { format!("{value:.1} {}", UNITS[unit]) } else { format!("{value:.0} {}", UNITS[unit]) }
+    let decimals = if value < 10.0 { 1 } else { 0 };
+    format!("{} {}", crate::i18n::numbers::number_label(value, decimals), UNITS[unit])
 }
 
 fn type_icon(file_type: FileType) -> Icon {

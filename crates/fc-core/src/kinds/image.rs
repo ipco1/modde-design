@@ -180,6 +180,7 @@ kind_command!(
         Crop(ImageCrop),
         Adjust(ImageAdjust),
         Replace(ImageReplace),
+        RemoveBackground(ImageRemoveBackground),
     }
 );
 
@@ -235,6 +236,19 @@ pub struct ImageReplace {
     pub origin: Option<crate::origin::Origin>,
 }
 
+/// Swaps an image card's picture for its cut-out: the same picture with its plain background made transparent (the
+/// Image menu's "Remove background", `image_remove_background`). The card keeps its place, size, crop, adjustments,
+/// credit and caption, and undo brings the original back. `asset` is the cut-out file, already in the project's
+/// assets folder; it has the pixel size of the file it replaces, so the crop and the card's shape still fit. Only
+/// an image has one picture to cut out: a GIF or a video is refused.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ImageRemoveBackground {
+    pub board: BoardId,
+    pub item: Id,
+    /// The cut-out file, already in the project's assets folder.
+    pub asset: AssetId,
+}
+
 /// Applies an image command. On error nothing is changed.
 pub(crate) fn apply(doc: &mut Document, command: &ImageCommand) -> Result<Outcome, CommandError> {
     let item = media_item(doc, command.item())?;
@@ -242,6 +256,7 @@ pub(crate) fn apply(doc: &mut Document, command: &ImageCommand) -> Result<Outcom
         ImageCommand::Crop(crop) => apply_crop(item, crop)?,
         ImageCommand::Adjust(adjust) => apply_adjust(item, adjust)?,
         ImageCommand::Replace(replace) => apply_replace(item, replace)?,
+        ImageCommand::RemoveBackground(cut) => apply_remove_background(item, cut)?,
     }
     // A wall restacks its cards when one of them changes height.
     if item_is_in_wall(doc, command.item()) {
@@ -306,6 +321,16 @@ fn apply_adjust(item: &mut Item, adjust: &ImageAdjust) -> Result<(), CommandErro
         crate::patch::set(&mut edits.adjust.contrast, &adjust.contrast);
         crate::patch::set(&mut edits.adjust.saturation, &adjust.saturation);
     });
+    Ok(())
+}
+
+fn apply_remove_background(item: &mut Item, cut: &ImageRemoveBackground) -> Result<(), CommandError> {
+    check_asset_id(&cut.asset)?;
+    let ItemKind::Media { asset, media } = &mut item.kind else { return error("not a media card") };
+    if *media != MediaKind::Image {
+        return error("only an image has a picture to cut out; a GIF or a video doesn't");
+    }
+    *asset = cut.asset.clone();
     Ok(())
 }
 
@@ -452,6 +477,46 @@ mod tests {
         assert_eq!(doc.item(id).unwrap().origin.as_ref().map(|origin| origin.site.as_str()), Some("new.example"));
         let bad = Origin { url: "javascript:alert(1)".into(), ..Default::default() };
         assert!(apply(&mut doc, &replace(Some(bad))).is_err());
+    }
+
+    fn cut_out(item: Id, asset: &str) -> ImageCommand {
+        ImageCommand::RemoveBackground(ImageRemoveBackground { board: 1, item, asset: asset.into() })
+    }
+
+    #[test]
+    fn a_cut_out_swaps_the_file_and_keeps_everything_else_of_the_card() {
+        let (mut doc, id) = image_doc();
+        let left_half = Crop { x: 0.0, y: 0.0, width: 0.5, height: 1.0 };
+        apply(&mut doc, &crop(id, Some(left_half), None, Some([400, 200]))).unwrap();
+        let adjust = ImageAdjust { board: 1, item: id, brightness: Some(10), ..Default::default() };
+        apply(&mut doc, &ImageCommand::Adjust(adjust)).unwrap();
+        let item = doc.item_mut(id).unwrap();
+        item.caption = "Gate".into();
+        item.origin = Some(Origin::of_url("https://example.com/a.png"));
+        let before = doc.item(id).unwrap().clone();
+
+        apply(&mut doc, &cut_out(id, "c0ffee.png")).unwrap();
+        let after = doc.item(id).unwrap();
+        assert_eq!(after.kind, ItemKind::Media { asset: "c0ffee.png".into(), media: MediaKind::Image });
+        let expected = Item { kind: after.kind.clone(), ..before };
+        assert_eq!(after, &expected, "crop, adjustments, caption, credit, size and place stay");
+    }
+
+    #[test]
+    fn a_cut_out_is_refused_for_a_path_a_gif_a_video_or_another_kind_and_changes_nothing() {
+        let (mut doc, id) = image_doc();
+        let before = doc.item(id).unwrap().clone();
+        assert!(apply(&mut doc, &cut_out(id, "../../workspace.json")).is_err());
+        assert!(apply(&mut doc, &cut_out(id, "/etc/passwd")).is_err());
+        assert!(apply(&mut doc, &cut_out(999, "b.png")).is_err(), "no such item");
+        let gif = ItemKind::Media { asset: "g.gif".into(), media: MediaKind::Gif };
+        let video = ItemKind::Media { asset: "v.mp4".into(), media: MediaKind::Video };
+        let note = ItemKind::Note { text: String::new() };
+        for kind in [gif, video, note] {
+            let refused = doc.add_item(kind, V2::ZERO, v2(10.0, 10.0));
+            assert!(apply(&mut doc, &cut_out(refused, "b.png")).is_err());
+        }
+        assert_eq!(doc.item(id), Some(&before));
     }
 
     #[test]

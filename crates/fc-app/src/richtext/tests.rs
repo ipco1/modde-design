@@ -178,6 +178,69 @@ fn the_cache_reuses_layouts_within_a_zoom_step_and_relays_out_across_steps() {
 }
 
 #[test]
+fn a_frame_lays_out_texts_until_its_time_is_spent_and_the_rest_wait_for_the_next_frame() {
+    let ctx = context();
+    let mut cache = LayoutCache::default();
+    cache.set_layout_budget(std::time::Duration::ZERO);
+    let sources = ["aaaa", "bbbb", "cccc"];
+    let ask = |ctx: &egui::Context, cache: &mut LayoutCache| {
+        sources.map(|source| cache.get_within_budget(ctx, source, &params(200.0)))
+    };
+    let laid_out = |asked: [Option<Arc<RichLayout>>; 3]| asked.iter().filter(|found| found.is_some()).count();
+    assert_eq!(laid_out(next_frame(&ctx, |ctx| ask(ctx, &mut cache))), 1, "a frame always makes one layout");
+    assert_eq!(laid_out(next_frame(&ctx, |ctx| ask(ctx, &mut cache))), 2, "the first stays cached, one more is made");
+    assert_eq!(laid_out(next_frame(&ctx, |ctx| ask(ctx, &mut cache))), 3);
+    assert_eq!(cache.len(), 3);
+}
+
+#[test]
+fn a_cached_layout_costs_a_frame_no_layout_time() {
+    let ctx = context();
+    let mut cache = LayoutCache::default();
+    next_frame(&ctx, |ctx| cache.get(ctx, "note", &params(200.0)));
+    cache.set_layout_budget(std::time::Duration::ZERO);
+    let (again, other) = next_frame(&ctx, |ctx| {
+        let again = cache.get_within_budget(ctx, "note", &params(200.0));
+        // Nothing was spent by the cached one, so the first new text of the frame is still laid out.
+        (again, cache.get_within_budget(ctx, "other", &params(200.0)))
+    });
+    assert!(again.is_some() && other.is_some());
+}
+
+#[test]
+fn a_text_whose_zoom_step_waits_is_drawn_from_the_nearest_step_that_is_cached() {
+    let ctx = context();
+    let mut cache = LayoutCache::default();
+    let at = |scale: f32| LayoutParams { scale, ..params(200.0) };
+    let before = next_frame(&ctx, |ctx| cache.get(ctx, "note", &at(1.0)));
+    cache.set_layout_budget(std::time::Duration::ZERO);
+    // The zoom moved two steps. Another card took the frame's layout time first.
+    let (stand_in, nothing) = next_frame(&ctx, |ctx| {
+        cache.get(ctx, "other", &at(1.1));
+        (cache.get_or_nearest(ctx, "note", &at(1.1)), cache.get_or_nearest(ctx, "never seen", &at(1.1)))
+    });
+    assert_eq!(scale_step(1.1) - scale_step(1.0), 2);
+    assert!(Arc::ptr_eq(&before, &stand_in.expect("the old step stands in")));
+    assert!(nothing.is_none(), "a text that was never laid out has no stand-in");
+    let exact = next_frame(&ctx, |ctx| cache.get_or_nearest(ctx, "note", &at(1.1))).expect("laid out now");
+    assert!(!Arc::ptr_eq(&before, &exact), "the next frame lays out the exact step");
+}
+
+#[test]
+fn a_measure_never_takes_another_zoom_steps_layout() {
+    let ctx = context();
+    let mut cache = LayoutCache::default();
+    let at = |scale: f32| LayoutParams { scale, ..params(200.0) };
+    next_frame(&ctx, |ctx| cache.get(ctx, "note", &at(1.2)));
+    cache.set_layout_budget(std::time::Duration::ZERO);
+    let waiting = next_frame(&ctx, |ctx| {
+        cache.get(ctx, "other", &at(1.0));
+        cache.get_within_budget(ctx, "note", &at(1.0))
+    });
+    assert!(waiting.is_none(), "a card is sized by its own layout, not a neighbour's");
+}
+
+#[test]
 fn the_cache_drops_the_least_recent_layouts_past_its_budget() {
     let ctx = context();
     let mut cache = LayoutCache::with_budget(10, 100);

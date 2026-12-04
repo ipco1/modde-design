@@ -21,11 +21,12 @@ use fc_core::kinds::Page;
 use fc_core::{AssetId, BoardId, Id, ItemKind, MediaKind, V2, project, v2};
 use std::path::Path;
 use std::thread::JoinHandle;
+use crate::i18n::trf;
 
 /// Names the "Split into cards" action of the new page toast (`toast::take_clicked`).
 const SPLIT_KEY: &str = "import-split-pages";
 /// Width of an image card made from a PDF page (world units), like a dropped image's.
-const PAGE_IMAGE_WIDTH: f32 = super::CARD_W;
+const PAGE_IMAGE_WIDTH: f32 = fc_core::place::MEDIA_CARD_WIDTH;
 
 /// Document imports from a card, still running, and the pages the last toast offers to split.
 #[derive(Default)]
@@ -57,6 +58,7 @@ pub(super) fn dropped_page(source: &Source) -> Option<Result<Page, String>> {
     let name = match source {
         Source::Path(_) => source_name(source),
         Source::Bytes { name, ext, .. } => with_extension(name, ext),
+        Source::Picture { .. } => return None,
     };
     let format = DocumentFormat::of_file_name(&name).filter(|format| format.becomes_page_on_drop())?;
     let page = match source {
@@ -64,6 +66,7 @@ pub(super) fn dropped_page(source: &Source) -> Option<Result<Page, String>> {
         Source::Bytes { bytes, .. } => {
             document::page_from_file(format, &name, bytes).map_err(|error| error.to_string())
         }
+        Source::Picture { .. } => return None,
     };
     Some(page.map_err(|reason| format!("{name}: {reason}")))
 }
@@ -175,11 +178,11 @@ fn place(app: &mut FrankApp, ctx: &egui::Context, document: PendingDocument) {
         Ok(Ok(made)) => made,
         Ok(Err(reason)) => {
             app.status = format!("Could not import {}: {reason}", document.file_name);
-            toast::push(ctx, Toast::error(format!("Could not import {}", document.file_name)));
+            toast::push(ctx, Toast::error(trf("Could not import {}", &[&document.file_name])));
             return;
         }
         Err(_) => {
-            app.status = format!("Could not import {}: the worker crashed", document.file_name);
+            app.status = trf("Could not import {}: the worker crashed", &[&document.file_name]);
             return;
         }
     };
@@ -194,7 +197,7 @@ fn place(app: &mut FrankApp, ctx: &egui::Context, document: PendingDocument) {
         }
         Made::Images { pages, left_out } => {
             if left_out > 0 {
-                app.status = format!("Added the first {} pages of {}", pages.len(), document.file_name);
+                app.status = trf("Added the first {} pages of {}", &[&pages.len(), &document.file_name]);
             }
             page_image_creates(document.board, card_bounds, &document.file_name, pages)
         }
@@ -275,11 +278,11 @@ fn split_offered_pages(app: &mut FrankApp) {
         let convert = ItemsConvert { board, items: vec![page], to: ConvertTarget::Notes, status_column: None };
         match app.dispatch(Command::Arrange(ArrangeCommand::Convert(convert))) {
             Ok(outcome) => cards.extend(outcome.items),
-            Err(error) => app.status = format!("Could not split the page: {error}"),
+            Err(error) => app.status = trf("Could not split the page: {}", &[&error]),
         }
     }
     if board == app.current && !cards.is_empty() {
-        app.status = format!("Split into {} cards", cards.len());
+        app.status = trf("Split into {} cards", &[&cards.len()]);
         app.sel.items = cards;
         app.sel.link = None;
     }

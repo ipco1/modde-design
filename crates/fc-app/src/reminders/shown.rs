@@ -2,9 +2,10 @@
 //!
 //! Without it, every start showed again the reminders missed in the last 12 hours. The file lists each reminder
 //! shown (the task, the reminder's text `YYYY-MM-DDTHH:MM` and its time), is read once when the app first looks at
-//! reminders, and is rewritten by one worker thread whenever a new one is shown, so the frame never waits on the
-//! disk. It is bounded: reminders older than [`KEEP_MS`] can't be shown again anyway (the catch-up window is
-//! 12 hours), and at most [`MAX_SHOWN`] are kept, the newest.
+//! reminders, and is rewritten whenever a new one is shown, by the save thread (`autosave.rs`,
+//! `LocalFile::RemindersShown`), so the frame never waits on the disk and quitting waits for the last write. It is
+//! bounded: reminders older than [`KEEP_MS`] can't be shown again anyway (the catch-up window is 12 hours), and at
+//! most [`MAX_SHOWN`] are kept, the newest.
 //!
 //! The file records what this computer showed and isn't shared data: it isn't in `workspace.json` and no Command
 //! writes it, so a sync must leave it out. It does live in the project folder, so copying the folder copies it
@@ -13,7 +14,6 @@
 use fc_core::tasks::TaskRef;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Sender, channel};
 
 pub const SHOWN_FILE: &str = "reminders-shown.json";
 /// Reminders older than this (30 days) are forgotten: the catch-up window is far shorter.
@@ -53,10 +53,14 @@ pub fn prune(shown: &mut Vec<Shown>, now_ms: i64) {
     }
 }
 
-/// Writes the list, atomically (a temporary file, then a rename).
-pub fn save(root: &Path, shown: &[Shown]) -> Result<(), String> {
+/// The list as the file holds it.
+pub fn to_json(shown: &[Shown]) -> String {
+    serde_json::to_string(shown).expect("shown reminders are always serializable")
+}
+
+/// Writes the file's text atomically (a temporary file, then a rename), making the `.history` folder if needed.
+pub fn write(root: &Path, json: &str) -> std::io::Result<()> {
     let path = shown_path(root);
-    let json = serde_json::to_string(shown).expect("shown reminders are always serializable");
     let tmp = path.with_extension("json.tmp");
     let write = || -> std::io::Result<()> {
         if let Some(dir) = path.parent() {
@@ -65,45 +69,10 @@ pub fn save(root: &Path, shown: &[Shown]) -> Result<(), String> {
         std::fs::write(&tmp, json.as_bytes())?;
         std::fs::rename(&tmp, &path)
     };
-    write().map_err(|error| {
+    write().inspect_err(|_| {
         // Best effort: the temporary file is ours, and the list itself is untouched.
         let _ = std::fs::remove_file(&tmp);
-        format!("{}: {error}", path.display())
     })
-}
-
-/// Writes the list on a worker thread, newest list last: each request replaces the one before it.
-#[derive(Default)]
-pub struct Saver {
-    sender: Option<Sender<(PathBuf, Vec<Shown>)>>,
-}
-
-impl Saver {
-    /// Queues the list for `root`. The worker starts on the first request.
-    pub fn save(&mut self, root: &Path, shown: Vec<Shown>) {
-        let sender = self.sender.get_or_insert_with(start_worker);
-        // The worker only stops with the app; a reminder shown again after that is a small cost.
-        let _ = sender.send((root.to_path_buf(), shown));
-    }
-}
-
-fn start_worker() -> Sender<(PathBuf, Vec<Shown>)> {
-    let (sender, receiver) = channel::<(PathBuf, Vec<Shown>)>();
-    let spawned = std::thread::Builder::new().name("fc-reminders-shown".into()).spawn(move || {
-        while let Ok(mut request) = receiver.recv() {
-            while let Ok(newer) = receiver.try_recv() {
-                request = newer;
-            }
-            let (root, shown) = request;
-            if let Err(error) = save(&root, &shown) {
-                eprintln!("modde: could not remember the shown reminders: {error}");
-            }
-        }
-    });
-    if let Err(error) = spawned {
-        eprintln!("modde: shown reminders won't be remembered: {error}");
-    }
-    sender
 }
 
 #[cfg(test)]
@@ -129,8 +98,10 @@ mod tests {
     fn shown_reminders_survive_a_restart_and_old_ones_are_forgotten() {
         let root = temp_root("roundtrip");
         let now = 100 * DAY_MS;
-        save(&root, &[shown(1, now - DAY_MS), shown(2, now - 40 * DAY_MS)]).unwrap();
+        let list = [shown(1, now - DAY_MS), shown(2, now - 40 * DAY_MS)];
+        write(&root, &to_json(&list)).unwrap();
         assert_eq!(load(&root, now), vec![shown(1, now - DAY_MS)]);
+        assert!(!shown_path(&root).with_extension("json.tmp").exists(), "no temporary file is left");
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -152,23 +123,5 @@ mod tests {
         prune(&mut list, now);
         assert_eq!(list.len(), MAX_SHOWN);
         assert_eq!(list[0].at_ms, now - DAY_MS + 5, "the oldest five went");
-    }
-
-    #[test]
-    fn the_worker_writes_the_newest_list_it_was_given() {
-        let root = temp_root("worker");
-        let mut saver = Saver::default();
-        saver.save(&root, vec![shown(1, 10)]);
-        saver.save(&root, vec![shown(1, 10), shown(2, 20)]);
-        drop(saver);
-        // The worker finishes its queue after the sender is gone.
-        for _ in 0..100 {
-            if load(&root, 20).len() == 2 {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
-        assert_eq!(load(&root, 20).len(), 2);
-        let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -23,7 +23,7 @@ use crate::canvas::Field;
 use crate::canvas::editor::{EditTarget, EditorSpec};
 use crate::canvas::paint::{self, Anchor, CARD_RADIUS, Fonts, Geo, Line, card_surface, radius, skeleton};
 use crate::media::board_thumbnail::ThumbLook;
-use crate::media::space_preview::{SpacePicture, SpaceRequest};
+use crate::media::space_preview::{ContentKey, SpacePicture, SpaceRequest};
 use crate::media::{MediaCache, MediaFrame};
 use crate::theme;
 use eframe::egui::{self, Color32, Painter, Rect, Stroke, StrokeKind, Vec2, epaint, vec2};
@@ -465,7 +465,12 @@ fn paint_shortcut_badge(painter: &Painter, geo: &Geo, has_thumbnail: bool) {
 }
 
 /// The name and the summary, centred under the tile.
-fn paint_bottom(painter: &Painter, paint: &mut CardPaint<'_>, view: &CardView<'_>, target: Option<&Target<'_>>) {
+fn paint_bottom(
+    painter: &Painter,
+    paint: &mut CardPaint<'_>,
+    view: &CardView<'_>,
+    target: Option<&Target<'_>>,
+) {
     let geo = view.geo;
     let fonts: &Fonts = paint.fonts;
     if !geo.shows_text(SUMMARY_FONT) {
@@ -548,7 +553,7 @@ fn paint_space_card(
         None if is_empty => "Empty".to_owned(),
         None => match target.doc {
             Some(doc) => {
-                let revision = paint.media.frame_previews.revision();
+                let revision = paint.media.board_thumbnails.generation();
                 let screens = screen_count(paint.painter.ctx(), target.board.id, doc, revision);
                 let changed_ms = target.board.changed.as_ref().map(|stamp| stamp.at_ms);
                 space_meta(screens, changed_ms, fc_core::author::unix_ms_now())
@@ -564,11 +569,13 @@ fn paint_space_preview(paint: &mut CardPaint<'_>, geo: &Geo, target: &Target<'_>
     let Some(doc) = target.doc else { return false };
     let (preview_min, preview) = space_preview_box(geo);
     let rect = geo.sub(preview_min, preview);
+    let workspace = paint.ws;
     let request = SpaceRequest {
         space: target.board.id,
         doc,
         display_px: rect.size().max_elem() * paint.painter.pixels_per_point(),
-        revision: paint.media.frame_previews.revision(),
+        key: ContentKey::of(target.board, doc, paint.media.board_thumbnails.generation()),
+        project_fonts: &workspace.project_info(target.board.id).fonts,
     };
     match paint.media.space_previews.picture(paint.painter.ctx(), &request) {
         SpacePicture::Ready { texture, size, is_updating } => {
@@ -583,7 +590,7 @@ fn paint_space_preview(paint: &mut CardPaint<'_>, geo: &Geo, target: &Target<'_>
             paint.is_loading = true;
             false
         }
-        SpacePicture::Missing => false,
+        SpacePicture::Empty | SpacePicture::Failed => false,
     }
 }
 

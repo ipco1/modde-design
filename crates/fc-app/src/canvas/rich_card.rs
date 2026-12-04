@@ -15,13 +15,14 @@ use super::{Field, emit, hit};
 use crate::app::FrankApp;
 use crate::richtext::cache;
 use crate::richtext::layout::{HitTarget, LayoutParams, RichLayout};
-use crate::richtext::look::{RichLook, Weight, color32};
+use crate::richtext::look::{RichLook, TagLabel, Weight, color32};
 use crate::theme;
 use eframe::egui::{self, Event, Pos2, Stroke, Vec2, epaint, vec2};
 use fc_core::project_info::{ProjectColor, ProjectInfo};
 use fc_core::richtext::{LinkTarget, RichTextCheckToggle, RichTextCommand, RichTextFoldToggle};
 use fc_core::{BoardId, Command, Document, Id, Rgba, V2, Workspace};
 use std::sync::Arc;
+use crate::i18n::trf;
 
 /// The scale every card measures its text at (one layout point per world unit).
 pub const MEASURE_SCALE: f32 = 1.0;
@@ -55,6 +56,8 @@ pub struct CardText<'a> {
 pub struct RichContext {
     pub project_colors: Arc<[ProjectColor]>,
     pub shows_hashtags: bool,
+    /// The project's labels, for the colour of a `#tag` of the same name (DR6.10). Empty while tags aren't shown.
+    pub tag_labels: Arc<[TagLabel]>,
     /// Text colours as stored, in either theme (a design space, see `CardView::has_literal_colors`).
     pub has_literal_colors: bool,
 }
@@ -63,9 +66,11 @@ impl RichContext {
     /// The context for cards of `project`. The colour list is shared through egui's memory, so building this per
     /// card costs a comparison, not an allocation.
     pub fn new(ctx: &egui::Context, project: &ProjectInfo) -> Self {
+        let tag_labels = if project.uses_hashtags { shared_tag_labels(ctx, project) } else { Arc::default() };
         RichContext {
             project_colors: shared_project_colors(ctx, &project.colors),
             shows_hashtags: project.uses_hashtags,
+            tag_labels,
             has_literal_colors: false,
         }
     }
@@ -103,6 +108,7 @@ pub fn look(context: &RichContext, style: &TextStyle) -> RichLook {
         background: color32(opaque(background)),
         theme: paint::content_theme(),
         shows_hashtags: context.shows_hashtags,
+        tag_labels: context.tag_labels.clone(),
         project_colors: context.project_colors.clone(),
         typesetting: None,
         is_document: false,
@@ -136,10 +142,25 @@ pub fn measure(ctx: &egui::Context, text: &CardText<'_>, width: f32) -> Arc<Rich
     cache::shared_layout(ctx, text.source, &params)
 }
 
+/// [`measure`] for the cards that come in bulk (notes and headings an agent creates by the hundred): `None` while
+/// this frame's layout time is spent. The card is drawn without its text and not sized yet, and measures on a later
+/// frame (`richtext::cache`).
+pub fn try_measure(ctx: &egui::Context, text: &CardText<'_>, width: f32) -> Option<Arc<RichLayout>> {
+    let params = LayoutParams { width, scale: MEASURE_SCALE, look: text.look.clone() };
+    cache::shared_layout_within_budget(ctx, text.source, &params)
+}
+
 /// The text laid out at the card's zoom, as it is painted. Cached.
 pub(super) fn display_layout(ctx: &egui::Context, text: &CardText<'_>, geo: &Geo) -> Arc<RichLayout> {
     let params = LayoutParams { width: text.width, scale: geo.scale, look: text.look.clone() };
     cache::shared_layout(ctx, text.source, &params)
+}
+
+/// [`display_layout`] while this frame's layout time lasts. After that, the same text at a nearby zoom step stands in
+/// (a few percent off the exact size for a frame or two), or `None` when it was never laid out.
+fn try_display_layout(ctx: &egui::Context, text: &CardText<'_>, geo: &Geo) -> Option<Arc<RichLayout>> {
+    let params = LayoutParams { width: text.width, scale: geo.scale, look: text.look.clone() };
+    cache::shared_layout_or_nearest(ctx, text.source, &params)
 }
 
 /// Paints a card's text. Nothing while the card is being edited (the editor shows it); grey bars, one per row of
@@ -154,7 +175,11 @@ pub fn paint(paint: &CardPaint<'_>, view: &CardView<'_>, text: &CardText<'_>, me
         return;
     }
     let ctx = paint.painter.ctx();
-    let layout = display_layout(ctx, text, geo);
+    let Some(layout) = try_display_layout(ctx, text, geo) else {
+        // This frame's layout time is spent: bars stand in for the text (they need only `measured`) until a later one.
+        paint_bars(paint.painter, geo, text, measured);
+        return;
+    };
     let origin = geo.at(text.min);
     if geo.rotation != 0.0 {
         // ponytail: a rotated card shows its glyphs without checkboxes, bars or boxes (RichLayout paints upright
@@ -166,6 +191,7 @@ pub fn paint(paint: &CardPaint<'_>, view: &CardView<'_>, text: &CardText<'_>, me
     if let Some(words) = crate::search::words_in(ctx, view.item.id) {
         crate::search::paint_words(paint.painter, view.item.id, &layout.galley, origin, &words, geo.opacity);
     }
+    super::comment_quotes::paint(paint.painter, view.item.id, &layout.galley, origin, geo.opacity);
     layout.paint(paint.painter, origin, geo.opacity);
     super::gradient_text::overlay(paint, view, &layout.galley, origin);
     let exists = |link: &LinkTarget| link_exists(paint.ws, paint.board, paint.doc, link);
@@ -270,7 +296,7 @@ fn follow_link(app: &mut FrankApp, ctx: &egui::Context, link: &LinkTarget) {
             if OPENABLE_SCHEMES.iter().any(|scheme| url.starts_with(scheme)) {
                 ctx.open_url(egui::OpenUrl::new_tab(url));
             } else {
-                app.status = format!("Links like {url} don't open from a card");
+                app.status = trf("Links like {} don't open from a card", &[&url]);
             }
         }
         LinkTarget::Board { board } => app.open_board(*board),
@@ -353,6 +379,24 @@ fn shared_project_colors(ctx: &egui::Context, colors: &[ProjectColor]) -> Arc<[P
 
 #[derive(Clone, Default)]
 struct SharedColors(Arc<[ProjectColor]>);
+
+/// The project's labels as tags see them, as one shared list replaced only when they change.
+fn shared_tag_labels(ctx: &egui::Context, project: &ProjectInfo) -> Arc<[TagLabel]> {
+    let key = egui::Id::unique("fc-rich-card-tag-labels");
+    ctx.data_mut(|data| {
+        let shared = data.get_temp_mut_or_default::<SharedTags>(key);
+        let labels = &project.labels;
+        let is_current =
+            shared.0.len() == labels.len() && shared.0.iter().zip(labels).all(|(tag, label)| tag.is_of(label));
+        if !is_current {
+            shared.0 = labels.iter().map(TagLabel::of).collect();
+        }
+        shared.0.clone()
+    })
+}
+
+#[derive(Clone, Default)]
+struct SharedTags(Arc<[TagLabel]>);
 
 #[cfg(test)]
 mod literal_color_tests {

@@ -99,8 +99,7 @@ fn every_kind(color: ColorId, font: FontId) -> Vec<ItemKind> {
         }),
         ItemKind::Comment(CommentThread {
             messages: vec![Comment { text: "Too bright?".into(), ..Default::default() }],
-            is_resolved: false,
-            anchor: None,
+            ..Default::default()
         }),
         ItemKind::Audio(Audio {
             asset: None,

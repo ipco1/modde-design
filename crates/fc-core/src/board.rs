@@ -135,7 +135,8 @@ fn duplicate(ws: &mut Workspace, request: &BoardDuplicate, stamp: &Stamp) -> Res
         copy.created = None;
         copy.changed = None;
         copy.project = None;
-        for item in &mut copy.doc.items {
+        // Items waiting in the board's Unsorted tray are copied with it, so they get the copy's groups too.
+        for item in copy.doc.items.iter_mut().chain(&mut copy.doc.tray.items) {
             if let ItemKind::BoardRef { board } | ItemKind::BoardShortcut { board } = &mut item.kind
                 && let Some(new_board) = new_ids.get(board)
             {
@@ -412,7 +413,12 @@ mod tests {
         use crate::kinds::comment::{CommentCommand, CommentStart};
         let (mut ws, project, cellar) = two_boards();
         let note = create(&mut ws, project, ItemKind::Note { text: "Bat".into() }, v2(100.0, 100.0), None);
-        let start = CommentCommand::Start(CommentStart { board: project, item: note, text: "Darker?".into() });
+        let start = CommentCommand::Start(CommentStart {
+            board: project,
+            item: note,
+            text: "Darker?".into(),
+            ..Default::default()
+        });
         let thread = run(&mut ws, Command::Comment(start)).items[0];
 
         let outcome = run(&mut ws, move_items(project, vec![note], cellar, Some(V2::ZERO)));
@@ -430,7 +436,12 @@ mod tests {
         use crate::kinds::comment::{CommentCommand, CommentStart};
         let (mut ws, project, cellar) = two_boards();
         let note = create(&mut ws, project, ItemKind::Note { text: "Bat".into() }, v2(100.0, 100.0), None);
-        let start = CommentCommand::Start(CommentStart { board: project, item: note, text: "Darker?".into() });
+        let start = CommentCommand::Start(CommentStart {
+            board: project,
+            item: note,
+            text: "Darker?".into(),
+            ..Default::default()
+        });
         let thread = run(&mut ws, Command::Comment(start)).items[0];
 
         let outcome = run(&mut ws, move_items(project, vec![thread], cellar, Some(V2::ZERO)));

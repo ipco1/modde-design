@@ -1,8 +1,9 @@
 //! Media card: an image, GIF or video from the project's assets, with an optional caption row.
 //!
 //! The card asks the media cache for a frame near the size it covers on screen, plays a video only while it is
-//! hovered or selected (the cache also enforces its own playback budget), and shows a skeleton while loading.
-//! The first time a file's size is known, the card's height is matched to the file's aspect ratio.
+//! hovered or selected (the cache also enforces its own playback budget), and shows a skeleton while loading. The
+//! picture fades in over that skeleton when it lands, and a file that can't be shown says why in a tooltip while the
+//! card is hovered. The first time a file's size is known, the card's height is matched to the file's aspect ratio.
 //!
 //! Image edits (DR5.5, `Item::image`) are drawn here: the crop picks the part of the texture the card shows, and
 //! adjusted images ask the cache for their own adjusted pixels (`still::cache_key`). Double-clicking the picture
@@ -22,6 +23,7 @@ use fc_core::kinds::image::{CAPTION_HEIGHT, card_height, shown_aspect};
 use fc_core::kinds::{Crop, ImageEdits};
 use fc_core::{AssetId, BoardId, Command, Item, ItemKind, MediaKind, V2, command, v2};
 use std::borrow::Cow;
+use crate::i18n::tr;
 
 /// Context menu and toolbar More entry: the image bank window (DR15.4), adding at the clicked point.
 pub const ADD: &[super::AddEntry] =
@@ -88,7 +90,7 @@ impl Card for MediaCard {
         if caption_h > 0.0 && !is_editing_caption && geo.shows_text(CAPTION_FONT) {
             let line = Line { text: &item.caption, font: theme::medium(CAPTION_FONT), color: theme::text_primary() };
             let at = vec2(CAPTION_INSET, area.y + caption_h * 0.5);
-            geo.line_mid(paint.painter, line, at, geo.size.x - CAPTION_INSET * 2.0, Anchor::Start);
+            geo.content_line_mid(paint.painter, line, at, geo.size.x - CAPTION_INSET * 2.0, Anchor::Start);
         }
         aspect_fit(paint, item, &picture)
     }
@@ -130,7 +132,7 @@ impl Card for MediaCard {
             .align(egui::Align2::LEFT_CENTER)
             .font(egui::FontId::proportional(CAPTION_FONT * edit.scale))
             .text_color(theme::text_primary())
-            .hint_text("Add a caption")
+            .hint_text(tr("Add a caption"))
             .desired_width(row.width());
         let response = ui.put(row, text_edit);
         if response.changed() {
@@ -207,6 +209,15 @@ impl Picture<'_> {
         Cow::Owned(still::cache_key(self.asset, adjust))
     }
 
+    /// How much of the picture shows while it fades in over its skeleton (0 as it lands, 1 once it is all there).
+    /// Always 1 under reduced motion, and for a picture whose card never drew the skeleton.
+    pub fn reveal(&self, media: &MediaCache, ctx: &egui::Context) -> f32 {
+        if theme::prefers_reduced_motion(ctx) {
+            return 1.0;
+        }
+        media.reveal(&self.cache_key(), ctx.input(|input| input.time))
+    }
+
     /// The current frame, decoded near `display_px` (the longest side it covers on screen, physical pixels).
     pub fn frame(
         &self,
@@ -254,7 +265,13 @@ pub fn paint_picture(
     paint.is_loading |= matches!(frame, MediaFrame::Loading);
     match frame {
         MediaFrame::Ready { texture, size } => {
-            let tint = Color32::WHITE.gamma_multiply(geo.opacity);
+            let reveal = picture.reveal(paint.media, painter.ctx());
+            if reveal < 1.0 {
+                // The skeleton stays under the picture while it fades in.
+                geo.fill(painter, place.min, place.size, place.corners, skeleton());
+                painter.ctx().request_repaint();
+            }
+            let tint = Color32::WHITE.gamma_multiply(geo.opacity * reveal);
             let uv = crop_uv(size, crop, place.size);
             let shape = epaint::RectShape::filled(geo.sub(place.min, place.size), place.corners, tint)
                 .with_texture(texture, uv)
@@ -266,8 +283,13 @@ pub fn paint_picture(
             geo.fill(painter, place.min, place.size, place.corners, skeleton());
             None
         }
-        MediaFrame::Failed(_) => {
+        MediaFrame::Failed(reason) => {
             paint_failed(painter, geo, paint.fonts, picture.media, place);
+            if playback.is_hovered {
+                let text = failure_tooltip(picture.media, &reason);
+                let id = egui::Id::unique(("fc-media-failure", picture.asset.as_str()));
+                crate::widgets::tooltip_at_pointer(painter.ctx(), painter.layer_id(), id, &text);
+            }
             None
         }
     }
@@ -324,15 +346,24 @@ fn paint_failed(painter: &Painter, geo: &Geo, fonts: &Fonts, kind: MediaKind, pl
     if !shows_message {
         return;
     }
-    let message = match kind {
+    let message = tr(match kind {
         MediaKind::Video => "Can't play this video",
         MediaKind::Image | MediaKind::Gif => "Can't load this image",
-    };
+    });
     let color = theme::text_primary();
     let galley = geo.galley(painter, message, fonts.strong(CAPTION_FONT), color, place.size.x - 16.0);
     let size = galley.size() / geo.scale;
     let shape = epaint::TextShape::new(geo.at(vec2(center.x - size.x * 0.5, center.y + 8.0)), galley, color);
     painter.add(shape.with_angle(geo.rotation));
+}
+
+/// What the tooltip of a card that can't be shown says: the card's own words, then the reason the decoder gave.
+fn failure_tooltip(kind: MediaKind, reason: &str) -> String {
+    let what = tr(match kind {
+        MediaKind::Video => "Can't play this video",
+        MediaKind::Image | MediaKind::Gif => "Can't load this image",
+    });
+    if reason.trim().is_empty() { what.to_owned() } else { format!("{what}: {}", reason.trim()) }
 }
 
 /// "2:45" on a dark tag in the picture's bottom-right corner (`Card/Video`).
@@ -391,6 +422,16 @@ mod tests {
         let right_half = Crop { x: 0.5, y: 0.0, width: 0.5, height: 1.0 };
         let square = crop_uv(vec2(200.0, 100.0), right_half, vec2(100.0, 100.0));
         assert_eq!(square, Rect::from_min_max(pos2(0.5, 0.0), pos2(1.0, 1.0)));
+    }
+
+    #[test]
+    fn a_failed_card_says_what_it_is_and_why_in_its_tooltip() {
+        assert_eq!(
+            failure_tooltip(MediaKind::Image, "The image format could not be determined"),
+            "Can't load this image: The image format could not be determined"
+        );
+        assert_eq!(failure_tooltip(MediaKind::Video, " ffprobe failed \n"), "Can't play this video: ffprobe failed");
+        assert_eq!(failure_tooltip(MediaKind::Gif, ""), "Can't load this image");
     }
 
     #[test]

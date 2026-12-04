@@ -475,7 +475,9 @@ fn exporters_skip_the_hidden_linked_copy_and_what_is_inside_it() {
     let everything: Vec<Id> = doc.items.iter().map(|item| item.id).collect();
     let svg = crate::export::svg::export(doc, &everything, &|_| None).unwrap().svg;
     assert!(svg.contains("Paused") && !svg.contains("Active"), "{svg}");
-    let picture = crate::export::board_picture::board_picture(doc, None, &mut |_, _| None).unwrap().svg;
+    use crate::export::board_picture::{BoardPlan, Facts, Options, Pictures};
+    let plan = BoardPlan::new(doc.clone(), Facts::default(), Options::default()).unwrap();
+    let picture = plan.draw(&Pictures::default(), 1.0).svg;
     assert!(picture.contains("Paused") && !picture.contains("Active"), "{picture}");
     let words = crate::export::board_document::markdown_body(doc);
     assert!(words.contains("Paused") && !words.contains("Active"), "{words}");

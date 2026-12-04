@@ -246,18 +246,7 @@ fn edit_design(app: &mut FrankApp, node_id: Id, property: Property, number: f32)
             app.dispatch(Command::ItemsMove(ItemsMove { board, moves, time: 0.0, record: false })).is_ok()
         }
         Property::Rotation | Property::Opacity => {
-            let mut transform = ItemTransform {
-                board: app.current,
-                item: node_id,
-                pos: None,
-                size: None,
-                rotation: None,
-                scale: None,
-                opacity: None,
-                scale_content: false,
-                time: 0.0,
-                record: false,
-            };
+            let mut transform = ItemTransform { board: app.current, item: node_id, ..Default::default() };
             if property == Property::Rotation {
                 transform.rotation = Some(item.transform.rotation + number.to_radians());
             } else {

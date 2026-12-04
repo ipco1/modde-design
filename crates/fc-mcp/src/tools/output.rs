@@ -5,7 +5,7 @@
 
 use super::{Desc, Tool, parse, to_json};
 use crate::Server;
-use fc_core::export::board_document::only_items;
+use fc_core::export::board_document::{SubBoards, only_items};
 use fc_core::export::board_files::write_file;
 use fc_core::remote::{BoardExport, PresentSet, Request, ViewCommand};
 use fc_core::{BoardId, Document, project, project_archive};
@@ -55,7 +55,9 @@ pub(super) fn tools() -> Vec<Tool> {
                 "Exports a board like the canvas menu's Export board. PNG, JPEG and PDF are pictures the app draws \
                  (live mode only). Markdown, plain_text and word write the board's words in reading order as a \
                  document; zip writes every file of the board (pictures, GIFs, videos, sounds, attachments) under \
-                 the cards' names. Those work without the app. `items` limits any of them to those cards.",
+                 the cards' names. Those work without the app. `items` limits any of them to those cards; \
+                 `include_boards` also reads the boards inside (each under a heading with its name; the zip holds \
+                 their files too).",
             ),
             schema: || schemars::schema_for!(BoardExport),
             run: board_export,
@@ -100,8 +102,16 @@ fn board_export(server: &mut Server, args: Value) -> Result<Value, String> {
     let view = super::page::board_view(server, request.board)?;
     let board = Document { items: view.items, links: view.links, ..Document::default() };
     let board = only_items(&board, &request.items);
+    let sub_boards = if request.include_boards {
+        SubBoards::gather(request.board, &board, |id| {
+            let sub_view = super::page::board_view(server, id).ok()?;
+            Some((sub_view.name, Document { items: sub_view.items, links: sub_view.links, ..Document::default() }))
+        })
+    } else {
+        SubBoards::default()
+    };
     let assets_dir = project::assets_dir(server.root());
-    let exported = write_file(&board, &view.name, request.format, &view.project.colors, &assets_dir, &path)?;
+    let exported = write_file(&board, &sub_boards, &view.name, request.format, &view.project.colors, &assets_dir, &path)?;
     to_json(exported)
 }
 

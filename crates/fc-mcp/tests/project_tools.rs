@@ -131,6 +131,23 @@ fn call_ok(server: &mut Server, name: &str, args: Value) -> Value {
 }
 
 #[test]
+fn view_state_read_lists_the_boards_the_user_locked_and_an_agent_can_still_edit_them() {
+    let mut session = Session::new();
+    let board = session.project();
+    let none = session.ok("view_state_read", json!({}));
+    assert_eq!(none["locked_boards"], json!([]), "nothing is locked until the user locks a board");
+
+    let mut state = ViewState::default();
+    state.person_mut(PersonId::LOCAL).set_locked_boards([board + 40, board]);
+    fc_core::view_state::write(session.root(), &state.to_json()).unwrap();
+
+    let read = session.ok("view_state_read", json!({}));
+    assert_eq!(read["locked_boards"], json!([board, board + 40]), "sorted, as the app saves them");
+    session.create(board, json!({ "Note": { "text": "a lock stops the user's window, not an agent" } }));
+    assert_eq!(session.item_count(board), 1);
+}
+
+#[test]
 fn view_state_read_returns_where_the_user_left_each_project() {
     let dir = tempfile::tempdir().unwrap();
     let mut server = Server::new(dir.path().to_owned(), true);

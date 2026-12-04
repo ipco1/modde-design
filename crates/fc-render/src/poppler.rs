@@ -87,7 +87,7 @@ fn parse_page_count(info: &str) -> Option<u32> {
 
 /// `path` as a command-line operand: a relative path that starts with `-` would be read as an option, so it gets
 /// a `./` in front. (Paths from an agent are outside data.)
-fn operand(path: &Path) -> OsString {
+pub(crate) fn operand(path: &Path) -> OsString {
     if path.as_os_str().to_string_lossy().starts_with('-') {
         return Path::new(".").join(path).into_os_string();
     }
@@ -95,15 +95,15 @@ fn operand(path: &Path) -> OsString {
 }
 
 /// What a finished run left behind.
-struct Run {
+pub(crate) struct Run {
     /// At most the cap's worth of what the tool printed.
-    stdout: Vec<u8>,
+    pub(crate) stdout: Vec<u8>,
     /// Whether the tool ended with a success status. A tool stopped for printing past the cap does not count.
-    succeeded: bool,
+    pub(crate) succeeded: bool,
 }
 
 /// Why a tool did not run to its end.
-enum RunError {
+pub(crate) enum RunError {
     /// The program could not be started (not installed, not allowed).
     Start(std::io::Error),
     /// It ran longer than the time limit and was killed.
@@ -123,8 +123,14 @@ impl RunError {
 }
 
 /// Runs `program` with `args`, reading at most `max_stdout` bytes of its output, and kills it when it prints more
-/// than that or runs past `timeout`.
-fn run(program: &str, args: &[OsString], max_stdout: usize, timeout: Duration) -> Result<Run, RunError> {
+/// than that or runs past `timeout`. The one place that runs an outside tool with those limits: the video poster
+/// frames (`poster.rs`) use it too.
+pub(crate) fn run(
+    program: impl AsRef<std::ffi::OsStr>,
+    args: &[OsString],
+    max_stdout: usize,
+    timeout: Duration,
+) -> Result<Run, RunError> {
     let mut child = Command::new(program)
         .args(args)
         .stdin(Stdio::null())

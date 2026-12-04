@@ -38,6 +38,7 @@ pub fn task_look(is_done: bool, context: &RichContext) -> RichLook {
         background: crate::canvas::paint::card_surface(),
         theme: crate::canvas::paint::content_theme(),
         shows_hashtags: context.shows_hashtags,
+        tag_labels: context.tag_labels.clone(),
         project_colors: context.project_colors.clone(),
         ..RichLook::default()
     }
@@ -103,7 +104,12 @@ mod tests {
     #[test]
     fn a_tasks_look_takes_the_projects_hashtag_setting_and_colours() {
         let colors: Arc<[ProjectColor]> = Arc::from(Vec::new());
-        let context = RichContext { project_colors: colors.clone(), shows_hashtags: true, has_literal_colors: false };
+        let context = RichContext {
+            project_colors: colors.clone(),
+            shows_hashtags: true,
+            tag_labels: Arc::default(),
+            has_literal_colors: false,
+        };
         let look = task_look(false, &context);
         assert!(look.shows_hashtags);
         assert!(Arc::ptr_eq(&look.project_colors, &colors));

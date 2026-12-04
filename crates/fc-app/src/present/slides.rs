@@ -11,11 +11,12 @@
 use crate::app::FrankApp;
 use crate::icons::{self, Icon};
 use crate::theme;
-use crate::widgets::{self, IconButtonSize};
-use eframe::egui::{self, Align2, Rect, Sense, Stroke, vec2};
+use crate::widgets::{self, IconButtonSize, reorder};
+use eframe::egui::{self, Align2, Rect, Sense, vec2};
 use fc_core::kinds::ZoneCommand;
 use fc_core::kinds::zone::{self, ZoneMove};
 use fc_core::{BoardId, Command, Id, ItemKind};
+use crate::i18n::tr;
 
 /// Width of the panel and height of one row (screen points, on the 4 px grid).
 const PANEL_WIDTH: f32 = 248.0;
@@ -28,8 +29,6 @@ const PANEL_TOP: f32 = 64.0;
 /// Padding inside a row, and the grip icon's size (screen points).
 const ROW_PADDING: f32 = 8.0;
 const GRIP_SIZE: f32 = 16.0;
-/// Thickness of the line that shows where a dragged slide will land (screen points).
-const DROP_LINE_WIDTH: f32 = 2.0;
 
 /// The panel while it is open.
 #[derive(Clone, Debug)]
@@ -108,7 +107,7 @@ pub fn show(app: &mut FrankApp, ui: &egui::Ui, canvas_rect: Rect) {
 fn show_header(ui: &mut egui::Ui, count: usize) -> Request {
     let mut request = Request::None;
     ui.horizontal(|ui| {
-        let title = egui::RichText::new("Slides").font(theme::semibold(theme::UI_SM)).color(theme::text_primary());
+        let title = egui::RichText::new(tr("Slides")).font(theme::semibold(theme::UI_SM)).color(theme::text_primary());
         ui.label(title);
         let count_text = egui::RichText::new(count.to_string()).font(theme::regular(theme::UI_SM));
         ui.label(count_text.color(theme::text_secondary()));
@@ -129,7 +128,8 @@ fn show_rows(ui: &mut egui::Ui, rows: &[Row], dragging: &mut Option<Id>, can_reo
     for (index, row) in rows.iter().enumerate() {
         let size = vec2(ui.available_width(), ROW_HEIGHT);
         let sense = if can_reorder { Sense::click_and_drag() } else { Sense::click() };
-        let (rect, response) = ui.allocate_exact_size(size, sense);
+        let (_, rect) = ui.allocate_space(size);
+        let response = ui.interact(rect, row_id(row.id), sense);
         list_top.get_or_insert(rect.top());
         if response.drag_started() {
             *dragging = Some(row.id);
@@ -139,25 +139,16 @@ fn show_rows(ui: &mut egui::Ui, rows: &[Row], dragging: &mut Option<Id>, can_reo
         }
         paint_row(ui, rect, index, row, response.hovered(), *dragging == Some(row.id));
     }
-    let (Some(list_top), Some(dragged)) = (list_top, *dragging) else { return chosen };
-    if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
-        *dragging = None;
-        return chosen;
-    }
-    // Only a pointer over the list lands the slide; letting go anywhere else cancels the drag.
-    let pointer = ui.input(|input| input.pointer.interact_pos());
-    let slot = landing_slot(pointer, ui.clip_rect(), list_top, rows.len());
-    if let Some(slot) = slot {
-        paint_drop_line(ui, list_top, slot);
-    }
-    if ui.input(|input| input.pointer.any_released()) {
-        *dragging = None;
-        let order: Vec<Id> = rows.iter().map(|row| row.id).collect();
-        if let Some(before) = slot.and_then(|slot| move_target(&order, dragged, slot)) {
-            chosen = Some(Request::Move { item: dragged, before });
-        }
+    let order: Vec<Id> = rows.iter().map(|row| row.id).collect();
+    if let Some(movement) = reorder::drive(ui, dragging, list_top, ROW_HEIGHT, &order) {
+        chosen = Some(Request::Move { item: movement.row, before: movement.before });
     }
     chosen
+}
+
+/// The id of a slide's row (tests find its place on screen with it).
+fn row_id(slide: Id) -> egui::Id {
+    egui::Id::unique(("fc-slide-row", slide))
 }
 
 fn paint_row(ui: &egui::Ui, rect: Rect, index: usize, row: &Row, is_hovered: bool, is_dragged: bool) {
@@ -180,14 +171,6 @@ fn paint_row(ui: &egui::Ui, rect: Rect, index: usize, row: &Row, is_hovered: boo
     let title_left = text_left + number_width + ROW_PADDING;
     let title_pos = egui::pos2(title_left, rect.center().y);
     painter.text(title_pos, Align2::LEFT_CENTER, &row.title, theme::regular(theme::UI_MD), color);
-}
-
-/// A line between two rows (or above the first, under the last) where the dragged slide will land.
-fn paint_drop_line(ui: &egui::Ui, list_top: f32, slot: usize) {
-    let y = list_top + slot as f32 * ROW_HEIGHT;
-    let clip = ui.clip_rect();
-    let line = [egui::pos2(clip.left(), y), egui::pos2(clip.right(), y)];
-    ui.painter().line_segment(line, Stroke::new(DROP_LINE_WIDTH, theme::accent()));
 }
 
 fn carry_out(app: &mut FrankApp, request: Request) {
@@ -218,62 +201,92 @@ fn rows_of(app: &FrankApp) -> Vec<Row> {
     zone::slides(&app.doc).into_iter().map(|id| Row { id, title: title_of(id) }).collect()
 }
 
-/// The gap a pointer lands a dragged slide in, or `None` when it is outside the `list` rect (letting go there cancels).
-fn landing_slot(pointer: Option<egui::Pos2>, list: Rect, list_top: f32, count: usize) -> Option<usize> {
-    let pointer = pointer.filter(|pointer| list.contains(*pointer))?;
-    Some(drop_slot(pointer.y, list_top, count))
-}
-
-/// The gap a pointer at height `pointer_y` is closest to: 0 above the first row, `count` under the last.
-fn drop_slot(pointer_y: f32, list_top: f32, count: usize) -> usize {
-    let rows_down = (pointer_y - list_top) / ROW_HEIGHT;
-    let slot = (rows_down + 0.5).floor().max(0.0) as usize;
-    slot.min(count)
-}
-
-/// What to send for dropping `dragged` into gap `slot` of `order`: `None` when it would stay where it is, else
-/// `Some(before)` with the slide it goes in front of (`None` inside: the end).
-fn move_target(order: &[Id], dragged: Id, slot: usize) -> Option<Option<Id>> {
-    let current = order.iter().position(|id| *id == dragged)?;
-    if slot == current || slot == current + 1 {
-        return None;
-    }
-    Some(order.get(slot).copied())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use eframe::egui::{Modifiers, PointerButton, Pos2};
+    use fc_core::kinds::Zone;
+    use fc_core::{V2, command, v2};
 
-    #[test]
-    fn the_pointer_picks_the_nearest_gap_between_rows() {
-        let top = 100.0;
-        assert_eq!(drop_slot(top - 50.0, top, 4), 0, "above the list");
-        assert_eq!(drop_slot(top + ROW_HEIGHT * 0.4, top, 4), 0);
-        assert_eq!(drop_slot(top + ROW_HEIGHT * 0.6, top, 4), 1);
-        assert_eq!(drop_slot(top + ROW_HEIGHT * 3.6, top, 4), 4, "under the last row");
-        assert_eq!(drop_slot(top + ROW_HEIGHT * 99.0, top, 4), 4);
-    }
-
-    #[test]
-    fn a_drop_outside_the_list_has_no_slot_so_the_slide_stays_where_it_was() {
-        let list = Rect::from_min_size(egui::pos2(16.0, 100.0), vec2(PANEL_WIDTH, ROW_HEIGHT * 4.0));
-        let inside = egui::pos2(40.0, 100.0 + ROW_HEIGHT * 2.6);
-        assert_eq!(landing_slot(Some(inside), list, 100.0, 4), Some(3));
-        for outside in [egui::pos2(600.0, 150.0), egui::pos2(40.0, 20.0), egui::pos2(40.0, 400.0)] {
-            assert_eq!(landing_slot(Some(outside), list, 100.0, 4), None, "{outside:?}");
+    fn app_with_slides(name: &str, titles: &[&str]) -> (FrankApp, Vec<Id>) {
+        let dir = std::env::temp_dir().join(format!("fc-slides-test-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut app = FrankApp::new(Some(dir));
+        let project = command::ProjectCreate { name: "Manor".into() };
+        let outcome = app.dispatch(Command::ProjectCreate(project)).unwrap();
+        app.open_board(outcome.boards[0]);
+        let mut slides = Vec::new();
+        for (index, title) in titles.iter().enumerate() {
+            let zone = Zone { title: (*title).to_owned(), order: index as f64 + 1.0 };
+            let at: V2 = v2(index as f32 * 1_200.0, 0.0);
+            let create = command::ItemCreate {
+                board: app.current,
+                kind: ItemKind::Zone(zone),
+                pos: Some(at),
+                size: Some(v2(960.0, 540.0)),
+                name: None,
+                wall: None,
+                index: None,
+            };
+            slides.push(app.dispatch(Command::ItemCreate(create)).unwrap().items[0]);
         }
-        assert_eq!(landing_slot(None, list, 100.0, 4), None, "the pointer left the window");
+        (app, slides)
+    }
+
+    fn frame(ctx: &egui::Context, app: &mut FrankApp, events: Vec<egui::Event>) {
+        let screen = Rect::from_min_size(Pos2::ZERO, vec2(1200.0, 800.0));
+        app.canvas.rect = screen;
+        let input = egui::RawInput { screen_rect: Some(screen), events, ..Default::default() };
+        let mut output = ctx.run_ui(input, |ui| show(app, ui, screen));
+        output.textures_delta.clear();
+    }
+
+    fn order_of(app: &FrankApp) -> Vec<Id> {
+        zone::slides(&app.doc)
     }
 
     #[test]
-    fn dropping_a_slide_where_it_is_sends_nothing_and_elsewhere_names_what_follows_it() {
-        let order = [10, 11, 12, 13];
-        assert_eq!(move_target(&order, 11, 1), None);
-        assert_eq!(move_target(&order, 11, 2), None);
-        assert_eq!(move_target(&order, 11, 0), Some(Some(10)));
-        assert_eq!(move_target(&order, 11, 3), Some(Some(13)));
-        assert_eq!(move_target(&order, 11, 4), Some(None), "the end");
-        assert_eq!(move_target(&order, 99, 0), None, "a slide that isn't in the list");
+    fn dragging_a_slide_row_above_another_reorders_the_slides_through_zone_move() {
+        let (mut app, slides) = app_with_slides("drag", &["Cover", "Idea", "Plan"]);
+        assert_eq!(order_of(&app), slides, "created in slide order");
+        toggle(&mut app);
+        let ctx = egui::Context::default();
+        for _ in 0..3 {
+            frame(&ctx, &mut app, vec![]);
+        }
+        let row_of = |ctx: &egui::Context, slide: Id| ctx.read_response(row_id(slide)).expect("listed").rect;
+        let from = row_of(&ctx, slides[2]).center();
+        let to = row_of(&ctx, slides[0]).left_top() + vec2(60.0, 3.0);
+        let (button, modifiers) = (PointerButton::Primary, Modifiers::NONE);
+        frame(&ctx, &mut app, vec![egui::Event::PointerMoved(from)]);
+        frame(&ctx, &mut app, vec![egui::Event::PointerButton { pos: from, button, pressed: true, modifiers }]);
+        for step in 1..=6 {
+            let pos = from + (to - from) * (step as f32 / 6.0);
+            frame(&ctx, &mut app, vec![egui::Event::PointerMoved(pos)]);
+        }
+        frame(&ctx, &mut app, vec![egui::Event::PointerButton { pos: to, button, pressed: false, modifiers }]);
+        frame(&ctx, &mut app, vec![]);
+
+        assert_eq!(order_of(&app), [slides[2], slides[0], slides[1]], "the last slide is now the first");
+    }
+
+    #[test]
+    fn a_click_on_a_slide_row_shows_that_slide_and_keeps_the_order() {
+        let (mut app, slides) = app_with_slides("click", &["Cover", "Idea", "Plan"]);
+        toggle(&mut app);
+        let ctx = egui::Context::default();
+        for _ in 0..3 {
+            frame(&ctx, &mut app, vec![]);
+        }
+        let at = ctx.read_response(row_id(slides[1])).expect("listed").rect.center();
+        let (button, modifiers) = (PointerButton::Primary, Modifiers::NONE);
+        frame(&ctx, &mut app, vec![egui::Event::PointerMoved(at)]);
+        frame(&ctx, &mut app, vec![egui::Event::PointerButton { pos: at, button, pressed: true, modifiers }]);
+        frame(&ctx, &mut app, vec![egui::Event::PointerButton { pos: at, button, pressed: false, modifiers }]);
+        frame(&ctx, &mut app, vec![]);
+        assert_eq!(order_of(&app), slides);
+        let slide = app.doc.item(slides[1]).unwrap().transform.pos;
+        let center = app.canvas.cam.to_world(app.canvas.rect, app.canvas.rect.center());
+        assert!((center - slide).length() < 2.0, "the view moved to the slide: {center:?} vs {slide:?}");
     }
 }

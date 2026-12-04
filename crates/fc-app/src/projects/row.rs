@@ -105,7 +105,7 @@ pub(super) fn row_ui(ui: &mut Ui, st: &mut ProjectsState, view: View<'_>, row: &
     }
     // The tooltip's text is built only while the row is hovered.
     if !is_dragging && response.hovered() {
-        let cards = if row.count == 1 { "1 card".to_owned() } else { format!("{} cards", row.count) };
+        let cards = crate::i18n::tr_count(row.count, "{} card", "{} cards");
         response.tooltip(&format!("{} · {cards}", row.name));
     }
 }
@@ -133,7 +133,7 @@ fn document_row_ui(ui: &mut Ui, row: &Row, item: fc_core::Id, actions: &mut Vec<
     let menu = Popup::context_menu(&response).close_behavior(PopupCloseBehavior::CloseOnClick).frame(widgets::menu_frame());
     menu.show(|ui| document_menu(ui, row, item, actions));
     if response.hovered() {
-        let words = if row.count == 1 { "1 word".to_owned() } else { format!("{} words", row.count) };
+        let words = crate::i18n::tr_count(row.count, "{} word", "{} words");
         response.tooltip(&format!("{} \u{b7} {words}", row.name));
     }
 }

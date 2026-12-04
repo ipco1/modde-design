@@ -211,6 +211,100 @@ fn a_workbook_reads_every_sheet_or_the_one_asked_for_and_lists_its_sheets() {
 }
 
 #[test]
+fn a_csv_that_excel_saved_in_windows_1252_or_utf16_is_read_with_its_letters_and_says_how() {
+    let mut session = Session::new();
+    // "CSV (comma delimited)" in a Western Windows: one byte a letter, 0x80 the euro sign.
+    let ansi = session.ok("file_read_text", json!({ "file": file("budget.csv", b"item;cost\r\ncaf\xe9;5\x80\r\n") }));
+    assert_eq!(ansi["text"], "item;cost\ncafé;5€\n");
+    assert!(ansi["notes"][0].as_str().unwrap().contains("Windows-1252"), "{ansi}");
+    // "Unicode Text": UTF-16 with a byte order mark, which has a zero in every other byte.
+    let mut utf16 = vec![0xff, 0xfe];
+    utf16.extend("name\tcity\r\nRené\tZürich\r\n".encode_utf16().flat_map(u16::to_le_bytes));
+    let unicode = session.ok("file_read_text", json!({ "file": file("export.txt", &utf16) }));
+    assert_eq!(unicode["text"], "name\tcity\nRené\tZürich\n");
+    assert!(unicode["notes"][0].as_str().unwrap().contains("UTF-16"), "{unicode}");
+    // UTF-8, with or without its mark, says nothing, and a picture is still not text.
+    let plain = session.ok("file_read_text", json!({ "file": file("a.csv", "añb".as_bytes()) }));
+    assert!(plain.get("notes").is_none(), "{plain}");
+    let binary = session.fail("file_read_text", json!({ "file": file("pic.csv", b"\x00\x01\x02") }));
+    assert!(binary.contains("not a text file"), "{binary}");
+}
+
+#[test]
+fn office_files_that_are_not_read_say_what_to_save_them_as() {
+    let mut session = Session::new();
+    for name in ["letter.doc", "pitch.PPTX", "notes.rtf", "story.epub"] {
+        let refused = session.fail("file_read_text", json!({ "file": file(name, b"PK\x03\x04 anything") }));
+        assert!(refused.contains("save it as .docx, a PDF or a plain text file"), "{name}: {refused}");
+    }
+}
+
+/// A workbook as a spreadsheet program writes it: the words are in `sharedStrings.xml` and the cells point at them.
+fn xlsx_with_shared_strings(rows: &[Vec<&str>]) -> Vec<u8> {
+    let main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+    let relationships = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    let package = "http://schemas.openxmlformats.org/package/2006/relationships";
+    let mut words: Vec<&str> = Vec::new();
+    let mut data = String::new();
+    for (row_index, row) in rows.iter().enumerate() {
+        data.push_str(&format!(r#"<row r="{}">"#, row_index + 1));
+        for (column, cell) in row.iter().enumerate() {
+            let reference = format!("{}{}", char::from(b'A' + column as u8), row_index + 1);
+            let word = words.iter().position(|known| known == cell).unwrap_or_else(|| {
+                words.push(cell);
+                words.len() - 1
+            });
+            data.push_str(&format!(r#"<c r="{reference}" t="s"><v>{word}</v></c>"#));
+        }
+        data.push_str("</row>");
+    }
+    let strings: String = words.iter().map(|word| format!("<si><t>{word}</t></si>")).collect();
+    let xml = |root: String| format!(r#"<?xml version="1.0" encoding="UTF-8"?>{root}"#);
+    let content_types = "http://schemas.openxmlformats.org/package/2006/content-types";
+    let count = words.len();
+    zip_of(&[
+        (
+            "[Content_Types].xml",
+            xml(format!(r#"<Types xmlns="{content_types}"><Default Extension="xml" ContentType="application/xml"/></Types>"#)),
+        ),
+        (
+            "_rels/.rels",
+            xml(format!(
+                r#"<Relationships xmlns="{package}"><Relationship Id="rId1" Type="{relationships}/officeDocument" Target="xl/workbook.xml"/></Relationships>"#
+            )),
+        ),
+        (
+            "xl/workbook.xml",
+            xml(format!(
+                r#"<workbook xmlns="{main}" xmlns:r="{relationships}"><sheets><sheet name="Props" sheetId="1" r:id="rId1"/></sheets></workbook>"#
+            )),
+        ),
+        (
+            "xl/_rels/workbook.xml.rels",
+            xml(format!(
+                r#"<Relationships xmlns="{package}"><Relationship Id="rId1" Type="{relationships}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="{relationships}/sharedStrings" Target="sharedStrings.xml"/></Relationships>"#
+            )),
+        ),
+        (
+            "xl/sharedStrings.xml",
+            xml(format!(r#"<sst xmlns="{main}" count="{count}" uniqueCount="{count}">{strings}</sst>"#)),
+        ),
+        ("xl/worksheets/sheet1.xml", xml(format!(r#"<worksheet xmlns="{main}"><sheetData>{data}</sheetData></worksheet>"#))),
+    ])
+}
+
+#[test]
+fn a_workbook_whose_words_are_shared_strings_is_read_like_one_with_inline_words() {
+    let mut session = Session::new();
+    let rows = [vec!["Prop", "Where"], vec!["Candle", "Attic"], vec!["Candle", "Cellar"], vec!["Añejo", "Bar"]];
+    let bytes = xlsx_with_shared_strings(&rows);
+    let read = session.ok("file_read_text", json!({ "file": file("props.xlsx", &bytes) }));
+    assert_eq!(read["sheets"], json!(["Props"]));
+    let text = read["text"].as_str().unwrap();
+    assert!(text.contains("Prop\tWhere\nCandle\tAttic\nCandle\tCellar\nAñejo\tBar"), "{text}");
+}
+
+#[test]
 fn a_web_page_saved_as_html_reads_as_text_without_its_scripts() {
     let mut session = Session::new();
     let html = "<html><head><title>Manor</title><script>var secret = 1;</script></head>\

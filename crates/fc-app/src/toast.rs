@@ -14,6 +14,7 @@
 //! up the frame loop is asked for one repaint when it expires, not one per frame.
 
 
+use crate::i18n::tr;
 use crate::icons::{self, Icon};
 use crate::theme;
 use crate::widgets;
@@ -216,7 +217,7 @@ fn progress_area(ctx: &egui::Context, progress: &str, anchor: egui::Pos2) {
                 ui.spacing_mut().item_spacing.x = TOAST_ICON_GAP;
                 let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(theme::ICON_SIZE), Sense::hover());
                 icons::paint(ui.painter(), icon_rect, Icon::UploadSimple, palette.text_on_tooltip_secondary);
-                let title = egui::RichText::new("Importing").font(theme::medium(theme::UI_SM));
+                let title = egui::RichText::new(tr("Importing")).font(theme::medium(theme::UI_SM));
                 ui.label(title.color(palette.text_on_tooltip));
                 let detail = egui::RichText::new(progress).font(theme::regular(theme::UI_SM));
                 ui.label(detail.color(palette.text_on_tooltip_secondary));
@@ -244,7 +245,7 @@ fn toast_body(ui: &mut Ui, toast: &Toast) -> Pressed {
             let (icon, icon_color) = kind_icon(toast.kind, palette);
             let (icon_rect, _) = ui.allocate_exact_size(Vec2::splat(theme::ICON_SIZE), Sense::hover());
             icons::paint(ui.painter(), icon_rect, icon, icon_color);
-            let message = egui::RichText::new(&toast.message)
+            let message = egui::RichText::new(tr(&toast.message))
                 .font(theme::regular(theme::UI_SM))
                 .color(palette.text_on_tooltip);
             ui.scope(|ui| {
@@ -252,7 +253,7 @@ fn toast_body(ui: &mut Ui, toast: &Toast) -> Pressed {
                 ui.add(egui::Label::new(message).truncate());
             });
             if let Some(action) = &toast.action
-                && action_button(ui, &action.label).clicked()
+                && action_button(ui, tr(&action.label)).clicked()
             {
                 pressed = Pressed::Action(action.key);
             }
@@ -296,7 +297,7 @@ fn close_button(ui: &mut Ui) -> egui::Response {
     let palette = theme::palette();
     let side = theme::ICON_BUTTON_SIZE;
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(side), Sense::click());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), "Close"));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), tr("Close")));
     if response.hovered() {
         ui.painter().rect_filled(rect, theme::RADIUS_SM, palette.bg_tooltip_action);
     }

@@ -21,6 +21,7 @@ use eframe::egui::{self, Color32, Painter, Vec2, epaint, vec2};
 use fc_core::board_settings::CardIcon;
 use fc_core::kinds::page::{Page, PageCommand, PageUpdate};
 use fc_core::{BoardId, Command, Item, ItemKind, MediaKind, V2};
+use crate::i18n::tr;
 
 /// Context menu entries that add this kind at the clicked point.
 pub const ADD: &[AddEntry] = &[AddEntry { label: "New page", icon: Icon::FileText, add: add_page }];
@@ -117,15 +118,15 @@ impl Card for PageCard {
             edits.push(Command::Page(PageCommand::Update(PageUpdate { title: Some(title), ..update() })));
         }
         let mut shows_preview = page.shows_preview;
-        if ui.checkbox(&mut shows_preview, "Show the start of the text").changed() {
+        if ui.checkbox(&mut shows_preview, tr("Show the start of the text")).changed() {
             let toggle = PageUpdate { shows_preview: Some(shows_preview), ..update() };
             edits.push(Command::Page(PageCommand::Update(toggle)));
         }
-        if page.cover.is_some() && ui.button("Remove cover").clicked() {
+        if page.cover.is_some() && ui.button(tr("Remove cover")).clicked() {
             edits.push(Command::Page(PageCommand::Update(PageUpdate { cover: Some(None), ..update() })));
         }
         ui.label(egui::RichText::new(word_label(page.word_count())).color(theme::text_secondary()));
-        if ui.button("Open page").clicked() {
+        if ui.button(tr("Open page")).clicked() {
             page_editor::request_open(ui.ctx(), board, item.id);
         }
     }
@@ -138,17 +139,9 @@ fn add_page(app: &mut FrankApp, point: V2) {
     page_editor::open(app, app.current, id);
 }
 
-/// "1 word", "1,234 words".
+/// "1 word", "1,234 words": the count grouped in the user's number format.
 pub fn word_label(words: usize) -> String {
-    let digits = words.to_string();
-    let mut grouped = String::new();
-    for (index, digit) in digits.chars().enumerate() {
-        if index > 0 && (digits.len() - index).is_multiple_of(3) {
-            grouped.push(',');
-        }
-        grouped.push(digit);
-    }
-    if words == 1 { "1 word".to_owned() } else { format!("{grouped} words") }
+    crate::i18n::tr_count(words, "{} word", "{} words")
 }
 
 /// What the text parts of the card share.
@@ -170,7 +163,7 @@ fn paint_header(painter: &Painter, geo: &Geo, page: &Page, look: &PageLook<'_>, 
     let text_left = PAD + ICON_TILE + ICON_GAP;
     let text_width = geo.size.x - text_left - PAD;
     let title = Line { text: title_of(page), font: look.fonts.strong(TITLE_FONT), color: look.text_color };
-    geo.line_mid(painter, title, vec2(text_left, top + TITLE_MID), text_width, Anchor::Start);
+    geo.content_line_mid(painter, title, vec2(text_left, top + TITLE_MID), text_width, Anchor::Start);
     let meta = Line { text: words, font: look.fonts.regular(META_FONT), color: look.meta_color };
     geo.line_mid(painter, meta, vec2(text_left, top + META_MID), text_width, Anchor::Start);
 }
@@ -201,7 +194,9 @@ fn paint_preview(painter: &Painter, geo: &Geo, page: &Page, look: &PageLook<'_>,
     let layout = cache::shared_layout(painter.ctx(), source, &params);
     let clip = geo.sub(vec2(PAD, text_top), vec2(width, text_bottom - text_top));
     let clipped = painter.with_clip_rect(clip.intersect(painter.clip_rect()));
-    layout.paint(&clipped, geo.at(vec2(PAD, text_top)), geo.opacity);
+    let origin = geo.at(vec2(PAD, text_top));
+    crate::search::paint_card_words(&clipped, geo, &layout.galley, origin);
+    layout.paint(&clipped, origin, geo.opacity);
 }
 
 fn title_of(page: &Page) -> &str {

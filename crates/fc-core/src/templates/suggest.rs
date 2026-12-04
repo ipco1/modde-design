@@ -167,6 +167,14 @@ fn keywords(template: SystemTemplate) -> &'static [&'static str] {
         SystemTemplate::StoryOutline => &["story", "novel", "script", "plot", "chapters", "screenplay", "book"],
         SystemTemplate::MeetingNotes => &["meetings", "minutes", "agenda", "standup", "sync"],
         SystemTemplate::ContentCalendar => &["social", "posts", "publishing", "editorial", "newsletter", "blog"],
+        SystemTemplate::VisionBoard => &["vision", "goals", "dream", "manifest", "future", "aspiration"],
+        SystemTemplate::BrandStrategy => &["brand", "branding", "positioning", "voice", "values", "identity"],
+        SystemTemplate::MotionBrief => &["motion", "animation", "animated", "explainer", "title", "reel", "loop"],
+        SystemTemplate::PhotoshootPlan => &["photo", "photos", "photography", "photoshoot", "shoot", "lookbook"],
+        SystemTemplate::GameDesign => &["game", "games", "gameplay", "mechanics", "level", "jam", "player"],
+        SystemTemplate::Worldbuilding => &["world", "lore", "setting", "fantasy", "universe", "bible", "worldbuilding"],
+        SystemTemplate::WebsitePlan => &["website", "site", "web", "landing", "sitemap", "pages", "webpage"],
+        SystemTemplate::Retrospective => &["retro", "retrospective", "review", "postmortem", "lessons", "debrief"],
     }
 }
 
@@ -202,6 +210,25 @@ mod tests {
         assert!(picked.contains(&TemplateRef::System(SystemTemplate::ShotList)));
         let weekly = suggest(&ws, "Q3 weekly planner");
         assert_eq!(weekly[0], TemplateRef::System(SystemTemplate::WeeklyPlan));
+    }
+
+    #[test]
+    fn a_board_named_after_a_creative_template_is_offered_that_template_first() {
+        let ws = Workspace::default();
+        let expected = [
+            ("Lantern Hollow world bible", SystemTemplate::Worldbuilding),
+            ("Logo animation reel", SystemTemplate::MotionBrief),
+            ("Lookbook photoshoot", SystemTemplate::PhotoshootPlan),
+            ("Sprint retrospective", SystemTemplate::Retrospective),
+            ("Game jam one-pager", SystemTemplate::GameDesign),
+            ("Landing page for the demo", SystemTemplate::WebsitePlan),
+            ("Brand positioning", SystemTemplate::BrandStrategy),
+            ("Vision for 2027", SystemTemplate::VisionBoard),
+        ];
+        for (name, template) in expected {
+            let picked = suggest(&ws, name);
+            assert_eq!(picked[0], TemplateRef::System(template), "{name}");
+        }
     }
 
     #[test]

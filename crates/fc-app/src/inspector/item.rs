@@ -13,13 +13,14 @@ use crate::design::color::{Picked, PickerContext};
 use crate::app::FrankApp;
 use crate::canvas::{self, cards, menu};
 use crate::clipboard;
+use crate::i18n::tr;
 use crate::icons::Icon;
 use crate::theme;
 use crate::widgets::{self, IconButtonSize, TooltipExt};
 use eframe::egui::{self, RichText};
 use fc_core::command::{self, Order};
 use fc_core::items::{ItemsCommand, ItemsLock, ItemsUnsync};
-use fc_core::{BoardId, Command, Id, Item, ItemKind, Prop, Rgba, v2};
+use fc_core::{BoardId, Command, Id, Item, ItemKind, Prop, Rgba};
 
 /// Width of a number field in a property row.
 const NUMBER_FIELD_WIDTH: f32 = 96.0;
@@ -100,7 +101,7 @@ fn item_menu(app: &mut FrankApp, ui: &mut egui::Ui, item: &Item) {
         ui.close();
     }
     menu::divider(ui);
-    if super::delete_entry(ui, !item.is_locked) {
+    if menu::danger_entry(ui, !item.is_locked, "Delete", "Del", menu::DELETE_LOCKED_HINT) {
         clipboard::delete_selection(app);
         ui.close();
     }
@@ -281,7 +282,7 @@ fn prop_row(app: &FrankApp, ui: &mut egui::Ui, id: Id, prop: Prop, commands: &mu
             }
         };
         if number_field(ui, field).changed() {
-            commands.push(Command::ItemTransform(prop_change(app, id, prop, shown, now.pos)));
+            commands.push(Command::ItemTransform(prop_change(app, id, prop, shown)));
         }
         let tip = keyframe_tip(has_key, is_animated);
         if widgets::icon_button(ui, Icon::Diamond, IconButtonSize::Small, has_key, tip).clicked() {
@@ -296,7 +297,7 @@ fn prop_row(app: &FrankApp, ui: &mut egui::Ui, id: Id, prop: Prop, commands: &mu
 }
 
 /// The transform that sets `prop` to `shown` (degrees for rotation, percent for opacity) at the playhead.
-fn prop_change(app: &FrankApp, id: Id, prop: Prop, shown: f32, pos: fc_core::V2) -> command::ItemTransform {
+fn prop_change(app: &FrankApp, id: Id, prop: Prop, shown: f32) -> command::ItemTransform {
     let mut transform = command::ItemTransform {
         board: app.current,
         item: id,
@@ -305,9 +306,9 @@ fn prop_change(app: &FrankApp, id: Id, prop: Prop, shown: f32, pos: fc_core::V2)
         ..Default::default()
     };
     match prop {
-        // `pos` carries both coordinates; the other one keeps its current value.
-        Prop::X => transform.pos = Some(v2(shown, pos.y)),
-        Prop::Y => transform.pos = Some(v2(pos.x, shown)),
+        // One coordinate at a time: the other one gets no key while the item is animated.
+        Prop::X => transform.x = Some(shown),
+        Prop::Y => transform.y = Some(shown),
         Prop::Rotation => transform.rotation = Some(shown.to_radians()),
         Prop::Scale => transform.scale = Some(shown),
         Prop::Opacity => transform.opacity = Some(shown / 100.0),
@@ -338,7 +339,7 @@ fn choice_rows(app: &FrankApp, ui: &mut egui::Ui, item: &Item, board: BoardId, c
     }
     for (link, mut label, target) in choices {
         ui.horizontal(|ui| {
-            let field = egui::TextEdit::singleline(&mut label).hint_text("Choice text");
+            let field = egui::TextEdit::singleline(&mut label).hint_text(tr("Choice text"));
             let field = field.desired_width(CHOICE_FIELD_WIDTH);
             if ui.add(field).changed() {
                 commands.push(Command::LinkUpdate(command::LinkUpdate { board, link, label }));
@@ -362,7 +363,7 @@ fn detail_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mut Ve
     });
     widgets::property_row(ui, "Caption", |ui| {
         let mut caption = item.caption.clone();
-        let field = egui::TextEdit::singleline(&mut caption).hint_text("Under the card");
+        let field = egui::TextEdit::singleline(&mut caption).hint_text(tr("Under the card"));
         if ui.add(field.desired_width(f32::INFINITY)).changed() {
             let update = command::ItemUpdate { caption: Some(caption), ..cards::update(board, item.id) };
             commands.push(Command::ItemUpdate(update));
@@ -373,7 +374,7 @@ fn detail_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mut Ve
     }
     ui.horizontal(|ui| {
         hint(ui, "Synced copy: edits show in every copy");
-        if ui.small_button("Break sync").clicked() {
+        if ui.small_button(tr("Break sync")).clicked() {
             let unsync = ItemsUnsync { board, items: vec![item.id] };
             commands.push(Command::Items(ItemsCommand::Unsync(unsync)));
         }
@@ -417,4 +418,22 @@ fn authorship(app: &FrankApp, ui: &mut egui::Ui, item: &Item) {
             ui.label(RichText::new(line).font(theme::regular(theme::UI_XS)).color(theme::text_secondary()));
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn editing_x_or_y_in_the_inspector_sends_that_coordinate_alone() {
+        let dir = std::env::temp_dir().join(format!("fc-inspector-xy-{}", std::process::id()));
+        let app = FrankApp::new(Some(dir.clone()));
+        let x = prop_change(&app, 1, Prop::X, 42.0);
+        assert_eq!((x.x, x.y, x.pos), (Some(42.0), None, None), "an animated y gets no key from an edit of x");
+        let y = prop_change(&app, 1, Prop::Y, -7.0);
+        assert_eq!((y.x, y.y, y.pos), (None, Some(-7.0), None));
+        let opacity = prop_change(&app, 1, Prop::Opacity, 50.0);
+        assert_eq!((opacity.opacity, opacity.x, opacity.y), (Some(0.5), None, None), "percent becomes a fraction");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

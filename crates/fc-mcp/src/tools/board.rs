@@ -10,7 +10,7 @@ use fc_core::board_icon::IconChoices;
 use fc_core::board_info::BoardInfo;
 use fc_core::board_settings::{BoardUpdate, CardIcon};
 use fc_core::command::Command;
-use fc_core::query::{self, BoardReadArgs, BoardView};
+use fc_core::query::{self, BoardView};
 use fc_core::remote::Request;
 use fc_core::{BoardId, MediaKind, project};
 use schemars::JsonSchema;
@@ -31,8 +31,8 @@ pub(super) fn tools() -> Vec<Tool> {
                  already picked from the name), its colour, a summary of what it holds by sort (\"1 board, 7 cards, \
                  1 doc\") and its stable link (fc://board/<id>/<slug>).",
             ),
-            schema: || schemars::schema_for!(BoardReadArgs),
-            run: |s, args| board_info(s, parse::<BoardReadArgs>(args)?.board),
+            schema: || schemars::schema_for!(BoardInfoArgs),
+            run: |s, args| board_info(s, parse::<BoardInfoArgs>(args)?.board),
         },
         Tool {
             name: "board_icon_suggest",
@@ -83,6 +83,13 @@ pub struct BoardIconSuggest {
 #[derive(Serialize)]
 struct Uploaded {
     asset: String,
+}
+
+/// Reads what a board's card and breadcrumb show: its name, icon, colour, a summary of what it holds and its
+/// stable link.
+#[derive(Deserialize, JsonSchema)]
+struct BoardInfoArgs {
+    board: BoardId,
 }
 
 /// `board_info`: one board read (live from the app, or from disk), summarised.

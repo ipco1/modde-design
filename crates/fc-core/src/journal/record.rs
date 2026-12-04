@@ -9,7 +9,8 @@
 //!   and items) and, while it is recent, its operations with their full commands.
 //! - Lines are only appended, so saving costs the new transactions, not the whole record. A crash in the middle of
 //!   an append leaves a broken last line; reading skips lines that don't parse, and the next append starts on a
-//!   new line so it isn't glued to the broken one.
+//!   new line so it isn't glued to the broken one. An append isn't flushed to the disk (the project's own save is,
+//!   once a second at most): a power cut can lose the newest transactions of the record, never corrupt it.
 //! - Reading needs only a line's summary, so a command this version doesn't know (a renamed or removed `Command`
 //!   variant, or one from a newer app) never makes a line unreadable: [`read`] doesn't look at the commands, and
 //!   [`compact`] keeps their text as it was.
@@ -105,6 +106,8 @@ pub fn append(root: &Path, entries: &[RecordEntry]) -> Result<(), String> {
         }
         let mut file = std::fs::OpenOptions::new().create(true).append(true).open(&path)?;
         // One write per batch, so a reader never sees half of a batch's lines from us.
+        // ponytail: no flush here. One per batch took ~250 ms on a busy disk and delays the project's own save that
+        // follows on the same thread; the cost of leaving it out is the newest transactions after a power cut.
         file.write_all(text.as_bytes())
     };
     write().map_err(|e| format!("{}: {e}", path.display()))?;
@@ -128,7 +131,12 @@ pub fn compact(root: &Path) -> Result<(), String> {
     }
     let tmp = path.with_extension("jsonl.tmp");
     let write = || -> std::io::Result<()> {
-        std::fs::write(&tmp, text.as_bytes())?;
+        let mut file = std::fs::File::create(&tmp)?;
+        file.write_all(text.as_bytes())?;
+        // On disk before the rename, like `project::save`: a power cut must not leave the record empty, because the
+        // rename reached the disk before the text did.
+        file.sync_all()?;
+        drop(file);
         std::fs::rename(&tmp, &path)
     };
     write().map_err(|e| {
@@ -436,25 +444,37 @@ pub(super) fn identity(info: &TransactionInfo) -> (TransactionId, &Author, u64) 
 
 /// The session's history rows and the saved transactions as one list, newest first, filtered. A transaction in
 /// both is the session's row (it can be undone); saved ones from earlier sessions can't be undone here. A
-/// transaction saved twice shows once.
+/// transaction saved twice shows once. The record holds thousands of transactions, so only the ones that pass the
+/// filter and fit the limit are copied.
 pub fn activity<'a>(
     session: Vec<HistoryRow>,
     saved: impl DoubleEndedIterator<Item = &'a TransactionInfo>,
     filter: &ActivityFilter,
 ) -> Vec<HistoryRow> {
+    let limit = filter.limit();
     let mut seen: HashSet<_> = session.iter().map(|row| identity(&row.info)).collect();
-    let earlier: Vec<HistoryRow> = saved
-        .rev()
-        .filter(|info| seen.insert(identity(info)))
-        .map(|info| HistoryRow { info: info.clone(), is_undone: false, is_open: false, is_undoable: false })
-        .collect();
-    let mut rows: Vec<HistoryRow> = session.into_iter().chain(earlier).filter(|row| filter.matches(&row.info)).collect();
-    // The open row first, then by time, newest first.
-    rows.sort_by(|a, b| {
-        b.is_open.cmp(&a.is_open).then(b.info.ended_ms.cmp(&a.info.ended_ms)).then(b.info.transaction.cmp(&a.info.transaction))
+    let mut earlier: Vec<&TransactionInfo> =
+        saved.rev().filter(|info| seen.insert(identity(info)) && filter.matches(info)).collect();
+    // Past `limit` saved ones nothing can reach the final list, which is cut at `limit` in the same order.
+    earlier.sort_by(|a, b| newest_first(a, b));
+    earlier.truncate(limit);
+    let earlier = earlier.into_iter().map(|info| HistoryRow {
+        info: info.clone(),
+        is_undone: false,
+        is_open: false,
+        is_undoable: false,
     });
-    rows.truncate(filter.limit());
+    let in_session = session.into_iter().filter(|row| filter.matches(&row.info));
+    let mut rows: Vec<HistoryRow> = in_session.chain(earlier).collect();
+    // The open row first, then by time, newest first.
+    rows.sort_by(|a, b| b.is_open.cmp(&a.is_open).then_with(|| newest_first(&a.info, &b.info)));
+    rows.truncate(limit);
     rows
+}
+
+/// Newest first: by when it ended, then by id.
+fn newest_first(a: &TransactionInfo, b: &TransactionInfo) -> std::cmp::Ordering {
+    b.ended_ms.cmp(&a.ended_ms).then(b.transaction.cmp(&a.transaction))
 }
 
 #[cfg(test)]

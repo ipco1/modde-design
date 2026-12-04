@@ -31,12 +31,15 @@ Every model change still goes through `app.dispatch(Command)` (MCP parity skill)
 | `handles.rs` | Resize / rotate / connect handles, and the box around a multi-selection (positions shared by drawing and grabbing) |
 | `editor.rs` | Inline text editor placed where the card says: `RichEditor` for `Card::rich_text`, `Field::Part` to the card's `edit_part`, a `TextEdit` otherwise |
 | `rich_card.rs` | Rich text on cards: look, paint with level of detail, checkbox/toggle/link clicks, broken links, typing on the selected card |
-| `format_bar.rs` | The text toolbar above a card while its rich text is edited (marks, blocks, colours, link, emoji, hashtags) |
+| `format_bar.rs` | The text toolbar above a card while its rich text is edited (marks, blocks, colours, link, emoji, hashtags, comment on the selected words) |
+| `comment_marks.rs` | What the canvas knows of the open board's comment threads (open counts, quoted words, places), read again only when the board changes |
+| `comment_pins.rs` | The count pin on an item with open threads and the pin on a place of an item; a click selects the thread |
+| `comment_quotes.rs` | The words a thread quotes, tinted behind the text of a note or a heading (published once a frame, painted by `rich_card::paint`) |
 | `media_controls.rs` | The bar under a selected video, audio or file card (speed, grab frame, play, seek, loop, PDF page, open, save a copy) and the same entries in the context menu |
 | `snap.rs` | Grid snapping (`snap_item`, `snap_point`, `snap_size`) and smart guides (`guides`) |
 | `paint.rs` | Canvas palette, radii, fonts, `Geo` (local box → screen), card shadow |
 | `cards/` | One file per item kind, implementing the `Card` trait; `cards/mod.rs` has the dispatch |
-| `tests.rs`, `view_tests.rs`, `create_select_tests.rs`, `rich_tests.rs` | Headless canvas tests: synthetic pointer and key events through `show` |
+| `tests.rs`, `view_tests.rs`, `create_select_tests.rs`, `rich_tests.rs`, `comment_tests.rs` | Headless canvas tests: synthetic pointer and key events through `show` |
 | `rich_bench.rs` | Ignored frame-time measurement on a board of 300 rich notes |
 | `bench.rs` | Ignored frame-time measurement on a 1 380-item board (`-- --ignored --nocapture`) |
 
@@ -119,7 +122,16 @@ it holds (rules in `docs/design/menus-and-bars.md`).
 The move drag snaps the first dragged item with `snap::snap_item(app, item, center)` and moves the rest of the
 selection by the same amount; the resize drag snaps the new size with `snap_size`. With the board's grid snapping on
 (inverted by Ctrl/⌘ while dragging), the item's top-left corner lands on the grid; otherwise its edges and centre
-snap to the items on screen and `overlays.rs` draws the guides. `snap_point` snaps a bare point to the grid.
+snap to the items on screen and `overlays.rs` draws the guides. `snap_point` snaps a bare point to the grid. A
+resize that keeps its aspect ratio (images, text labels, any card with Shift) tries the pulled edge of each axis
+against the guides, takes the nearer snap and lets the other side follow (`drag::snap_size_keeping_aspect`).
+
+## Search marks on cards
+
+While the find bar or an opened result marks words (`search/highlight.rs`), the paint loop sets `Geo::marked_item` on
+the cards that matched. A card marks its own words, never its chrome: `Geo::content_line_mid` for a title, a name or a
+caption, and `search::paint_card_words` before painting a rich text layout (a note, a page preview, a task, a table
+cell, a comment message). Lines drawn with `line_mid` (counts, times, hints) are never marked.
 
 ## Per-frame work and the board index
 

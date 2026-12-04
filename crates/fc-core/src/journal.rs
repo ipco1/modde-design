@@ -259,8 +259,9 @@ impl Journal {
         self.revision += 1;
     }
 
-    /// Applies `cmd` as `stamp.by`, records it, and joins the transaction `key` names. On error
-    /// nothing changes and nothing is recorded.
+    /// Applies `cmd` as `stamp.by`, records it, and joins the transaction `key` names. On error nothing changes and
+    /// nothing is recorded: no transaction is opened for it, so no empty row shows in the history and Undo stays
+    /// off.
     pub fn apply(
         &mut self,
         ws: &mut Workspace,
@@ -268,8 +269,9 @@ impl Journal {
         stamp: &Stamp,
         key: TransactionKey,
     ) -> Result<Outcome, CommandError> {
-        self.join(ws, stamp, key);
+        let is_joining = self.close_unless_joining(ws, stamp, key);
         let outcome = command::apply(ws, cmd, stamp)?;
+        self.open_unless_joined(is_joining, stamp, key);
         self.record(cmd, stamp);
         Ok(outcome)
     }
@@ -319,8 +321,8 @@ impl Journal {
     }
 
     /// Runs a change that isn't a command (restoring a version, DR11.3) as `stamp.by`, in the transaction `key`
-    /// names, so it undoes like one. `name` is what the history shows for it. On error nothing is recorded; `change`
-    /// must leave `ws` as it was when it fails.
+    /// names, so it undoes like one. `name` is what the history shows for it. On error nothing is recorded and no
+    /// transaction is opened for it; `change` must leave `ws` as it was when it fails.
     pub fn apply_change<T>(
         &mut self,
         ws: &mut Workspace,
@@ -329,8 +331,9 @@ impl Journal {
         key: TransactionKey,
         change: impl FnOnce(&mut Workspace) -> Result<T, CommandError>,
     ) -> Result<T, CommandError> {
-        self.join(ws, stamp, key);
+        let is_joining = self.close_unless_joining(ws, stamp, key);
         let result = change(ws)?;
+        self.open_unless_joined(is_joining, stamp, key);
         if let Some(open) = self.open.as_mut() {
             count_command(&mut open.info, name, stamp.at_ms);
         }
@@ -544,12 +547,27 @@ impl Journal {
 
     /// Opens the transaction for (`stamp.by`, `key`), closing a different open one first.
     fn join(&mut self, ws: &Workspace, stamp: &Stamp, key: TransactionKey) {
-        let is_same = self.open.as_ref().is_some_and(|open| open.info.author == stamp.by && open.key == key);
-        if is_same {
+        let is_joining = self.close_unless_joining(ws, stamp, key);
+        self.open_unless_joined(is_joining, stamp, key);
+    }
+
+    /// The first half of [`Journal::join`], for a caller whose command may still fail: commits what happened before
+    /// this transaction (another transaction, or loose changes) unless the open transaction is the one the command
+    /// joins. Returns whether it is. A refused command then leaves no transaction behind.
+    fn close_unless_joining(&mut self, ws: &Workspace, stamp: &Stamp, key: TransactionKey) -> bool {
+        let is_joining = self.open.as_ref().is_some_and(|open| open.info.author == stamp.by && open.key == key);
+        if !is_joining {
+            self.close(ws);
+        }
+        is_joining
+    }
+
+    /// The second half of [`Journal::join`]: opens the transaction for a command that applied, unless it joined the
+    /// open one.
+    fn open_unless_joined(&mut self, is_joining: bool, stamp: &Stamp, key: TransactionKey) {
+        if is_joining {
             return;
         }
-        // Commit what happened before this transaction (another transaction or loose changes).
-        self.close(ws);
         let transaction = TransactionId(self.next_transaction);
         self.next_transaction += 1;
         let info = TransactionInfo {
@@ -696,6 +714,15 @@ fn report(step: &Step, applied: &history::Applied) -> UndoReport {
         author: Some(step.info.author.clone()),
         reverted: applied.changes.units.len() + applied.changes.orders.len(),
         kept: applied.kept.clone(),
+    }
+}
+
+/// A command's name as the history lists it (`item_create`, `board_move_items`): its `type`, and its `op` for a
+/// command family. The app's status line names an agent's change with it.
+pub fn command_label(command: &Command) -> String {
+    match serde_json::to_value(command) {
+        Ok(json) => command_name(&json),
+        Err(_) => "command".to_owned(),
     }
 }
 

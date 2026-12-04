@@ -14,6 +14,7 @@ use fc_core::select::find_items;
 use fc_core::{Command, Id};
 use std::collections::HashSet;
 use std::ops::ControlFlow;
+use crate::i18n::trf;
 
 /// Most kinds and labels the Select submenu lists, so a mixed selection of a big board keeps the menu short.
 const MAX_SELECT_ENTRIES: usize = 8;
@@ -52,12 +53,12 @@ pub fn select(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
             picked = Some(wall_cards.clone());
         }
         for kind in &kinds {
-            if entry(ui, &format!("Every {kind}"), "") {
+            if entry(ui, &trf("Every {}", &[&kind]), "") {
                 picked = Some(find_items(&app.doc, Some(kind), None));
             }
         }
         for (label, name) in &labels {
-            if entry(ui, &format!("Label: {name}"), "") {
+            if entry(ui, &trf("Label: {}", &[&name]), "") {
                 picked = Some(find_items(&app.doc, None, Some(*label)));
             }
         }

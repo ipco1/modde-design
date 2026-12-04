@@ -12,6 +12,7 @@ use fc_core::templates::{TemplateCommand, TemplateRef, TemplateSuggestionsSet, s
 use fc_core::Command;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
+use crate::i18n::tr;
 
 /// Gap between the suggestions' rows and between their buttons.
 const ROW_GAP: f32 = 8.0;
@@ -43,7 +44,7 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
         widgets::popover_frame().show(ui, |ui| {
             ui.spacing_mut().item_spacing = vec2(ROW_GAP, ROW_GAP);
             ui.horizontal(|ui| {
-                let title = RichText::new("Start from a template").font(theme::semibold(theme::UI_SM));
+                let title = RichText::new(tr("Start from a template")).font(theme::semibold(theme::UI_SM));
                 ui.label(title.color(theme::text_primary()));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let close = widgets::icon_button(ui, Icon::X, IconButtonSize::Small, false, "Not for this board");

@@ -54,7 +54,6 @@ const MS_PER_HOUR: u64 = 60 * MS_PER_MINUTE;
 const MS_PER_DAY: u64 = 24 * MS_PER_HOUR;
 /// Older changes show a date instead of "3 days ago".
 const RELATIVE_DAYS: u64 = 7;
-const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     // The panel is exactly `PANEL_RIGHT_WIDTH`: content wider than that would push the docked panel's edge in
@@ -220,16 +219,6 @@ fn wide_button(ui: &mut egui::Ui, label: &str, is_enabled: bool) -> bool {
     button.inner.clicked()
 }
 
-/// The red Delete row of a header's "…" menu. Greyed out while every item it acts on is locked, with a tooltip
-/// that says so.
-// ponytail: `menu::danger_entry` has no disabled tooltip; this moves there (a `why_disabled` argument) with the lead.
-fn delete_entry(ui: &mut egui::Ui, is_enabled: bool) -> bool {
-    let row = ui.add_enabled_ui(is_enabled, |ui| {
-        widgets::menu_row(ui, widgets::MenuRowKind::Danger, None, "Delete", "Del")
-    });
-    why_disabled(row.inner, "Locked items can't be deleted. Unlock them first (Ctrl+Shift+L).").clicked()
-}
-
 /// A small icon button with the kit's tooltip `label`; greyed out unless `is_enabled`, and then its tooltip also
 /// says `why_disabled` under the label.
 fn icon_button_if(ui: &mut egui::Ui, icon: Icon, label: &str, is_enabled: bool, why_disabled: &str) -> egui::Response {
@@ -241,14 +230,6 @@ fn icon_button_if(ui: &mut egui::Ui, icon: Icon, label: &str, is_enabled: bool, 
         return button.inner;
     }
     button.inner.tooltip_with_hint(label, "", why_disabled)
-}
-
-/// The kit's tooltip with `why`, only while the widget is greyed out.
-fn why_disabled(response: egui::Response, why: &str) -> egui::Response {
-    if response.enabled() {
-        return response;
-    }
-    response.tooltip(why)
 }
 
 /// "F5F5F5" for a colour, as the kit's colour fields show it.
@@ -325,7 +306,7 @@ fn utc_date(at_ms: u64) -> String {
     let day = day_of_year - (153 * month_index + 2) / 5 + 1;
     let month = if month_index < 10 { month_index + 3 } else { month_index - 9 };
     let year = year_of_era + era * 400 + i64::from(month <= 2);
-    let month_name = usize::try_from(month - 1).ok().and_then(|index| MONTHS.get(index)).copied().unwrap_or("?");
+    let month_name = crate::i18n::names::month_short(u8::try_from(month).unwrap_or(0));
     format!("{day} {month_name} {year}")
 }
 

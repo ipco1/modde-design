@@ -4,6 +4,7 @@
 //! separators and the frames. The rest is split by topic and re-exported here, so every component is
 //! `widgets::<name>`:
 //! - `fields`: `Input` (text, search), `select`, `paint_color_chip`, `color_field`.
+//! - `number_input`: the draggable number field with its unit (`NumberInput`).
 //! - `choices`: `checkbox`, `radio`, `segmented`, `tabs`.
 //! - `hints`: kit tooltips (`TooltipExt::tooltip`, `tooltip_with_shortcut`) and `shortcut_keys`.
 //! - `surfaces`: `empty_state`, `popover_frame`, `modal_title_bar`, `modal_footer`, `collapsible_section`,
@@ -12,6 +13,9 @@
 //! Toasts live in `toast.rs` and the banner under the top bar in `banner.rs`.
 //!
 //! Every UI module builds its chrome from these, so equal things look equal. Colours and sizes come from `theme.rs`.
+//! The words these functions are given (labels, titles, tooltips) are interface text: they are shown through
+//! `i18n::tr`, so they read in the user's language. A row or label that shows something people wrote must not be
+//! drawn by a function that translates (`menu_row_verbatim`, `nav_row`).
 //! Each function allocates its own space and returns the `Response`; the caller adds a tooltip with
 //! `.tooltip(..)` (dark, as the kit) unless the function takes one. Nothing here changes the model.
 
@@ -19,15 +23,19 @@
 mod choices;
 mod fields;
 mod hints;
+mod number_input;
 pub mod overlay;
 pub(crate) mod number_entry;
+pub mod reorder;
 mod surfaces;
 
 pub use choices::*;
 pub use fields::*;
 pub use hints::*;
+pub use number_input::{NumberSpec, number_input};
 pub use surfaces::*;
 
+use crate::i18n::tr;
 use crate::icons::{self, Icon};
 use crate::theme;
 use eframe::egui::{
@@ -220,15 +228,16 @@ const BUTTON_CARET_SIZE: f32 = 12.0;
 
 fn show_button(ui: &mut Ui, spec: &ButtonSpec<'_>) -> Response {
     let size = spec.size;
+    let label = tr(spec.label);
     let font = theme::medium(size.font_size());
-    let galley = ui.painter().layout_no_wrap(spec.label.to_owned(), font, Color32::PLACEHOLDER);
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), font, Color32::PLACEHOLDER);
     let icon_width = if spec.icon.is_some() { theme::ICON_SIZE + BUTTON_ICON_GAP } else { 0.0 };
     let caret_width = if spec.has_caret { BUTTON_ICON_GAP + BUTTON_CARET_SIZE } else { 0.0 };
     let content_width = icon_width + galley.size().x + caret_width;
     let width = spec.width.unwrap_or(size.padding_x() * 2.0 + content_width);
     let role = if spec.has_caret { egui::Role::ComboBox } else { egui::Role::Button };
     let (rect, response) = ui.allocate_exact_size(vec2(width, size.height()), Sense::click());
-    response.widget_info(|| egui::WidgetInfo::labeled(role, ui.is_enabled(), spec.label));
+    response.widget_info(|| egui::WidgetInfo::labeled(role, ui.is_enabled(), label));
     if !ui.is_rect_visible(rect) {
         return response;
     }
@@ -284,6 +293,7 @@ impl IconButtonSize {
 /// `icons::icon_button`'s `selected`. A panel toggle isn't active (D-02): the open panel says it. Always pass a
 /// tooltip: icon-only controls need a name. Disabled when the `Ui` is; the tooltip still shows then.
 pub fn icon_button(ui: &mut Ui, icon: Icon, size: IconButtonSize, is_active: bool, tooltip: &str) -> Response {
+    let tooltip = tr(tooltip);
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(size.side()), Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), is_active, tooltip));
     if ui.is_rect_visible(rect) {
@@ -412,6 +422,7 @@ pub fn focus_ring(ui: &Ui, response: &Response, rect: Rect, radius: u8) {
 /// Switch with a label on its right (`switch/*`). Returns the response of the whole row; `changed()` is set when
 /// the value flips. The caller turns the change into a Command when it edits the model.
 pub fn switch(ui: &mut Ui, is_on: &mut bool, label: &str) -> Response {
+    let label = tr(label);
     let font = theme::regular(theme::UI_MD);
     let galley = ui.painter().layout_no_wrap(label.to_owned(), font, theme::text_primary());
     let gap = if label.is_empty() { 0.0 } else { 8.0 };
@@ -431,7 +442,7 @@ pub fn switch(ui: &mut Ui, is_on: &mut bool, label: &str) -> Response {
     let track_fill = match (is_enabled, *is_on) {
         (false, _) => palette.bg_pressed,
         (true, true) => palette.accent,
-        (true, false) => palette.border_strong,
+        (true, false) => palette.border_control,
     };
     let text_color = if is_enabled { palette.text_primary } else { palette.text_tertiary };
     let painter = ui.painter();
@@ -458,6 +469,7 @@ pub enum BadgeKind {
 
 /// A small pill label. Returns its response for tooltips.
 pub fn badge(ui: &mut Ui, kind: BadgeKind, text: &str) -> Response {
+    let text = tr(text);
     let size = vec2(badge_width(ui.painter(), text), BADGE_HEIGHT);
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
     paint_badge(ui.painter(), rect.left_center(), kind, text);
@@ -619,6 +631,7 @@ fn paint_brand(painter: &egui::Painter, rect: Rect, key: &'static str, png: &'st
 /// Panel section header (`PanelSection`): semibold title on the left, an optional trailing icon action on the
 /// right (for example a "+"). Returns the trailing action's response when there is one.
 pub fn section_header(ui: &mut Ui, title: &str, action: Option<(Icon, &str)>) -> Option<Response> {
+    let title = tr(title);
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(vec2(width, SECTION_HEADER_HEIGHT), Sense::hover());
     let painter = ui.painter();
@@ -633,6 +646,7 @@ pub fn section_header(ui: &mut Ui, title: &str, action: Option<(Icon, &str)>) ->
 
 /// Property row (`PropertyRow`): a secondary label in the first third, then `add` fills the rest.
 pub fn property_row<R>(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let label = tr(label);
     ui.horizontal(|ui| {
         ui.set_min_height(PROPERTY_ROW_HEIGHT);
         let label_width = (ui.available_width() / 3.0).max(56.0);
@@ -795,7 +809,21 @@ pub enum MenuRowKind {
 
 /// One menu row: optional icon, label, and a shortcut hint on the right (`MenuItem`). 28 tall, full width.
 /// Inside a dark menu (`overlay::menu_style`) the row is the pen's dark `MenuItem` instead, without the icon.
+///
+/// `label` is interface text and is translated; a row that shows something people wrote (a board's name in a list)
+/// uses [`menu_row_verbatim`].
 pub fn menu_row(ui: &mut Ui, kind: MenuRowKind, icon: Option<Icon>, label: &str, shortcut: &str) -> Response {
+    menu_row_verbatim(ui, kind, icon, tr(label), shortcut)
+}
+
+/// [`menu_row`] with `label` shown exactly as given: for names and text people wrote.
+pub fn menu_row_verbatim(
+    ui: &mut Ui,
+    kind: MenuRowKind,
+    icon: Option<Icon>,
+    label: &str,
+    shortcut: &str,
+) -> Response {
     if overlay::is_dark_menu(ui) {
         return overlay::menu_row(ui, &overlay::Row { kind, label, shortcut });
     }
@@ -850,6 +878,7 @@ pub fn menu_row(ui: &mut Ui, kind: MenuRowKind, icon: Option<Icon>, label: &str,
 
 /// Small caps-less group title inside a menu (`MenuHeader`).
 pub fn menu_header(ui: &mut Ui, title: &str) {
+    let title = tr(title);
     if overlay::is_dark_menu(ui) {
         overlay::menu_header(ui, title);
         return;

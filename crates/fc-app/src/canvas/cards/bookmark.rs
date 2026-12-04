@@ -18,6 +18,7 @@ use crate::web::{Purpose, WebRequest};
 use eframe::egui::{self, Vec2, vec2};
 use fc_core::kinds::{Bookmark, BookmarkCommand, bookmark::BookmarkUpdate};
 use fc_core::{BoardId, Command, Item, ItemKind, V2, v2};
+use crate::i18n::tr;
 
 /// Context menu and toolbar entry: asks for a URL, which becomes the right card.
 pub const ADD: &[AddEntry] = &[AddEntry {
@@ -106,43 +107,43 @@ impl Card for BookmarkCard {
         let update = || BookmarkUpdate { board, item: item.id, ..Default::default() };
         let mut push = |update: BookmarkUpdate| edits.push(Command::Bookmark(BookmarkCommand::Update(update)));
 
-        ui.label("Link");
+        ui.label(tr("Link"));
         if let Some(url) = web::url_field(ui, item.id, &bookmark.url) {
             push(BookmarkUpdate { url: Some(url), ..update() });
             crate::web::request(ui.ctx(), WebRequest::Refresh { board, item: item.id });
         }
         let mut title = bookmark.title.clone();
-        let title_field = egui::TextEdit::singleline(&mut title).hint_text("Title").desired_width(f32::INFINITY);
+        let title_field = egui::TextEdit::singleline(&mut title).hint_text(tr("Title")).desired_width(f32::INFINITY);
         if ui.add(title_field).changed() {
             push(BookmarkUpdate { title: Some(title), ..update() });
         }
         let mut description = bookmark.description.clone();
         let description_field = egui::TextEdit::multiline(&mut description)
-            .hint_text("Description")
+            .hint_text(tr("Description"))
             .desired_rows(2)
             .desired_width(f32::INFINITY);
         if ui.add(description_field).changed() {
             push(BookmarkUpdate { description: Some(description), ..update() });
         }
         let mut shows_image = bookmark.shows_image;
-        if ui.checkbox(&mut shows_image, "Show image").changed() {
+        if ui.checkbox(&mut shows_image, tr("Show image")).changed() {
             push(BookmarkUpdate { shows_image: Some(shows_image), ..update() });
         }
         let mut shows_text = bookmark.shows_text;
-        if ui.checkbox(&mut shows_text, "Show text").changed() {
+        if ui.checkbox(&mut shows_text, tr("Show text")).changed() {
             push(BookmarkUpdate { shows_text: Some(shows_text), ..update() });
         }
         ui.horizontal_wrapped(|ui| {
-            if ui.button("Open").clicked() {
+            if ui.button(tr("Open")).clicked() {
                 ui.ctx().open_url(egui::OpenUrl::new_tab(&bookmark.url));
             }
-            if ui.button("Refresh preview").clicked() {
+            if ui.button(tr("Refresh preview")).clicked() {
                 crate::web::request(ui.ctx(), WebRequest::Refresh { board, item: item.id });
             }
-            if ui.button("Choose image…").clicked() {
+            if ui.button(tr("Choose image…")).clicked() {
                 crate::web::request(ui.ctx(), WebRequest::ChooseImage { board, item: item.id });
             }
-            if ui.add_enabled(bookmark.image.is_some(), egui::Button::new("Remove image")).clicked() {
+            if ui.add_enabled(bookmark.image.is_some(), egui::Button::new(tr("Remove image"))).clicked() {
                 push(BookmarkUpdate { image: Some(None), ..update() });
             }
         });
@@ -257,6 +258,7 @@ fn paint_text(paint: &mut CardPaint<'_>, geo: &Geo, bookmark: &Bookmark, top: f3
         TITLE_ROWS,
     );
     let title_height = web::height_of(&title, geo);
+    crate::search::paint_card_words(painter, geo, &title, geo.at(vec2(PAD, y)));
     web::paint_galley(painter, geo, title, vec2(PAD, y));
     y += title_height;
     if !bookmark.description.is_empty() {
@@ -265,6 +267,7 @@ fn paint_text(paint: &mut CardPaint<'_>, geo: &Geo, bookmark: &Bookmark, top: f3
         let description = web::wrapped(painter, geo, &bookmark.description, font, secondary, width, DESCRIPTION_ROWS);
         y += TEXT_GAP;
         let description_height = web::height_of(&description, geo);
+        crate::search::paint_card_words(painter, geo, &description, geo.at(vec2(PAD, y)));
         web::paint_galley(painter, geo, description, vec2(PAD, y));
         y += description_height;
     }

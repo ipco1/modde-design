@@ -17,6 +17,7 @@ mod dashboard;
 mod demo;
 mod design;
 mod fresh_path;
+mod i18n;
 mod icons;
 mod image_viewer;
 mod import;
@@ -38,6 +39,7 @@ mod resume;
 mod richtext;
 mod search;
 mod shortcuts;
+mod shutdown;
 mod story;
 mod swatch_font;
 mod task_fields;
@@ -82,6 +84,12 @@ fn main() -> eframe::Result {
             return startup_error(error);
         }
     };
+    #[cfg(unix)]
+    if let Some(link) = &activation
+        && let Some(done) = hand_link_to_open_window(&root, link)
+    {
+        return done;
+    }
     crash::install(&root);
     let mut viewport = egui::ViewportBuilder::default()
         .with_title(settings::APP_NAME)
@@ -107,6 +115,8 @@ fn main() -> eframe::Result {
             theme::apply(&cc.egui_ctx);
             // The user's theme (and reduced motion) before the first frame, so the window never flashes light.
             prefs::apply_at_startup(&cc.egui_ctx);
+            // SIGTERM, SIGINT and SIGHUP close the window like Quit, so the last changes are saved.
+            shutdown::watch(cc.egui_ctx.clone());
             let mut app = app::FrankApp::new(Some(root));
             #[cfg(windows)]
             {
@@ -126,6 +136,19 @@ fn main() -> eframe::Result {
             Ok(Box::new(app))
         }),
     )
+}
+
+/// A second launch with a link (`xdg-open fc://board/3`) while a window has the project open: that window opens the
+/// link and this process ends without a window of its own. `None` means no window answers, so this one starts.
+#[cfg(unix)]
+fn hand_link_to_open_window(root: &std::path::Path, link: &fc_core::board_info::LinkOpen) -> Option<eframe::Result> {
+    use fc_net::link_socket::{Handover, send};
+    match send(root, link) {
+        Ok(Handover::Delivered) => Some(Ok(())),
+        Ok(Handover::Refused(reason)) => Some(startup_error(reason)),
+        Ok(Handover::NoWindow) => None,
+        Err(error) => Some(startup_error(format!("Could not deliver the link to the open workspace: {error}"))),
+    }
 }
 
 fn startup_error(error: String) -> eframe::Result {

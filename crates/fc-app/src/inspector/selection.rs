@@ -206,7 +206,7 @@ fn selection_menu(app: &mut FrankApp, ui: &mut egui::Ui, targets: &Targets) {
         ui.close();
     }
     menu::divider(ui);
-    if super::delete_entry(ui, !is_all_locked) {
+    if menu::danger_entry(ui, !is_all_locked, "Delete", "Del", menu::DELETE_LOCKED_HINT) {
         clipboard::delete_selection(app);
         ui.close();
     }
@@ -225,20 +225,27 @@ fn layout_rows(ui: &mut egui::Ui, targets: &Targets) -> Option<fc_core::arrange:
         }
     });
     let mut settings = arrange_menu::layout_settings(ui.ctx());
-    let mut spacing = arrange_menu::shown_spacing(settings);
-    let mut columns = settings.columns.unwrap_or(0);
+    let mut spacing = f64::from(arrange_menu::shown_spacing(settings));
+    let mut columns = f64::from(settings.columns.unwrap_or(0));
     widgets::property_row(ui, "Spacing", |ui| {
-        let field = egui::DragValue::new(&mut spacing).range(0.0..=MAX_SPACING).speed(1.0).suffix(" px");
+        let spec = widgets::NumberSpec {
+            range: 0.0..=f64::from(MAX_SPACING),
+            speed: 1.0,
+            decimals: 0,
+            unit: "px",
+            zero_text: "",
+        };
         let width = ui.available_width();
-        if widgets::drag_value(ui, field, width).changed() {
-            settings.spacing = Some(spacing);
+        if widgets::number_input(ui, "layout-spacing", &mut spacing, &spec, width).changed() {
+            settings.spacing = Some(spacing as f32);
         }
     });
     widgets::property_row(ui, "Columns", |ui| {
+        let spec = widgets::NumberSpec { zero_text: "Auto", ..widgets::NumberSpec::whole(0, fc_core::arrange::layout::MAX_COLUMNS) };
         let width = ui.available_width();
-        let field = widgets::drag_value(ui, arrange_menu::columns_field(&mut columns), width);
+        let field = widgets::number_input(ui, "layout-columns", &mut columns, &spec, width);
         if field.tooltip("Columns for Grid and Masonry; 0 is Auto").changed() {
-            settings.columns = if columns == 0 { None } else { Some(columns) };
+            settings.columns = if columns < 1.0 { None } else { Some(columns as u32) };
         }
     });
     if settings != arrange_menu::layout_settings(ui.ctx()) {

@@ -14,6 +14,7 @@ use eframe::egui::{self, Vec2, vec2};
 use fc_core::kinds::map::MapUpdate;
 use fc_core::kinds::{GeoPoint, MapCommand, Place};
 use fc_core::{BoardId, Command, Item, ItemKind, V2, v2};
+use crate::i18n::tr;
 
 /// Context menu and toolbar entry: asks for a Google Maps link.
 pub const ADD: &[AddEntry] = &[AddEntry {
@@ -81,17 +82,18 @@ impl Card for MapCard {
         let update = || MapUpdate { board, item: item.id, ..Default::default() };
         let mut push = |update: MapUpdate| edits.push(Command::Map(MapCommand::Update(update)));
 
-        ui.label("Maps link");
+        ui.label(tr("Maps link"));
         if let Some(url) = web::url_field(ui, item.id, &place.url) {
             push(MapUpdate { url: Some(url), ..update() });
             crate::web::request(ui.ctx(), WebRequest::Refresh { board, item: item.id });
         }
         let mut name = place.name.clone();
-        if ui.add(egui::TextEdit::singleline(&mut name).hint_text("Name").desired_width(f32::INFINITY)).changed() {
+        if ui.add(egui::TextEdit::singleline(&mut name).hint_text(tr("Name")).desired_width(f32::INFINITY)).changed() {
             push(MapUpdate { name: Some(name), ..update() });
         }
         let mut address = place.address.clone();
-        let address_field = egui::TextEdit::singleline(&mut address).hint_text("Address").desired_width(f32::INFINITY);
+        let address_field =
+            egui::TextEdit::singleline(&mut address).hint_text(tr("Address")).desired_width(f32::INFINITY);
         if ui.add(address_field).changed() {
             push(MapUpdate { address: Some(address), ..update() });
         }
@@ -102,11 +104,11 @@ impl Card for MapCard {
         }
         ui.horizontal_wrapped(|ui| {
             if let Some(link) = place.link()
-                && ui.button("Open in Maps").clicked()
+                && ui.button(tr("Open in Maps")).clicked()
             {
                 ui.ctx().open_url(egui::OpenUrl::new_tab(link));
             }
-            if ui.button("Refresh map").clicked() {
+            if ui.button(tr("Refresh map")).clicked() {
                 crate::web::request(ui.ctx(), WebRequest::Refresh { board, item: item.id });
             }
         });

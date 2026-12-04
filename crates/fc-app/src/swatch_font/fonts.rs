@@ -30,6 +30,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::Arc;
 use std::thread::JoinHandle;
+use crate::i18n::trf;
 
 /// Bytes of font files the library keeps registered with egui.
 // ponytail: 128 MB. A board of 30 font cards with two weights each at ~400 KB per face uses ~24 MB; a few large
@@ -411,7 +412,7 @@ pub fn upload_dialog(app: &mut FrankApp, target: UploadTarget) {
             app.swatch_font_ui.font_uploads.push(FontUpload { board: app.current, target, worker });
             app.status = "Adding the font…".to_owned();
         }
-        Err(e) => app.status = format!("Could not add the font: {e}"),
+        Err(e) => app.status = trf("Could not add the font: {}", &[&e]),
     }
 }
 
@@ -432,7 +433,7 @@ pub fn poll_uploads(app: &mut FrankApp) {
         let result = upload.worker.join().unwrap_or_else(|_| Err("the font upload crashed".to_owned()));
         match result {
             Ok(font) if upload.board == app.current => {
-                app.status = format!("Added the font {}", font.family);
+                app.status = trf("Added the font {}", &[&font.family]);
                 let source = FontSource::Uploaded { asset: font.asset };
                 let weights = vec![font.weight];
                 let create = ProjectFontCreate { project: app.current, family: font.family, source, weights };

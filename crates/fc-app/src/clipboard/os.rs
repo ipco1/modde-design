@@ -181,17 +181,6 @@ pub fn read() -> Option<Content> {
     Some(Content::Image(ColorImage::from_rgba_unmultiplied(size, &image.bytes)))
 }
 
-/// PNG bytes of an image (for importing a pasted image as an asset).
-pub fn png_bytes(image: &ColorImage) -> Option<Vec<u8>> {
-    let rgba: Vec<u8> = image.pixels.iter().flat_map(|color| color.to_srgba_unmultiplied()).collect();
-    let width = u32::try_from(image.size[0]).ok()?;
-    let height = u32::try_from(image.size[1]).ok()?;
-    let buffer = image::RgbaImage::from_raw(width, height, rgba)?;
-    let mut out = std::io::Cursor::new(Vec::new());
-    buffer.write_to(&mut out, image::ImageFormat::Png).ok()?;
-    Some(out.into_inner())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -13,6 +13,7 @@ use crate::theme;
 use crate::toast::{self, Toast};
 use crate::widgets::{self, AvatarPerson, BadgeKind, ButtonKind, ButtonSize, IconButtonSize, TooltipExt};
 use eframe::egui::{self, Align, Id, Layout, RichText, Ui, Vec2, vec2};
+use crate::i18n::{tr, trf};
 
 /// Width of the modal's content (the pen's modal is 600 wide with 24 px padding).
 const CONTENT_WIDTH: f32 = 552.0;
@@ -114,7 +115,7 @@ pub fn show(app: &FrankApp, ctx: &egui::Context, state: &mut ShareState) {
             Action::Close => state.is_open = false,
             Action::CopyLink => {
                 ctx.copy_text(state.board_link.clone());
-                toast::push(ctx, Toast::success(format!("Copied {}", state.board_link)));
+                toast::push(ctx, Toast::success(trf("Copied {}", &[&state.board_link])));
             }
             Action::CopyConfig => {
                 ctx.copy_text(state.mcp_config.clone());
@@ -162,7 +163,7 @@ fn invite_row(ui: &mut Ui) {
     ui.horizontal(|ui| {
         ui.add_enabled_ui(false, |ui| {
             let mut email = String::new();
-            let field = egui::TextEdit::singleline(&mut email).hint_text("Email address").desired_width(300.0);
+            let field = egui::TextEdit::singleline(&mut email).hint_text(tr("Email address")).desired_width(300.0);
             ui.add(field).tooltip(reason);
             egui::ComboBox::from_id_salt("fc-share-role").selected_text("Can edit").width(112.0).show_ui(ui, |_| {});
             widgets::button(ui, ButtonKind::Primary, ButtonSize::Medium, None, "Invite").tooltip(reason);
@@ -175,10 +176,10 @@ fn people_section(ui: &mut Ui, you: &(AvatarPerson, String), live_note: &str) {
     section_label(ui, "People with access");
     let (avatar, name) = you;
     row(ui, RowLead::Avatar(avatar), name, "On this computer", |ui| {
-        ui.label(RichText::new("Owner").font(theme::regular(theme::UI_SM)).color(theme::text_secondary()));
+        ui.label(RichText::new(tr("Owner")).font(theme::regular(theme::UI_SM)).color(theme::text_secondary()));
     });
     row(ui, RowLead::Icon(Icon::PlugsConnected), "Agents over MCP", live_note, |ui| {
-        ui.label(RichText::new("Can edit").font(theme::regular(theme::UI_SM)).color(theme::text_secondary()));
+        ui.label(RichText::new(tr("Can edit")).font(theme::regular(theme::UI_SM)).color(theme::text_secondary()));
     });
 }
 

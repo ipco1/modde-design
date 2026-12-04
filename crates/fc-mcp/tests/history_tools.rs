@@ -68,6 +68,82 @@ fn history_list_answers_for_earlier_sessions_and_filters_by_period_author_kind_a
 }
 
 #[test]
+fn an_agent_turn_still_open_when_the_server_stops_is_in_the_record_after_the_restart() {
+    let mut session = Session::new();
+    let board = session.project();
+    session.create(board, json!({ "Note": { "text": "the last thing before the stop" } }));
+    // No checkpoint: the turn is still open when the server stops, as when the host closes the connection.
+    session.restart();
+
+    let rows = session.ok("history_list", json!({}))["result"].clone();
+    assert_eq!(rows[0]["commands"][0], json!({ "name": "item_create", "count": 1 }), "the open turn was saved");
+    assert_eq!(rows[0]["author"], json!({ "type": "agent", "client": "kiro" }));
+    assert_eq!(rows[0]["is_open"], false, "it is closed now, and can't be undone from a new session");
+}
+
+#[test]
+fn a_command_that_fails_leaves_no_empty_turn_in_the_history() {
+    let mut session = Session::new();
+    let board = session.project();
+    let before = session.ok("history_list", json!({}))["result"].as_array().unwrap().len();
+
+    session.fail("item_create", json!({ "board": board + 1_000, "kind": { "Note": { "text": "nowhere" } } }));
+    session.ok("history_checkpoint", json!({}));
+
+    let after = session.ok("history_list", json!({}))["result"].as_array().unwrap().len();
+    assert_eq!(after, before, "a refused command is not a turn");
+}
+
+#[test]
+fn history_list_answers_what_changed_between_two_dates_from_the_saved_record() {
+    use fc_core::Author;
+    use fc_core::ids::TransactionId;
+    use fc_core::journal::record::{self, RecordEntry, TimeArg, TimePoint};
+    use fc_core::journal::{CommandCount, TransactionInfo};
+
+    let mut session = Session::new();
+    let board = session.project();
+    // Three days of work that earlier sessions saved, each at noon (UTC), long before this test runs.
+    let noon = |date: &str| TimePoint::try_from(TimeArg::Text(format!("{date}T12:00"))).unwrap().unix_ms;
+    let saved = |id: u64, date: &str, command: &str| RecordEntry {
+        info: TransactionInfo {
+            transaction: TransactionId(1_000 + id),
+            author: Author::Agent { client: "kiro".into() },
+            started_ms: noon(date),
+            ended_ms: noon(date) + 60_000,
+            operation_count: 1,
+            commands: vec![CommandCount { name: command.into(), count: 1 }],
+            boards: vec![board],
+            ..Default::default()
+        },
+        operations: Vec::new(),
+        are_operations_dropped: false,
+    };
+    let entries = [
+        saved(1, "2001-03-01", "item_create"),
+        saved(2, "2001-03-02", "items_move"),
+        saved(3, "2001-03-03", "items_delete"),
+    ];
+    record::append(session.root(), &entries).unwrap();
+    session.restart();
+
+    let names = |session: &mut Session, filter: serde_json::Value| -> Vec<String> {
+        let rows = session.ok("history_list", filter)["result"].clone();
+        rows.as_array().unwrap().iter().map(|row| row["commands"][0]["name"].as_str().unwrap().to_owned()).collect()
+    };
+    let between = names(&mut session, json!({ "since": "2001-03-02", "until": "2001-03-03" }));
+    assert_eq!(between, vec!["items_move"], "the second day only");
+    let first_two = names(&mut session, json!({ "until": "2001-03-03", "since": "2001-03-01" }));
+    assert_eq!(first_two, vec!["items_move", "item_create"], "newest first");
+    let after_noon = names(&mut session, json!({ "since": "2001-03-02T12:30", "until": "2001-03-04" }));
+    assert_eq!(after_noon, vec!["items_delete"], "the second day's change ended at 12:01, before 12:30");
+    let deletes = names(&mut session, json!({ "since": "2001-01-01", "until": "2002-01-01", "kinds": ["delete"] }));
+    assert_eq!(deletes, vec!["items_delete"]);
+    let on_the_board = names(&mut session, json!({ "until": "2002-01-01", "board": board }));
+    assert_eq!(on_the_board.len(), 3, "all three changed this board; the project's own creation is later");
+}
+
+#[test]
 fn a_saved_version_compares_with_now_and_restores_a_deleted_item() {
     let mut session = Session::new();
     let board = session.project();
