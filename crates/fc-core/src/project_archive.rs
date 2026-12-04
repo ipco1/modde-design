@@ -10,8 +10,10 @@
 //!
 //! [`export`] writes the file. [`read`] checks it, copies its assets into the project folder (each one only if its
 //! bytes hash to its name) and returns the `project_import` command, which adds the project to the workspace with
-//! fresh ids, like `project_duplicate` (`project_copy::import_project`). The command carries the archive's
-//! workspace as JSON, so it means the same on every replica that applies it (code-style 8.1).
+//! fresh ids, like `project_duplicate` (`project_copy::import_project`), except that an import keeps the project's
+//! comment threads and brings the people its boards name (a person already in the workspace with the same name is
+//! reused, anyone else is added; `people/remap.rs`). The command carries the archive's workspace, people included, as
+//! JSON, so it means the same on every replica that applies it (code-style 8.1).
 //!
 //! An archive is outside data: entry names, counts and sizes are capped, and nothing in it can name a path outside
 //! the assets folder (`assets::write_with_id`).
@@ -215,8 +217,8 @@ pub(crate) fn apply(ws: &mut Workspace, import: &ProjectImport) -> Result<Outcom
         return Err(CommandError("the archive's project board is missing".into()));
     }
     let name = import.name.as_deref().map(str::trim).filter(|name| !name.is_empty());
-    let boards = crate::project_copy::import_project(ws, &source, *project, name).map_err(CommandError)?;
-    Ok(Outcome { boards, ..Default::default() })
+    let imported = crate::project_copy::import_project(ws, &source, *project, name).map_err(CommandError)?;
+    Ok(Outcome { boards: imported.boards, people: imported.people, ..Default::default() })
 }
 
 #[cfg(test)]

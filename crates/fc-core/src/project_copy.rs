@@ -1,8 +1,10 @@
 //! Copying a whole project (DR1.5): its boards, items, colours, fonts and labels.
 //!
-//! Rules (spec, from Storyflow): the copy has no members or sharing (there are none locally), no comment cards and
-//! no undo history (the journal isn't part of the workspace). It references the same asset files, which are named
-//! by their content hash and shared by every project in the folder.
+//! Rules (spec, from Storyflow): a **duplicate** has no members or sharing (there are none locally), no comment cards
+//! and no undo history (the journal isn't part of the workspace). An **import** from a project archive is the whole
+//! project moving in, so it keeps its comment threads and brings the people its boards name (`people/remap.rs`),
+//! with every reference to a person rewritten. Both reference the same asset files, which are named by their
+//! content hash and shared by every project in the folder.
 //!
 //! Board ids and workspace-level ids (colours, fonts, labels, synced groups) are unique in the whole workspace, so
 //! the copy gets fresh ones and every reference inside it is rewritten. Item and link ids are unique per board, so
@@ -12,8 +14,9 @@
 //! Internal links in any text (`fc://board/<id>`, `fc://item/<board>/<item>`) that point inside the project are
 //! rewritten to the copy's boards.
 
-use crate::ids::{ColorId, FontId, LabelId};
+use crate::ids::{ColorId, FontId, LabelId, PersonId};
 use crate::model::{Id, ItemKind};
+use crate::people::{PersonResolver, remap_document};
 use crate::workspace::{Board, BoardId, Workspace};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -52,7 +55,7 @@ pub(crate) fn duplicate_project_mapped(
     let mut copies = Vec::with_capacity(originals.len());
     for original in &originals {
         let Some(board) = ws.board(*original) else { continue };
-        copies.push(copy_board(board, &ids)?);
+        copies.push(copy_board(board, &ids, CopyKind::Duplicate)?);
     }
     let mut new_ids = Vec::with_capacity(copies.len());
     for mut copy in copies {
@@ -135,21 +138,43 @@ fn allocate(
     ids
 }
 
+/// What a copy does with the comment threads and the people of the boards it copies.
+enum CopyKind<'a, 'b> {
+    /// "Duplicate project": comment cards are left out, and people stay as they are (same workspace).
+    Duplicate,
+    /// A project archive coming in: comment cards stay, and people are rewritten to the workspace's.
+    Import(&'a mut PersonResolver<'b>),
+}
+
+/// What an import added.
+pub(crate) struct Imported {
+    /// The new project first, then its boards in tree order.
+    pub(crate) boards: Vec<BoardId>,
+    /// The people the import added to the workspace's list.
+    pub(crate) people: Vec<PersonId>,
+}
+
 /// Copies `project` and its boards from another workspace (a project archive, DR14.4) into `ws` as a new last
-/// project, with fresh ids, as [`duplicate_project`] does. Returns the new project first, then its boards.
+/// project, with fresh ids, as [`duplicate_project`] does, but keeping the comment threads and bringing the people
+/// the boards name (see [`CopyKind::Import`]). `source.people` is the archive's people list.
 pub(crate) fn import_project(
     ws: &mut Workspace,
     source: &Workspace,
     project: BoardId,
     name: Option<&str>,
-) -> Result<Vec<BoardId>, String> {
+) -> Result<Imported, String> {
     let originals = subtree(source, project);
     let (info, sync_groups) = ids_to_rewrite(source, project, &originals);
     let ids = allocate(ws, &originals, &info, sync_groups);
-    let mut new_ids = Vec::with_capacity(originals.len());
+    let mut people = PersonResolver::new(ws, &source.people);
+    let mut copies = Vec::with_capacity(originals.len());
     for original in &originals {
         let Some(board) = source.board(*original) else { continue };
-        let mut copy = copy_board(board, &ids)?;
+        copies.push(copy_board(board, &ids, CopyKind::Import(&mut people))?);
+    }
+    let added_people = people.into_added();
+    let mut new_ids = Vec::with_capacity(copies.len());
+    for mut copy in copies {
         if copy.parent.is_none()
             && let Some(name) = name
         {
@@ -160,15 +185,22 @@ pub(crate) fn import_project(
     }
     let Some(&new_project) = new_ids.first() else { return Err("the archive has no boards".into()) };
     ws.projects.push(new_project);
-    Ok(new_ids)
+    Ok(Imported { boards: new_ids, people: added_people })
 }
 
-/// A copy of one board with its comment cards removed and every id rewritten.
-fn copy_board(board: &Board, ids: &IdMap) -> Result<Board, String> {
+/// A copy of one board with every id rewritten, and (for a duplicate) its comment cards removed.
+fn copy_board(board: &Board, ids: &IdMap, kind: CopyKind) -> Result<Board, String> {
     let mut source = board.clone();
-    let comments: Vec<Id> =
-        source.doc.items.iter().filter(|item| matches!(item.kind, ItemKind::Comment(_))).map(|item| item.id).collect();
-    source.doc.remove(&comments);
+    if matches!(kind, CopyKind::Duplicate) {
+        let comments: Vec<Id> = source
+            .doc
+            .items
+            .iter()
+            .filter(|item| matches!(item.kind, ItemKind::Comment(_)))
+            .map(|item| item.id)
+            .collect();
+        source.doc.remove(&comments);
+    }
     let mut json = serde_json::to_value(&source).map_err(|e| e.to_string())?;
     rewrite_references(&mut json, ids);
     let mut copy: Board = serde_json::from_value(json).map_err(|e| e.to_string())?;
@@ -187,6 +219,9 @@ fn copy_board(board: &Board, ids: &IdMap) -> Result<Board, String> {
         info.colors.iter_mut().for_each(|color| color.id = ColorId(new_id(&ids.colors, color.id.0)));
         info.fonts.iter_mut().for_each(|font| font.id = FontId(new_id(&ids.fonts, font.id.0)));
         info.labels.iter_mut().for_each(|label| label.id = LabelId(new_id(&ids.labels, label.id.0)));
+    }
+    if let CopyKind::Import(people) = kind {
+        remap_document(&mut copy.doc, people);
     }
     Ok(copy)
 }
