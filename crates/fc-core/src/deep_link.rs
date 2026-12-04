@@ -8,6 +8,7 @@
 //! | `fc://page/<board>/<item>` | the page in the large editor, whatever board holds it |
 //! | `fc://page/<item>` | best effort: a document outside any board (DR5.3.8). Item ids repeat across boards, so the app never writes this form; it looks in the open project first |
 //! | `fc://search?q=...` | the search box with that search (see [`crate::search::link`]) |
+//! | `fc://join?server=<url>&room=<id>&invite=<token>` | joins a live room (`docs/design/collab-server.md` §10); see [`JoinLink`] |
 //!
 //! Links come from outside, so [`DeepLink::parse`] reads them into a typed value and refuses anything longer than
 //! [`MAX_LINK_BYTES`]. Board and item links use the strict grammar of [`crate::board_info::LinkOpen`]: plain decimal
@@ -37,6 +38,94 @@ pub enum DeepLink {
     /// A page in the large editor. Without `board` it is a document outside any board (DR5.3.8).
     Page { board: Option<BoardId>, item: Id },
     Search(Box<SearchArgs>),
+    /// An invite to a live room. Opening it asks for a name and a colour first; nothing is joined by the link alone.
+    Join(JoinLink),
+}
+
+/// The invite link of a live room: the server, the room and the invite token, in this order and nothing else.
+///
+/// The grammar is as strict as the board links: `server` is an `http(s)` address written with `%XX` escapes (no
+/// user name, query or fragment), `room` and `invite` are plain `[A-Za-z0-9_-]` words, and every key appears once.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JoinLink {
+    pub server: String,
+    pub room: String,
+    pub invite: String,
+}
+
+const JOIN_PREFIX: &str = "fc://join?";
+/// Longest server address, room id and invite token a join link carries (bytes).
+const MAX_SERVER_BYTES: usize = 256;
+const MAX_ROOM_BYTES: usize = 64;
+const MAX_INVITE_BYTES: usize = 128;
+
+impl JoinLink {
+    /// The link `text` says, or `None` for anything outside the grammar.
+    pub fn parse(text: &str) -> Option<JoinLink> {
+        let query = text.strip_prefix(JOIN_PREFIX)?;
+        let mut parts = query.split('&');
+        let server = percent_decode(parts.next()?.strip_prefix("server=")?)?;
+        let room = parts.next()?.strip_prefix("room=")?;
+        let invite = parts.next()?.strip_prefix("invite=")?;
+        if parts.next().is_some() || !is_server_address(&server) {
+            return None;
+        }
+        let is_word = |word: &str, max: usize| {
+            !word.is_empty() && word.len() <= max && word.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        };
+        (is_word(room, MAX_ROOM_BYTES) && is_word(invite, MAX_INVITE_BYTES))
+            .then(|| JoinLink { server, room: room.to_owned(), invite: invite.to_owned() })
+    }
+
+    /// The link as it is written, so `parse(to_link())` gives the same value.
+    pub fn to_link(&self) -> String {
+        format!("{JOIN_PREFIX}server={}&room={}&invite={}", percent_encode(&self.server), self.room, self.invite)
+    }
+}
+
+/// `http://` or `https://`, a host, and nothing a link could use to point somewhere else: no user name, no fragment,
+/// no query, no spaces or control characters.
+fn is_server_address(server: &str) -> bool {
+    let Some(rest) = server.strip_prefix("https://").or_else(|| server.strip_prefix("http://")) else { return false };
+    let host = rest.trim_end_matches('/');
+    server.len() <= MAX_SERVER_BYTES
+        && !host.is_empty()
+        && !host.contains(['@', '?', '#', '\\'])
+        && server.bytes().all(|b| b.is_ascii_graphic())
+}
+
+/// Percent-encodes everything but letters, digits and `-_.~`.
+fn percent_encode(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(char::from(byte)),
+            other => out.push_str(&format!("%{other:02X}")),
+        }
+    }
+    out
+}
+
+/// Reads `%XX` escapes. A broken escape, a `+` or invalid UTF-8 makes the whole link invalid.
+fn percent_decode(value: &str) -> Option<String> {
+    let bytes = value.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'%' => {
+                let hex = std::str::from_utf8(bytes.get(index + 1..index + 3)?).ok()?;
+                out.push(u8::from_str_radix(hex, 16).ok()?);
+                index += 3;
+            }
+            b'+' => return None,
+            other => {
+                out.push(other);
+                index += 1;
+            }
+        }
+    }
+    String::from_utf8(out).ok()
 }
 
 impl DeepLink {
@@ -47,6 +136,9 @@ impl DeepLink {
         }
         if text.starts_with(SEARCH_LINK_PREFIX) {
             return from_link(text).map(|args| DeepLink::Search(Box::new(args)));
+        }
+        if text.starts_with(JOIN_PREFIX) {
+            return JoinLink::parse(text).map(DeepLink::Join);
         }
         if let Some(rest) = text.strip_prefix(PAGE_PREFIX) {
             return match rest.split('/').collect::<Vec<_>>()[..] {
@@ -69,6 +161,7 @@ impl DeepLink {
             DeepLink::Page { board: Some(board), item } => format!("{PAGE_PREFIX}{board}/{item}"),
             DeepLink::Page { board: None, item } => format!("{PAGE_PREFIX}{item}"),
             DeepLink::Search(args) => to_link(args),
+            DeepLink::Join(join) => join.to_link(),
         }
     }
 }
@@ -171,6 +264,11 @@ mod tests {
             DeepLink::Page { board: Some(3), item: 45 },
             DeepLink::Page { board: None, item: 7 },
             search,
+            DeepLink::Join(JoinLink {
+                server: "https://quiet-fox.trycloudflare.com".into(),
+                room: "r-12".into(),
+                invite: "Zx9_-a".into(),
+            }),
         ];
         for link in links {
             assert_eq!(DeepLink::parse(&link.to_link()), Some(link.clone()), "{link:?}");
@@ -213,6 +311,35 @@ mod tests {
             "fc://unknown/1",
             "fc://page/\u{e9}",
             &long,
+        ];
+        for text in refused {
+            assert_eq!(DeepLink::parse(text), None, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_join_link_names_a_server_a_room_and_an_invite_and_refuses_everything_else() {
+        let ok = "fc://join?server=http%3A%2F%2F192.168.1.5%3A8080&room=abc123&invite=tok-en_9";
+        let Some(DeepLink::Join(join)) = DeepLink::parse(ok) else { panic!("not a join link") };
+        assert_eq!((join.server.as_str(), join.room.as_str(), join.invite.as_str()), ("http://192.168.1.5:8080", "abc123", "tok-en_9"));
+        assert_eq!(join.to_link(), ok);
+        let long_room = format!("fc://join?server=https%3A%2F%2Fa.b&room={}&invite=x", "r".repeat(65));
+        let refused = [
+            "fc://join",
+            "fc://join?",
+            "fc://join?server=https%3A%2F%2Fa.b&room=r",
+            "fc://join?room=r&server=https%3A%2F%2Fa.b&invite=x",
+            "fc://join?server=https%3A%2F%2Fa.b&room=r&invite=x&extra=1",
+            "fc://join?server=https%3A%2F%2Fa.b&room=r&invite=x#top",
+            "fc://join?server=ftp%3A%2F%2Fa.b&room=r&invite=x",
+            "fc://join?server=https%3A%2F%2Fuser%40a.b&room=r&invite=x",
+            "fc://join?server=https%3A%2F%2Fa.b%2F%3Fq%3D1&room=r&invite=x",
+            "fc://join?server=https%3A%2F%2Fa.b%20c&room=r&invite=x",
+            "fc://join?server=https%3A%2F%2Fa.b&room=r%2Fs&invite=x",
+            "fc://join?server=https%3A%2F%2Fa.b&room=&invite=x",
+            "fc://join?server=https%3A%2F%2Fa.b&room=r&invite=a+b",
+            "fc://join?server=https://a.b&room=r&invite=\u{e9}",
+            &long_room,
         ];
         for text in refused {
             assert_eq!(DeepLink::parse(text), None, "{text:?}");

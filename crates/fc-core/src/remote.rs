@@ -981,6 +981,8 @@ pub enum ThemeMode {
     Dark,
 }
 
+mod collab;
+pub use collab::{CollabJoin, CollabRequest, ShareServer, ShareStart};
 mod document_tabs;
 pub use document_tabs::{DocumentTabs, DocumentTabsStatus};
 
@@ -1013,6 +1015,8 @@ pub enum ViewCommand {
     PrefsSet(PrefsSet),
     /// Motion's playhead (MO5.3); answers a [`PlayheadState`].
     PlayheadSet(PlayheadSet),
+    /// Live collaboration: share, join, members, invite links, presence, host (`collab_*` tools).
+    Collab(CollabRequest),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]

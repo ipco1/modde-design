@@ -13,6 +13,13 @@ path = "src/main.rs"
 fc-core.workspace = true
 fc-net.workspace = true
 fc-fonts.workspace = true
+# Live collaboration: the wire protocol and the replica (`collab/`), a blocking WebSocket client on a worker thread
+# (approved for track B: the app has no async runtime), and plain HTTP for the files of a room (the fc-net fetches
+# refuse local addresses on purpose, and a room can live on this computer).
+fc-sync = { path = "../fc-sync" }
+tungstenite = { version = "0.26", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
+ureq = { version = "3.5", default-features = false, features = ["rustls"] }
+blake3.workspace = true
 # Design rasters and composition exports (MP4, GIF, PNG sequence), shared by the app and the MCP server.
 fc-render.workspace = true
 eframe.workspace = true
