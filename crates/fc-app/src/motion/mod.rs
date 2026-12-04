@@ -86,6 +86,8 @@ mod timing_tests;
 #[cfg(test)]
 mod timeline_tests;
 #[cfg(test)]
+mod child_layers_tests;
+#[cfg(test)]
 mod keys_layers_tests;
 #[cfg(test)]
 mod curves_tests;

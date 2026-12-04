@@ -41,6 +41,27 @@ Owner's QA item 11: "the Pen shows the path while drawing but neither the stroke
   agent uses the geometry or a `move`, as for rectangles.
 - Verified: `test -p fc-app motion::` (285 ok) and the MCP test on the remote builder. Not verified: the app with a
   real mouse, workspace clippy and tests (the lead runs them at the end).
+## 2026-12-04 · QA v0.1.5, track B: Motion layer tree (children and paths open into their properties)
+- **Cause (both bugs).** The timeline drew a layer's chevron only when the layer had children or a `TimeLayer` in the
+  composition, and a `TimeLayer` exists only after a key or a trim. A child of an auto layout (or any unkeyed layer
+  that holds nothing) and a pen path drawn at 0 s had neither, so nothing opened them. The rows, the property groups
+  and the key tools already worked for any node (`push_groups`, `keys_set`).
+- **Fix** (`fc-app/src/motion/timeline/rows.rs`): every layer row has its chevron, and `Row::Layer` lost its
+  `has_children` field. A layer opens into Transform, Size, Appearance, Fill, Trim path and Gradient wherever it
+  sits (inside an auto layout, a group, a frame, a path). Stroke groups are track C's.
+- **Auto layout judgment** (`ponytail` in `fc-core/src/motion/evaluate.rs`): a child's `x` and `y` keys are offsets
+  on top of the place the layout gave it, and the layout is not run again while playing, so siblings don't reflow.
+  This is what the evaluator already did (a test now states it); it matches After Effects and Figma Motion's
+  transform-over-layout. A child's own keys add to its parent's, and what it holds moves with it.
+- **MCP.** No new Command or tool: `keys_set`, `keys_move`, `timeline_read` take any node id or path inside the
+  frame; the core tests drive a child through `motion_apply`.
+- **Tests.** `fc-core/src/motion/child_layer_tests.rs` (child offset, siblings and frame stay put, nested keys add,
+  fade/scale/turn on a child, a pen path moved into the frame takes keys) and
+  `fc-app/src/motion/child_layers_tests.rs` (click the chevron of an unkeyed child and of a pen path, groups appear;
+  a key made on the child's Position row animates it and the posed board shows the offset). The three app tests
+  fail without the `rows.rs` change.
+- Verified on the remote builder: the new tests. Not verified: a person using it in the app (the screen shot of
+  image3/image13 was not reproduced by eye).
 
 ## 2026-12-04 · Release v0.1.7, macOS only
 - Owner: "haz un release solo de mac para la última con los últimos commits". Workspace version 0.1.6 → 0.1.7
