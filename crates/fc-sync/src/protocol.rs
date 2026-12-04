@@ -32,6 +32,15 @@ pub const MAX_NAME_CHARS: usize = 64;
 pub const MAX_PRESENCE_SELECTION: usize = 200;
 /// Longest text an agent's presence may carry for what it is doing (characters).
 pub const MAX_DOING_CHARS: usize = 200;
+/// Fewest time between two presence messages from one member that the server relays (collab-server.md §12). The app
+/// sends at most this often; the server drops the rest.
+pub const PRESENCE_INTERVAL: std::time::Duration = std::time::Duration::from_millis(50);
+/// The server sends [`ServerMessage::StateHash`] every this many operations.
+pub const HASH_EVERY_OPS: u64 = 500;
+/// The server rewrites its snapshot and truncates its operation log every this many operations.
+pub const SNAPSHOT_EVERY_OPS: u64 = 1_000;
+/// Submits one connection may have waiting at the server before it is closed with [`ByeReason::BadMessage`].
+pub const MAX_QUEUED_SUBMITS: usize = 256;
 /// Why the room refuses every submit that follows a refused one, until the replica sends [`ClientMessage::Resync`].
 pub const EARLIER_REFUSED: &str = "earlier change refused";
 
@@ -89,6 +98,47 @@ impl Capabilities {
             max_asset_bytes: 500 * 1024 * 1024,
         }
     }
+}
+
+// ------------------------------------------------------------------ HTTP bodies
+
+/// The body of `POST /rooms`: the project that becomes a room. The request carries `Authorization: Bearer <admin token>`
+/// (the server's, which the app that started it knows). Its assets are uploaded afterwards with the owner's member
+/// token (`PUT /rooms/<room>/assets/<asset id>`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CreateRoom {
+    pub workspace: Workspace,
+    /// The owner's name in the room's people list. At most [`MAX_NAME_CHARS`].
+    #[serde(default)]
+    pub owner_name: Option<String>,
+}
+
+/// The answer to `POST /rooms`: the owner is already a member, so their first WebSocket `hello` uses
+/// `Credential::Member { token: member_token }`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreatedRoom {
+    pub room: String,
+    pub member_token: String,
+    pub person: PersonId,
+    pub replica: ReplicaId,
+}
+
+/// What the server prints as the first line of its standard output once it listens (one JSON object, then a newline;
+/// everything else it says goes to standard error). The app that started it reads this line.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Listening {
+    /// Always `"listening"`.
+    pub event: String,
+    /// Where the server answers on this computer, e.g. `http://127.0.0.1:41233` (no trailing slash).
+    pub url: String,
+    pub port: u16,
+    /// The address people outside should use (`--public-url`), if the server was told one.
+    #[serde(default)]
+    pub public_url: Option<String>,
+    /// The admin token, only when the server made one up because it wasn't given one.
+    #[serde(default)]
+    pub admin_token: Option<String>,
+    pub protocol: u32,
 }
 
 // ------------------------------------------------------------------ app → server
@@ -248,6 +298,8 @@ pub enum ServerMessage {
     StateHash { seq: u64, hash: String },
     /// The answer to a [`RoomAdmin`] that made an invite link.
     InviteLink { role: Role, token: String },
+    /// An [`RoomAdmin`] the server refused (not the owner, no such member, the last owner can't be demoted...).
+    AdminRefused { message: String },
     Bye(Bye),
 }
 
@@ -343,6 +395,8 @@ pub enum ByeReason {
     ServerStopping,
     /// A message didn't parse, was too big, or came too fast.
     BadMessage,
+    /// The same member connected again (another window or a reconnect): this older connection is closed.
+    Replaced,
 }
 
 /// Reads one message from an app: size-checked, parsed and validated (see [`ClientMessage::validate`]).
