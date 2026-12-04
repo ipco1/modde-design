@@ -37,6 +37,7 @@ pub(crate) mod keyboard;
 pub(crate) mod items;
 mod links;
 mod comment_marks;
+pub(crate) mod component_menu;
 mod comment_pins;
 mod comments_panel;
 mod comment_quotes;
@@ -382,6 +383,7 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     keyboard::paint(app, &painter, rect, &response);
     agent_cursor::paint(app, ui.ctx(), &painter, rect);
     crate::design::canvas_layer(app, ui, &painter, rect);
+    crate::design::file_notes::show(app, ui.ctx());
     crate::organise::badges::show(app, ui, &painter, rect);
     comment_pins::show(app, ui, &painter, rect);
     comments_panel::show(app, ui.ctx(), rect);
