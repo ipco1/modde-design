@@ -179,7 +179,10 @@ fn show_rich(app: &mut FrankApp, ui: &mut egui::Ui, rect: Rect, id: Id, field: F
             .then(|| buf.split_whitespace().count()),
         can_comment: field == Field::Main && quotable_text(&item.kind).is_some(),
     };
-    let bar = format_bar::show(&ctx, &bar_frame, &mut buf);
+    // A text layer still being created in Design has no bar: the compact text bar comes once it exists and is
+    // selected (Figma), and the full one would only cover the page.
+    let is_creating_text = app.design_ui.new_text == Some(id);
+    let bar = if is_creating_text { format_bar::hidden(editor) } else { format_bar::show(&ctx, &bar_frame, &mut buf) };
     let choices = ProjectChoices { ws: &app.ws, doc: &app.doc, board: app.current };
     let area = Rect::from_min_size(text_min, vec2(params.width * params.scale, geo.full().height().max(1.0)));
     let output = ui

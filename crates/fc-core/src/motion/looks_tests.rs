@@ -44,7 +44,7 @@ fn square(half: f32) -> Vec<PathPoint> {
 }
 
 #[test]
-fn trim_end_draws_an_ellipse_progressively_and_hides_it_when_nothing_is_left() {
+fn trim_end_draws_an_ellipses_stroke_progressively_and_keeps_its_fill() {
     let (mut ws, board, names) = stage();
     let keys = json!([{ "time_ms": 0, "value": 0 }, { "time_ms": 1000, "value": 100 }]);
     let ops = json!([{ "op": "keys_set", "nodes": ["@dot"], "property": "trim_end", "keys": keys }]);
@@ -52,13 +52,22 @@ fn trim_end_draws_an_ellipse_progressively_and_hides_it_when_nothing_is_left() {
     let full = {
         let rest = doc(&ws, board).item(names["dot"]).unwrap();
         let (points, closed) = looks::shape_of(rest).unwrap();
-        Item::path_outline(&points, closed).windows(2).map(|pair| (pair[1] - pair[0]).length()).sum::<f32>()
+        let outline = Item::path_outline(&points, closed);
+        outline.windows(2).map(|pair| (pair[1] - pair[0]).length()).sum::<f32>() + (outline[0] - outline[outline.len() - 1]).length()
     };
+    // The dot has the default fill, so the trim cuts only its stroke (QA 0.1.5b H3): the outline stays whole and
+    // closed, and half of it is drawn.
     let half = frame_at(doc(&ws, board), names["stage"], 500.0).unwrap();
-    let kept = path_length(half.item(names["dot"]).unwrap());
-    assert!((kept - full * 0.5).abs() < full * 0.01, "half the outline stays: {kept} of {full}");
+    let posed = half.item(names["dot"]).unwrap();
+    let kept = dashes_of(posed)[0];
+    assert!((kept - full * 0.5).abs() < full * 0.01, "half the outline is drawn: {kept} of {full}");
+    let ItemKind::Path { points, closed: true } = &posed.kind else { panic!("not a closed path: {:?}", posed.kind) };
+    let outline = Item::path_outline(points, true);
+    let lap = outline.windows(2).map(|pair| (pair[1] - pair[0]).length()).sum::<f32>() + (outline[0] - outline[outline.len() - 1]).length();
+    assert!((lap - full).abs() < full * 0.01, "the outline stays whole: {lap} of {full}");
     let none = frame_at(doc(&ws, board), names["stage"], 0.0).unwrap();
-    assert!(none.item(names["dot"]).unwrap().is_hidden, "an empty trim hides the node");
+    let nothing = none.item(names["dot"]).unwrap();
+    assert!(!nothing.is_hidden && nothing.style.stroke_width == 0.0, "an empty trim leaves the fill and no stroke");
     let all = frame_at(doc(&ws, board), names["stage"], 1000.0).unwrap();
     assert_eq!(all.item(names["dot"]).unwrap().kind, ItemKind::Ellipse, "an untrimmed shape is the design");
     assert_eq!(doc(&ws, board).item(names["dot"]).unwrap().kind, ItemKind::Ellipse, "the design is untouched");
@@ -264,4 +273,114 @@ fn what_the_viewer_poses_is_what_the_export_renders() {
         assert_eq!(posed.doc.items, exported.items, "at {time_ms} ms");
         assert!(!by_plan.looks.is_empty());
     }
+}
+
+// ------------------------------------------------------------------ trim keeps the fill (QA 0.1.5b, H3)
+
+/// A 100 × 50 rectangle with an orange fill and a 4-unit black stroke.
+fn filled_box() -> Item {
+    use crate::math::v2;
+    use crate::model::{Rgba, Transform};
+    let mut item = Item::new(1, "Box".into(), ItemKind::Rect { radius: 0.0 }, Transform::new(v2(0.0, 0.0), v2(100.0, 50.0)));
+    item.style.fill = Rgba::rgb(255, 128, 32);
+    item.style.stroke = Rgba::rgb(0, 0, 0);
+    item.style.stroke_width = 4.0;
+    item
+}
+
+fn dashes_of(item: &Item) -> Vec<f32> {
+    item.paint.as_ref().map(|paint| paint.stroke.dashes.clone()).unwrap_or_default()
+}
+
+#[test]
+fn a_trimmed_filled_rectangle_keeps_its_whole_fill_and_cuts_only_the_stroke() {
+    let mut item = filled_box();
+    let fill = item.style.fill;
+    looks::apply_trim(&mut item, 0.0, 50.0, 0.0);
+    let ItemKind::Path { points, closed } = &item.kind else { panic!("not a path: {:?}", item.kind) };
+    assert!(*closed, "the outline stays closed, so the fill stays whole");
+    assert_eq!(Item::path_outline(points, true).len(), 4, "the whole rectangle, no corner lost: {points:?}");
+    assert_eq!(item.style.fill, fill, "the fill is untouched");
+    assert!(!item.is_hidden);
+    assert_eq!(item.style.stroke_width, 4.0, "the stroke is still there");
+    let dashes = dashes_of(&item);
+    assert_eq!(dashes.len(), 2, "{dashes:?}");
+    assert!((dashes[0] - 150.0).abs() < 0.01, "half of the 300 perimeter is drawn: {dashes:?}");
+    assert!((dashes[0] + dashes[1] - 300.0).abs() < 0.01, "the pattern is one lap: {dashes:?}");
+}
+
+#[test]
+fn the_trimmed_outline_starts_where_the_stretch_starts_and_keeps_where_the_stroke_sat() {
+    let mut item = filled_box();
+    looks::apply_trim(&mut item, 25.0, 75.0, 0.0);
+    let ItemKind::Path { points, .. } = &item.kind else { panic!("not a path") };
+    // Starting a quarter of the way round the 100 × 50 rectangle (75 along its top, from its top-left corner) is
+    // a point on the top edge.
+    let start = points[0].p;
+    assert!((start.y + 25.0).abs() < 0.01 && (start.x - 25.0).abs() < 0.01, "{start:?}");
+    assert_eq!(
+        item.paint.as_ref().and_then(|paint| paint.stroke.align),
+        Some(crate::paint::StrokeAlign::Inside),
+        "a rectangle's stroke is inside; as a path it would sit on the line"
+    );
+    let dashes = dashes_of(&item);
+    assert!((dashes[0] - 150.0).abs() < 0.01, "{dashes:?}");
+}
+
+#[test]
+fn a_trim_that_wraps_round_the_start_is_one_dash_of_a_closed_outline() {
+    let mut item = filled_box();
+    looks::apply_trim(&mut item, 0.0, 25.0, 90.0);
+    assert!(matches!(item.kind, ItemKind::Path { closed: true, .. }));
+    let dashes = dashes_of(&item);
+    assert!((dashes[0] - 75.0).abs() < 0.01 && (dashes[0] + dashes[1] - 300.0).abs() < 0.01, "{dashes:?}");
+}
+
+#[test]
+fn a_filled_shape_trimmed_to_nothing_loses_its_stroke_and_keeps_its_fill() {
+    let mut item = filled_box();
+    looks::apply_trim(&mut item, 30.0, 30.0, 0.0);
+    assert!(!item.is_hidden, "the fill still shows");
+    assert_eq!(item.style.stroke_width, 0.0);
+    assert_eq!(item.kind, ItemKind::Rect { radius: 0.0 }, "the shape is the design's");
+}
+
+#[test]
+fn a_shape_without_a_fill_is_still_cut_to_an_open_path() {
+    let mut item = filled_box();
+    item.style.fill = crate::model::Rgba::TRANSPARENT;
+    looks::apply_trim(&mut item, 0.0, 50.0, 0.0);
+    let ItemKind::Path { closed, .. } = &item.kind else { panic!("not a path") };
+    assert!(!*closed);
+    assert!((path_length(&item) - 150.0).abs() < 0.01);
+    assert!(dashes_of(&item).is_empty());
+    let mut nothing = filled_box();
+    nothing.style.fill = crate::model::Rgba::TRANSPARENT;
+    looks::apply_trim(&mut nothing, 30.0, 30.0, 0.0);
+    assert!(nothing.is_hidden, "with no fill an empty trim hides the node, as before");
+}
+
+#[test]
+fn trim_as_dashes_keeps_the_outline_and_the_untrimmed_pattern_is_empty() {
+    let square = square(50.0);
+    let whole = looks::trim_as_dashes(&square, true, 0.0, 100.0, 40.0).unwrap();
+    assert_eq!((whole.points.as_slice(), whole.dashes.is_empty()), (square.as_slice(), true));
+    assert!(looks::trim_as_dashes(&square, true, 30.0, 30.0, 0.0).is_none());
+    // An open outline can't be turned, so its pattern opens with an empty dash.
+    let open = looks::trim_as_dashes(&square, false, 50.0, 100.0, 0.0).unwrap();
+    assert_eq!(open.points, square);
+    assert!((open.dashes[1] - 150.0).abs() < 0.01 && open.dashes[0] == 0.0, "{:?}", open.dashes);
+}
+
+#[test]
+fn a_frame_render_of_a_trimmed_filled_shape_draws_the_whole_fill_and_a_dashed_stroke() {
+    let (mut ws, board, names) = stage();
+    let keys = json!([{ "time_ms": 0, "value": 0 }, { "time_ms": 1000, "value": 100 }]);
+    let ops = json!([{ "op": "keys_set", "nodes": ["@dot"], "property": "trim_end", "keys": keys }]);
+    motion(&mut ws, board, ops).unwrap();
+    let posed = frame_at(doc(&ws, board), names["stage"], 500.0).unwrap();
+    let exported = crate::export::svg::export_framed(&posed, &[names["stage"]], &|_| None, Default::default()).unwrap();
+    assert!(exported.svg.contains("stroke-dasharray"), "the stroke is cut: {}", exported.svg);
+    assert!(exported.svg.contains(r##"Z" fill="#d9d9d9""##), "the whole closed outline is filled: {}", exported.svg);
+    assert!(exported.svg.contains(r#"stroke-dasharray="157."#), "half of the lap is drawn: {}", exported.svg);
 }

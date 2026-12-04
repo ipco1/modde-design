@@ -102,6 +102,8 @@ pub struct CommentUi {
     viewer_pins: Vec<Rect>,
     /// Where the viewer's menu was opened (screen), for the point it comments on.
     menu_point: Option<Pos2>,
+    /// The layer under the last right-click in the viewer (`viewer_menu`).
+    menu_layer: Option<Id>,
 }
 
 impl CommentUi {
@@ -304,16 +306,33 @@ pub fn start_from_ruler(app: &mut FrankApp, at: Pos2) {
     start_at_playhead(app, None, layer, at);
 }
 
-/// The viewer's menu: "Comment here" on a right-click, at the point clicked (when it is on the frame) and on the layer
-/// under it. Call with the viewer's response.
+/// The viewer's menu on a right-click: on a layer, that layer's menu (`canvas::menu::motion_layer_menu`: clipboard,
+/// Send to Draft, Add motion, order, group, hide and lock, delete) with "Comment here" as its last row; on empty space,
+/// "Comment here" alone. A layer that isn't selected becomes the selection first, as it does in Design's canvas. The
+/// comment starts at the point clicked (when it is on the frame) and on the layer under it. Call with the viewer's
+/// response.
 pub fn viewer_menu(app: &mut FrankApp, response: &egui::Response, rect: Rect) {
     if response.secondary_clicked() {
-        app.motion_ui.comments.menu_point = response.interact_pointer_pos();
+        let point = response.interact_pointer_pos();
+        let layer = point.and_then(|point| super::viewer::hit(app, app.motion_ui.viewer.cam.to_world(rect, point)));
+        if let Some(layer) = layer.filter(|layer| !app.sel.items.contains(layer)) {
+            app.sel.set(layer);
+        }
+        let comments = &mut app.motion_ui.comments;
+        comments.menu_point = point;
+        comments.menu_layer = layer;
     }
     let mut start = false;
     response.context_menu(|ui| {
-        ui.spacing_mut().item_spacing = Vec2::ZERO;
-        if widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::ChatCenteredText), "Comment here", "").clicked() {
+        crate::canvas::menu::setup(ui);
+        if let Some(point) = app.motion_ui.comments.menu_point
+            && app.motion_ui.comments.menu_layer.is_some()
+        {
+            let world = app.motion_ui.viewer.cam.to_world(rect, point);
+            crate::canvas::menu::motion_layer_menu(app, ui, world);
+            widgets::menu_separator(ui);
+        }
+        if widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::ChatCenteredText), COMMENT_HERE, "").clicked() {
             start = true;
             ui.close();
         }
@@ -325,9 +344,12 @@ pub fn viewer_menu(app: &mut FrankApp, response: &egui::Response, rect: Rect) {
     let Some(frame) = super::active_frame(app) else { return };
     let world = app.motion_ui.viewer.cam.to_world(rect, point);
     let spot = app.motion_ui.posed.doc.item(frame).and_then(|item| Spot::at(&item.transform, world));
-    let layer = super::viewer::hit(app, world);
+    let layer = app.motion_ui.comments.menu_layer;
     start_at_playhead(app, spot, layer, point);
 }
+
+/// The viewer menu's last row.
+const COMMENT_HERE: &str = "Comment here";
 
 // ── the popover ─────────────────────────────────────────────────────────────────────────────────────────────────
 

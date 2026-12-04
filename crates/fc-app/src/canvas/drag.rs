@@ -556,7 +556,9 @@ fn update_resize(app: &mut FrankApp, resize: &Resize, point: V2, held: Held) {
         item: id,
         pos: Some(center),
         size: Some(size),
-        scale_content: text_font.is_none(),
+        // A text box set by its handles (Design) keeps its font: the core would scale it with the height otherwise, so a
+        // corner drag turned a 16 px label into a 36 px one (QA 0.1.5b H6).
+        scale_content: text_font.is_none() && !resizes_text_box,
         time: app.time,
         record: app.record,
         ..Default::default()
