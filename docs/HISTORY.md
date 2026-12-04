@@ -2,6 +2,19 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-04 · Release v0.1.6 for testing
+- Owner: "hazlo que sea 0.1.6 entonces para que testeen". Version 0.1.5 → 0.1.6 (`Cargo.toml`, `Cargo.lock`); tag
+  `v0.1.6` on main. `v0.1.5` stays on its commit (before the Draft A–L and `design/web-8` merges).
+- Holds everything of 2026-12-03: Modde brand, floating bars and menus, WYSIWYG text, Motion and Design panels as
+  the kit, orange option B, Draft tracks A–L, Design web rows, the Windows console fix.
+- `widgets/panel.rs`: sections clipped only at the sides, so they no longer get cut off as the panel scrolls (fix from
+  the other session's `t3/fix-motion-properties-scroll`, ported where Motion's and Design's panels share it).
+- Builders: freed 108 GB on `modde-builder-2` (idle slot targets with no owner, incremental caches); `modde-builder`
+  (94 %) left alone, its slots were all building.
+- Verified: remote `clippy --workspace --all-targets` clean and `test --workspace` 3 877 passed / 0 failed before
+  the scroll fix; after it `test -p fc-app` motion, inspector, widgets 315 passed. Not verified: by a person, nor
+  on Windows.
+
 ## 2026-12-03 · Design properties panel rebuilt to the kit (G-03), one Sonnet agent
 - Owner: "este sidebar en design sigue dañado" (labels outside small fields, constraints in Layout, stock egui
   Mode combo, Fill with only a swatch and hex, Vector and Export in the panel, no header).

@@ -155,7 +155,10 @@ fn inset_column_at<R>(
     let column = Rect::from_min_max(pos2(left, outer.top() + skip), pos2(right, outer.bottom()));
     let layout = Layout::top_down(Align::Min);
     let mut child = ui.new_child(UiBuilder::new().id_salt(id_salt).max_rect(column).layout(layout));
-    child.shrink_clip_rect(outer);
+    // Only the sides are clipped to `outer`: inside a scroll area `outer`'s bottom is the viewport's height less the
+    // scroll offset, so clipping to it cut the sections off more the further the panel was scrolled (fix from
+    // `t3/fix-motion-properties-scroll`, ported here where Motion's and Design's panels share the column).
+    child.shrink_clip_rect(egui::Rect::from_x_y_ranges(outer.x_range(), child.clip_rect().y_range()));
     child.spacing_mut().item_spacing = vec2(8.0, 4.0);
     let inner = add_contents(&mut child);
     #[cfg(test)]
