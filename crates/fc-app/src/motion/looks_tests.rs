@@ -65,7 +65,7 @@ fn the_links_whip_chooses_the_followed_layer_and_link_set_makes_the_link() {
         node: b,
         property: Property::Opacity,
         source: None,
-        source_property: Property::Scale,
+        source_property: Property::ScaleX,
         multiplier: 0.5,
         offset: 0.0,
     });

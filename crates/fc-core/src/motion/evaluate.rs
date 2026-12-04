@@ -323,7 +323,14 @@ pub(super) struct Carry {
 impl Carry {
     /// The carry of `pose` for `node`, which still has its Design placement (and what carries it already posed).
     pub(super) fn of(node: &Item, pose: &NodePose) -> Self {
-        Carry { pivot: node.transform.local_to_world(pose.anchor), design_angle: node.transform.rotation, pose: *pose }
+        // Equal `scale_x` and `scale_y` scale the node and what is inside it, as `Pose::restretch` previews; unequal
+        // ones stretch the boxes along the node's axes. The Scale row writes equal keys, so it scales.
+        let mut pose = *pose;
+        if pose.axis_scale.x == pose.axis_scale.y {
+            pose.scale *= pose.axis_scale.x;
+            pose.axis_scale = v2(1.0, 1.0);
+        }
+        Carry { pivot: node.transform.local_to_world(pose.anchor), design_angle: node.transform.rotation, pose }
     }
 
     /// `offset` from the anchor, stretched along the node's own axes.

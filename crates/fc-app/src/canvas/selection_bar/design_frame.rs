@@ -24,7 +24,7 @@ const ADD_MOTION: &str = "design_frame.add_motion";
 /// The rows of "Add motion" (pen `Design frame · Add motion open`) and of its "More" part.
 const MOTION_ROWS: [(&str, &[Property]); 4] = [
     ("Position", &[Property::X, Property::Y]),
-    ("Scale", &[Property::Scale]),
+    ("Scale", &[Property::ScaleX, Property::ScaleY]),
     ("Rotation", &[Property::Rotation]),
     ("Opacity", &[Property::Opacity]),
 ];

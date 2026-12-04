@@ -32,7 +32,7 @@ use std::hash::{Hash, Hasher};
 
 pub const ROW_HEIGHT: f32 = 28.0;
 /// Indent per nesting level in the name column (points).
-pub(super) const INDENT: f32 = 16.0;
+pub(crate) const INDENT: f32 = 16.0;
 /// Where the list's columns start (points from the list's left edge), as in the pen.
 const EYE_X: f32 = 18.0;
 const SOLO_X: f32 = 42.0;

@@ -233,11 +233,9 @@ pub fn finish(app: &mut FrankApp, drag: HandleDrag) {
 fn write_scale(app: &mut FrankApp, drag: &HandleDrag) {
     let Some(composition) = super::composition(app).cloned() else { return };
     let time_ms = app.motion_ui.playhead_ms;
-    let factors: Vec<(Property, f32)> = if drag.is_proportional {
-        vec![(Property::Scale, drag.factor.x)]
-    } else {
-        [(Property::ScaleX, drag.factor.x), (Property::ScaleY, drag.factor.y)].into_iter().collect()
-    };
+    // A proportional drag (Shift) scales both axes by the same factor.
+    let factor_y = if drag.is_proportional { drag.factor.x } else { drag.factor.y };
+    let factors = [(Property::ScaleX, drag.factor.x), (Property::ScaleY, factor_y)];
     for (property, factor) in factors.into_iter().filter(|(_, factor)| *factor != 1.0) {
         let KeyValue::Number(now) = edit::current_value(app, &composition, drag.node, property, time_ms) else {
             continue;

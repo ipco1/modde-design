@@ -193,7 +193,7 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Rectangle, Ellipse, Polygon, Star, Text tools in the viewer | `item_create` (+ `layer_timing_update` for the in point) | [x] |
 | Line tool (drag) and Pen (G, clicks) in the viewer (MO2.2) | `path_create` (+ `layer_timing_update` for the in point) | [x] |
 | Anchor point tool (Y), the panel's Anchor X and Y, double-click to reset (MO2.1.4) | `layer_anchor_set` (`x`, `y` in frame pixels, `is_centered`, `at_ms`, `keeps_in_place`); `anchor_x` / `anchor_y` keys through `keys_set` | [x] |
-| Scale handles in the viewer (per axis, Shift proportional), the panel's Scale X and Y (MO4.2, MO9.1) | `keys_set` `scale_x`, `scale_y`, `scale` | [x] |
+| Scale handles in the viewer (per axis, Shift proportional), the panel's Scale X and Y (MO4.2, MO9.1) | `keys_set` `scale_x`, `scale_y`; `scale` is shorthand for both axes (no proportional track) | [x] |
 | Ctrl+handle resize, the panel's Width and Height (MO4.2, MO6.3) | `keys_set` `width`, `height`, `x`, `y` when animated; `design_apply` `resize` / `update` at rest | [x] |
 | The composition's pixel size in the panel (MO1.4) | `composition_update` `width`, `height` (resizes the Design frame) | [x] |
 | Holding a tool's key keeps the tool only while it is down (MO2.1) | — | UI-only: tool choice is view state |

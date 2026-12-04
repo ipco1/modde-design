@@ -266,7 +266,8 @@ pub enum Property {
     X,
     /// Pixels below the Design position (0 = as designed).
     Y,
-    /// Times the Design size, around the node's centre (1 = as designed).
+    /// Shorthand for `scale_x` and `scale_y` together (1 = as designed). Tools accept it and write both axes; no
+    /// track holds it, and files that did are rewritten when they load (`legacy_scale.rs`).
     Scale,
     /// Degrees clockwise, around the node's centre (0 = as designed).
     Rotation,
@@ -287,9 +288,9 @@ pub enum Property {
     AnchorX,
     /// The same along the node's own y axis.
     AnchorY,
-    /// Times the Design width, around the anchor, on top of `scale` (1 = as designed): squash and stretch.
+    /// Times the Design width, around the anchor (1 = as designed).
     ScaleX,
-    /// Times the Design height, around the anchor, on top of `scale` (1 = as designed).
+    /// Times the Design height, around the anchor (1 = as designed).
     ScaleY,
     /// Trim path (MO17.2): where the drawn stretch of a stroked path starts, per cent of its length (0 = its
     /// start). Works on paths, rectangles, ellipses and polygons.
@@ -308,10 +309,9 @@ pub enum Property {
 }
 
 impl Property {
-    pub const ALL: [Property; 20] = [
+    pub const ALL: [Property; 19] = [
         Property::X,
         Property::Y,
-        Property::Scale,
         Property::Rotation,
         Property::Opacity,
         Property::Width,
@@ -330,6 +330,39 @@ impl Property {
         Property::ImageScale,
         Property::Visibility,
     ];
+
+    /// The properties whose keys this one's stand for: `scale_x` and `scale_y` for the proportional `scale`, else
+    /// the property itself. Tracks only ever hold the expanded ones.
+    pub fn axes(self) -> &'static [Property] {
+        match self {
+            Property::Scale => &[Property::ScaleX, Property::ScaleY],
+            Property::X => &[Property::X],
+            Property::Y => &[Property::Y],
+            Property::Rotation => &[Property::Rotation],
+            Property::Opacity => &[Property::Opacity],
+            Property::Width => &[Property::Width],
+            Property::Height => &[Property::Height],
+            Property::Radius => &[Property::Radius],
+            Property::Fill => &[Property::Fill],
+            Property::Blur => &[Property::Blur],
+            Property::AnchorX => &[Property::AnchorX],
+            Property::AnchorY => &[Property::AnchorY],
+            Property::ScaleX => &[Property::ScaleX],
+            Property::ScaleY => &[Property::ScaleY],
+            Property::TrimStart => &[Property::TrimStart],
+            Property::TrimEnd => &[Property::TrimEnd],
+            Property::TrimOffset => &[Property::TrimOffset],
+            Property::GradientAngle => &[Property::GradientAngle],
+            Property::ImageScale => &[Property::ImageScale],
+            Property::Visibility => &[Property::Visibility],
+        }
+    }
+
+    /// Whether a key of `track` belongs to a request for this property: the property itself, or either axis of
+    /// the proportional `scale`.
+    pub fn covers(self, track: Property) -> bool {
+        self.axes().contains(&track)
+    }
 
     /// The number that shows the node as designed; `None` for `fill`, whose keys are colours of their own.
     pub fn identity(self) -> Option<f32> {
@@ -371,6 +404,14 @@ impl Property {
             return Err(format!("{} keys go from {min} to {max}, not {number}", self.name()));
         }
         Ok(())
+    }
+
+    /// `number` brought into the range a key of this property takes (`limits`), for the screens that drag or type a
+    /// value: a refusal per frame of a drag would be noise. A number that isn't finite becomes the identity. The
+    /// tools don't clamp, they refuse (`check`).
+    pub fn clamp(self, number: f32) -> f32 {
+        let Some((min, max)) = self.limits() else { return number };
+        if number.is_finite() { number.clamp(min, max) } else { self.identity().unwrap_or(0.0) }
     }
 
     /// The range a key's number may take; `None` for `fill`, whose keys are colours.
@@ -433,8 +474,7 @@ pub const MAX_TRIM_OFFSET: f32 = 1_000.0;
 pub enum DimensionPair {
     /// `x` and `y`.
     Position,
-    /// `scale_x` and `scale_y` (the per-axis scale; the proportional `scale` is its own row).
-    // ponytail: the uniform `scale` stays a single row beside this pair, since `scale_x`/`scale_y` multiply it.
+    /// `scale_x` and `scale_y`: the one Scale row.
     Scale,
     /// `anchor_x` and `anchor_y`.
     Anchor,
@@ -455,6 +495,11 @@ impl DimensionPair {
     /// The pair `property` is half of.
     pub fn of(property: Property) -> Option<DimensionPair> {
         DimensionPair::ALL.into_iter().find(|pair| pair.properties().contains(&property))
+    }
+
+    /// Whether a layer may show this pair as two rows. The anchor point never does (After Effects keeps it one).
+    pub fn can_separate(self) -> bool {
+        self != DimensionPair::Anchor
     }
 
     /// The name agents use in `separated_dimensions` (`position`).
@@ -659,7 +704,7 @@ impl TimeLayer {
 
     /// Whether `pair` shows as two rows on this layer.
     pub fn is_separated(&self, pair: DimensionPair) -> bool {
-        self.separated.contains(&pair)
+        pair.can_separate() && self.separated.contains(&pair)
     }
 
     pub fn track(&self, property: Property) -> Option<&PropertyTrack> {

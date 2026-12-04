@@ -26,6 +26,7 @@ pub mod create_tools;
 pub mod browser;
 pub mod comments;
 pub mod curve_editor;
+pub mod design_base;
 pub mod velocity_dialog;
 pub mod edit;
 pub mod handles;
@@ -89,6 +90,8 @@ mod keys_layers_tests;
 mod curves_tests;
 #[cfg(test)]
 mod timeline_p1_tests;
+#[cfg(test)]
+mod timeline_values_tests;
 #[cfg(test)]
 mod keys_tests;
 #[cfg(test)]

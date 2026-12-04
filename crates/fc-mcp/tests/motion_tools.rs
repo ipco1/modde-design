@@ -968,10 +968,13 @@ fn layer_update_separates_position_and_timeline_read_shows_it_while_the_keys_sta
     };
     let unified = read(&mut session);
     assert!(unified.get("separated_dimensions").is_none(), "a layer opens unified: {unified}");
-    session.ok("layer_update", json!({ "board": board, "nodes": ["@sidebar"], "separated_dimensions": ["position", "anchor"] }));
+    session.ok("layer_update", json!({ "board": board, "nodes": ["@sidebar"], "separated_dimensions": ["position", "scale"] }));
     let separated = read(&mut session);
-    assert_eq!(separated["separated_dimensions"], json!(["position", "anchor"]));
+    assert_eq!(separated["separated_dimensions"], json!(["position", "scale"]));
     assert_eq!(separated["tracks"], unified["tracks"], "separating changes no key");
+    let anchor = session.fail("layer_update", json!({ "board": board, "nodes": ["@sidebar"], "separated_dimensions": ["position", "anchor"] }));
+    assert!(anchor.contains("anchor never separates"), "{anchor}");
+    assert_eq!(read(&mut session)["separated_dimensions"], json!(["position", "scale"]), "a refused call changes nothing");
     let error = session.fail("layer_update", json!({ "board": board, "nodes": ["@sidebar"], "separated_dimensions": ["rotation"] }));
     assert!(!error.is_empty());
     session.ok("layer_update", json!({ "board": board, "nodes": ["@sidebar"], "separated_dimensions": [] }));

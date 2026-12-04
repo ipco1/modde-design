@@ -33,7 +33,7 @@ pub enum RowAction {
     /// "Remove animation" on a unified row: the keys of both its properties.
     RemoveAnimations { node: Id, properties: Vec<Property> },
     ReverseKeys { node: Id, properties: Vec<Property> },
-    /// "Separate dimensions" on a Position, Scale or Anchor row: split it into X and Y rows, or (`is_separated`
+    /// "Separate dimensions" on a Position or Scale row: split it into X and Y rows, or (`is_separated`
     /// false) join them again (MO9.4).
     SeparateDimensions { node: Id, pair: DimensionPair, is_separated: bool },
 }
@@ -139,8 +139,8 @@ pub fn menu_rows(ui: &mut Ui, node: Id, is_locked: bool, actions: &mut Vec<RowAc
 }
 
 /// The menu of a property row, or of a unified row (`properties` holds both its properties): reverse its keys, remove
-/// its animation, and for a Position, Scale or Anchor row the "Separate dimensions" check (MO9.4). `separation` is
-/// the row's pair and whether it is separated now.
+/// its animation, and for a Position or Scale row the "Separate dimensions" check (MO9.4). `separation` is
+/// the row's pair and whether it is separated now; the anchor point never separates, so it gets no check.
 pub fn property_menu_rows(
     ui: &mut Ui,
     node: Id,
@@ -152,7 +152,7 @@ pub fn property_menu_rows(
         actions.push(RowAction::ReverseKeys { node, properties: properties.to_vec() });
         ui.close();
     }
-    if let Some((pair, is_separated)) = separation {
+    if let Some((pair, is_separated)) = separation.filter(|(pair, _)| pair.can_separate()) {
         let kind = if is_separated { MenuRowKind::Checked } else { MenuRowKind::Unchecked };
         if widgets::menu_row(ui, kind, None, "Separate dimensions", "").clicked() {
             actions.push(RowAction::SeparateDimensions { node, pair, is_separated: !is_separated });

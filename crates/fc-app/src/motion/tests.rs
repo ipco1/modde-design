@@ -205,7 +205,7 @@ fn alt_shift_p_sets_position_keys_on_the_selection_and_the_add_keys_button_sets_
     assert_eq!(harness.key_times(badge, Property::Y), vec![0.0]);
     super::seek(&mut harness.app, 1_000.0);
     super::bars::add_transform_keys(&mut harness.app);
-    for property in [Property::X, Property::Y, Property::Scale, Property::Rotation, Property::Opacity] {
+    for property in [Property::X, Property::Y, Property::ScaleX, Property::ScaleY, Property::Rotation, Property::Opacity] {
         assert!(harness.key_times(badge, property).contains(&1_000.0), "{property:?}");
     }
 }

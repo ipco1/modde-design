@@ -147,7 +147,13 @@ fn value_input(value: KeyValue) -> ValueInput {
     }
 }
 
+/// A key at one instant on `nodes`. A number outside the range the property takes is brought into it: every drag
+/// and typed value of the screens ends here, and the core's refusal of a bad value is for the tools.
 fn keys_set(app: &FrankApp, nodes: Vec<Id>, property: Property, time_ms: f32, value: KeyValue) -> MotionOp {
+    let value = match value {
+        KeyValue::Number(number) => KeyValue::Number(property.clamp(number)),
+        KeyValue::Color(_) => value,
+    };
     MotionOp::KeysSet(KeysSet {
         composition: active(app),
         nodes: nodes.into_iter().map(node).collect(),

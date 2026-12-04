@@ -154,7 +154,7 @@ fn a_property_follows_another_layers_with_a_multiplier_and_an_offset() {
     let ops = json!([
         { "op": "keys_set", "nodes": ["@a"], "property": "scale",
           "keys": [{ "time_ms": 0, "value": 1 }, { "time_ms": 1000, "value": 2 }] },
-        { "op": "link_set", "node": "@b", "property": "opacity", "source": "@a", "source_property": "scale",
+        { "op": "link_set", "node": "@b", "property": "opacity", "source": "@a", "source_property": "scale_x",
           "multiplier": 0.5 }
     ]);
     motion(&mut ws, board, ops).unwrap();

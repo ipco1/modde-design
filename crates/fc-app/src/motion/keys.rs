@@ -173,7 +173,7 @@ pub const BINDINGS: &[Binding] = &[
     bind!(MotionProperties, "motion.reveal_add_position", "Show position too",
         |app| reveal(app, &[Property::X, Property::Y], Reveal::Add), key(SHIFT, Key::P)),
     bind!(MotionProperties, "motion.reveal_add_scale", "Show scale too",
-        |app| reveal(app, &[Property::Scale], Reveal::Add), key(SHIFT, Key::S)),
+        |app| reveal(app, &[Property::ScaleX, Property::ScaleY], Reveal::Add), key(SHIFT, Key::S)),
     bind!(MotionProperties, "motion.reveal_add_rotation", "Show rotation too",
         |app| reveal(app, &[Property::Rotation], Reveal::Add), key(SHIFT, Key::R)),
     bind!(MotionProperties, "motion.reveal_add_opacity", "Show opacity too",
@@ -192,7 +192,7 @@ pub const BINDINGS: &[Binding] = &[
     bind!(MotionProperties, "motion.key_position", "Add or remove a position key",
         |app| edit::toggle_selected_keys(app, &[Property::X, Property::Y]), key(ALT_SHIFT, Key::P)),
     bind!(MotionProperties, "motion.key_scale", "Add or remove a scale key",
-        |app| edit::toggle_selected_keys(app, &[Property::Scale]), key(ALT_SHIFT, Key::S)),
+        |app| edit::toggle_selected_keys(app, &[Property::ScaleX, Property::ScaleY]), key(ALT_SHIFT, Key::S)),
     bind!(MotionProperties, "motion.key_rotation", "Add or remove a rotation key",
         |app| edit::toggle_selected_keys(app, &[Property::Rotation]), key(ALT_SHIFT, Key::R)),
     bind!(MotionProperties, "motion.key_opacity", "Add or remove an opacity key",
@@ -634,7 +634,7 @@ fn press_s(app: &mut FrankApp) {
     if is_double_press(app, timeline::RevealPress::Scale) {
         reveal_selected(app);
     } else {
-        reveal(app, &[Property::Scale], Reveal::Only);
+        reveal(app, &[Property::ScaleX, Property::ScaleY], Reveal::Only);
     }
 }
 
