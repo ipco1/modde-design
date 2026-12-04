@@ -78,8 +78,11 @@ fn frame_export_files(server: &mut Server, args: Value) -> Result<Value, String>
 /// Exports a design node, usually a screen's frame, as code (Design: Export panel, Code): a page and its
 /// stylesheet (auto layout as flexbox and CSS grid, variables as CSS custom properties with a `data-mode` per mode,
 /// the bundled fonts as `@font-face`, design paint as CSS: stacked fills and gradients as `background-image`, image
-/// fills with their size and repeat, shadows as `box-shadow` / `text-shadow`, layer and background blur as `filter`
-/// and `backdrop-filter`, blend mode as `mix-blend-mode`, image adjustments as `filter`, a video card as a looping
+/// fills with their size and repeat, linear, radial and angular (`conic-gradient`) gradients, stops and shadows bound
+/// to variables as `var()`, a gradient on text as `background-clip: text`, shadows as `box-shadow` / `text-shadow`,
+/// layer and background blur as `filter` and `backdrop-filter`, blend mode as `mix-blend-mode`, image adjustments as
+/// `filter`, corners that differ as a four-value `border-radius`, widths that differ per side as a `border`, spans
+/// with their own size or weight as styled `<span>`s, an SVG card as inline `<svg>`, a video card as a looping
 /// `<video>`), and the same page with Tailwind classes. Returns the code and what it couldn't carry over (`notes`:
 /// dashed strokes, an image fill's opacity, an inner shadow on text). `save_to` writes a folder: `index.html`, `styles.css`, `tailwind.html`, `assets/`, `fonts/`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]

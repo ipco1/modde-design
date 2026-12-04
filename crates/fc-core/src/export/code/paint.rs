@@ -5,7 +5,11 @@
 //!   panel's angle (0° there is left to right, CSS's 90°) and the box-wide gradient line, a radial one is
 //!   `ellipse farthest-side` so the last stop sits on the box's edge, an image fill is `url()` with
 //!   `cover` / `contain` / its scaled pixel size, and a tile repeats from the top-left corner.
-//! - Stroke: an inside stroke is an inset `box-shadow` ring, an outside one a plain ring and a centred one half of
+//! - An angular gradient is `conic-gradient(from {angle + 90}deg, …)` (the panel's 0 is right, CSS starts at the top);
+//!   a stop or shadow that follows a colour variable is `var(--name)`; a text with fills gets them as `background`
+//!   clipped to its glyphs (`background-clip: text`, `color: transparent`).
+//! - Stroke: a width per side is `border-style`, `border-color`, `border-width` (top right bottom left) and
+//!   `box-sizing: border-box`. An inside stroke is an inset `box-shadow` ring, an outside one a plain ring and a centred one half of
 //!   each, so none of them takes room from the layout, as in Design.
 //! - Effects: drop and inner shadows join the same `box-shadow` list (text takes `text-shadow`, other nodes
 //!   `filter: drop-shadow()`), layer blur is `filter: blur()` and background blur `backdrop-filter: blur()`. Blur

@@ -15,11 +15,14 @@
 //!   words doesn't wrap (`white-space: pre`). The faces it uses are listed in [`CodeExport::fonts`] and declared
 //!   with `@font-face` from `fonts/`: the bundled ones (Inter, Geist, Geist Mono) and the project's copies of any
 //!   other family (`project_font_embed`, upright, nearest weight).
-//! - Icons are the Phosphor SVG inline, in `currentColor`; images are `<img>` from `assets/<asset id>`; polygons,
+//! - Icons are the Phosphor SVG inline, in `currentColor`; images are `<img>` from `assets/<asset id>` (an SVG file
+//!   is inline `<svg>` when [`export_with_assets`] is given a reader for it); polygons,
 //!   paths and other vector shapes are their SVG export inline.
 //!
-//! - Design paint is CSS (`code/paint.rs`): stacked fills and gradients as `background-image` layers, image fills with
-//!   their size and repeat, shadows as `box-shadow` / `text-shadow` / `drop-shadow()`, blur as `filter` and
+//! - Design paint is CSS (`code/paint.rs`): stacked fills and gradients (linear, radial, and angular as
+//!   `conic-gradient`) as `background-image` layers, stops and shadow colours that follow a variable as `var()`, image
+//!   fills with their size and repeat, a gradient on a text as `background-clip: text`, corners that differ as a
+//!   four-value `border-radius`, widths that differ per side as a `border`, shadows as `box-shadow` / `text-shadow` / `drop-shadow()`, blur as `filter` and
 //!   `backdrop-filter`, the blend mode as `mix-blend-mode`, an image card's adjustments as `filter`. A video card is
 //!   `<video autoplay muted loop playsinline>`.
 //!
