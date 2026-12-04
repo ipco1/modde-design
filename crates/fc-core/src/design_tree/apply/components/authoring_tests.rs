@@ -572,3 +572,38 @@ fn a_lone_main_inside_an_auto_layout_frame_becomes_a_set_there_with_both_variant
     let (set_box, terms) = (world_box(&ws, board, set), world_box(&ws, board, names["terms"]));
     assert!(terms.min.y >= set_box.max.y, "the page makes room for the set: {set_box:?} {terms:?}");
 }
+
+#[test]
+fn a_variant_dragged_out_of_its_set_stays_in_it_and_a_move_out_is_refused() {
+    let mut ws = Workspace::default();
+    let board = ws.add_project("Design");
+    let names = apply_ops(
+        &mut ws,
+        board,
+        json!([
+            button("one", "One"), button("two", "Two"),
+            { "op": "component_combine", "nodes": ["@one", "@two"], "key": "set" },
+            { "op": "insert", "node": { "type": "frame", "key": "page", "x": 0, "y": 600, "width": 800, "height": 400 } },
+            { "op": "insert", "node": { "type": "rect", "key": "box", "x": 900, "y": 0, "width": 40, "height": 40 } }
+        ]),
+    )
+    .unwrap()
+    .names;
+    let (set, two, page) = (names["set"], names["two"], names["page"]);
+    // A drag drops the variant far away, onto the page frame.
+    let drag = crate::command::ItemsMove {
+        board,
+        moves: vec![crate::command::ItemPos { item: two, pos: crate::math::v2(200.0, 700.0) }],
+        time: 0.0,
+        record: false,
+    };
+    command::apply(&mut ws, &Command::ItemsMove(drag), &stamp()).unwrap();
+    let doc = &ws.board(board).unwrap().doc;
+    assert_eq!(doc.item(two).unwrap().frame, Some(set), "the variant stays in its set");
+    let error = apply_ops(&mut ws, board, json!([{ "op": "move", "node": two, "parent": page }])).unwrap_err();
+    assert!(error.contains("stays in the set"), "{error}");
+    let error = apply_ops(&mut ws, board, json!([{ "op": "move", "node": names["box"], "parent": set }])).unwrap_err();
+    assert!(error.contains("only main components"), "{error}");
+    // Reordering inside the set still works.
+    apply_ops(&mut ws, board, json!([{ "op": "move", "node": two, "parent": set, "index": 0 }])).unwrap();
+}
