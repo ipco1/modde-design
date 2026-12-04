@@ -31,6 +31,7 @@ pub mod gallery;
 pub mod history;
 pub mod ids;
 pub mod import_layers;
+pub mod int_keys;
 pub mod items;
 pub mod journal;
 pub mod kinds;

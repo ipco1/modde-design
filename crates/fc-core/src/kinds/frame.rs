@@ -47,7 +47,7 @@ pub struct Frame {
     pub layout: Option<AutoLayout>,
     /// Each child's sizing in the auto layout and its constraints (`layout_child`), by item id. Who the children
     /// are is `Item::frame`; an entry for an item that left keeps no meaning and is dropped on the next layout edit.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty", deserialize_with = "crate::int_keys::btree")]
     pub children: BTreeMap<Id, ChildLayout>,
     /// Corner radius (world units), drawn and used as the clip shape.
     #[serde(default, skip_serializing_if = "is_zero")]
