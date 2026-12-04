@@ -7,6 +7,8 @@
 //!
 //! Nothing here changes the model; copying goes to the clipboard and says so in a toast.
 
+mod live;
+
 use crate::app::FrankApp;
 use crate::icons::{self, Icon};
 use crate::theme;
@@ -73,19 +75,23 @@ impl Default for ShareState {
 
 /// What a click in the modal asks for.
 enum Action {
+    Live(live::LiveAction),
     Close,
     CopyLink,
     CopyConfig,
 }
 
 /// Draws the modal while it is open.
-pub fn show(app: &FrankApp, ctx: &egui::Context, state: &mut ShareState) {
+pub fn show(app: &mut FrankApp, ctx: &egui::Context, state: &mut ShareState) {
     if !state.is_open {
         return;
     }
+    crate::collab::ui::probe_servers(&mut app.collab.share, ctx);
+    let app_view: &FrankApp = app;
     let mut actions = Vec::new();
-    let live_note = live_mode_note(app);
-    let you = you(app);
+    let live_note = live_mode_note(app_view);
+    let you = you(app_view);
+    let mut live_actions = Vec::new();
     let modal = egui::Modal::new(Id::unique("fc-share"))
         .frame(widgets::modal_frame())
         .backdrop_color(theme::overlay_scrim())
@@ -93,6 +99,10 @@ pub fn show(app: &FrankApp, ctx: &egui::Context, state: &mut ShareState) {
             ui.set_width(CONTENT_WIDTH);
             ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
             header(ui, &state.project_name, &mut actions);
+            widgets::separator(ui);
+            ui.add_space(SECTION_GAP / 2.0);
+            live::section(app_view, ui, &mut live_actions);
+            ui.add_space(SECTION_GAP / 2.0);
             widgets::separator(ui);
             ui.add_space(SECTION_GAP / 2.0);
             invite_row(ui);
@@ -110,8 +120,10 @@ pub fn show(app: &FrankApp, ctx: &egui::Context, state: &mut ShareState) {
     if modal.should_close() {
         actions.push(Action::Close);
     }
+    actions.extend(live_actions.into_iter().map(Action::Live));
     for action in actions {
         match action {
+            Action::Live(action) => live::apply(app, ctx, action),
             Action::Close => state.is_open = false,
             Action::CopyLink => {
                 ctx.copy_text(state.board_link.clone());

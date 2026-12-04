@@ -493,6 +493,38 @@ fn right_group(app: &mut FrankApp, ui: &mut Ui, is_compact: bool, actions: &mut 
     ui.add_space(GROUP_GAP);
     let max_shown = if is_compact { AVATARS_SHOWN_COMPACT } else { AVATARS_SHOWN };
     people(app, ui, max_shown);
+    if sync_chip(app, ui) {
+        actions.push(Action::OpenShare);
+    }
+}
+
+/// The live session's status next to the avatars: a dot and "Synced", "Syncing 3", "Offline" or "Rejected", with
+/// the reason on hover. Returns whether it was clicked (it opens the Share window). Nothing outside a live room.
+// ponytail: no kit component for this chip yet (`Collab/PresenceAvatar` is the nearest): built from a pill frame,
+// a status dot and the small label.
+fn sync_chip(app: &FrankApp, ui: &mut Ui) -> bool {
+    use crate::collab::status::SyncStatus;
+    let Some(status) = crate::collab::status_of(app, std::time::Instant::now()) else { return false };
+    let dot = match &status {
+        SyncStatus::Synced => theme::success(),
+        SyncStatus::Syncing(_) | SyncStatus::Connecting => theme::warning(),
+        SyncStatus::Offline => theme::text_tertiary(),
+        SyncStatus::Rejected(_) | SyncStatus::Closed(_) => theme::danger(),
+    };
+    let galley = ui.painter().layout_no_wrap(
+        crate::i18n::tr(&status.label()).to_owned(),
+        theme::medium(theme::UI_XS),
+        theme::text_secondary(),
+    );
+    let size = vec2(galley.size().x + 8.0 + 8.0 + 8.0 + 4.0, theme::FIELD_HEIGHT);
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    if response.hovered() {
+        ui.painter().rect_filled(rect, theme::RADIUS_MD, theme::bg_hover());
+    }
+    ui.painter().circle_filled(egui::pos2(rect.left() + 12.0, rect.center().y), 4.0, dot);
+    ui.painter().galley(egui::pos2(rect.left() + 22.0, rect.center().y - galley.size().y / 2.0), galley, theme::text_secondary());
+    response.clone().tooltip(&status.detail());
+    response.clicked()
 }
 
 /// The right-panel toggle, the kit's `IconButton/32` with the mirrored sidebar icon.
@@ -592,14 +624,18 @@ fn overflow_menu(app: &FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
     });
 }
 
-/// The people of the workspace as an avatar stack (`AvatarStack`), their names on hover.
+/// The people of the workspace as an avatar stack (`AvatarStack`), their names on hover. In a live room: the
+/// members who are online now, and this person.
 fn people(app: &FrankApp, ui: &mut Ui, max_shown: usize) {
-    let people = &app.ws.people;
+    let everyone = &app.ws.people;
+    let online = crate::collab::online_people(app);
+    let people: Vec<&fc_core::project_info::Person> =
+        everyone.iter().filter(|person| online.as_ref().is_none_or(|online| online.contains(&person.id))).collect();
     let avatars: Vec<AvatarPerson> =
-        people.iter().map(|person| widgets::person_avatar(people, person.id, &person.name)).collect();
+        people.iter().map(|person| widgets::person_avatar(everyone, person.id, &person.name)).collect();
     let response = widgets::avatar_stack(ui, &avatars, AVATAR_DIAMETER, max_shown);
     response.tooltip_ui(|ui| {
-        for person in people {
+        for person in &people {
             ui.label(&person.name);
         }
     });
@@ -653,6 +689,14 @@ fn pill_frame() -> egui::Frame {
         .inner_margin(egui::Margin::same(RESTORE_PILL_PADDING))
 }
 
+/// Opens the Share window for the open board.
+pub fn open_share(app: &mut FrankApp) {
+    let mut share = std::mem::take(&mut app.topbar_ui.share);
+    share.open(app);
+    app.topbar_ui.share = share;
+    app.collab.share.reset_probes();
+}
+
 fn apply(app: &mut FrankApp, ctx: &egui::Context, action: Action) {
     match action {
         Action::Home => crate::dashboard::open(app),
@@ -701,11 +745,7 @@ fn apply(app: &mut FrankApp, ctx: &egui::Context, action: Action) {
         Action::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
         Action::ToggleProjects => app.show_projects = !app.show_projects,
         Action::ToggleInspector => app.show_inspector = !app.show_inspector,
-        Action::OpenShare => {
-            let mut share = std::mem::take(&mut app.topbar_ui.share);
-            share.open(app);
-            app.topbar_ui.share = share;
-        }
+        Action::OpenShare => open_share(app),
         Action::OpenNotifications => crate::reminders::open_list(app, ctx),
         Action::ZoomIn => zoom_by(app, ZOOM_STEP),
         Action::ZoomOut => zoom_by(app, 1.0 / ZOOM_STEP),

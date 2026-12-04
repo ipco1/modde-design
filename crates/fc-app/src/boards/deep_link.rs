@@ -28,6 +28,8 @@ pub fn open_link(app: &mut FrankApp, link: &LinkOpen) -> Result<(), String> {
             crate::search::close_panel(app);
         }
         DeepLink::Search(args) => crate::search::open_with(app, *args),
+        // An invite link asks for a name and a colour first (collab-server.md §10); nothing is joined by the link.
+        DeepLink::Join(join) => crate::collab::ui::prompt_join(app, join),
     }
     app.dashboard_ui.is_open = false;
     Ok(())
@@ -129,6 +131,16 @@ mod tests {
             .dispatch(Command::Project(fc_core::project_info::ProjectCommand::PageCreate(create)))
             .unwrap();
         (outcome.boards[0], outcome.items[0])
+    }
+
+    #[test]
+    fn an_invite_link_opens_the_join_window_and_joins_nothing_by_itself() {
+        let mut app = app("join");
+        let link = "fc://join?server=http%3A%2F%2F127.0.0.1%3A9&room=r1&invite=tok";
+        open_text(&mut app, link).unwrap();
+        let prompt = app.collab.join.prompt.as_ref().expect("the window asks for a name");
+        assert_eq!((prompt.link.room.as_str(), prompt.link.invite.as_str()), ("r1", "tok"));
+        assert!(!app.collab.is_in_room() && !app.collab.join.is_running());
     }
 
     #[test]

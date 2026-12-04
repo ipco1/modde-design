@@ -318,6 +318,9 @@ pub fn undo_status(report: &UndoReport, undo_move: UndoMove) -> String {
 
 /// Undoes one transaction from the window, as the user.
 fn undo_transaction(app: &mut FrankApp, transaction: TransactionId) {
+    if crate::collab::refuses_history(app) {
+        return;
+    }
     if crate::present::has_edit_locks(app) {
         app.end_agent_turn();
         let step = app.journal.steps().find(|step| step.info.transaction == transaction);
@@ -422,6 +425,10 @@ fn restore_into(
     author: Author,
     key: TransactionKey,
 ) -> Result<Vec<fc_core::BoardId>, String> {
+    // A live room has no version restore yet: it would change this copy alone.
+    if crate::collab::refuses_history(app) {
+        return Err(app.status.clone());
+    }
     let stamp = Stamp::now(author);
     let result = app.with_history(|ws, journal| {
         let restore = |ws: &mut Workspace| versions::restore(ws, version, request);

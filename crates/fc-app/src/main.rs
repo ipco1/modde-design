@@ -10,6 +10,7 @@ mod breadcrumb;
 mod calendar;
 mod canvas;
 mod clipboard;
+mod collab;
 mod clock;
 mod crash;
 mod color_picker;

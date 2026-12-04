@@ -206,6 +206,11 @@ pub struct Prefs {
     /// Agents seen before, for "Last seen" in Settings › Agent and MCP. Not a `prefs_set` field: the app writes it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub known_agents: Vec<crate::remote::KnownAgent>,
+    /// The collaboration server of someone who runs their own, in place of "Host on this computer" in the Share
+    /// window (`docs/design/collab-server.md` §10). Hidden on purpose (owner, 2026-12-03): no Settings row and not a
+    /// `prefs_set` field, so agents can't point the app at another server. `FRANKENCANVAS_SERVER` overrides it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collab_server: Option<String>,
     /// Reminders of the user's tasks, and tasks an agent assigns to them, show a notice.
     #[serde(default = "is_on")]
     pub notifies_task_reminders: bool,
@@ -332,6 +337,7 @@ impl Default for Prefs {
             asks_before_agent_deletes: true,
             shows_agent_cursor: true,
             known_agents: Vec::new(),
+            collab_server: None,
             notifies_task_reminders: true,
             notifies_agent_finished: true,
             notifies_comments: true,

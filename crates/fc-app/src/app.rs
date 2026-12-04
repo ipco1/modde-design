@@ -118,6 +118,9 @@ pub struct FrankApp {
     pub versions_ui: crate::versions::VersionsState,
     pub templates_ui: crate::templates::TemplatesState,
     pub topbar_ui: topbar::TopBarState,
+    /// Live collaboration: the room this window is a copy of, the server it hosts, the Share and Join windows
+    /// (`collab/`).
+    pub collab: crate::collab::CollabState,
     /// Design mode: frame containment cache and the layers panel (`design/`).
     pub design_ui: crate::design::DesignState,
     /// Motion mode: the open compositions, playhead, timeline and render queue (`motion/`).
@@ -201,6 +204,7 @@ impl FrankApp {
             versions_ui: crate::versions::VersionsState::default(),
             templates_ui: crate::templates::TemplatesState::default(),
             topbar_ui: topbar::TopBarState::default(),
+            collab: crate::collab::CollabState::default(),
             design_ui: crate::design::DesignState::default(),
             motion_ui: crate::motion::MotionState::default(),
             present_ui: crate::present::PresentState::default(),
@@ -269,6 +273,10 @@ impl FrankApp {
     pub fn dispatch_all_as(
         &mut self, cmds: &[Command], author: Author, key: TransactionKey,
     ) -> Result<Vec<Outcome>, CommandError> {
+        // In a live room the replica takes the change (`collab::dispatch`).
+        if let Some(result) = crate::collab::dispatch(self, cmds, &author) {
+            return result;
+        }
         let path_before = self.ws.path(self.current);
         self.put_doc();
         let stamp = Stamp::now(author);
@@ -284,6 +292,10 @@ impl FrankApp {
     fn dispatch_inner(
         &mut self, cmd: Command, author: Author, key: TransactionKey, respects_edit_locks: bool,
     ) -> Result<Outcome, CommandError> {
+        // In a live room the replica takes the change (`collab::dispatch`).
+        if let Some(result) = crate::collab::dispatch(self, std::slice::from_ref(&cmd), &author) {
+            return result.map(|mut outcomes| outcomes.remove(0));
+        }
         let path_before = self.ws.path(self.current);
         self.put_doc();
         let stamp = Stamp::now(author);
@@ -327,8 +339,38 @@ impl FrankApp {
         self.sel.link = self.sel.link.filter(|l| doc.links.iter().any(|x| x.id == *l));
     }
 
+    /// Shows `ws`, the room's copy with this person's own pending changes on top (`collab/`), in place of the
+    /// workspace: the open board's canvas is taken again, and the board is left if the room no longer has it. The
+    /// room's changes are not this person's undo steps, so nothing is recorded for undo.
+    pub(crate) fn adopt_room_workspace(&mut self, ws: Workspace) {
+        let path_before = self.ws.path(self.current);
+        self.ws = ws;
+        self.after_ws_change(&path_before);
+        self.has_uncommitted_changes = false;
+        self.dirty_since_save = true;
+    }
+
+    /// Opens another project folder in this window (a live room's copy, or the project the window had before it).
+    /// The old project is saved first; the MCP socket, the server this app hosts and the Share and Join windows
+    /// carry over, so agents connected to the old folder keep working in the new one.
+    pub(crate) fn switch_project(&mut self, root: PathBuf) {
+        self.finish_project();
+        let collab = std::mem::take(&mut self.collab).carried();
+        let remote = self.remote.take();
+        *self = FrankApp::new(Some(root));
+        self.collab = collab;
+        if remote.is_some() {
+            self.remote = remote;
+        }
+    }
+
     /// Closes the user's open gesture as one undo step (an agent's open turn stays open).
     pub fn commit_history(&mut self) {
+        // A room keeps no local undo steps: its changes are the room's.
+        if self.collab.is_in_room() {
+            self.has_uncommitted_changes = false;
+            return;
+        }
         self.put_doc();
         if self.journal.settle(&self.ws) {
             self.dirty_since_save = true;
@@ -340,6 +382,11 @@ impl FrankApp {
 
     /// Ends the open transaction, whoever's it is (an agent called `history_checkpoint`).
     pub fn end_agent_turn(&mut self) {
+        if let Some(session) = self.collab.session() {
+            session.send(crate::collab::engine::ToWorker::Checkpoint);
+            self.has_uncommitted_changes = false;
+            return;
+        }
         self.put_doc();
         if self.journal.end_turn(&self.ws) {
             self.dirty_since_save = true;
@@ -529,6 +576,9 @@ impl FrankApp {
     }
 
     fn local_history_blocked(&mut self, is_redo: bool) -> bool {
+        if crate::collab::refuses_history(self) {
+            return true;
+        }
         if self.versions_ui.is_previewing() {
             self.status = "A version is on screen, read only. Go Back first".to_owned();
             return true;
@@ -718,6 +768,15 @@ impl eframe::App for FrankApp {
 
     /// Closing the window: queue the last changes and wait until everything queued is on disk.
     fn on_exit(&mut self) {
+        self.finish_project();
+        // The server and the tunnel this app started stop with it.
+        crate::collab::shutdown(self);
+    }
+}
+
+impl FrankApp {
+    /// Saves the open project and waits until it is on disk (closing the window, or switching to another project).
+    fn finish_project(&mut self) {
         // The open turn closes, so it joins the operation record.
         self.end_agent_turn();
         self.save_record();
@@ -747,6 +806,7 @@ impl FrankApp {
         import::handle_os_drops(self, &ctx);
         import::poll(self, &ctx);
         remote::poll(self, &ctx);
+        crate::collab::poll(self, &ctx);
         crate::swatch_font::poll(self, &ctx);
         crate::board_export::poll(self);
 
@@ -764,6 +824,7 @@ impl FrankApp {
         };
         crate::motion::lightbox::show(self, &ctx);
         topbar::show_share(self, &ctx);
+        crate::collab::show(self, &ctx);
 
         story::window(self, &ctx);
         dashboard::show(self, &ctx);

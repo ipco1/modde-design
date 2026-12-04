@@ -8,6 +8,11 @@ use crate::workspace::BoardId;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+/// The file that marks a project folder as one app's copy of a live room (`collab-server.md` §4): the server, the
+/// room, this device's member token and the changes the server hasn't confirmed. `fc-mcp` refuses to write a folder
+/// that has it while the app isn't running, because the server would never see the change.
+pub const REPLICA_FILE: &str = ".collab.json";
+
 /// Where a live session is kept.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]

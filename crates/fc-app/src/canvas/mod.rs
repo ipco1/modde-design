@@ -381,6 +381,7 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     overlays::draw(app, ui, &painter, rect);
     keyboard::paint(app, &painter, rect, &response);
     agent_cursor::paint(app, ui.ctx(), &painter, rect);
+    crate::collab::presence::show(app, ui.ctx(), &painter, rect);
     crate::design::canvas_layer(app, ui, &painter, rect);
     crate::organise::badges::show(app, ui, &painter, rect);
     comment_pins::show(app, ui, &painter, rect);

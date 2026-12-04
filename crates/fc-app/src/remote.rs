@@ -363,6 +363,7 @@ fn changes_the_project(req: &Request) -> bool {
         | Request::VersionRestore { .. } => true,
         Request::View { view } => match view {
             ViewCommand::RecentRemove(_) | ViewCommand::CommentsRead(_) | ViewCommand::PrefsSet(_) => true,
+            ViewCommand::Collab(request) => request.changes_things(),
             ViewCommand::BoardOpen(_)
             | ViewCommand::LinkOpen(_)
             | ViewCommand::DocumentTabs(_)
@@ -434,6 +435,19 @@ pub fn forget_remembered(name: &str) {
 }
 
 fn handle(app: &mut FrankApp, ctx: &egui::Context, req: Request, from: Option<&ClientKey>) -> Response {
+    // A live room has no undo, redo or version restore yet (`collab`): they would change this copy alone.
+    if matches!(
+        req,
+        Request::Undo
+            | Request::Redo
+            | Request::UndoOwn { .. }
+            | Request::RedoOwn { .. }
+            | Request::UndoTransaction { .. }
+            | Request::VersionRestore { .. }
+    ) && crate::collab::refuses_history(app)
+    {
+        return Response::err(app.status.clone());
+    }
     match req {
         Request::Apply { command, agent } => {
             // An agent's command joins its turn's transaction; the journal closes the user's open
@@ -590,6 +604,10 @@ fn handle(app: &mut FrankApp, ctx: &egui::Context, req: Request, from: Option<&C
             },
             ViewCommand::PlayheadSet(request) => match crate::motion::playhead::apply(app, &request) {
                 Ok(state) => Response::ok(state),
+                Err(message) => Response::err(message),
+            },
+            ViewCommand::Collab(request) => match crate::collab::handle_request(app, ctx, request) {
+                Ok(answer) => Response::ok(answer),
                 Err(message) => Response::err(message),
             },
             ViewCommand::PrefsSet(set) => match crate::prefs::apply_set(&set) {
