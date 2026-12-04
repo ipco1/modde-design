@@ -184,6 +184,8 @@ tokens!(
     text_component,
     /// Measurements, smart guides, auto layout bands (`measure/red`).
     measure_red,
+    /// A selected component or instance row (`selection/component-subtle`).
+    selection_component_subtle,
 );
 
 /// Default hairline (`border/default`).

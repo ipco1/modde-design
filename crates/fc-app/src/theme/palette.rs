@@ -94,6 +94,8 @@ pub struct Palette {
     /// Measurements, smart guides, and the padding and gap bands of auto layout (pen `measure/red`, kit
     /// `Canvas/Measure`, `Canvas/SmartGuide`, `Canvas/AutoLayoutOverlay`).
     pub measure_red: Color32,
+    /// The fill of a selected component or instance row in the layers panel (pen `selection/component-subtle`).
+    pub selection_component_subtle: Color32,
     pub shadow_sm: Color32,
     pub shadow_md: Color32,
     pub shadow_lg: Color32,
@@ -180,6 +182,7 @@ pub const LIGHT: Palette = Palette {
     // ponytail: a darker violet so component names pass 4.5:1 as text; not a pen variable.
     text_component: rgb(0x7C3AED),
     measure_red: rgb(0xF24822),
+    selection_component_subtle: rgba(0x9747FF1F),
     // ponytail: shadow colours guessed (the pen names sm/md/lg offsets and blurs; alpha read off the exports).
     shadow_sm: rgba(0x00000014),
     shadow_md: rgba(0x0000001F),
@@ -251,8 +254,10 @@ pub const DARK: Palette = Palette {
     selection_box: rgb(0x0D99FF),
     // The kit's dark `selection/component` is lighter than the light one.
     selection_component: rgb(0xA866FF),
-    text_component: rgb(0xB794FF),
+    // ponytail: not a pen variable; #BFA0FF (was #B794FF) so a selected component row (`selection/component-subtle`) keeps 4.5:1.
+    text_component: rgb(0xBFA0FF),
     measure_red: rgb(0xFF6A4D),
+    selection_component_subtle: rgba(0xA866FF33),
     shadow_sm: rgba(0x00000052),
     shadow_md: rgba(0x00000066),
     shadow_lg: rgba(0x0000007A),
@@ -329,6 +334,17 @@ mod tests {
             assert!(contrast(palette.accent_text, selected) >= 4.5, "selected row");
             let hovered = composite(palette.bg_hover, palette.bg_panel);
             assert!(contrast(palette.text_secondary, hovered) >= 4.5, "hovered row's count");
+        }
+    }
+
+    #[test]
+    fn a_selected_component_row_is_the_pens_violet_tint_and_its_name_keeps_4_5_to_1() {
+        assert_eq!((LIGHT.selection_component_subtle, DARK.selection_component_subtle), (rgba(0x9747FF1F), rgba(0xA866FF33)));
+        for palette in [&LIGHT, &DARK] {
+            // The layers panel and the Assets tab sit on `bg/panel`.
+            let selected = composite(palette.selection_component_subtle, palette.bg_panel);
+            let ratio = contrast(palette.text_component, selected);
+            assert!(ratio >= 4.5, "{:?} on {selected:?} is {ratio:.2}:1", palette.text_component);
         }
     }
 
