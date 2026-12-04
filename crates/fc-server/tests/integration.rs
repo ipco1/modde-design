@@ -537,8 +537,9 @@ async fn a_viewer_cannot_edit_and_the_owner_changes_roles_and_removes_members() 
     viewer.settle(target).await;
     owner.settle(target).await;
     // The owner can't be left without an owner, and can't remove themselves.
-    send(&mut owner.socket, &ClientMessage::Admin(RoomAdmin::MemberRoleSet { person: owner.person(), role: Role::Viewer })).await;
-    send(&mut owner.socket, &ClientMessage::Admin(RoomAdmin::MemberRemove { person: owner.person() })).await;
+    let owner_person = owner.person();
+    send(&mut owner.socket, &ClientMessage::Admin(RoomAdmin::MemberRoleSet { person: owner_person, role: Role::Viewer })).await;
+    send(&mut owner.socket, &ClientMessage::Admin(RoomAdmin::MemberRemove { person: owner_person })).await;
     owner.pump_until(|member| member.refusals.len() == 2).await;
     // Removing the guest closes their connection, and their token stops working.
     let token = viewer.member_token.clone().unwrap();

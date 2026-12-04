@@ -16,7 +16,6 @@ use fc_sync::protocol::{
 };
 use fc_sync::room::{Room, Sender};
 use std::collections::BTreeMap;
-use std::io;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
