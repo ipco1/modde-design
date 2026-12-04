@@ -97,10 +97,15 @@ pub fn selection_color(item: &Item) -> Color32 {
     if is_component_node(item) { theme::selection_component() } else { theme::selection_box() }
 }
 
-/// The layers panel's icon for a main, a set or an instance (`None`: the kind's own icon).
+/// The layers panel's icon for a main, a set, an instance or a slot (`None`: the kind's own icon).
 pub fn layer_icon(item: &Item) -> Option<Icon> {
+    // A slot, in a main or in an instance (kit `icon/comp/slot`).
+    if components::is_slot(item) && item.component.as_ref().is_none_or(|role| matches!(role, ComponentRole::Part(_))) {
+        return Some(Icon::SelectionAll);
+    }
     match item.component.as_ref()? {
-        ComponentRole::Main(_) | ComponentRole::Set(_) => Some(Icon::DiamondsFour),
+        ComponentRole::Main(_) => Some(Icon::DiamondsFour),
+        ComponentRole::Set(_) => Some(Icon::Stack),
         ComponentRole::Instance(_) => Some(Icon::Diamond),
         ComponentRole::Part(_) => None,
     }

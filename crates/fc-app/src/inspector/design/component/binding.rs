@@ -141,7 +141,7 @@ fn property_row(ui: &mut egui::Ui, layer: &Layer<'_>, (label, kind, field): Fiel
                     }
                 }
             });
-            let create = widgets::icon_button(ui, Icon::CrosshairSimple, widgets::IconButtonSize::Small, false, "Create property");
+            let create = widgets::icon_button(ui, Icon::PlusCircle, widgets::IconButtonSize::Small, false, "Create property");
             if create.clicked() {
                 let wanted = if kind == PropertyKind::Text { item.name.as_str() } else { label };
                 actions.push(bind(free_name(definitions, wanted), false));

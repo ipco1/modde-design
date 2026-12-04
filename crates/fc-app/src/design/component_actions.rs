@@ -103,6 +103,16 @@ fn is_in_set(doc: &Document, item: &fc_core::Item) -> bool {
     item.frame.and_then(|frame| doc.item(frame)).is_some_and(|holder| matches!(holder.component, Some(ComponentRole::Set(_))))
 }
 
+/// Whether a layer of an instance (a part, or a nested instance) differs from its main in some group: the layers
+/// panel's dot. Roots are not marked: their own button resets them.
+pub fn is_overridden(item: &fc_core::Item) -> bool {
+    match item.component.as_ref() {
+        Some(ComponentRole::Part(part)) => !part.overridden.is_empty(),
+        Some(ComponentRole::Instance(inner)) => inner.source.is_some() && !inner.overridden.is_empty(),
+        _ => false,
+    }
+}
+
 /// The instance placed on a page that `node` is inside of: climbs through parts and nested instances. `None` for a
 /// layer that is in no instance.
 pub fn root_instance_of(doc: &Document, node: Id) -> Option<Id> {

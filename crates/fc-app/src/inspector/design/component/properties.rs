@@ -58,8 +58,8 @@ pub(super) fn editor(
 fn kind_icon(kind: PropertyKind) -> Icon {
     match kind {
         PropertyKind::Boolean => Icon::ToggleLeft,
-        PropertyKind::Text => Icon::TextT,
-        PropertyKind::InstanceSwap => Icon::Swap,
+        PropertyKind::Text => Icon::Textbox,
+        PropertyKind::InstanceSwap => Icon::ArrowsLeftRight,
     }
 }
 

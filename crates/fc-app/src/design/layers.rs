@@ -460,6 +460,11 @@ fn row_columns(inner: Rect, depth: usize) -> RowColumns {
     RowColumns { caret, icon, name_left: icon.right() + ROW_GAP }
 }
 
+/// The dot of a layer inside an instance that has overrides (kit `Layers/Row` part, overridden): its diameter, and
+/// the room it takes at the end of the name (screen points).
+const OVERRIDE_DOT_SIDE: f32 = 6.0;
+const OVERRIDE_DOT_ROOM: f32 = 12.0;
+
 /// One row. Returns its rect, for dropping a dragged layer.
 fn row_ui(app: &mut FrankApp, ui: &mut Ui, row: Row, actions: &mut Vec<Action>) -> Option<Rect> {
     let item = app.doc.items.get(row.index).filter(|item| item.id == row.id)?;
@@ -498,10 +503,16 @@ fn row_ui(app: &mut FrankApp, ui: &mut Ui, row: Row, actions: &mut Vec<Action>) 
     let icon = layer_kind_icon(item);
     icons::paint(ui.painter(), columns.icon, icon, super::components::layer_icon_color(item));
     let toggles_left = if is_locked { inner.right() - ROW_INSET } else { toggles(ui, inner, item, is_hovered, actions) };
+    let has_override_dot = super::component_actions::is_overridden(item);
+    let dot_room = if has_override_dot { OVERRIDE_DOT_ROOM } else { 0.0 };
     let name_rect = Rect::from_min_max(
         pos2(columns.name_left, inner.top()),
-        pos2((toggles_left - ROW_GAP).max(columns.name_left), inner.bottom()),
+        pos2((toggles_left - ROW_GAP - dot_room).max(columns.name_left), inner.bottom()),
     );
+    if has_override_dot {
+        let center = pos2(name_rect.right() + OVERRIDE_DOT_ROOM / 2.0, inner.center().y);
+        ui.painter().circle_filled(center, OVERRIDE_DOT_SIDE / 2.0, theme::selection_component());
+    }
     let name_style = NameStyle { color: text_color, font: name_font(is_selected) };
     name(&*app, ui, name_rect, row.id, &item.name, name_style, actions);
     widgets::focus_ring(ui, &response, inner, theme::RADIUS_MD);
