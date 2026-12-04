@@ -24,6 +24,18 @@ Every action you can do in the app is also an MCP tool. Point your harness at `f
 { "mcpServers": { "frankencanvas": { "command": "/path/to/target/debug/fc-mcp", "args": ["--project", "~/Documents/Frankencanvas"] } } }
 ```
 
+## Live collaboration (self-hosted)
+
+Two or more Modde apps can edit one project live. The server is `fc-server`, open source in this repo
+([`crates/fc-server/README.md`](crates/fc-server/README.md)): run it on a VPS, or let the app start it
+("Host on this computer"; with `cloudflared` installed it opens a public tunnel link). Members join by invite link,
+`fc://join?server=<url>&room=<id>&invite=<token>`. There is deliberately no screen for adding a server: to point the
+app at your own, set `collab_server` in the app's preferences file or the `FRANKENCANVAS_SERVER` environment variable.
+
+```bash
+cargo run -p fc-server -- --bind 0.0.0.0:7430 --data /srv/modde --admin-token "$(openssl rand -hex 24)"
+```
+
 ## Run
 
 ```bash
@@ -78,6 +90,8 @@ crates/
     assets.rs      media import into the project folder
     project.rs     project folder load/save
     history.rs     undo/redo by snapshots
+  fc-sync/   live collaboration engine, no I/O: protocol, room (server side), replica (app side)
+  fc-server/ collaboration server: WebSocket rooms, invite links, a folder per room
   fc-app/    desktop app (egui/eframe)
     app.rs         shell and state
     canvas.rs      camera, rendering, tools

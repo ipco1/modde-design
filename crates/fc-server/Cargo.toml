@@ -1,0 +1,32 @@
+[package]
+name = "fc-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Live collaboration server for Modde: rooms over WebSocket, invite links, a folder per room. Runs on a VPS, or as a child process of the app (\"Host on this computer\"). modde.design is this server with other plug-ins."
+
+[lib]
+name = "fc_server"
+path = "src/lib.rs"
+
+[[bin]]
+name = "fc-server"
+path = "src/main.rs"
+
+[dependencies]
+fc-core.workspace = true
+fc-sync.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+blake3.workspace = true
+tokio.workspace = true
+axum.workspace = true
+tokio-util.workspace = true
+futures-util.workspace = true
+getrandom.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+# A real WebSocket client for the integration tests, and a blocking HTTP client for the asset endpoints.
+tokio-tungstenite = "0.27"
+ureq = { version = "3.5", default-features = false, features = ["json"] }

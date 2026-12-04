@@ -30,6 +30,19 @@ pub const MAX_WELCOME_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_NAME_CHARS: usize = 64;
 /// Items a presence message may list as selected; a bigger selection is sent as its first ones.
 pub const MAX_PRESENCE_SELECTION: usize = 200;
+/// Longest text an agent's presence may carry for what it is doing (characters).
+pub const MAX_DOING_CHARS: usize = 200;
+/// Fewest time between two presence messages from one member that the server relays (collab-server.md §12). The app
+/// sends at most this often; the server drops the rest.
+pub const PRESENCE_INTERVAL: std::time::Duration = std::time::Duration::from_millis(50);
+/// The server sends [`ServerMessage::StateHash`] every this many operations.
+pub const HASH_EVERY_OPS: u64 = 500;
+/// The server rewrites its snapshot and truncates its operation log every this many operations.
+pub const SNAPSHOT_EVERY_OPS: u64 = 1_000;
+/// Submits one connection may have waiting at the server before it is closed with [`ByeReason::BadMessage`].
+pub const MAX_QUEUED_SUBMITS: usize = 256;
+/// Why the room refuses every submit that follows a refused one, until the replica sends [`ClientMessage::Resync`].
+pub const EARLIER_REFUSED: &str = "earlier change refused";
 
 // ------------------------------------------------------------------ server facts
 
@@ -87,6 +100,47 @@ impl Capabilities {
     }
 }
 
+// ------------------------------------------------------------------ HTTP bodies
+
+/// The body of `POST /rooms`: the project that becomes a room. The request carries `Authorization: Bearer <admin token>`
+/// (the server's, which the app that started it knows). Its assets are uploaded afterwards with the owner's member
+/// token (`PUT /rooms/<room>/assets/<asset id>`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CreateRoom {
+    pub workspace: Workspace,
+    /// The owner's name in the room's people list. At most [`MAX_NAME_CHARS`].
+    #[serde(default)]
+    pub owner_name: Option<String>,
+}
+
+/// The answer to `POST /rooms`: the owner is already a member, so their first WebSocket `hello` uses
+/// `Credential::Member { token: member_token }`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreatedRoom {
+    pub room: String,
+    pub member_token: String,
+    pub person: PersonId,
+    pub replica: ReplicaId,
+}
+
+/// What the server prints as the first line of its standard output once it listens (one JSON object, then a newline;
+/// everything else it says goes to standard error). The app that started it reads this line.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Listening {
+    /// Always `"listening"`.
+    pub event: String,
+    /// Where the server answers on this computer, e.g. `http://127.0.0.1:41233` (no trailing slash).
+    pub url: String,
+    pub port: u16,
+    /// The address people outside should use (`--public-url`), if the server was told one.
+    #[serde(default)]
+    pub public_url: Option<String>,
+    /// The admin token, only when the server made one up because it wasn't given one.
+    #[serde(default)]
+    pub admin_token: Option<String>,
+    pub protocol: u32,
+}
+
 // ------------------------------------------------------------------ app → server
 
 /// How a member proves who they are in `hello`.
@@ -111,6 +165,46 @@ pub enum ClientMessage {
     Checkpoint,
     Presence(Presence),
     Admin(RoomAdmin),
+    /// "I saw that submit `acknowledged` was refused and dropped what followed it": the room accepts this replica's
+    /// submits again. See [`crate::room::Room::resync`]. Added after protocol 1's first draft; older servers ignore it.
+    Resync { acknowledged: u64 },
+}
+
+impl ClientMessage {
+    /// Checks a parsed message from the network and trims what is too long, so the rest of the server can trust it.
+    /// Names are cleaned with [`clean_name`]; a presence selection is cut to [`MAX_PRESENCE_SELECTION`].
+    pub fn validate(&mut self) -> Result<(), String> {
+        match self {
+            ClientMessage::Hello(hello) => {
+                if let Some(name) = hello.name.take() {
+                    hello.name = clean_name(&name);
+                }
+            }
+            ClientMessage::Submit(submit) => {
+                if let Some(agent) = submit.agent.take() {
+                    submit.agent = Some(clean_name(&agent).ok_or("the agent's name is empty")?);
+                }
+            }
+            ClientMessage::Presence(presence) => {
+                presence.selection.truncate(MAX_PRESENCE_SELECTION);
+                if let Activity::Agent { client, doing } = &mut presence.activity {
+                    *client = clean_name(client).unwrap_or_default();
+                    *doing = doing.chars().filter(|c| !c.is_control()).take(MAX_DOING_CHARS).collect();
+                }
+            }
+            ClientMessage::Checkpoint | ClientMessage::Admin(_) | ClientMessage::Resync { .. } => {}
+        }
+        Ok(())
+    }
+}
+
+/// A display name from the network: control characters removed, trimmed, at most [`MAX_NAME_CHARS`]. `None` if
+/// nothing is left.
+pub fn clean_name(raw: &str) -> Option<String> {
+    let kept: String = raw.chars().filter(|c| !c.is_control()).collect();
+    let name: String = kept.trim().chars().take(MAX_NAME_CHARS).collect();
+    let name = name.trim_end().to_owned();
+    (!name.is_empty()).then_some(name)
 }
 
 /// The first message on a connection.
@@ -204,6 +298,8 @@ pub enum ServerMessage {
     StateHash { seq: u64, hash: String },
     /// The answer to a [`RoomAdmin`] that made an invite link.
     InviteLink { role: Role, token: String },
+    /// An [`RoomAdmin`] the server refused (not the owner, no such member, the last owner can't be demoted...).
+    AdminRefused { message: String },
     Bye(Bye),
 }
 
@@ -222,14 +318,25 @@ pub struct Welcome {
     pub members: Vec<MemberInfo>,
     pub capabilities: Capabilities,
     pub start: WelcomeStart,
+    /// The highest `local_seq` of this replica that the room has applied. After a [`WelcomeStart::Snapshot`] the
+    /// replica calls [`crate::replica::Replica::drop_applied`] with it before `reset`, so a submit the room already
+    /// has is not applied twice.
+    #[serde(default)]
+    pub applied_local_seq: u64,
 }
 
 /// How the replica catches up.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum WelcomeStart {
-    /// The whole room as of `seq`.
-    Snapshot { workspace: Box<Workspace>, cursors: IdCursors },
+    /// The whole room as of `seq`. Both fields travel as JSON text inside the message: serde reads an internally
+    /// tagged enum through a buffer in which map keys are strings, and a workspace's maps are keyed by numbers.
+    Snapshot {
+        #[serde(with = "json_string")]
+        workspace: Box<Workspace>,
+        #[serde(with = "json_string")]
+        cursors: IdCursors,
+    },
     /// The operations after the replica's `since_seq`, up to `seq`.
     Ops { ops: Vec<SequencedOp> },
 }
@@ -254,6 +361,16 @@ pub struct Reject {
     pub local_seq: u64,
     /// For the person and the agent: "board 12 does not exist", "a viewer can't edit this room".
     pub reason: String,
+    /// The room had already applied this submit (a replica sent it again after a reconnect). Nothing is wrong: the
+    /// replica drops only this pending submit, and the operation reaches it in order. The server doesn't send these.
+    #[serde(default)]
+    pub duplicate: bool,
+}
+
+impl Reject {
+    pub fn new(local_seq: u64, reason: impl Into<String>) -> Reject {
+        Reject { local_seq, reason: reason.into(), duplicate: false }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -284,6 +401,31 @@ pub enum ByeReason {
     ServerStopping,
     /// A message didn't parse, was too big, or came too fast.
     BadMessage,
+    /// The same member connected again (another window or a reconnect): this older connection is closed.
+    Replaced,
+}
+
+/// A value that travels as a string holding its own JSON (see [`WelcomeStart::Snapshot`]).
+mod json_string {
+    use serde::de::{DeserializeOwned, Error as _};
+    use serde::ser::Error as _;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<T: Serialize, S: Serializer>(value: &T, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&serde_json::to_string(value).map_err(S::Error::custom)?)
+    }
+
+    pub fn deserialize<'de, T: DeserializeOwned, D: Deserializer<'de>>(deserializer: D) -> Result<T, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        serde_json::from_str(&text).map_err(D::Error::custom)
+    }
+}
+
+/// Reads one message from an app: size-checked, parsed and validated (see [`ClientMessage::validate`]).
+pub fn parse_client(text: &str) -> Result<ClientMessage, String> {
+    let mut message: ClientMessage = parse(text, MAX_MESSAGE_BYTES)?;
+    message.validate()?;
+    Ok(message)
 }
 
 /// Reads a message from the network: refuses one bigger than `max_bytes` before parsing it.

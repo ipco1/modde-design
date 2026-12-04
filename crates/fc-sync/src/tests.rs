@@ -2,7 +2,7 @@
 //! delivering its operations to each replica when the test says so.
 
 use crate::id_space::{IdCursors, ReplicaId};
-use crate::protocol::{self, ClientMessage, SequencedOp, ServerMessage};
+use crate::protocol::{self, ClientMessage, EARLIER_REFUSED, SequencedOp, ServerMessage, Submit};
 use crate::replica::Replica;
 use crate::room::{Room, Sender};
 use crate::state_hash;
@@ -79,8 +79,31 @@ fn edit(room: &mut Room, members: &mut [Member], who: usize, cmd: Command) -> Op
             Some(op)
         }
         Err(reject) => {
-            members[who].replica.reject(&reject);
+            let received = members[who].replica.reject(&reject);
+            if let Some(acknowledged) = received.resync {
+                room.resync(members[who].sender.replica, acknowledged);
+            }
             None
+        }
+    }
+}
+
+/// A submit reaches the room. A refusal drops the member's later submits that were already on the wire (`in_flight`,
+/// each one refused in turn), and then the member's resync reaches the room, as it would over a socket.
+fn send(room: &mut Room, members: &mut [Member], who: usize, submit: Submit, in_flight: &mut Vec<Submit>) {
+    let sender = members[who].sender.clone();
+    match room.submit(&sender, submit, NOW_MS) {
+        Ok(op) => members.iter_mut().for_each(|member| member.inbox.push(op.clone())),
+        Err(reject) => {
+            let mut resync = members[who].replica.reject(&reject).resync;
+            for later in std::mem::take(in_flight) {
+                let refused = room.submit(&sender, later, NOW_MS).expect_err("a refusal refuses what follows");
+                assert_eq!(refused.reason, EARLIER_REFUSED);
+                resync = resync.or(members[who].replica.reject(&refused).resync);
+            }
+            if let Some(acknowledged) = resync {
+                room.resync(sender.replica, acknowledged);
+            }
         }
     }
 }
@@ -240,27 +263,20 @@ fn many_edits_from_three_replicas_in_any_delivery_order_end_the_same_everywhere(
                         continue;
                     }
                     let submit = outboxes[who].remove(0);
-                    let sender = members[who].sender.clone();
-                    match room.submit(&sender, submit, NOW_MS) {
-                        Ok(op) => members.iter_mut().for_each(|member| member.inbox.push(op.clone())),
-                        Err(reject) => {
-                            members[who].replica.reject(&reject);
-                        }
-                    }
+                    let mut in_flight = std::mem::take(&mut outboxes[who]);
+                    send(&mut room, &mut members, who, submit, &mut in_flight);
+                    outboxes[who] = in_flight;
                 }
                 _ => deliver(&mut members[who]),
             }
         }
         // Flush: send everything left, then deliver everything.
         for who in 0..3 {
-            for submit in std::mem::take(&mut outboxes[who]) {
-                let sender = members[who].sender.clone();
-                match room.submit(&sender, submit, NOW_MS) {
-                    Ok(op) => members.iter_mut().for_each(|member| member.inbox.push(op.clone())),
-                    Err(reject) => {
-                        members[who].replica.reject(&reject);
-                    }
-                }
+            while !outboxes[who].is_empty() {
+                let submit = outboxes[who].remove(0);
+                let mut in_flight = std::mem::take(&mut outboxes[who]);
+                send(&mut room, &mut members, who, submit, &mut in_flight);
+                outboxes[who] = in_flight;
             }
         }
         for member in &mut members {
@@ -337,4 +353,211 @@ fn people_join_the_rooms_people_list_in_order() {
     assert_ne!(ana.sender.person, PersonId::LOCAL);
     let names: Vec<&str> = room.workspace().people.iter().map(|person| person.name.as_str()).collect();
     assert_eq!(names, vec!["Me", "Ana", "Ben"]);
+}
+
+// ------------------------------------------------------------------ refusals and what follows them
+
+fn board_create(parent: BoardId) -> Command {
+    command(json!({"type": "board_create", "parent": parent, "name": "Sub"}))
+}
+
+fn board_delete(board: BoardId) -> Command {
+    command(json!({"type": "board_delete", "board": board}))
+}
+
+/// Ana's board `sub` is deleted by Ben before Ana's note in it reaches the room, so the room refuses that note and
+/// never makes the id Ana's screen gave it. Returns the room's members and the ids of Ana's later submits.
+fn ana_note_in_a_deleted_board() -> (Room, Vec<Member>, BoardId, Vec<Submit>, Vec<Id>) {
+    let (mut room, board) = new_room();
+    let mut members = join_all(&mut room, &[("Ana", Role::Editor), ("Ben", Role::Editor)]);
+    edit(&mut room, &mut members, 0, board_create(board)).expect("sub board made");
+    let sub = *room.workspace().boards.keys().max().unwrap();
+    for member in &mut members {
+        deliver(member);
+    }
+    // Ana edits while Ben's delete is already on the room.
+    let mut submits = Vec::new();
+    let mut ids = Vec::new();
+    for cmd in [note(sub, "A", 0.0), note(board, "B", 0.0), note(board, "C", 0.0)] {
+        let (submit, outcome) = members[0].replica.edit(cmd, None, NOW_MS).unwrap();
+        submits.push(submit);
+        ids.push(outcome.items[0]);
+    }
+    // ids[1] is "B"; Ana moves it.
+    let (move_b, _) = members[0].replica.edit(move_item(board, ids[1], 700.0), None, NOW_MS).unwrap();
+    submits.push(move_b);
+    edit(&mut room, &mut members, 1, board_delete(sub)).expect("Ben deletes the sub board");
+    (room, members, board, submits, ids)
+}
+
+#[test]
+fn after_a_refusal_the_room_refuses_what_that_replica_sent_after_it_so_no_wrong_card_moves() {
+    let (mut room, mut members, board, mut submits, ids) = ana_note_in_a_deleted_board();
+    let first = submits.remove(0);
+    let mut in_flight = submits;
+    send(&mut room, &mut members, 0, first, &mut in_flight);
+    // Without the barrier the room would have made "B" with the id Ana's screen gave to "A", and then moved "C".
+    let doc = &room.workspace().board(board).unwrap().doc;
+    assert!(doc.items.is_empty(), "nothing after the refused submit was applied");
+    assert_eq!(members[0].replica.pending_count(), 0);
+    for member in &mut members {
+        deliver(member);
+        assert_eq!(state_hash(member.replica.shown()), room.state_hash());
+    }
+    // The resync let Ana submit again, and her ids start where the room's cursor for her is.
+    let created = edit(&mut room, &mut members, 0, note(board, "B again", 0.0)).expect("Ana edits again");
+    let again = room.workspace().board(board).unwrap().doc.items[0].id;
+    assert_eq!(again, ids[0].min(ids[1]).min(ids[2]), "the id the room never gave out is used now");
+    assert_eq!(created.local_seq, Some(6));
+}
+
+#[test]
+fn a_refused_replica_stays_refused_until_it_acknowledges() {
+    let (mut room, mut members, board, mut submits, _) = ana_note_in_a_deleted_board();
+    let sender = members[0].sender.clone();
+    let first = submits.remove(0);
+    let refused = room.submit(&sender, first, NOW_MS).unwrap_err();
+    assert_ne!(refused.reason, EARLIER_REFUSED);
+    let next = room.submit(&sender, submits.remove(0), NOW_MS).unwrap_err();
+    assert_eq!(next.reason, EARLIER_REFUSED);
+    // Acknowledging an earlier submit than the refused one changes nothing.
+    room.resync(sender.replica, refused.local_seq - 1);
+    let still = room.submit(&sender, submits.remove(0), NOW_MS).unwrap_err();
+    assert_eq!(still.reason, EARLIER_REFUSED);
+    // Other replicas are not affected.
+    assert!(edit(&mut room, &mut members, 1, note(board, "Ben's", 0.0)).is_some());
+    // Reconnecting clears it as well.
+    room.replica_connected(sender.replica);
+    let (fresh, _) = members[0].replica.edit(note(board, "Fresh", 0.0), None, NOW_MS).unwrap();
+    assert!(room.submit(&sender, fresh, NOW_MS).is_ok());
+}
+
+#[test]
+fn a_submit_sent_twice_is_applied_once() {
+    let (mut room, board) = new_room();
+    let mut members = join_all(&mut room, &[("Ana", Role::Editor)]);
+    let (submit, _) = members[0].replica.edit(note(board, "Once", 0.0), None, NOW_MS).unwrap();
+    let sender = members[0].sender.clone();
+    room.submit(&sender, submit.clone(), NOW_MS).unwrap();
+    let again = room.submit(&sender, submit, NOW_MS).unwrap_err();
+    assert!(again.duplicate);
+    assert_eq!(room.workspace().board(board).unwrap().doc.items.len(), 1);
+    // A duplicate does not start a refusal.
+    let (next, _) = members[0].replica.edit(note(board, "Twice", 0.0), None, NOW_MS).unwrap();
+    assert!(room.submit(&sender, next, NOW_MS).is_ok());
+    // The replica drops only the duplicate from its pending list.
+    let received = members[0].replica.reject(&again);
+    assert_eq!(received.resync, None);
+    assert_eq!(members[0].replica.pending_count(), 1);
+    // After a snapshot the replica forgets what the room says it already has.
+    members[0].replica.drop_applied(room.applied_local_seq(sender.replica));
+    assert_eq!(members[0].replica.pending_count(), 0);
+}
+
+#[test]
+fn the_room_remembers_what_it_applied_across_a_restart() {
+    let (mut room, board) = new_room();
+    let mut members = join_all(&mut room, &[("Ana", Role::Editor)]);
+    let op = edit(&mut room, &mut members, 0, note(board, "Kept", 0.0)).unwrap();
+    let mut reopened = Room::restore(
+        room.workspace().clone(),
+        room.cursors().clone(),
+        room.seq(),
+        room.next_replica(),
+        room.applied().clone(),
+    );
+    let (again, _) = members[0].replica.edit(note(board, "Again", 0.0), None, NOW_MS).unwrap();
+    let sender = members[0].sender.clone();
+    assert!(reopened.submit(&sender, Submit { local_seq: op.local_seq.unwrap(), ..again.clone() }, NOW_MS).unwrap_err().duplicate);
+    assert!(reopened.submit(&sender, again, NOW_MS).is_ok());
+}
+
+#[test]
+fn a_replayed_log_gives_the_same_room() {
+    let (mut room, board) = new_room();
+    let mut members = join_all(&mut room, &[("Ana", Role::Editor)]);
+    let before = Room::restore(
+        room.workspace().clone(),
+        room.cursors().clone(),
+        room.seq(),
+        room.next_replica(),
+        room.applied().clone(),
+    );
+    let ops: Vec<_> = [note(board, "One", 0.0), note(board, "Two", 10.0)]
+        .into_iter()
+        .map(|cmd| edit(&mut room, &mut members, 0, cmd).unwrap())
+        .collect();
+    let mut replayed = before;
+    for op in &ops {
+        replayed.apply_logged(op).unwrap();
+    }
+    assert_eq!(replayed.state_hash(), room.state_hash());
+    assert_eq!(replayed.seq(), room.seq());
+    assert_eq!(replayed.applied_local_seq(members[0].sender.replica), 2);
+    assert!(replayed.apply_logged(&ops[0]).is_err(), "out of order");
+}
+
+#[test]
+fn only_the_owner_empties_the_trash_and_nobody_edits_the_people_list() {
+    let (mut room, board) = new_room();
+    let mut members = join_all(&mut room, &[("Ana", Role::Editor), ("Olga", Role::Owner)]);
+    let empty = command(json!({"type": "trash", "op": "empty"}));
+    assert!(edit(&mut room, &mut members, 0, empty.clone()).is_none());
+    assert!(edit(&mut room, &mut members, 1, empty).is_some());
+    let rename = command(json!({"type": "people", "op": "rename", "person": 1, "name": "Ana?"}));
+    assert!(edit(&mut room, &mut members, 1, rename).is_none(), "not even the owner renames through a Command");
+    assert!(edit(&mut room, &mut members, 0, note(board, "Fine", 0.0)).is_some());
+}
+
+#[test]
+fn what_comes_off_the_wire_is_cleaned_before_the_room_sees_it() {
+    let long = "x".repeat(500);
+    let submit = json!({"type": "submit", "local_seq": 1, "at_ms": 1, "agent": format!("  {long}\u{7}"),
+        "command": {"type": "trash", "op": "restore", "entries": []}});
+    let ClientMessage::Submit(parsed) = protocol::parse_client(&submit.to_string()).unwrap() else { panic!() };
+    assert_eq!(parsed.agent.unwrap().chars().count(), protocol::MAX_NAME_CHARS);
+    let blank = json!({"type": "submit", "local_seq": 1, "at_ms": 1, "agent": " \u{7} ",
+        "command": {"type": "trash", "op": "restore", "entries": []}});
+    assert!(protocol::parse_client(&blank.to_string()).is_err());
+    let hello = json!({"type": "hello", "protocol": 1, "app_version": "x", "name": "  Ana\n",
+        "credential": {"type": "invite", "token": "t"}});
+    let ClientMessage::Hello(parsed) = protocol::parse_client(&hello.to_string()).unwrap() else { panic!() };
+    assert_eq!(parsed.name.as_deref(), Some("Ana"));
+    let selection: Vec<u64> = (1..=1_000).collect();
+    let presence = json!({"type": "presence", "selection": selection});
+    let ClientMessage::Presence(parsed) = protocol::parse_client(&presence.to_string()).unwrap() else { panic!() };
+    assert_eq!(parsed.selection.len(), protocol::MAX_PRESENCE_SELECTION);
+    // The room does not trust the replica's own check either.
+    let (mut room, board) = new_room();
+    let mut members = join_all(&mut room, &[("Ana", Role::Editor)]);
+    let (mut submit, _) = members[0].replica.edit(note(board, "Hi", 0.0), Some("kiro".into()), NOW_MS).unwrap();
+    submit.agent = Some(long);
+    let sender = members[0].sender.clone();
+    assert!(room.submit(&sender, submit, NOW_MS).is_err());
+}
+
+#[test]
+fn a_welcome_with_a_snapshot_survives_the_wire() {
+    let (mut room, board) = new_room();
+    let mut members = join_all(&mut room, &[("Ana", Role::Editor)]);
+    edit(&mut room, &mut members, 0, note(board, "Over the wire", 0.0)).unwrap();
+    let welcome = protocol::Welcome {
+        replica: ReplicaId(1),
+        person: members[0].sender.person,
+        role: Role::Editor,
+        seq: room.seq(),
+        member_token: None,
+        members: Vec::new(),
+        capabilities: protocol::Capabilities::self_hosted(),
+        start: protocol::WelcomeStart::Snapshot {
+            workspace: Box::new(room.workspace().clone()),
+            cursors: room.cursors().clone(),
+        },
+        applied_local_seq: 0,
+    };
+    let text = protocol::to_text(&ServerMessage::Welcome(Box::new(welcome.clone())));
+    let ServerMessage::Welcome(back) = protocol::parse::<ServerMessage>(&text, protocol::MAX_WELCOME_BYTES).unwrap() else {
+        panic!("a welcome comes back as a welcome")
+    };
+    assert_eq!(*back, welcome);
 }

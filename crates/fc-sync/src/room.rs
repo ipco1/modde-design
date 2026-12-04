@@ -7,14 +7,14 @@
 //! every replica gets it in order.
 
 use crate::id_space::{IdCursors, IdSpaceError, ReplicaId, apply_as};
-use crate::protocol::{Reject, SequencedOp, Submit};
+use crate::protocol::{EARLIER_REFUSED, MAX_NAME_CHARS, Reject, SequencedOp, Submit};
 use fc_core::access::{self, Role};
 use fc_core::author::{Author, Stamp};
 use fc_core::command::Command;
 use fc_core::ids::PersonId;
 use fc_core::people::{PeopleCommand, PersonAdd};
 use fc_core::workspace::Workspace;
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 
 /// Operations the room keeps in memory after its last snapshot, so a replica that was away briefly gets only what
 /// it missed. Older than that, it gets the whole room. 1 000 operations of 100–300 bytes are well under 1 MB.
@@ -36,18 +36,92 @@ pub struct Room {
     seq: u64,
     recent: VecDeque<SequencedOp>,
     next_replica: u32,
+    /// The highest `local_seq` of each replica the room has applied, to drop a submit sent twice (kept with the
+    /// room's snapshot).
+    applied: BTreeMap<ReplicaId, u64>,
+    /// Replicas whose last submit was refused, and which `local_seq` it was. Until the replica acknowledges it
+    /// ([`Room::resync`]) every later submit of theirs is refused: those submits were written for a room where the
+    /// refused one worked, so the ids they name (made in the replica's range) may belong to something else here.
+    refused: BTreeMap<ReplicaId, u64>,
 }
 
 impl Room {
     /// Makes a room from a workspace that holds the shared project. Every id in it belongs to the room (replica 0).
     pub fn new(ws: Workspace) -> Result<Room, IdSpaceError> {
         let cursors = IdCursors::for_new_room(&ws)?;
-        Ok(Room { ws, cursors, seq: 0, recent: VecDeque::new(), next_replica: 1 })
+        Ok(Room {
+            ws,
+            cursors,
+            seq: 0,
+            recent: VecDeque::new(),
+            next_replica: 1,
+            applied: BTreeMap::new(),
+            refused: BTreeMap::new(),
+        })
     }
 
-    /// Opens a saved room: its workspace, its cursors, its last operation and the replicas it has handed out.
-    pub fn restore(ws: Workspace, cursors: IdCursors, seq: u64, next_replica: u32) -> Room {
-        Room { ws, cursors, seq, recent: VecDeque::new(), next_replica: next_replica.max(1) }
+    /// Opens a saved room: its workspace, its cursors, its last operation, the replicas it has handed out and the
+    /// last `local_seq` it applied of each.
+    pub fn restore(
+        ws: Workspace,
+        cursors: IdCursors,
+        seq: u64,
+        next_replica: u32,
+        applied: BTreeMap<ReplicaId, u64>,
+    ) -> Room {
+        Room {
+            ws,
+            cursors,
+            seq,
+            recent: VecDeque::new(),
+            next_replica: next_replica.max(1),
+            applied,
+            refused: BTreeMap::new(),
+        }
+    }
+
+    /// Applies an operation this room already numbered, read back from its log after a restart. Nothing is checked
+    /// but the order: the operation was valid when it was made.
+    pub fn apply_logged(&mut self, op: &SequencedOp) -> Result<(), String> {
+        if op.seq != self.seq + 1 {
+            return Err(format!("log has operation {} where {} was expected", op.seq, self.seq + 1));
+        }
+        apply_as(&mut self.ws, &mut self.cursors, op.replica, &op.command, &op.stamp)
+            .map_err(|error| format!("logged operation {} no longer applies: {}", op.seq, error.0))?;
+        self.seq = op.seq;
+        self.note_applied(op);
+        self.push_recent(op.clone());
+        Ok(())
+    }
+
+    /// Keeps `next_replica` above a replica number the room's member list already holds (after a restart, members
+    /// who joined since the last snapshot are known only from the member list).
+    pub fn reserve_replicas_below(&mut self, next: u32) {
+        self.next_replica = self.next_replica.max(next);
+    }
+
+    /// The last `local_seq` the room applied of each replica, to save with the snapshot.
+    pub fn applied(&self) -> &BTreeMap<ReplicaId, u64> {
+        &self.applied
+    }
+
+    /// The last `local_seq` of `replica` the room applied (0 if none).
+    pub fn applied_local_seq(&self, replica: ReplicaId) -> u64 {
+        self.applied.get(&replica).copied().unwrap_or(0)
+    }
+
+    /// A replica connected (again): whatever refusal it had pending is forgotten. A reconnecting replica sends its
+    /// unanswered submits again, in order, and they meet the room as they are now.
+    pub fn replica_connected(&mut self, replica: ReplicaId) {
+        self.refused.remove(&replica);
+    }
+
+    /// The replica saw the refusal of its submit `acknowledged` and dropped what followed: it may submit again.
+    /// An acknowledgement of an earlier submit than the refused one changes nothing.
+    pub fn resync(&mut self, replica: ReplicaId, acknowledged: u64) {
+        if self.refused.get(&replica).is_some_and(|&refused| acknowledged >= refused) {
+            self.refused.remove(&replica);
+        }
     }
 
     pub fn workspace(&self) -> &Workspace {
@@ -93,8 +167,29 @@ impl Room {
     }
 
     /// Applies a member's submit: checks their role, writes who and when, applies, and numbers the result.
+    ///
+    /// A refused submit also refuses every later submit of that replica ([`EARLIER_REFUSED`]) until the replica
+    /// answers with [`Room::resync`]; a submit the room already applied is answered with a `duplicate` [`Reject`].
     pub fn submit(&mut self, sender: &Sender, submit: Submit, now_ms: u64) -> Result<SequencedOp, Reject> {
-        let refuse = |reason: String| Reject { local_seq: submit.local_seq, reason };
+        let local_seq = submit.local_seq;
+        if local_seq != 0 && local_seq <= self.applied_local_seq(sender.replica) {
+            return Err(Reject { duplicate: true, ..Reject::new(local_seq, "already applied") });
+        }
+        if self.refused.contains_key(&sender.replica) {
+            return Err(Reject::new(local_seq, EARLIER_REFUSED));
+        }
+        let result = self.try_submit(sender, submit, now_ms);
+        if result.is_err() {
+            self.refused.insert(sender.replica, local_seq);
+        }
+        result
+    }
+
+    fn try_submit(&mut self, sender: &Sender, submit: Submit, now_ms: u64) -> Result<SequencedOp, Reject> {
+        let refuse = |reason: String| Reject::new(submit.local_seq, reason);
+        if submit.agent.as_deref().is_some_and(|agent| crate::protocol::clean_name(agent).as_deref() != Some(agent)) {
+            return Err(refuse(format!("an agent's name is 1 to {MAX_NAME_CHARS} characters, with no control characters")));
+        }
         access::allows(sender.role, &submit.command).map_err(|refusal| refuse(refusal.0))?;
         let stamp = Stamp::new(author_of(sender.person, submit.agent.as_deref()), trusted_time(submit.at_ms, now_ms));
         apply_as(&mut self.ws, &mut self.cursors, sender.replica, &submit.command, &stamp)
@@ -130,11 +225,23 @@ impl Room {
     fn record(&mut self, replica: ReplicaId, local_seq: Option<u64>, stamp: Stamp, command: Command) -> SequencedOp {
         self.seq += 1;
         let op = SequencedOp { seq: self.seq, replica, local_seq, stamp, command };
+        self.note_applied(&op);
+        self.push_recent(op.clone());
+        op
+    }
+
+    fn note_applied(&mut self, op: &SequencedOp) {
+        if let Some(local_seq) = op.local_seq {
+            let applied = self.applied.entry(op.replica).or_insert(0);
+            *applied = (*applied).max(local_seq);
+        }
+    }
+
+    fn push_recent(&mut self, op: SequencedOp) {
         if self.recent.len() == RECENT_OPS {
             self.recent.pop_front();
         }
-        self.recent.push_back(op.clone());
-        op
+        self.recent.push_back(op);
     }
 }
 
