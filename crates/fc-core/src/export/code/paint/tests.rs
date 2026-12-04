@@ -224,13 +224,80 @@ fn strokes_are_rings_by_their_alignment_and_effects_come_after_them() {
         (StrokeAlign::Center, "inset 0 0 0 1px #000000, 0 0 0 1px #000000"),
     ] {
         update(&mut workspace, board, "Card", |update| {
-            update.stroke = Some(StrokeStyle { align: Some(align), dashes: vec![4.0, 2.0], ..Default::default() });
+            update.stroke = Some(StrokeStyle { align: Some(align), ..Default::default() });
         });
         let code = code_of(&workspace, board, root);
         let card = rule(&code.css, "card");
         assert!(card.contains(&format!("box-shadow: {ring}, 0px 4px 4px #00000040, inset")), "{align:?}: {card}");
-        assert!(code.notes.iter().any(|note| note.message.contains("dashed stroke")));
+        assert!(!card.contains("outline"), "{card}");
     }
+}
+
+#[test]
+fn a_dashed_stroke_is_an_outline_moved_to_where_the_ring_would_be() {
+    let (mut workspace, board, root) = landing();
+    let card = workspace.board(board).unwrap().doc.items.iter().find(|item| item.name == "Card").unwrap().id;
+    let style = crate::command::ItemStyle {
+        board,
+        item: card,
+        stroke: Some(Rgba::rgb(0, 0, 0)),
+        stroke_width: Some(2.0),
+        ..Default::default()
+    };
+    command::apply(&mut workspace, &Command::ItemStyle(style), &stamp()).unwrap();
+    for (align, dashes, offset, line) in [
+        (StrokeAlign::Inside, vec![4.0, 2.0], "-2px", "dashed"),
+        (StrokeAlign::Outside, vec![4.0, 2.0], "0px", "dashed"),
+        (StrokeAlign::Center, vec![4.0, 2.0], "-1px", "dashed"),
+        (StrokeAlign::Inside, vec![2.0, 4.0], "-2px", "dotted"),
+    ] {
+        update(&mut workspace, board, "Card", |update| {
+            update.stroke = Some(StrokeStyle { align: Some(align), dashes, ..Default::default() });
+        });
+        let code = code_of(&workspace, board, root);
+        let card = rule(&code.css, "card");
+        assert!(card.contains(&format!("outline: 2px {line} #000000;\n  outline-offset: {offset};")), "{align:?}: {card}");
+        assert!(card.contains("box-shadow: 0px 4px 4px #00000040, inset"), "no ring is left: {card}");
+        let notes: Vec<&str> = code.notes.iter().map(|note| note.message.as_str()).collect();
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].contains("dashed stroke") && notes[0].contains("dash lengths"), "{notes:?}");
+    }
+}
+
+#[test]
+fn an_image_fill_that_is_all_a_rectangle_paints_gives_its_opacity_to_the_element() {
+    let (mut workspace, board, root) = landing();
+    let photo = workspace.board(board).unwrap().doc.items.iter().find(|item| item.name == "Photo").unwrap().id;
+    let bare = crate::command::ItemStyle { board, item: photo, fill: Some(Rgba([0, 0, 0, 0])), ..Default::default() };
+    command::apply(&mut workspace, &Command::ItemStyle(bare), &stamp()).unwrap();
+    let faded = |opacity: f32| Fill {
+        kind: FillKind::Image { asset: PHOTO.into(), fit: ImageFit::Fill, scale: 1.0 },
+        opacity,
+        is_visible: true,
+    };
+    update(&mut workspace, board, "Photo", |update| update.fills = Some(vec![faded(0.4)]));
+    let code = code_of(&workspace, board, root);
+    assert!(rule(&code.css, "photo").contains("opacity: 0.4;"), "{}", rule(&code.css, "photo"));
+    assert_eq!(code.notes, Vec::<CodeNote>::new(), "{:?}", code.notes);
+
+    // Next to a colour or a stroke, the fade can't be limited to the picture: it stays a note.
+    let overlay = Fill { kind: FillKind::Solid { color: Rgba([0, 0, 0, 100]) }, opacity: 1.0, is_visible: true };
+    update(&mut workspace, board, "Photo", |update| update.fills = Some(vec![overlay, faded(0.4)]));
+    let code = code_of(&workspace, board, root);
+    assert!(!rule(&code.css, "photo").contains("opacity: 0.4;"), "{}", rule(&code.css, "photo"));
+    assert!(code.notes.iter().any(|note| note.message.contains("image fill's opacity (40 %)")), "{:?}", code.notes);
+}
+
+#[test]
+fn an_inner_shadow_on_text_is_left_out_with_a_note_that_says_what_to_do() {
+    let (mut workspace, board, root) = landing();
+    update(&mut workspace, board, "Title", |update| {
+        update.effects = Some(vec![Effect { kind: EffectKind::InnerShadow(Shadow::new_drop()), is_visible: true }]);
+    });
+    let code = code_of(&workspace, board, root);
+    assert!(!rule(&code.css, "title").contains("shadow"), "{}", rule(&code.css, "title"));
+    let note = code.notes.iter().find(|note| note.message.contains("inner shadow")).expect("a note");
+    assert!(note.message.contains("on text") && note.message.contains("SVG export"), "{note:?}");
 }
 
 #[test]

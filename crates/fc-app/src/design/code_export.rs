@@ -1,5 +1,5 @@
-//! Export → Code… (K2, K3): a window that previews the selected node as HTML, CSS or HTML with Tailwind classes,
-//! with Copy and Save folder…. The code comes from `fc_core::export::code::export`, the function the
+//! Export → Code… (K2, K3): a window that previews the selected node as HTML, CSS, HTML with Tailwind classes or
+//! React (every `.tsx` and its stylesheet), with Copy and Save folder…. The code comes from `fc_core::export::code::export`, the function the
 //! `design_export_code` MCP tool runs, and the folder is written by `fc_core::assets::write_hand_off`, as there.
 //!
 //! Nothing here changes the board. The code is made once when the window opens (and again with Refresh), not
@@ -28,15 +28,19 @@ pub enum CodeTab {
     Html,
     Css,
     Tailwind,
+    React,
 }
 
-const TABS: [(CodeTab, &str); 3] = [(CodeTab::Html, "HTML"), (CodeTab::Css, "CSS"), (CodeTab::Tailwind, "Tailwind")];
+const TABS: [(CodeTab, &str); 4] =
+    [(CodeTab::Html, "HTML"), (CodeTab::Css, "CSS"), (CodeTab::Tailwind, "Tailwind"), (CodeTab::React, "React")];
 
 /// What "Copy as" puts on the clipboard: the whole page, as the preview's tabs show it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CopyAs {
     Html,
     Tailwind,
+    /// Every `.tsx` file and the stylesheet, each after a `// ---- file ----` line.
+    React,
 }
 
 impl CopyAs {
@@ -44,6 +48,7 @@ impl CopyAs {
         match self {
             CopyAs::Html => "HTML",
             CopyAs::Tailwind => "Tailwind",
+            CopyAs::React => "React",
         }
     }
 }
@@ -57,7 +62,8 @@ pub struct CodeExportState {
     pending_copy: Option<CopyAs>,
 }
 
-/// Ctrl+Alt+C copies the selected frame as HTML (Pencil's key); Ctrl+Alt+Shift+C as HTML with Tailwind classes.
+/// Ctrl+Alt+C copies the selected frame as HTML (Pencil's key); Ctrl+Alt+Shift+C as HTML with Tailwind classes;
+/// Ctrl+Alt+Shift+R as React.
 pub const BINDINGS: &[Binding] = &[
     Binding {
         id: "design.copy_as_html",
@@ -78,6 +84,18 @@ pub const BINDINGS: &[Binding] = &[
         scope: Scope::DesignCanvas,
         run: |app| request_copy(app, CopyAs::Tailwind),
     },
+    // ponytail: the key is ours (the kit lists no shortcut for React); Ctrl+Alt+Shift+R is free in Design.
+    Binding {
+        id: "design.copy_as_react",
+        name: "Copy as React",
+        group: Group::Design,
+        keys: Keys::Consume(&[KeyboardShortcut::new(
+            Modifiers::COMMAND.plus(Modifiers::ALT).plus(Modifiers::SHIFT),
+            Key::R,
+        )]),
+        scope: Scope::DesignCanvas,
+        run: |app| request_copy(app, CopyAs::React),
+    },
 ];
 
 /// Asks for the selection to be copied as code on the next frame (the clipboard needs the egui context).
@@ -91,6 +109,7 @@ pub fn copy_text(app: &mut FrankApp, flavour: CopyAs) -> Option<String> {
     Some(match flavour {
         CopyAs::Html => export.html,
         CopyAs::Tailwind => export.tailwind,
+        CopyAs::React => export.react_bundle(),
     })
 }
 
@@ -155,10 +174,15 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
                 }
             });
             let Some((_, export)) = &state.shown else { return };
+            let react_bundle;
             let mut text = match state.tab {
                 CodeTab::Html => export.html.as_str(),
                 CodeTab::Css => export.css.as_str(),
                 CodeTab::Tailwind => export.tailwind.as_str(),
+                CodeTab::React => {
+                    react_bundle = export.react_bundle();
+                    react_bundle.as_str()
+                }
             };
             egui::ScrollArea::both().max_height(CODE_HEIGHT).auto_shrink([false, false]).show(ui, |ui| {
                 let editor = egui::TextEdit::multiline(&mut text).code_editor().desired_width(f32::INFINITY);
@@ -196,7 +220,7 @@ fn save(app: &mut FrankApp) {
     let Some(folder) = rfd::FileDialog::new().set_title("Save code to a folder").pick_folder() else { return };
     let assets_dir = project::assets_dir(&app.root);
     app.status = match fc_core::assets::write_hand_off(&folder, &export.files(), &assets_dir) {
-        Ok(()) => format!("Saved index.html, styles.css and tailwind.html in {}", folder.display()),
+        Ok(()) => format!("Saved index.html, styles.css, tailwind.html and react/ in {}", folder.display()),
         Err(error) => error,
     };
 }
