@@ -21,6 +21,26 @@ Every agent adds an entry after each session: date, what changed and where, veri
   (no person has used the new crumbs yet); in Motion the frame crumb's refit was not exercised by hand.
 - ponytail: an unnamed frame shows as "Frame"; the page and frame glyphs are not in the Pencil kit as breadcrumb
   components (the kit has no four-crumb bar), they reuse the layers panel icons.
+## 2026-12-04 · QA v0.1.5, track F: the Pen in Motion made nothing
+Owner's QA item 11: "the Pen shows the path while drawing but neither the stroke nor the element is created".
+- **Cause.** A double-click did make the path (the headless test already passed). Everything else that ends a path in
+  Design lost the points in Motion: Escape ran `deselect_all`, which reset the tool, and `paint_pending` dropped the
+  points of any path whose tool wasn't the Pen; picking another tool did the same; Enter went to "rename layer". The
+  points also lived in `app.canvas.pen`, Draft's and Design's state. I could not reproduce a failing double-click, so
+  if the owner still sees one with the mouse that is a separate cause.
+- **Fix** (`motion/create_tools.rs`, `viewer.rs`, `keys.rs`). The points live in the viewer's own `PenDraft` (with the
+  frame they were drawn for). Enter, a double-click, a click on the first point (closes) or another tool make the path
+  (two points or more; the new tool stays picked). Escape drops the waiting points, a second Escape leaves the tool.
+  The path is a Design node in the composition's frame: when its centre falls outside the frame it is moved in with
+  `design_apply` `move` in the same gesture, then selected and started at the playhead. A refusal from the command
+  reaches the status line (toast).
+- **Tests.** `motion/pen_tests.rs` (double-click, Enter, closing, tool switch with 2 points and with 1, Escape twice,
+  a path beside the frame, a draft from another composition) and `fc-mcp/tests/core_tools.rs`
+  `a_path_drawn_in_a_frame_is_its_child_and_one_beside_it_moves_in_with_design_apply` (`path_create` over a frame
+  makes a child; beside it, `design_apply` `move` with `parent`). No new Command: `PathCreate` has no `parent`, an
+  agent uses the geometry or a `move`, as for rectangles.
+- Verified: `test -p fc-app motion::` (285 ok) and the MCP test on the remote builder. Not verified: the app with a
+  real mouse, workspace clippy and tests (the lead runs them at the end).
 
 ## 2026-12-04 · Release v0.1.7, macOS only
 - Owner: "haz un release solo de mac para la última con los últimos commits". Workspace version 0.1.6 → 0.1.7

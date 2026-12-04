@@ -73,6 +73,8 @@ pub struct ViewerState {
     pub onion: onion::OnionCache,
     /// The path the Motion pen is drawing (`motion_pen.rs`).
     pub pen: motion_pen::PenState,
+    /// The points of the path the Pen tool is drawing (`create_tools.rs`).
+    pub pen_draft: create_tools::PenDraft,
     /// The share of full resolution the last frame was drawn at (0 before the first one).
     pub preview_scale: f32,
 }

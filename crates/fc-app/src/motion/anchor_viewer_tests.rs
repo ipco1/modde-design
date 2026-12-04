@@ -359,7 +359,7 @@ fn the_line_tool_draws_with_a_drag_and_the_pen_clicks_points_and_a_double_click_
     for point in points {
         click(&mut harness, point);
     }
-    assert_eq!(harness.app.canvas.pen.len(), 3, "points wait for the end");
+    assert_eq!(harness.app.motion_ui.viewer.pen_draft.points().len(), 3, "points wait for the end");
     let last = origin + vec2(10.0, -30.0);
     double_click(&mut harness, last);
     harness.frame(vec![]);
@@ -369,5 +369,5 @@ fn the_line_tool_draws_with_a_drag_and_the_pen_clicks_points_and_a_double_click_
         panic!("the pen made a path");
     };
     assert_eq!((points.len(), *closed), (4, false));
-    assert!(harness.app.canvas.pen.is_empty());
+    assert!(!harness.app.motion_ui.viewer.pen_draft.is_started());
 }

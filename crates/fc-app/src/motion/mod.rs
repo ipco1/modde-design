@@ -62,6 +62,8 @@ mod looks_tests;
 #[cfg(test)]
 mod anchor_viewer_tests;
 #[cfg(test)]
+mod pen_tests;
+#[cfg(test)]
 mod component_tests;
 #[cfg(test)]
 mod path_tests;

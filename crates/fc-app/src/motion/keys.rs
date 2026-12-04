@@ -142,7 +142,7 @@ pub const BINDINGS: &[Binding] = &[
     bind!(MotionLayers, "motion.previous_blend_mode", "Previous blend mode",
         |app| layer_columns::cycle_blend(app, -1), key(SHIFT, Key::Minus)),
     bind!(MotionLayers, "motion.rename_layer", "Rename the layer",
-        layer_columns::begin_rename_selected, key(NONE, Key::Enter)),
+        rename_or_finish_pen, key(NONE, Key::Enter)),
     bind!(MotionLayers, "motion.toggle_selected_eyes", "Show or hide the selected layers",
         layer_columns::toggle_eye_of_selected, key(COMMAND_ALT_SHIFT, Key::V)),
     bind!(MotionTimeline, "motion.switches_and_modes", "Switches and modes columns",
@@ -765,7 +765,18 @@ fn select_all_keys(app: &mut FrankApp) {
     app.motion_ui.timeline.selected_keys = keys;
 }
 
+/// Enter ends the pen path in progress; otherwise it renames the selected layer.
+fn rename_or_finish_pen(app: &mut FrankApp) {
+    if !super::create_tools::finish_pen_on_enter(app) {
+        layer_columns::begin_rename_selected(app);
+    }
+}
+
 fn deselect_all(app: &mut FrankApp) {
+    // Escape first drops the pen points that wait for an end; the next one deselects.
+    if super::create_tools::cancel_pen(app) {
+        return;
+    }
     // Escape closes an open marker popover first, without a change (as Figma's popovers).
     if timeline::markers::close_popover(app) || super::comments::close(app) {
         return;
