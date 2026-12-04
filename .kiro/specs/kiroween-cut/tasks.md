@@ -4,6 +4,8 @@
 > in `docs/ROADMAP.md`; a task is ticked only when a passing scenario uses it.
 
 Ticked tasks were built before this spec was written (2026-11-23); see `docs/HISTORY.md` for when and where.
+"Built" notes (2026-12-04) mark code that exists with its tests while its scenario waits. The flow between modes,
+feedback and teamwork continue in `.kiro/specs/one-place/tasks.md`.
 
 - [x] 1. Mood board v3
   - [x] 1.1 Import images, GIFs and videos by drop, paste and picker; dedupe by hash
@@ -35,10 +37,12 @@ Ticked tasks were built before this spec was written (2026-11-23); see `docs/HIS
   - [x] 3.1 One tool per Command, live mode
     - _Requirements: 3.1, 3.2_
   - [ ] 3.2 `image_view` tool returning a thumbnail for vision agents (DR16.4.5)
+    - Built (`fc-mcp/src/tools/vision/`); waits for MA1
     - _Requirements: 3.3_
   - [ ] 3.3 Images from a URL with attribution (DR16.5.10)
     - _Requirements: 3.4_
   - [ ] 3.4 Batch create a wall with N cards, partial success (DR16.5.2)
+    - Built (`fc-mcp/tests/batch_create.rs`); waits for MA1
     - _Requirements: 3.5_
   - [ ] 3.5 Per-call limits and the remaining safety rules (DR16.6)
     - _Requirements: 3.6_
@@ -47,12 +51,16 @@ Ticked tasks were built before this spec was written (2026-11-23); see `docs/HIS
 
 - [ ] 4. Collaboration, self-hosted
   - [ ] 4.1 `fc-server` crate: WebSocket, one Command order, broadcast
+    - Built (`fc-sync`, `fc-server`, merged 2026-12-04); waits for CO1 (one-place spec)
     - _Requirements: 4.2_
   - [ ] 4.2 Share link with token over `cloudflared`
+    - Built: Host on this computer, invite links, `cloudflared` bundled in the release; waits for CO1
     - _Requirements: 4.1_
   - [ ] 4.3 Assets by hash, no local paths from guests
+    - Built (`collab/assets.rs`); waits for CO1
     - _Requirements: 4.3_
   - [ ] 4.4 Presence for people and agents, undo per person
+    - Built (`collab/presence.rs`); waits for CO1
     - _Requirements: 4.4_
 
 - [ ] 5. Property-based tests
