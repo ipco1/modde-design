@@ -375,6 +375,10 @@ fn duplicate(app: &mut FrankApp, offset: Option<V2>) -> bool {
     if items.is_empty() {
         return false;
     }
+    // A main component duplicates as an instance of itself (C3.5); a variant of a set as one more variant (core).
+    if crate::design::component_actions::duplicate_mains_as_instances(app, &items, offset.is_some()) {
+        return true;
+    }
     // A design space's card duplicates as another card of the same space (DR5.21.13), not in place.
     let space_cards = match offset {
         None => crate::boards::space_card::duplicate_space_cards(app, &items),

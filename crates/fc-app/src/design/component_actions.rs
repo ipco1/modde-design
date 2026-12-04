@@ -260,6 +260,47 @@ pub fn copy_as_instance(app: &mut FrankApp, main: Id) {
     super::components::place_instance(app, main, corner);
 }
 
+/// Pasting what was copied from mains (copy, paste, "Paste here"): an instance of each, beside the main or with its
+/// centre at `at`. The last one is selected.
+// ponytail: one undo step per main; the core's paste doesn't turn a main into an instance, so the app places them.
+pub fn paste_as_instances(app: &mut FrankApp, mains: &[Id], at: Option<fc_core::V2>) {
+    for main in mains {
+        let Some(item) = app.doc.item(*main) else { continue };
+        match at {
+            Some(center) => {
+                let corner = center - item.transform.size * 0.5;
+                super::components::place_instance(app, *main, corner);
+            }
+            None => copy_as_instance(app, *main),
+        }
+    }
+}
+
+/// Ctrl+D, Alt+drag and "Duplicate" on main components that are not variants of a set: an instance of each, beside
+/// it (`in_place`: right over it, for an Alt+drag that is about to move it). False, and nothing done, unless the
+/// selection is only such mains.
+pub fn duplicate_mains_as_instances(app: &mut FrankApp, items: &[Id], in_place: bool) -> bool {
+    if !is_design_board(app) || items.is_empty() {
+        return false;
+    }
+    let doc = &app.doc;
+    let is_lone_main = |id: &Id| {
+        doc.item(*id).is_some_and(|item| components::is_main(item) && components::linked(item).is_none() && !is_in_set(doc, item))
+    };
+    if !items.iter().all(is_lone_main) {
+        return false;
+    }
+    let centers: Vec<fc_core::V2> = items.iter().filter_map(|id| doc.item(*id)).map(|item| item.transform.pos).collect();
+    for (main, center) in items.iter().zip(centers) {
+        if in_place {
+            paste_as_instances(app, &[*main], Some(center));
+        } else {
+            copy_as_instance(app, *main);
+        }
+    }
+    true
+}
+
 /// A delete of layers inside instances: hides them with one `delete` operation, which is how the core records the
 /// change as the instance's own. Returns the ids that are not such layers, for the caller to delete as usual.
 pub fn hide_layers_of_instances(app: &mut FrankApp, ids: Vec<Id>) -> Vec<Id> {

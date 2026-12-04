@@ -25,11 +25,13 @@ const WINDOW_HEIGHT: f32 = 2000.0;
 struct Scene {
     harness: Harness,
     names: BTreeMap<String, Id>,
+    /// The text the last frame put on the OS clipboard.
+    copied: Option<String>,
 }
 
 impl Scene {
     fn new(name: &str, ops: Value) -> Scene {
-        let mut scene = Scene { harness: Harness::new(name), names: BTreeMap::new() };
+        let mut scene = Scene { harness: Harness::new(name), names: BTreeMap::new(), copied: None };
         scene.harness.app.show_inspector = true;
         scene.apply(ops);
         scene
@@ -69,6 +71,11 @@ impl Scene {
         let app = &mut self.harness.app;
         let mut output = self.harness.ctx.run_ui(input, |ui| show(app, ui));
         output.textures_delta.clear(); // no renderer in tests
+        for command in output.platform_output.commands.drain(..) {
+            if let egui::OutputCommand::CopyText(text) = command {
+                self.copied = Some(text);
+            }
+        }
         let mut texts = Vec::new();
         for clipped in &output.shapes {
             collect_texts(&clipped.shape, &mut texts);
@@ -709,4 +716,49 @@ fn an_alt_drop_over_an_instance_swaps_it_and_a_hit_on_a_layer_inside_it_counts()
     assert!(super::components::swap_under(scene.app(), position, actions::SwapTarget::Local(card)));
     assert_eq!(main_of(&scene, i), scene.names["card"]);
     assert!(!super::components::swap_under(scene.app(), fc_core::v2(-900.0, -900.0), actions::SwapTarget::Local(1)));
+}
+
+// ------------------------------------------------------------------ copying a main
+
+#[test]
+fn copying_a_main_with_the_keyboard_and_pasting_makes_an_instance_not_another_main() {
+    let mut scene = button_scene("ui-copy-main");
+    let main = scene.names["button"];
+    let mains = |scene: &Scene| scene.harness.app.doc.items.iter().filter(|item| components::is_main(item)).count();
+    let before = mains(&scene);
+    scene.app().sel.set(main);
+    let mut clipboard = |app: &mut FrankApp, ui: &mut egui::Ui| {
+        crate::clipboard::handle(app, ui.ctx());
+        crate::import::handle_os_drops(app, ui.ctx());
+    };
+    scene.frame(vec![egui::Event::Copy], &mut clipboard);
+    let copied = scene.copied.clone().expect("copy wrote the clipboard");
+    scene.frame(vec![egui::Event::Paste(copied)], &mut clipboard);
+    let pasted = scene.harness.app.sel.single().expect("the paste is selected");
+    assert_ne!(pasted, main);
+    assert_eq!(mains(&scene), before, "no new main");
+    let item = scene.harness.app.doc.item(pasted).unwrap();
+    assert!(components::instance(item).is_some_and(|inner| inner.main == main), "an instance of the main: {:?}", item.component);
+}
+
+#[test]
+fn duplicating_a_main_with_ctrl_d_makes_an_instance_and_duplicating_a_variant_adds_a_variant() {
+    let mut scene = button_scene("ui-duplicate-main");
+    let main = scene.names["button"];
+    let mains = |scene: &Scene| scene.harness.app.doc.items.iter().filter(|item| components::is_main(item)).count();
+    let before = mains(&scene);
+    scene.app().sel.set(main);
+    scene.harness.key(egui::Key::D, Modifiers::COMMAND);
+    let copy = scene.harness.app.sel.single().expect("the duplicate is selected");
+    assert_ne!(copy, main);
+    let item = scene.harness.app.doc.item(copy).unwrap();
+    assert_eq!(mains(&scene), before, "no new main: {:?}", item.component.as_ref().map(|role| format!("{role:?}").chars().take(30).collect::<String>()));
+    assert!(components::instance(item).is_some_and(|inner| inner.main == main));
+
+    let mut scene = Scene::new("ui-duplicate-variant", variants_ops());
+    let v1 = scene.names["v1"];
+    let before = mains(&scene);
+    scene.app().sel.set(v1);
+    scene.harness.key(egui::Key::D, Modifiers::COMMAND);
+    assert_eq!(mains(&scene), before + 1, "a duplicate of a variant is one more variant");
 }
