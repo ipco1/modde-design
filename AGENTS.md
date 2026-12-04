@@ -152,6 +152,30 @@ cargo clippy --workspace --all-targets
 
 ## 3. Owner feedback log (newest first)
 
+- **2026-12-04 (QA Modde v0.1.5, second list)**
+  - "Este es el nuevo QA file. Revisa lo que ya está hecho y solo procede con arreglar lo que falta." Done items
+    and the open bugs: `docs/agents/qa-0.1.5b.md`. Two Sonnet 5.5 (high) agents on Kiro SEIS (the standing limit
+    of two), remote builds only.
+  - Trim paths: the fill stays whole and the trim cuts the stroke, as in Rive (lead's reading of "the fill
+    disappears"; flagged for the owner).
+  - Text in Design: dragging a corner resizes the text box; the scale tool (K) scales the text. Rotating an auto
+    layout frame turns its children with it. A Hug auto layout can be resized from its corners.
+
+- **2026-12-04 (Design as the kit, five agents)**
+  - "Tiene que ser igual o mejor que lo que sale en Node ID: KELfE. Spawnea agents de sonnet y compila remote."
+    Design mode must match `05 · Design components` (`KELfE`) or improve on it, and an improvement must be argued
+    and flagged. Five Sonnet 5.5 (high) agents on provider Kiro SEIS, one track each from
+    `docs/agents/design-kit-match.md`, remote builds only. This replaces "at most two" for this job.
+
+- **2026-12-04 (Design components)**
+  - "Nuestro sistema de components en design nos están dando feedback que carece demasiado y es muy malo, hasta el
+    punto de borrarlo." Not deleted: its core (overrides, sync) is rebuilt from our own behaviour spec,
+    `docs/design/components-spec.md`. No outside code, tests or file structure are copied, and no reference project
+    is named in any file.
+  - "Empieza a armarlo así mismo porque el actual está malo, spawnea sonnet 5.5 high": one Sonnet 5.5 (high) agent
+    on provider Kiro SEIS builds the spec's core (C1–C7, C9), remote builds only (`docs/agents/components-rebuild.md`).
+    The UI (section 8) follows once it lands.
+
 - **2026-12-04 (collaboration up to cloudflared, two agents)**
   - "Spawnea 2 agentes de sonnet 5.5 high para que hagan hasta el nivel de cloudflared p2p y ya después hacemos lo
     de modde.design service en unas horas." Two Sonnet 5.5 (high) agents on provider Isaac, from `collab/v1`: one

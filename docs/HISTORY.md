@@ -2,6 +2,79 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-04 · Motion viewer: a faded frame fades what is inside it
+A payment checkout animated over MCP (board "Payment checkout", composition *Checkout*) rendered right in
+`composition_frame_render` but broke in the app's viewer: frames keyed to opacity 0 (success panel, spinner, "Paid"
+state) still showed their children. The pose fades only a node's own opacity; the export nests `<g opacity>`, the
+viewer painted flat. `motion/viewer.rs` now multiplies each node's opacity by its tree ancestors'
+(`inherited_opacity`) and skips nodes at 0. Verified: remote `test -p fc-app inherited_opacity` (new test), `clippy
+-p fc-app --all-targets` clean in the file, build in `target/remote-linux-viewerfix/`. Not verified: by hand in the
+app (needs a restart on that build). Found, not fixed: inserting or moving a node under a frame drawn on top of it
+re-parents it into that frame by geometry (also on reload), ignoring `parent`; the MCP config points at a stale
+`target/debug/fc-mcp` (no `scale_x`); nested frames get a white fill by default.
+
+## 2026-12-04 · QA Modde v0.1.5, second list: two Kiro agents, merged into `main` (lead)
+Owner: "revisa lo que ya está hecho y solo procede con arreglar lo que falta". Done items, skipped ones and the two
+tracks: `docs/agents/qa-0.1.5b.md`. Two Sonnet 5.5 (high) agents on Kiro SEIS, remote builds only.
+- Track G (`t3/design-selection-resize-rotation-fixes`, 44842409): Selection colors section (core
+  `selection_colors.rs`, `PaintCommand::ReplaceColor`, MCP `paint_replace_color` and `selection_colors_read`, panel
+  `inspector/design/selection_colors.rs`); a Hug auto layout resized by a handle turns the dragged axes Fixed
+  (`command.rs`); right-click on a Layers row opens the canvas layer menu (`canvas::menu::layer_row_menu`); rotate
+  cursor outside corners (`design/rotate_cursor.rs`, painted, flagged); turning a frame or group turns its content and
+  auto layout lays out in the turned frame's axes (`design::keys::set_rotation_command`, `auto_layout/reflow.rs`).
+- Track H (`t3/fix-motion-design-qa-bugs`, d31cc083): timeline bars, keys and markers clip to 0..duration; key glyphs
+  show in/out interpolation by halves as After Effects (`timeline/key_glyph.rs`); trim paths keeps the fill and
+  dashes the stroke (`motion/looks.rs`, flagged for the owner, Rive's way); the viewer's right-click opens a layer
+  menu with Comment here (`canvas::menu::motion_layer_menu`); a new Design text's placeholder no longer wraps one
+  letter per line and the full text bar hides while creating; a text corner drag resizes the box and keeps the font
+  (`canvas/drag.rs`), the Scale tool (K) still scales it.
+- Lead: merged both on `qa/0.1.5b-merge` over the design-kit-match merges (conflicts in `design/layers.rs`,
+  `inspector/design.rs` quarter turns, MCP tool lists); shortened the two new tools' docs and raised the tools/list
+  budget to 995 000 (991 KB).
+- Verified on the remote builder: `clippy --workspace --all-targets` clean, `test --workspace --no-fail-fast` 4 270
+  passed, 0 failed. Not verified: nobody has used any of it in the app.
+- Pending: "Comportamiento de los comentarios" has no description (asked to the owner); colour picker fill types came
+  with the design-kit-match track 4 merge.
+
+## 2026-12-04 · Design as the kit (`KELfE`): five tracks, merged into `main` at `e31bc42`
+Owner: "Tiene que ser igual o mejor que lo que sale en Node ID: KELfE." An audit by code reading found 2 of 26
+pieces matching. Five Kiro Sonnet 5.5 (high) agents, one track each from `docs/agents/design-kit-match.md`, remote
+builds only, the .pen read only; one more agent merged them (1, 3, 2, 4, 5), fast-forwarded into `main`.
+- Track 1, canvas marks: frame title (medium, blue selected, violet with a diamond for components), 8 handles of 6 px
+  and a radius-2 size label, measure lines with end bars, smart guides with X ticks, auto layout bands at 12 %/20 %
+  with value badges inside, rulers at 9 px with `border/strong` ticks. Token `measure_red`; dark
+  `selection_component` #A866FF; `theme::legible_on` / `label_fill` darken kit colours only as far as 4.5:1 needs
+  (white labels on #0D99FF are 3.0:1 in the kit).
+- Track 2, left panel: layer rows on the kit's grid (16 px caret, `lock-simple`, `bezier-curve`, medium selected
+  name, `selection_component_subtle`), page rows with a check, Assets as 108×92 tiles with thumbnails from the
+  frame-preview worker. Lock and eye stay visible while on (the kit shows them only on hover). Dark
+  `text_component` #BFA0FF (contrast).
+- Track 3, floating bars: Toolbar/VectorEdit over the edited path (Move, Pen, Bend, Cut, Lasso, Done; Paint bucket,
+  two mirroring modes off with a reason), new `vector_cut` command and tool, multi-point selection; Toolbar/Draw for
+  Design (brush picker Ink/Marker, weight, colour; Points off); vector points round, blue, square handles.
+- Track 4, popovers: colour picker header (Custom, Variables, close X), fill-type row and the shared gradient bar in
+  the popover, format as a select with an inline list, capsule tracks, Recent colours; effect menu dark with icons,
+  3D/Perspective rows with a Beta badge. Noise, Texture, Glass not built (no model).
+- Track 5, right panel: Component header (violet main name, Go to main, Reset, Detach icon buttons), Layout with the
+  kit's own icons and ↦/↧ glyphs, Fixed/Fit on every layer, Typography Styles button and 4-segment resize, rotate
+  counterclockwise; B12.4 constraints bound to a stretching layout-guide band (`ConstraintReference`, MCP
+  `layout_child` / `design_apply`). OpenType button shown disabled (the text engine can't draw features).
+- Integration: one `LockSimple`, one `Target`; the vector bar now clears the size label; `tools/list` trimmed back
+  under its 990000-byte budget.
+- Verified (remote builders): `clippy --workspace --all-targets` 0 warnings; `test --workspace --no-fail-fast` 4225
+  passed, 0 failed. Not verified: nobody has looked at any of it next to `KELfE` (light and dark). Open: ruler-guide
+  constraints (owner decision), separate in/out handles and a scatter stroke for the off buttons, effect styles.
+
+## 2026-12-04 · Design components: behaviour spec for the rebuild
+- Owner: users say Design's components lack too much. Reviewed the current core (`fc-core/src/components.rs`,
+  `design_tree/apply/components/`): overrides are a name-path patch map on the instance root, only 13 fields are
+  kept from non-Design commands, a value set back stays an override, and every command rebuilds every instance.
+- New `docs/design/components-spec.md`: the model (overrides kept on each part as groups), how overrides are
+  recorded (before/after diff, cleared when equal to the main), what is refused inside an instance, dirty sync with
+  a value fast path checked against a full rebuild, variants and properties, swap, reset, detach, push to main,
+  restore main, slots, UI after the kit, migration, targets with numbers, 30 acceptance tests, scenario DP-W2.
+- Not built; nothing compiled.
+
 ## 2026-12-04 · Colour picker gets a Recent row (Pencil)
 - Owner's screenshot (Figma's colour picker with "On this page" and "Recent"). `modde ui.pen`, component
   `Popover/ColorPicker` (`Q1s3ak`): new section `Recent colors` under `Page colors`, label "Recent" and a row of
