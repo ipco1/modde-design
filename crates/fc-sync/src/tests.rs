@@ -561,3 +561,17 @@ fn a_welcome_with_a_snapshot_survives_the_wire() {
     };
     assert_eq!(*back, welcome);
 }
+
+#[test]
+fn a_replica_made_after_a_restart_continues_the_rooms_local_seq() {
+    let (mut room, board) = new_room();
+    let mut members = join_all(&mut room, &[("Ana", Role::Editor)]);
+    edit(&mut room, &mut members, 0, note(board, "One", 0.0)).unwrap();
+    edit(&mut room, &mut members, 0, note(board, "Two", 0.0)).unwrap();
+    let sender = members[0].sender.clone();
+    let mut again = Replica::new(sender.replica, sender.person, room.seq(), room.workspace().clone(), room.cursors().clone());
+    again.drop_applied(room.applied_local_seq(sender.replica));
+    let (submit, _) = again.edit(note(board, "Three", 0.0), None, NOW_MS).unwrap();
+    assert_eq!(submit.local_seq, 3);
+    assert!(room.submit(&sender, submit, NOW_MS).is_ok());
+}
