@@ -88,11 +88,6 @@ pub(super) fn main_panel(
     out: &mut Vec<Action>,
 ) {
     let doc = &app.doc;
-    let is_in_set = doc
-        .item(item.id)
-        .and_then(|found| found.frame)
-        .and_then(|frame| doc.item(frame))
-        .is_some_and(|holder| matches!(holder.component, Some(ComponentRole::Set(_))));
     let go_to_source = main
         .linked
         .as_ref()
@@ -122,7 +117,7 @@ pub(super) fn main_panel(
                     .frame(widgets::overlay::menu_frame())
                     .width(200.0)
                     .show(|ui| {
-                        if is_in_set && widgets::menu_row(ui, MenuRowKind::Default, None, "Add variant", "").clicked() {
+                        if widgets::menu_row(ui, MenuRowKind::Default, None, "Add variant", "").clicked() {
                             out.push(Action::AddVariant(item.id));
                             ui.close();
                         }

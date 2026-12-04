@@ -3,7 +3,7 @@
 //! variant fields of the main component's panel). The model is `crate::components`.
 
 use super::super::{Anchor, Holder, Result, Run};
-use super::variant_name;
+use super::{ComponentCombineOp, SET_GAP, variant_name};
 use crate::components::{self, ComponentRole, Tree};
 use crate::design_tree::spec::NodeRef;
 use crate::model::{Id, ItemKind};
@@ -37,12 +37,13 @@ pub struct VariantSetOp {
 }
 
 /// Adds a variant to a component set by copying one (Design: the "+" under a selected variant, "+ Add variant").
-/// The copy goes right after the variant it came from (or after `beside`), with `variant` laid over its values;
+/// A main that is in no set becomes a set of two, as Figma's. The copy goes right after the variant it came from
+/// (or after `beside`), beside it on the canvas, with `variant` laid over its values;
 /// without values it gets a new value of `property` (the first one): `Default` becomes `Default 2`, then
 /// `Default 3`…, so the set never repeats a combination. Its key, if given, names the new main.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct VariantAddOp {
-    /// The variant to copy, or the set (its last variant is copied).
+    /// The variant to copy, the set (its last variant is copied) or a main in no set.
     pub node: NodeRef,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub variant: BTreeMap<String, String>,
@@ -103,17 +104,24 @@ impl Run<'_> {
                 let last = tree.children_of(id).iter().rev().find(|child| self.is_variant(**child));
                 (id, *last.ok_or_else(|| format!("component set {id} has no variant to copy"))?)
             }
-            Some(ComponentRole::Main(_)) => {
-                let set = tree.parent.get(&id).copied().filter(|set| self.is_set(*set));
-                (
-                    set.ok_or_else(|| {
-                        format!("component {id} is not in a component set (combine it with others first)")
-                    })?,
-                    id,
-                )
-            }
+            Some(ComponentRole::Main(_)) => match self.set_of(&tree, id) {
+                Some(set) => (set, id),
+                None => {
+                    // A main on its own: wrap it in a set first (Figma's "Add variant" on a single component).
+                    let combine = ComponentCombineOp {
+                        nodes: vec![NodeRef::Id(id)],
+                        key: None,
+                        name: None,
+                        property_definitions: Vec::new(),
+                    };
+                    self.component_combine(&combine)?;
+                    let set = self.set_of(&Tree::of(self.doc), id);
+                    (set.ok_or_else(|| format!("component {id} could not be put in a set"))?, id)
+                }
+            },
             _ => return Err(format!("node {id} is not a variant or a component set")),
         };
+        let tree = Tree::of(self.doc);
         let mut variant = self.editable_variant(source)?;
         if op.variant.is_empty() {
             variant = self.next_variant(&tree, set, variant, op.property.as_deref())?;
@@ -134,11 +142,35 @@ impl Run<'_> {
         };
         let index = self.index_in_holder(after).map(|index| index + 1);
         let copy = self.copy(source, Holder::Frame(set), index)?;
+        self.place_beside(set, after, copy);
         self.write_variant(copy, variant);
         if let Some(key) = &op.key {
             self.register(key, copy)?;
         }
         Ok(copy)
+    }
+
+    /// The set `main` is a variant of, if it is in one.
+    fn set_of(&self, tree: &Tree, main: Id) -> Option<Id> {
+        tree.parent.get(&main).copied().filter(|set| self.is_set(*set))
+    }
+
+    /// In a set without auto layout (its layout was taken off), a copy would land on the variant it came from: move
+    /// it, and what is inside it, right of `after`. A set with auto layout places it itself.
+    fn place_beside(&mut self, set: Id, after: Id, copy: Id) {
+        let has_layout =
+            self.doc.item(set).is_some_and(|item| matches!(&item.kind, ItemKind::Frame(data) if data.layout.is_some()));
+        let Some(after_box) = self.doc.item(after).map(|item| item.transform.aabb()) else { return };
+        let Some(copy_box) = self.doc.item(copy).map(|item| item.transform.aabb()) else { return };
+        if has_layout {
+            return;
+        }
+        let delta = crate::math::v2(after_box.max.x + SET_GAP - copy_box.min.x, after_box.min.y - copy_box.min.y);
+        for id in self.subtree(copy) {
+            if let Some(item) = self.doc.item_mut(id) {
+                item.transform.pos = item.transform.pos + delta;
+            }
+        }
     }
 
     pub(in super::super) fn variant_rename(&mut self, op: &VariantRenameOp) -> Result<()> {

@@ -135,11 +135,12 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui, painter: &Painter, rect: Rect
     }
 }
 
-/// The variant (or set) the "+" goes under: the single selected main of a set, or a set. `None` otherwise.
+/// The variant (or set) the "+" goes under: the single selected main (in a set or not: a lone main becomes a set of
+/// two), or a set. `None` otherwise.
 fn add_target(app: &FrankApp) -> Option<Id> {
     let id = app.sel.single()?;
     match actions::selection_kind(app)? {
-        actions::SelectionKind::Main { is_in_set: true, .. } | actions::SelectionKind::Set { .. } => Some(id),
+        actions::SelectionKind::Main { .. } | actions::SelectionKind::Set { .. } => Some(id),
         _ => None,
     }
 }

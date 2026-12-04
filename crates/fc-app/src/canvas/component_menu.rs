@@ -29,7 +29,7 @@ pub(crate) fn section(app: &mut FrankApp, ui: &mut egui::Ui) {
     };
     match kind {
         SelectionKind::Layers { count, can_combine } => layers(app, ui, count, can_combine),
-        SelectionKind::Main { id, is_in_set } => main(app, ui, id, is_in_set),
+        SelectionKind::Main { id, .. } => main(app, ui, id),
         SelectionKind::Set { id } => set(app, ui, id),
         SelectionKind::Instances { ids, has_changes } => instances(app, ui, &ids, has_changes),
         SelectionKind::Part {
@@ -65,9 +65,9 @@ fn layers(app: &mut FrankApp, ui: &mut egui::Ui, count: usize, can_combine: bool
     }
 }
 
-fn main(app: &mut FrankApp, ui: &mut egui::Ui, id: fc_core::Id, is_in_set: bool) {
-    let why = "Combine the component with others first: Combine as variants.";
-    if entry_if(ui, is_in_set, "Add variant", "", why) {
+/// A main's entries. "Add variant" on a main in no set makes it a set of two (Figma's).
+fn main(app: &mut FrankApp, ui: &mut egui::Ui, id: fc_core::Id) {
+    if entry(ui, "Add variant", "") {
         ui.close();
         actions::add_variant(app, id);
     }
