@@ -58,6 +58,8 @@ pub mod vector_edit;
 #[cfg(test)]
 mod canvas_handles_tests;
 #[cfg(test)]
+mod component_ui_tests;
+#[cfg(test)]
 mod canvas_tests;
 #[cfg(test)]
 mod text_tests;

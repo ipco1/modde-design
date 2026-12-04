@@ -52,7 +52,8 @@ impl SetOverlayState {
         is_wanted
     }
 
-    /// The sets as the canvas draws them, for tests: the set and its variants' labels.
+    /// The sets as the canvas draws them: the set and its variants' labels.
+    #[cfg(test)]
     pub fn labels_for_test(&self) -> Vec<(Id, Vec<String>)> {
         self.sets.iter().map(|set| (set.id, set.variants.iter().map(|(_, label)| label.clone()).collect())).collect()
     }

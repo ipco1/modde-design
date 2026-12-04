@@ -23,7 +23,7 @@ const PICKER_GAP: f32 = 4.0;
 const NOTHING_CHANGED: &str = "Nothing in this instance differs from its main component.";
 
 /// The component entries for the selection. Draws nothing outside design spaces or for an empty selection.
-pub(super) fn section(app: &mut FrankApp, ui: &mut egui::Ui) {
+pub(crate) fn section(app: &mut FrankApp, ui: &mut egui::Ui) {
     let Some(kind) = actions::selection_kind(app) else { return };
     match kind {
         SelectionKind::Layers { count, can_combine } => layers(app, ui, count, can_combine),

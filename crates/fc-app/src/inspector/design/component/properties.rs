@@ -123,6 +123,7 @@ fn property_row(ui: &mut egui::Ui, doc: &Document, component: Id, definition: &C
     });
 }
 
+#[cfg(test)]
 fn default_update(name: &str, default: PropertyValue) -> PropertyUpdate {
     PropertyUpdate { name: name.to_owned(), rename: None, default: Some(default), target: None, preferred: None }
 }

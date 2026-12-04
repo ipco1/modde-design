@@ -37,7 +37,6 @@ enum Action {
     Op(Box<DesignOp>),
     /// Several operations as one undo step.
     Ops(Vec<DesignOp>),
-    Select(Id),
     /// Open another page and select a node there.
     OpenPage(BoardId, Id),
     /// Open a picker or popover at a screen point.
@@ -83,7 +82,6 @@ fn run(app: &mut FrankApp, actions: Vec<Action>) {
             Action::Ops(ops) => {
                 crate::design::components::apply_ops(app, ops, None);
             }
-            Action::Select(id) => app.sel.set(id),
             Action::OpenPage(page, id) => {
                 crate::design::open_design_space(app, page);
                 app.sel.set(id);

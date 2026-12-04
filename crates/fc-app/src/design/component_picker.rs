@@ -78,11 +78,13 @@ pub struct PickerState {
 }
 
 impl PickerState {
-    /// The open picker, for tests.
+    /// What the open picker is for.
+    #[cfg(test)]
     pub fn kind(&self) -> Option<&Kind> {
         self.open.as_ref().map(|open| &open.kind)
     }
 
+    #[cfg(test)]
     pub fn is_open(&self) -> bool {
         self.open.is_some()
     }
@@ -103,11 +105,6 @@ pub fn open(app: &mut FrankApp, kind: Kind, at: Pos2) {
         is_fresh: true,
     };
     app.design_ui.picker.open = Some(state);
-}
-
-/// Closes the picker.
-pub fn close(app: &mut FrankApp) {
-    app.design_ui.picker.open = None;
 }
 
 /// What a row of the list does when it is picked.

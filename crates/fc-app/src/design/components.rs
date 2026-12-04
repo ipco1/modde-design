@@ -629,7 +629,7 @@ pub fn accept_drop(app: &mut FrankApp, ui: &Ui, rect: egui::Rect) {
 
 /// Alt-drop: swaps the instance under `at` (the one a layer inside it belongs to) to `target`. False when nothing
 /// there is an instance.
-fn swap_under(app: &mut FrankApp, at: V2, target: SwapTarget) -> bool {
+pub(crate) fn swap_under(app: &mut FrankApp, at: V2, target: SwapTarget) -> bool {
     let Some(hit) = canvas::hit::hit_at(app, at) else { return false };
     let Some(instance) = component_actions::root_instance_of(&app.doc, hit) else { return false };
     component_actions::swap(app, &[instance], target);
