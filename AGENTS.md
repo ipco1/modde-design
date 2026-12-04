@@ -152,6 +152,11 @@ cargo clippy --workspace --all-targets
 
 ## 3. Owner feedback log (newest first)
 
+- **2026-12-04 (a sample project that ships)**
+  - "Cuando se manda, la idea es que venga con un proyecto de ejemplo que esté bien hecho, que sea para el video
+    también." The app ships one polished sample project, opened on a first run and from "Open sample project", and
+    the demo video uses it. Concept and tracks: `docs/agents/sample-project.md` (Hollow Pines, the lead's choice).
+
 - **2026-12-04 (one executable, modde-design)**
   - "El compilado se sigue llamando fc-x, que sea el principal modde-design" → "modde-design sí": the app's
     executable is `modde-design` (`modde-design.exe` on Windows; this replaces "modde.exe" from earlier the same
