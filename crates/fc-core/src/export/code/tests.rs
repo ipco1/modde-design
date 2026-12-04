@@ -112,5 +112,9 @@ fn a_hand_off_folder_holds_the_pages_the_stylesheet_and_the_fonts() {
     let code = exported(json!({ "type": "frame", "key": "root", "layout": "vertical", "children": [
         { "type": "text", "text": "Hi" }]}));
     let paths: Vec<String> = code.files().into_iter().map(|file| file.path).collect();
-    assert_eq!(paths, ["index.html", "styles.css", "tailwind.html", "fonts/Inter-400.ttf"]);
+    let page = &code.react[0].file_name;
+    assert_eq!(
+        paths,
+        ["index.html", "styles.css", "tailwind.html", &format!("react/{page}"), "react/styles.css", "fonts/Inter-400.ttf"]
+    );
 }

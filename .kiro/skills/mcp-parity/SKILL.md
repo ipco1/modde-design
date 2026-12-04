@@ -409,8 +409,9 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Design Smart selection: duplicate, resize or delete a plain layer and reflow only the explicit selection | `arrange_tidy` (`edit`), `arrange_smart_reflow` | [x] |
 | Actions menu (Ctrl+/) | the tools of each action it runs | UI-only: a menu over existing actions |
 | Ctrl+= / Ctrl+- zoom the canvas | `view_set` (live) | [x] |
-| Export ▸ Code… (HTML, CSS, Tailwind; Copy, Save folder…) | `design_export_code` (read; `save_to` writes the folder) | [x] (DA6) |
-| Copy as HTML, Copy as Tailwind (context menu ▸ Copy/paste as, Ctrl+Alt+C, Ctrl+Alt+Shift+C) | `design_export_code` (read; the clipboard is the caller's); its `html` and `tailwind` are what the menu copies | [x] |
+| Export ▸ Code… (HTML, CSS, Tailwind, React; Copy, Save folder…) | `design_export_code` (read; `format` picks html / tailwind / react / all; `save_to` writes the folder) | [x] (DA6, K3.3) |
+| Copy as HTML, Copy as Tailwind, Copy as React (context menu ▸ Copy/paste as, Ctrl+Alt+C, Ctrl+Alt+Shift+C, Ctrl+Alt+Shift+R) | `design_export_code` (read; the clipboard is the caller's); its `html`, `tailwind` and `react` (+ `react_css`) are what the menu copies | [x] |
+| Export assets section of a frame (K1.4): its images and logos with one set of size and format presets, "Export N assets" | `design_export_assets` (read; `presets`, `only`; `folder` writes the files) | [x] |
 | Export section of a frame: presets ("+", scale, format, remove) and "Export <name>" | `frame_exports` (sets the list; `design_apply` `exports`; `design_read` `exports`), `frame_export_files` (writes the files to a folder) | [x] |
 | Colour picker (kit G-07): square, hue, opacity, Hex / RGB / HSL field that also takes any CSS colour (`rgb()`, `hsl()`, a name), "On this page" colours, contrast line for a text colour | `design_apply` (`fill`, `stroke`, `color` take `#rrggbb[aa]`, `rgb()`, `hsl()`, a CSS name, `none`, `$variable`); `design_check` (the contrast it shows) | [x] |
 | Eyedropper in a colour field, and the `I` key (picks a pixel of the window for the selected layers) | — | UI-only: reads screen pixels; the picked colour goes through `design_apply` |

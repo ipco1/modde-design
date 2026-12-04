@@ -599,10 +599,11 @@ mod tests {
     fn the_design_keys_added_by_separate_tracks_each_fire_one_binding() {
         let ctrl_alt = Modifiers::COMMAND | Modifiers::ALT;
         let ctrl_alt_shift = ctrl_alt | Modifiers::SHIFT;
-        let cases: [(Key, Modifiers, &str); 5] = [
+        let cases: [(Key, Modifiers, &str); 6] = [
             (Key::I, Modifiers::NONE, "design.eyedropper"),
             (Key::C, ctrl_alt, "design.copy_as_html"),
             (Key::C, ctrl_alt_shift, "design.copy_as_tailwind"),
+            (Key::R, ctrl_alt_shift, "design.copy_as_react"),
             (Key::V, ctrl_alt_shift, "design.combine_variants"),
             (Key::V, ctrl_alt, "edit.paste_style"),
         ];

@@ -22,10 +22,10 @@ use fc_core::{Command, Id, ItemKind};
 use std::path::Path;
 
 /// Width of the scale and format fields (screen points, the 4 px grid).
-const SCALE_FIELD_WIDTH: f32 = 72.0;
-const FORMAT_FIELD_WIDTH: f32 = 72.0;
+pub(super) const SCALE_FIELD_WIDTH: f32 = 72.0;
+pub(super) const FORMAT_FIELD_WIDTH: f32 = 72.0;
 /// What a drag on the scale field moves by.
-const SCALE_DRAG_SPEED: f64 = 0.05;
+pub(super) const SCALE_DRAG_SPEED: f64 = 0.05;
 /// The scales "+" offers, in this order, for the first one the frame doesn't have yet.
 const NEW_SCALES: [f32; 6] = [1.0, 2.0, 3.0, 4.0, 0.5, 0.25];
 
@@ -144,7 +144,7 @@ pub fn write_files(app: &FrankApp, frame: Id, folder: &Path) -> Result<Vec<Strin
 }
 
 /// Gives the renderer the project's own copies of the fonts the board's text uses, so text draws in its family.
-fn register_fonts(app: &FrankApp) {
+pub(super) fn register_fonts(app: &FrankApp) {
     let assets = project::assets_dir(&app.root);
     let used = fc_fonts::usage::families_used(&app.doc.items, &[], &[]);
     for font in &app.ws.project_info(app.current).fonts {

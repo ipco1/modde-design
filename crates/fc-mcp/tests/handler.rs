@@ -112,7 +112,7 @@ const ALL_TOOLS: &[&str] = &[
     "variables_from_color", "variables_css",
     "design_page_create", "design_page_rename", "design_page_move", "design_page_set_separator", "design_pages_read",
     // Design output: code hand-off.
-    "design_export_code", "frame_exports", "frame_export_files",
+    "design_export_code", "design_export_assets", "frame_exports", "frame_export_files",
     // Motion: compositions, styles, keys, layer timing, reads and frame renders.
     "motion_apply", "composition_create", "composition_update", "composition_delete", "composition_nest",
     "composition_duplicate", "layers_precompose", "animation_style_apply",

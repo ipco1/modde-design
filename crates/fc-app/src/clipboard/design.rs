@@ -51,6 +51,7 @@ pub fn menu(app: &mut FrankApp, ui: &mut egui::Ui, at: V2) {
         for (label, id, flavour) in [
             ("Copy as HTML", "design.copy_as_html", CopyAs::Html),
             ("Copy as Tailwind", "design.copy_as_tailwind", CopyAs::Tailwind),
+            ("Copy as React", "design.copy_as_react", CopyAs::React),
         ] {
             if menu::entry(ui, label, &crate::shortcuts::hint(id)) {
                 ui.close();

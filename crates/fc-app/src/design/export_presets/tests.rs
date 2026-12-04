@@ -97,4 +97,9 @@ fn copy_as_html_and_tailwind_put_the_selected_frames_page_on_the_clipboard_text(
     harness.key(Key::C, Modifiers::COMMAND | Modifiers::ALT | Modifiers::SHIFT);
     harness.frame(vec![]);
     assert_eq!(harness.app.status, "Copied as Tailwind");
+    let react = code_export::copy_text(&mut harness.app, CopyAs::React).unwrap();
+    assert!(react.contains("// ---- react/Home.tsx ----") && react.contains("export function Home()"), "{react}");
+    harness.key(Key::R, Modifiers::COMMAND | Modifiers::ALT | Modifiers::SHIFT);
+    harness.frame(vec![]);
+    assert_eq!(harness.app.status, "Copied as React");
 }

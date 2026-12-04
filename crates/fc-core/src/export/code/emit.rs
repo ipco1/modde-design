@@ -16,6 +16,8 @@ pub(super) struct Page<'a> {
     pub fonts: &'a [FontFile],
     /// Whether the page has a link: the stylesheet then gives links their text's colour.
     pub uses_links: bool,
+    /// What goes before `fonts/…` in an `@font-face`: nothing, or `/` for the React stylesheet.
+    pub url_root: &'a str,
 }
 
 /// A variable's name as a CSS custom property name (without `--`): letters, digits, `-` and `_`.
@@ -29,8 +31,8 @@ fn preamble(page: &Page<'_>) -> String {
     for font in page.fonts {
         let _ = writeln!(
             css,
-            "@font-face {{ font-family: \"{}\"; font-weight: {}; src: url(\"fonts/{}\") format(\"truetype\"); }}",
-            font.family, font.weight, font.file_name
+            "@font-face {{ font-family: \"{}\"; font-weight: {}; src: url(\"{}fonts/{}\") format(\"truetype\"); }}",
+            font.family, font.weight, page.url_root, font.file_name
         );
     }
     let mut variables: Vec<_> = page.palette.variables.values().collect();
@@ -116,14 +118,24 @@ fn css_value(variable: &Variable, value: &VariableValue) -> Option<String> {
 
 /// The stylesheet: the preamble, then one rule per element in tree order.
 pub(super) fn stylesheet(page: &Page<'_>) -> String {
+    stylesheet_of(page, &[page.root], 0)
+}
+
+/// The stylesheet with the rules of several trees, in this order. The first `component_roots` trees are the React
+/// export's components: their root rule is written `:where(.class)`, with no weight, so the class a page gives
+/// that root (its place in the page) wins whatever the order of the file.
+pub(super) fn stylesheet_of(page: &Page<'_>, roots: &[&Element], component_roots: usize) -> String {
     let mut css = preamble(page);
-    write_rules(&mut css, page.root);
+    for (index, root) in roots.iter().enumerate() {
+        write_rules(&mut css, root, index < component_roots);
+    }
     css
 }
 
-fn write_rules(css: &mut String, element: &Element) {
+fn write_rules(css: &mut String, element: &Element, is_weak: bool) {
     if !element.styles.is_empty() {
-        let _ = writeln!(css, ".{} {{", element.class);
+        let selector = if is_weak { format!(":where(.{})", element.class) } else { format!(".{}", element.class) };
+        let _ = writeln!(css, "{selector} {{");
         for (property, value) in &element.styles {
             let _ = writeln!(css, "  {property}: {value};");
         }
@@ -131,7 +143,7 @@ fn write_rules(css: &mut String, element: &Element) {
     }
     if let Body::Children(children) = &element.body {
         for child in children {
-            write_rules(css, child);
+            write_rules(css, child, false);
         }
     }
 }
@@ -209,7 +221,7 @@ fn write_element(html: &mut String, element: &Element, depth: usize, classes: &d
 /// Attributes written as a bare name when they are on.
 const BOOLEAN_ATTRIBUTES: [&str; 4] = ["autoplay", "muted", "loop", "playsinline"];
 
-fn tag_name(tag: Tag) -> &'static str {
+pub(super) fn tag_name(tag: Tag) -> &'static str {
     match tag {
         Tag::Div | Tag::Svg | Tag::Img => "div",
         Tag::P => "p",
