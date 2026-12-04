@@ -18,8 +18,8 @@ use super::file::{self, CollabFile};
 use super::shared::{Seen, Shared, lock};
 use fc_core::author::unix_ms_now;
 use fc_sync::protocol::{
-    Bye, ByeReason, ClientMessage, Credential, Hello, MAX_WELCOME_BYTES, PROTOCOL_VERSION, Presence, RoomAdmin,
-    ServerMessage, SequencedOp, Submit, Welcome, WelcomeStart,
+    Bye, ByeReason, ClientMessage, Credential, Hello, MAX_QUEUED_SUBMITS, PROTOCOL_VERSION, Presence, Reject,
+    RoomAdmin, SequencedOp, ServerMessage, Submit, Welcome, WelcomeStart,
 };
 use fc_sync::replica::{Received, Replica};
 use std::collections::BTreeSet;
@@ -36,8 +36,9 @@ const WELCOME_TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_BATCH: usize = 512;
 /// The replica folder's `.collab.json` is rewritten at most this often.
 const PERSIST_EVERY: Duration = Duration::from_millis(400);
-#[allow(unused)]
-pub const MAX_WELCOME: usize = MAX_WELCOME_BYTES;
+/// Submits sent and not yet echoed at most: the server closes a connection past [`MAX_QUEUED_SUBMITS`], so after an
+/// offline spell the pending list goes out in windows of this size.
+const SEND_WINDOW: usize = MAX_QUEUED_SUBMITS - 56;
 
 /// One open connection to a room.
 pub trait Conn: Send {
@@ -98,6 +99,10 @@ pub struct Engine {
     retry_at: Instant,
     /// Changes saved by an earlier run that the first snapshot gets them replayed on.
     restored: Vec<Submit>,
+    /// The highest `local_seq` this replica ever used, here or in an earlier run (`.collab.json` keeps it). A
+    /// replica made after a restart starts its numbering past it, because the room takes a `local_seq` it has
+    /// already applied for a repeat and ignores it.
+    high_water: u64,
     is_dead: bool,
 }
 
@@ -111,7 +116,8 @@ impl Engine {
         persist: Option<Persist>,
         restored: Vec<Submit>,
     ) -> Engine {
-        Engine {
+        let high_water = persist.as_ref().map_or(0, |persist| persist.file.local_seq_floor);
+        let mut engine = Engine {
             shared,
             connector,
             assets,
@@ -124,9 +130,12 @@ impl Engine {
             force_snapshot: false,
             backoff: FIRST_BACKOFF,
             retry_at: Instant::now(),
+            high_water,
             restored,
             is_dead: false,
-        }
+        };
+        engine.high_water = engine.high_water.max(engine.restored.iter().map(|submit| submit.local_seq).max().unwrap_or(0));
+        engine
     }
 
     /// The worker thread's loop.
@@ -286,9 +295,14 @@ impl Engine {
             ServerMessage::Reject(reject) => {
                 let received = lock(&self.shared.replica).as_mut().map(|replica| replica.reject(&reject));
                 if let Some(received) = received {
+                    // The room refuses this replica's later submits until it hears it saw the refusal.
+                    if let Some(acknowledged) = received.resync {
+                        self.send_if_ready(&ClientMessage::Resync { acknowledged });
+                    }
                     self.after_received(received);
                 }
             }
+            ServerMessage::AdminRefused { message } => self.shared.notify(message),
             ServerMessage::Presence { replica, person, presence } => {
                 lock(&self.shared.info).presence.insert(replica, Seen { person, presence, at: Instant::now() });
                 self.shared.wake();
@@ -320,6 +334,7 @@ impl Engine {
     }
 
     fn on_bye(&mut self, bye: Bye) {
+        // `Replaced`: another window of this member is connected; the older one stays closed, not fighting for it.
         let is_final = !matches!(bye.reason, ByeReason::ServerStopping | ByeReason::BadMessage);
         if is_final {
             lock(&self.shared.info).closed = Some(bye);
@@ -378,7 +393,8 @@ impl Engine {
         if self.awaiting_welcome_since.take().is_none() {
             return;
         }
-        let Welcome { replica: replica_id, person, role, seq, member_token, members, capabilities, start } = welcome;
+        let Welcome { replica: replica_id, person, role, seq, member_token, members, capabilities, start, applied_local_seq } =
+            welcome;
         let mut wanted = BTreeSet::new();
         let outcome = {
             let mut slot = lock(&self.shared.replica);
@@ -400,11 +416,15 @@ impl Engine {
                         .map(|replica| replica.pending().map(|pending| pending.submit.clone()).collect())
                         .unwrap_or_default();
                     let mut fresh = Replica::new(replica_id, person, seq, *workspace, cursors);
+                    // Numbering continues past what the room applied and past what this device ever used.
+                    let floor = applied_local_seq.max(self.high_water);
+                    fresh.drop_applied(floor);
                     let mut replayed = std::mem::take(&mut self.restored);
                     replayed.extend(carried);
-                    for submit in replayed {
+                    // What the room already applied is in the snapshot: replaying it would do it twice.
+                    for submit in replayed.into_iter().filter(|submit| submit.local_seq > applied_local_seq) {
                         if let Err(error) = fresh.edit(submit.command, submit.agent, submit.at_ms) {
-                            dropped.push(fc_sync::protocol::Reject { local_seq: submit.local_seq, reason: error.0 });
+                            dropped.push(Reject::new(submit.local_seq, error.0));
                         }
                     }
                     *slot = Some(fresh);
@@ -450,7 +470,16 @@ impl Engine {
         let candidates: Vec<Submit> = {
             let slot = lock(&self.shared.replica);
             let Some(replica) = slot.as_ref() else { return };
-            replica.pending().filter(|pending| pending.submit.local_seq > self.last_sent).map(|pending| pending.submit.clone()).take(MAX_BATCH).collect()
+            if let Some(last) = replica.pending().last() {
+                self.high_water = self.high_water.max(last.submit.local_seq);
+            }
+            let in_flight = replica.pending().filter(|pending| pending.submit.local_seq <= self.last_sent).count();
+            replica
+                .pending()
+                .filter(|pending| pending.submit.local_seq > self.last_sent)
+                .map(|pending| pending.submit.clone())
+                .take(SEND_WINDOW.saturating_sub(in_flight))
+                .collect()
         };
         for submit in candidates {
             // Files first: the server refuses a change that names one it doesn't have. Later changes wait too, so
@@ -483,12 +512,17 @@ impl Engine {
                 None => (self.restored.clone(), None),
             }
         };
-        let signature = (pending.len(), pending.first().map_or(0, |submit| submit.local_seq), token_of(&self.identity.credential));
+        let signature = (
+            pending.len(),
+            pending.first().map_or(0, |submit| submit.local_seq),
+            format!("{}:{}", token_of(&self.identity.credential), self.high_water),
+        );
         if persist.signature == signature && !force {
             return;
         }
         persist.file.credential = self.identity.credential.clone();
         persist.file.pending = pending;
+        persist.file.local_seq_floor = self.high_water;
         if person.is_some() {
             persist.file.person = person;
         }

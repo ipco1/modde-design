@@ -7,6 +7,7 @@
 //! ([`parse_tunnel_url`]). Both stop when the session ends, when the app quits ([`Drop`]), or when told to.
 //! // ponytail: a crash of the app leaves the two processes running; give them a pipe to die with later.
 
+use fc_sync::protocol::Listening;
 use std::io::{BufRead, BufReader};
 use std::net::{IpAddr, UdpSocket};
 use std::path::Path;
@@ -19,6 +20,10 @@ const TUNNEL_START_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub struct Host {
     server: Child,
+    /// Held open: `--exit-when-stdin-closes` makes the server stop when the app (and so this pipe) goes away.
+    _stdin: Option<std::process::ChildStdin>,
+    /// Authorises making rooms on this server (the one it printed in its `listening` line).
+    pub admin_token: Option<String>,
     tunnel: Option<Child>,
     /// How this app reaches its own server.
     pub local_url: String,
@@ -38,25 +43,24 @@ impl Host {
         let mut server = server_command(data_dir, bind)
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
-            .stdin(Stdio::null())
+            .stdin(Stdio::piped())
             .spawn()
             .map_err(|error| format!("could not start fc-server ({error}); build it with `cargo build -p fc-server`"))?;
         let lines = lines_of(server.stdout.take().ok_or("fc-server has no output")?);
-        let url = match first_match(&lines, SERVER_START_TIMEOUT, parse_server_line) {
-            Some(url) => url,
-            None => {
-                let _ = server.kill();
-                return Err("fc-server didn't say where it listens".to_owned());
-            }
+        let stdin = server.stdin.take();
+        let Some(listening) = first_match(&lines, SERVER_START_TIMEOUT, parse_server_line) else {
+            let _ = server.kill();
+            return Err("fc-server didn't say where it listens".to_owned());
         };
-        let port = port_of(&url).ok_or_else(|| format!("fc-server said an address without a port: {url}"))?;
+        let admin_token = listening.admin_token.clone();
+        let port = listening.port;
         let local_url = format!("http://127.0.0.1:{port}");
         if !has_tunnel {
             let public_url = match lan_address() {
                 Some(ip) => format!("http://{}:{port}", host_of(ip)),
                 None => local_url.clone(),
             };
-            return Ok(Host { server, tunnel: None, local_url, public_url, is_public: false });
+            return Ok(Host { server, _stdin: stdin, admin_token, tunnel: None, local_url, public_url, is_public: false });
         }
         let mut tunnel = match tunnel_command(&local_url).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn() {
             Ok(tunnel) => tunnel,
@@ -67,7 +71,7 @@ impl Host {
         };
         let log = lines_of(tunnel.stderr.take().ok_or("cloudflared has no output")?);
         match first_match(&log, TUNNEL_START_TIMEOUT, parse_tunnel_url) {
-            Some(public_url) => Ok(Host { server, tunnel: Some(tunnel), local_url, public_url, is_public: true }),
+            Some(public_url) => Ok(Host { server, _stdin: stdin, admin_token, tunnel: Some(tunnel), local_url, public_url, is_public: true }),
             None => {
                 let _ = tunnel.kill();
                 let _ = server.kill();
@@ -101,7 +105,7 @@ impl Drop for Host {
 /// The command that starts the server. The only place that knows its flags.
 fn server_command(data_dir: &Path, bind: &str) -> Command {
     let mut command = fc_core::bundled::command("fc-server");
-    command.arg("--listen").arg(bind).arg("--data").arg(data_dir);
+    command.arg("--bind").arg(bind).arg("--data").arg(data_dir).arg("--exit-when-stdin-closes");
     command
 }
 
@@ -133,7 +137,7 @@ fn lines_of(output: impl std::io::Read + Send + 'static) -> Receiver<String> {
     receiver
 }
 
-fn first_match(lines: &Receiver<String>, timeout: Duration, parse: fn(&str) -> Option<String>) -> Option<String> {
+fn first_match<T>(lines: &Receiver<String>, timeout: Duration, parse: fn(&str) -> Option<T>) -> Option<T> {
     let deadline = std::time::Instant::now() + timeout;
     loop {
         let left = deadline.checked_duration_since(std::time::Instant::now())?;
@@ -144,11 +148,10 @@ fn first_match(lines: &Receiver<String>, timeout: Duration, parse: fn(&str) -> O
     }
 }
 
-/// The address from the server's one JSON line, `{"url":"http://127.0.0.1:PORT"}`.
-pub fn parse_server_line(line: &str) -> Option<String> {
-    let value: serde_json::Value = serde_json::from_str(line.trim()).ok()?;
-    let url = value.get("url")?.as_str()?;
-    (super::http::is_server_address(url)).then(|| url.trim_end_matches('/').to_owned())
+/// The server's first line of output (`fc_sync::protocol::Listening`), when it is that line and says an address.
+pub fn parse_server_line(line: &str) -> Option<Listening> {
+    let listening: Listening = serde_json::from_str(line.trim()).ok()?;
+    (listening.event == "listening" && super::http::is_server_address(&listening.url)).then_some(listening)
 }
 
 /// The `https://<words>.trycloudflare.com` address in one of `cloudflared`'s log lines.
@@ -163,10 +166,6 @@ pub fn parse_tunnel_url(line: &str) -> Option<String> {
         && !host.contains('/')
         && host != "api.trycloudflare.com")
         .then(|| url.to_owned())
-}
-
-fn port_of(url: &str) -> Option<u16> {
-    url.rsplit_once(':')?.1.trim_end_matches('/').parse().ok()
 }
 
 fn host_of(ip: IpAddr) -> String {
@@ -190,14 +189,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_servers_json_line_gives_its_address() {
-        assert_eq!(parse_server_line(r#"{"url":"http://127.0.0.1:41233"}"#).as_deref(), Some("http://127.0.0.1:41233"));
-        assert_eq!(parse_server_line(" {\"url\":\"http://0.0.0.0:80/\"}\n").as_deref(), Some("http://0.0.0.0:80"));
-        for line in ["", "listening on 127.0.0.1:4000", r#"{"port":4000}"#, r#"{"url":"file:///etc/passwd"}"#, r#"{"url":3}"#] {
-            assert_eq!(parse_server_line(line), None, "{line:?}");
+    fn the_servers_first_line_gives_its_address_port_and_admin_token() {
+        let line = r#"{"event":"listening","url":"http://127.0.0.1:41233","port":41233,"protocol":1,"admin_token":"s3cret"}"#;
+        let listening = parse_server_line(line).expect("a listening line");
+        assert_eq!((listening.port, listening.admin_token.as_deref()), (41233, Some("s3cret")));
+        for line in [
+            "",
+            "listening on 127.0.0.1:4000",
+            r#"{"port":4000}"#,
+            r#"{"event":"other","url":"http://127.0.0.1:1","port":1,"protocol":1}"#,
+            r#"{"event":"listening","url":"file:///etc/passwd","port":1,"protocol":1}"#,
+        ] {
+            assert!(parse_server_line(line).is_none(), "{line:?}");
         }
-        assert_eq!(port_of("http://127.0.0.1:41233"), Some(41233));
-        assert_eq!(port_of("http://host"), None);
     }
 
     #[test]

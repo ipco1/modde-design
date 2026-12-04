@@ -17,9 +17,7 @@ use fc_core::math::V2;
 use fc_sync::protocol::{Activity, MAX_PRESENCE_SELECTION, Presence, Viewport};
 use std::time::{Duration, Instant};
 
-/// The most often a presence message goes out: 20 a second looks smooth, and ten people send at most 200 small
-/// messages a second.
-pub const PRESENCE_INTERVAL: Duration = Duration::from_millis(50);
+pub use fc_sync::protocol::PRESENCE_INTERVAL;
 /// A presence that hasn't changed is sent again this often, so others know the person is still there.
 const HEARTBEAT: Duration = Duration::from_secs(5);
 /// How long someone's cursor stays after their last message.

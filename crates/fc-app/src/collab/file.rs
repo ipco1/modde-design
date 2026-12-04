@@ -34,6 +34,10 @@ pub struct CollabFile {
     /// The project folder the app had open before it switched to this one; "Leave" goes back there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opened_from: Option<PathBuf>,
+    /// The highest `local_seq` this device has used in the room. A reopened replica numbers its next change past
+    /// it: the room ignores a `local_seq` it already applied as a repeat.
+    #[serde(default)]
+    pub local_seq_floor: u64,
     /// Changes the server hasn't confirmed, oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pending: Vec<Submit>,
@@ -111,6 +115,7 @@ mod tests {
             color: "#F25B02".into(),
             person: Some(PersonId(3)),
             opened_from: Some(PathBuf::from("/tmp/home")),
+            local_seq_floor: 4,
             pending: vec![Submit {
                 local_seq: 4,
                 command: Command::BoardRename(fc_core::command::BoardRename { board: 1, name: "x".into() }),

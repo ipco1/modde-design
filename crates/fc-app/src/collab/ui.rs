@@ -178,23 +178,37 @@ pub fn begin_share(app: &mut FrankApp, ctx: &egui::Context, request: ShareStart)
     };
     app.collab.share.stage = Stage::Idle;
     match server {
-        Some(server) => upload(app, ctx, server, None, request.project),
-        None => match app.collab.host.as_mut().filter(|host| host.is_running()) {
-            Some(host) => {
-                let (local, public) = (host.local_url.clone(), host.public_url.clone());
-                upload(app, ctx, local.clone(), Some(public).filter(|public| *public != local), request.project);
+        Some(server) => {
+            let token = if request.server == ShareServer::ModdeDesign { None } else { http::custom_admin_token() };
+            upload(app, ctx, server, None, token, request.project);
+        }
+        None => {
+            let running = app.collab.host.as_mut().filter(|host| host.is_running()).map(|host| {
+                (host.local_url.clone(), host.public_url.clone(), host.admin_token.clone())
+            });
+            match running {
+                Some((local, public, token)) => {
+                    upload(app, ctx, local.clone(), Some(public).filter(|public| *public != local), token, request.project);
+                }
+                None => {
+                    let data = host_data_dir();
+                    let task = Task::spawn(ctx, move || Host::start(&data));
+                    app.collab.share.stage = Stage::StartingHost { task, project: request.project };
+                }
             }
-            None => {
-                let data = host_data_dir();
-                let task = Task::spawn(ctx, move || Host::start(&data));
-                app.collab.share.stage = Stage::StartingHost { task, project: request.project };
-            }
-        },
+        }
     }
     Ok(())
 }
 
-fn upload(app: &mut FrankApp, ctx: &egui::Context, server: String, public: Option<String>, project: Option<fc_core::BoardId>) {
+fn upload(
+    app: &mut FrankApp,
+    ctx: &egui::Context,
+    server: String,
+    public: Option<String>,
+    admin_token: Option<String>,
+    project: Option<fc_core::BoardId>,
+) {
     let project = project.unwrap_or_else(|| app.ws.project_of(app.current));
     let input = ShareInput {
         workspace: app.snapshot(),
@@ -202,6 +216,7 @@ fn upload(app: &mut FrankApp, ctx: &egui::Context, server: String, public: Optio
         assets_dir: fc_core::project::assets_dir(&app.root),
         server,
         public_server: public,
+        admin_token,
         name: default_person(app),
         color: color_hex(0),
         opened_from: app.root.clone(),
@@ -276,9 +291,9 @@ fn poll_share(app: &mut FrankApp, ctx: &egui::Context) {
             None => Stage::StartingHost { task, project },
             Some(Err(error)) => Stage::Failed(error),
             Some(Ok(host)) => {
-                let (local, public) = (host.local_url.clone(), host.public_url.clone());
+                let (local, public, token) = (host.local_url.clone(), host.public_url.clone(), host.admin_token.clone());
                 app.collab.host = Some(host);
-                upload(app, ctx, local.clone(), Some(public).filter(|public| *public != local), project);
+                upload(app, ctx, local.clone(), Some(public).filter(|public| *public != local), token, project);
                 std::mem::take(&mut app.collab.share.stage)
             }
         },

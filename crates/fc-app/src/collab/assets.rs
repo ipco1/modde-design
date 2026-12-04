@@ -112,13 +112,13 @@ pub fn http_agent() -> ureq::Agent {
 /// Uploads the file `id` of `dir` (`PUT`). The file streams from disk.
 pub fn upload(agent: &ureq::Agent, endpoint: &Endpoint, dir: &std::path::Path, id: &str) -> Result<(), String> {
     let path = fc_core::assets::asset_path(dir, id);
-    let file = std::fs::File::open(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    let mut file = std::fs::File::open(&path).map_err(|error| format!("{}: {error}", path.display()))?;
     let length = file.metadata().map_err(|error| error.to_string())?.len();
     agent
         .put(endpoint.asset_url(id))
         .header("Authorization", format!("Bearer {}", endpoint.token))
         .header("Content-Length", length.to_string())
-        .send(ureq::SendBody::from_reader(file))
+        .send(ureq::SendBody::from_reader(&mut file))
         .map(|_| ())
         .map_err(|error| format!("upload of {id}: {error}"))
 }

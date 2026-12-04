@@ -77,6 +77,8 @@ pub struct ShareInput {
     pub server: String,
     /// What invite links carry, when it isn't `server`.
     pub public_server: Option<String>,
+    /// Authorises making the room (`Authorization: Bearer`).
+    pub admin_token: Option<String>,
     pub name: String,
     pub color: String,
     pub opened_from: PathBuf,
@@ -110,14 +112,13 @@ pub fn standalone(ws: &Workspace, project: BoardId) -> Result<Workspace, String>
 /// Start live session: the project goes up into a new room, its files after it, and the replica folder is made.
 pub fn share(input: ShareInput, progress: &Progress) -> Result<PathBuf, String> {
     let room_ws = standalone(&input.workspace, input.project)?;
-    let project_name = room_ws.board(input.project).map(|board| board.name.clone()).unwrap_or_default();
     let files: Vec<String> = ids_in_workspace(&room_ws)
         .into_iter()
         .filter(|id| fc_core::assets::asset_path(&input.assets_dir, id).is_file())
         .collect();
     progress.set("Creating the room", 0, 0);
-    let created = http::create_room(&input.server, &project_name, &input.name, &room_ws)?;
-    let endpoint = Endpoint { server: input.server.clone(), room: created.room.clone(), token: created.token.clone() };
+    let created = http::create_room(&input.server, &input.name, &room_ws, input.admin_token.as_deref())?;
+    let endpoint = Endpoint { server: input.server.clone(), room: created.room.clone(), token: created.member_token.clone() };
     let agent = http_agent();
     for (index, id) in files.iter().enumerate() {
         progress.set("Uploading files", index, files.len());
@@ -140,11 +141,13 @@ pub fn share(input: ShareInput, progress: &Progress) -> Result<PathBuf, String> 
             server: input.server,
             public_server: input.public_server,
             room: created.room,
-            credential: Credential::Member { token: created.token },
+            credential: Credential::Member { token: created.member_token },
+            
             name: input.name,
             color: input.color,
-            person: None,
+            person: Some(created.person),
             opened_from: Some(input.opened_from),
+            local_seq_floor: 0,
             pending: Vec::new(),
         },
     )?;
@@ -197,6 +200,7 @@ pub fn join(link: &JoinLink, name: &str, color: &str, opened_from: PathBuf, prog
             color: color.to_owned(),
             person: Some(welcome.person),
             opened_from: Some(opened_from),
+            local_seq_floor: 0,
             pending: Vec::new(),
         },
     )?;
