@@ -44,7 +44,7 @@ pub struct Join {
 
 pub enum RoomCmd {
     /// The answer is `Ok` once the welcome is queued, or the `Bye` to send before closing.
-    Join { join: Join, reply: oneshot::Sender<Result<(), Bye>> },
+    Join { join: Box<Join>, reply: oneshot::Sender<Result<(), Bye>> },
     Client { conn: ConnId, message: ClientMessage },
     Leave { conn: ConnId },
     /// The role a credential has in this room (for the asset endpoints).
@@ -148,7 +148,7 @@ impl RoomTask {
 
     // ------------------------------------------------------------ joining
 
-    async fn join(&mut self, join: Join) -> Result<(), Bye> {
+    async fn join(&mut self, join: Box<Join>) -> Result<(), Bye> {
         let hello = &join.hello;
         if hello.protocol != PROTOCOL_VERSION {
             return Err(bye(
@@ -410,10 +410,8 @@ impl RoomTask {
     fn send_text_to(&mut self, targets: &[ConnId], text: &Arc<str>) {
         let mut dead = Vec::new();
         for id in targets {
-            if let Some(conn) = self.conns.get(id) {
-                if conn.tx.try_send(Outgoing::Text(text.clone())).is_err() {
-                    dead.push(*id);
-                }
+            if self.conns.get(id).is_some_and(|conn| conn.tx.try_send(Outgoing::Text(text.clone())).is_err()) {
+                dead.push(*id);
             }
         }
         for id in dead {
@@ -423,10 +421,8 @@ impl RoomTask {
 
     /// Removes a connection, telling it why when it can still be told.
     fn drop_conn(&mut self, conn: ConnId, goodbye: Option<Bye>) {
-        if let Some(connection) = self.conns.remove(&conn) {
-            if let Some(goodbye) = goodbye {
-                let _ = connection.tx.try_send(Outgoing::Bye(goodbye));
-            }
+        if let (Some(connection), Some(goodbye)) = (self.conns.remove(&conn), goodbye) {
+            let _ = connection.tx.try_send(Outgoing::Bye(goodbye));
         }
     }
 
