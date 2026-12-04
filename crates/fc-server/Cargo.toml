@@ -29,4 +29,4 @@ getrandom.workspace = true
 tempfile.workspace = true
 # A real WebSocket client for the integration tests, and a blocking HTTP client for the asset endpoints.
 tokio-tungstenite = "0.27"
-ureq = { version = "3.5", default-features = false }
+ureq = { version = "3.5", default-features = false, features = ["json"] }

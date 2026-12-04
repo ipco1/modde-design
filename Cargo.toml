@@ -38,7 +38,7 @@ roxmltree = "0.21"
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
 tempfile = "3"
 # Live collaboration server (crates/fc-server): async runtime, HTTP + WebSocket, random tokens.
-tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "macros", "sync", "time", "net", "fs", "io-util", "signal"] }
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "macros", "sync", "time", "net", "fs", "io-util", "io-std", "signal"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
 tokio-util = { version = "0.7", default-features = false, features = ["io"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
