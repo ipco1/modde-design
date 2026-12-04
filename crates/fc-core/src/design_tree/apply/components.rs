@@ -247,7 +247,7 @@ impl Run<'_> {
         if edit.props != NodeProps::default() {
             self.set_props(target, &edit.props, false)?;
         }
-        watch::record(self.doc, &snapshots);
+        watch::record(self.doc, &snapshots)?;
         Ok(is_rebuild)
     }
 
@@ -314,7 +314,7 @@ impl Run<'_> {
         let retention = if is_swap { sync::Retention::All } else { sync::Retention::WhereVariantsAgree };
         self.route_exposed(&tree, id, &exposed)?;
         sync::rebuild_instance(self.doc, id, retention);
-        watch::record(self.doc, &snapshots);
+        watch::record(self.doc, &snapshots)?;
         self.apply_overrides(id, &op.overrides)
     }
 
@@ -347,7 +347,7 @@ impl Run<'_> {
             let snapshots = watch::snap(self.doc, &[nested]);
             let values = BTreeMap::from([(property.clone(), value.clone())]);
             self.change_nested(tree, nested, None, &BTreeMap::new(), &values)?;
-            watch::record(self.doc, &snapshots);
+            watch::record(self.doc, &snapshots)?;
         }
         Ok(())
     }
@@ -654,6 +654,8 @@ mod cycles;
 mod instance_ops;
 #[cfg(test)]
 mod rules_tests;
+#[cfg(test)]
+mod limits_tests;
 mod linked;
 mod properties;
 mod slots;

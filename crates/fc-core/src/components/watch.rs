@@ -11,12 +11,12 @@
 //! (a drag) is told apart with light passes over the items, with no allocation per item.
 
 use super::groups::{self, ALL_GROUPS, Group};
-use super::{ComponentRole, Part, PropertyValue, Tree, instance, is_main, is_slot_part, role};
+use super::{ComponentRole, MAX_OVERRIDES, Part, PropertyValue, Tree, instance, is_main, is_slot_part, role};
 use crate::auto_layout::ChildLayout;
 use crate::command::CommandError;
 use crate::model::{Document, Id, Item, ItemKind};
 use crate::typography::TextResize;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// Why a part can't be changed, shown with the refused command.
 pub const LOCKED_STRUCTURE: &str = "edit the main component, or detach the instance first";
@@ -87,8 +87,9 @@ impl Watch {
             .map(|item| Snap { item: (*item).clone(), sizing: layout_of(doc, item) })
             .collect();
         let mains_before = mains_above(doc, &found);
-        let has_part = snaps.iter().any(|snap| !is_root(&snap.item));
-        let restore = (has_part || can_add_items).then(|| found.iter().map(|item| (*item).clone()).collect());
+        // A refusal (a locked part, too many overrides) puts the touched items back, so they are kept whenever the
+        // command can be refused.
+        let restore = (!snaps.is_empty() || can_add_items).then(|| found.iter().map(|item| (*item).clone()).collect());
         Some(Watch { touched: touched.to_vec(), snaps, mains_before, restore })
     }
 
@@ -101,7 +102,12 @@ impl Watch {
             }
             return Err(CommandError(reason));
         }
-        record(doc, &self.snaps);
+        if let Err(reason) = record(doc, &self.snaps) {
+            if let Some(before) = self.restore {
+                undo(doc, before, created);
+            }
+            return Err(CommandError(reason));
+        }
         mark_slots(doc, created);
         let mut ids = self.touched;
         ids.extend_from_slice(created);
@@ -209,58 +215,30 @@ fn mains_above(doc: &Document, start: &[&Item]) -> HashSet<Id> {
 
 // ------------------------------------------------------------------ recording
 
-/// Compares each snapped part or instance with how it is now and updates its `overridden` groups.
-pub(crate) fn record(doc: &mut Document, snaps: &[Snap]) {
+/// What recording found for one part or instance: its new override groups and the property values its edit set.
+struct Recorded {
+    id: Id,
+    overridden: BTreeSet<Group>,
+    property_values: Vec<(String, Option<PropertyValue>)>,
+    holder: Option<Id>,
+}
+
+/// Compares each snapped part or instance with how it is now and updates its `overridden` groups. Refuses, with
+/// nothing recorded, when an instance would hold more than [`MAX_OVERRIDES`] overridden groups (`C2.7`).
+pub(crate) fn record(doc: &mut Document, snaps: &[Snap]) -> Result<(), String> {
     if snaps.is_empty() {
-        return;
+        return Ok(());
     }
     let driven = Driven::of(doc, snaps);
-    for snap in snaps {
-        let Some(after) = doc.item(snap.item.id) else { continue };
-        let Some((source_id, is_root)) = source_of(after) else { continue };
-        let Some(source) = doc.item(source_id) else { continue };
-        let source_sizing = layout_of(doc, source);
-        let after_sizing = layout_of(doc, after);
-        let mut overridden = overridden_of(after).clone();
-        let kinds_differ = std::mem::discriminant(&after.kind) != std::mem::discriminant(&source.kind);
-        let mut property_values: Vec<(String, Option<PropertyValue>)> = Vec::new();
-        for group in ALL_GROUPS {
-            if (is_root && ROOT_OWN.contains(&group)) || group == Group::Slot || kinds_differ {
-                continue;
-            }
-            if let Some(name) = driven.drives(after, group) {
-                // A node a component property drives is edited through that property: its value is the edit.
-                if !groups::is_equal(&snap.item, after, group) {
-                    let at_source = groups::is_equal(after, source, group);
-                    property_values.push((name.to_owned(), (!at_source).then(|| property_value(after, group)).flatten()));
-                }
-                continue;
-            }
-            let (is_changed, is_at_source) = match group {
-                Group::Sizing => (
-                    !groups::sizing_equal(snap.sizing.as_ref(), after_sizing.as_ref()),
-                    groups::sizing_equal(after_sizing.as_ref(), source_sizing.as_ref()),
-                ),
-                Group::Size if is_size_derived(doc, after, after_sizing.as_ref()) => continue,
-                _ => (!groups::is_equal(&snap.item, after, group), groups::is_equal(after, source, group)),
-            };
-            if !is_changed {
-                continue;
-            }
-            if is_at_source {
-                overridden.remove(&group);
-            } else {
-                overridden.insert(group);
-            }
-        }
-        classify_swap(doc, after, source, &mut overridden);
-        let holder = nearest_instance(doc, after);
-        let Some(item) = doc.item_mut(snap.item.id) else { continue };
-        *overridden_mut(item) = overridden;
-        if let Some(holder) = holder.and_then(|id| doc.item_mut(id))
+    let recorded: Vec<Recorded> = snaps.iter().filter_map(|snap| recorded_for(doc, snap, &driven)).collect();
+    check_override_limit(doc, &recorded)?;
+    for entry in recorded {
+        let Some(item) = doc.item_mut(entry.id) else { continue };
+        *overridden_mut(item) = entry.overridden;
+        if let Some(holder) = entry.holder.and_then(|id| doc.item_mut(id))
             && let Some(ComponentRole::Instance(inner)) = &mut holder.component
         {
-            for (name, value) in property_values {
+            for (name, value) in entry.property_values {
                 match value {
                     Some(value) => inner.properties.insert(name, value),
                     None => inner.properties.remove(&name),
@@ -268,6 +246,97 @@ pub(crate) fn record(doc: &mut Document, snaps: &[Snap]) {
             }
         }
     }
+    Ok(())
+}
+
+/// The groups one snapped item overrides now (`C2.2` to `C2.5`), or `None` when it is gone or mirrors nothing.
+fn recorded_for(doc: &Document, snap: &Snap, driven: &Driven) -> Option<Recorded> {
+    let after = doc.item(snap.item.id)?;
+    let (source_id, is_root) = source_of(after)?;
+    let source = doc.item(source_id)?;
+    let source_sizing = layout_of(doc, source);
+    let after_sizing = layout_of(doc, after);
+    let mut overridden = overridden_of(after).clone();
+    let kinds_differ = std::mem::discriminant(&after.kind) != std::mem::discriminant(&source.kind);
+    let mut property_values: Vec<(String, Option<PropertyValue>)> = Vec::new();
+    for group in ALL_GROUPS {
+        if (is_root && ROOT_OWN.contains(&group)) || group == Group::Slot || kinds_differ {
+            continue;
+        }
+        if let Some(name) = driven.drives(after, group) {
+            // A node a component property drives is edited through that property: its value is the edit.
+            if !groups::is_equal(&snap.item, after, group) {
+                let at_source = groups::is_equal(after, source, group);
+                property_values.push((name.to_owned(), (!at_source).then(|| property_value(after, group)).flatten()));
+            }
+            continue;
+        }
+        let (is_changed, is_at_source) = match group {
+            Group::Sizing => (
+                !groups::sizing_equal(snap.sizing.as_ref(), after_sizing.as_ref()),
+                groups::sizing_equal(after_sizing.as_ref(), source_sizing.as_ref()),
+            ),
+            Group::Size if is_size_derived(doc, after, after_sizing.as_ref()) => continue,
+            _ => (!groups::is_equal(&snap.item, after, group), groups::is_equal(after, source, group)),
+        };
+        if !is_changed {
+            continue;
+        }
+        if is_at_source {
+            overridden.remove(&group);
+        } else {
+            overridden.insert(group);
+        }
+    }
+    classify_swap(doc, after, source, &mut overridden);
+    Some(Recorded { id: after.id, overridden, property_values, holder: nearest_instance(doc, after) })
+}
+
+/// Refuses a recording that would leave one instance with more than [`MAX_OVERRIDES`] overridden groups.
+fn check_override_limit(doc: &Document, recorded: &[Recorded]) -> Result<(), String> {
+    // Groups gained per outermost instance; a recording that only clears or keeps groups never hits the limit.
+    let mut gained: HashMap<Id, usize> = HashMap::new();
+    for entry in recorded {
+        let Some(item) = doc.item(entry.id) else { continue };
+        let growth = entry.overridden.len().saturating_sub(overridden_of(item).len());
+        if growth == 0 {
+            continue;
+        }
+        if let Some(root) = outermost_instance(doc, item) {
+            *gained.entry(root).or_default() += growth;
+        }
+    }
+    if gained.is_empty() {
+        return Ok(());
+    }
+    let tree = Tree::of(doc);
+    for (root, growth) in gained {
+        let held: usize = std::iter::once(root)
+            .chain(tree.descendants(root))
+            .filter_map(|id| doc.item(id))
+            .map(|item| overridden_of(item).len())
+            .sum();
+        if held + growth > MAX_OVERRIDES {
+            return Err(format!("an instance keeps at most {MAX_OVERRIDES} overridden groups; reset some first"));
+        }
+    }
+    Ok(())
+}
+
+/// The instance root an item belongs to: itself when it is one, else the closest root above it.
+fn outermost_instance(doc: &Document, item: &Item) -> Option<Id> {
+    if is_root(item) {
+        return Some(item.id);
+    }
+    let mut current = crate::design_tree::tree_parent(item);
+    for _ in 0..crate::kinds::frame::MAX_DEPTH {
+        let parent = doc.item(current?)?;
+        if is_root(parent) {
+            return Some(parent.id);
+        }
+        current = crate::design_tree::tree_parent(parent);
+    }
+    None
 }
 
 /// The value a component property takes from a node it drives.
@@ -294,7 +363,7 @@ fn nearest_instance(doc: &Document, item: &Item) -> Option<Id> {
 }
 
 /// A nested instance with another main than its source's: a swap, or a variant when both are in one set.
-fn classify_swap(doc: &Document, after: &Item, source: &Item, overridden: &mut std::collections::BTreeSet<Group>) {
+fn classify_swap(doc: &Document, after: &Item, source: &Item, overridden: &mut BTreeSet<Group>) {
     let (Some(now), Some(was)) = (instance(after), instance(source)) else { return };
     if now.source.is_none() {
         return;

@@ -13,32 +13,32 @@ use crate::workspace::{BoardId, Workspace};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
-fn stamp() -> Stamp {
+pub(super) fn stamp() -> Stamp {
     Stamp { by: Author::User, at_ms: 0 }
 }
 
-fn apply_ops(ws: &mut Workspace, board: BoardId, ops: Value) -> Result<Outcome, String> {
+pub(super) fn apply_ops(ws: &mut Workspace, board: BoardId, ops: Value) -> Result<Outcome, String> {
     let apply: DesignApply = serde_json::from_value(json!({ "board": board, "ops": ops })).map_err(|e| e.to_string())?;
     command::apply(ws, &Command::Design(DesignCommand::Apply(apply)), &stamp()).map_err(|error| error.0)
 }
 
-fn update(ws: &mut Workspace, board: BoardId, node: Id, props: Value) -> Result<Outcome, String> {
+pub(super) fn update(ws: &mut Workspace, board: BoardId, node: Id, props: Value) -> Result<Outcome, String> {
     let mut op = props;
     op["op"] = json!("update");
     op["node"] = json!(node);
     apply_ops(ws, board, json!([op]))
 }
 
-fn doc(ws: &Workspace, board: BoardId) -> &Document {
+pub(super) fn doc(ws: &Workspace, board: BoardId) -> &Document {
     &ws.board(board).unwrap().doc
 }
 
-fn item(ws: &Workspace, board: BoardId, id: Id) -> &Item {
+pub(super) fn item(ws: &Workspace, board: BoardId, id: Id) -> &Item {
     doc(ws, board).item(id).unwrap_or_else(|| panic!("item {id} exists"))
 }
 
 /// The node below `root` that carries `key`, in tree order.
-fn by_key(ws: &Workspace, board: BoardId, root: Id, key: &str) -> Id {
+pub(super) fn by_key(ws: &Workspace, board: BoardId, root: Id, key: &str) -> Id {
     let document = doc(ws, board);
     let tree = Tree::of(document);
     tree.descendants(root)
@@ -47,15 +47,15 @@ fn by_key(ws: &Workspace, board: BoardId, root: Id, key: &str) -> Id {
         .unwrap_or_else(|| panic!("no node `{key}` below {root}"))
 }
 
-fn groups(ws: &Workspace, board: BoardId, id: Id) -> Vec<Group> {
+pub(super) fn groups(ws: &Workspace, board: BoardId, id: Id) -> Vec<Group> {
     components::watch::overridden_of(item(ws, board, id)).iter().copied().collect()
 }
 
-fn fill(ws: &Workspace, board: BoardId, id: Id) -> Rgba {
+pub(super) fn fill(ws: &Workspace, board: BoardId, id: Id) -> Rgba {
     item(ws, board, id).style.fill
 }
 
-fn words(ws: &Workspace, board: BoardId, id: Id) -> String {
+pub(super) fn words(ws: &Workspace, board: BoardId, id: Id) -> String {
     match &item(ws, board, id).kind {
         ItemKind::Text { text, .. } => crate::richtext::plain_text(text),
         other => panic!("{other:?} is not a text"),
@@ -69,12 +69,12 @@ fn variant(ws: &Workspace, board: BoardId, id: Id) -> BTreeMap<String, String> {
     }
 }
 
-const BLUE: Rgba = Rgba::rgb(0x25, 0x63, 0xEB);
-const RED: Rgba = Rgba::rgb(255, 0, 0);
-const GREEN: Rgba = Rgba::rgb(0, 255, 0);
+pub(super) const BLUE: Rgba = Rgba::rgb(0x25, 0x63, 0xEB);
+pub(super) const RED: Rgba = Rgba::rgb(255, 0, 0);
+pub(super) const GREEN: Rgba = Rgba::rgb(0, 255, 0);
 
 /// A `Button` main (a label and a dot) and two instances of it, `a` and `b`.
-fn button_board() -> (Workspace, BoardId, BTreeMap<String, Id>) {
+pub(super) fn button_board() -> (Workspace, BoardId, BTreeMap<String, Id>) {
     let mut ws = Workspace::default();
     let board = ws.add_project("Design");
     let names = apply_ops(
@@ -615,7 +615,7 @@ fn a_boolean_default_follows_hiding_the_bound_node_in_the_main() {
 }
 
 /// A `Pill` with a `label` text property, a `Row` that holds a pill instance, and an instance of each.
-fn row_board() -> (Workspace, BoardId, BTreeMap<String, Id>) {
+pub(super) fn row_board() -> (Workspace, BoardId, BTreeMap<String, Id>) {
     let mut ws = Workspace::default();
     let board = ws.add_project("Design");
     let names = apply_ops(

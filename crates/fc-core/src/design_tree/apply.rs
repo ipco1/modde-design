@@ -813,7 +813,7 @@ impl Run<'_> {
             (spec.node_type == NodeType::Instance).then(|| components_watch::snap(self.doc, &[id]));
         self.set_props(id, &spec.props, true)?;
         if let Some(note) = root_note {
-            components_watch::record(self.doc, &note);
+            components_watch::record(self.doc, &note)?;
             self.finish_instance(id, spec)?;
         }
         if spec.node_type == NodeType::ComponentSet {
