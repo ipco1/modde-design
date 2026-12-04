@@ -39,10 +39,9 @@ impl Run<'_> {
                 }
             }
             if let Some(ComponentRole::Instance(inner)) = &mut item.component {
-                if is_whole || op.groups.as_ref().is_some_and(|groups| groups.contains(&Group::Props)) {
-                    if *target == id || inner.source.is_none() {
-                        inner.properties.clear();
-                    }
+                let clears_props = is_whole || op.groups.as_ref().is_some_and(|groups| groups.contains(&Group::Props));
+                if clears_props && (*target == id || inner.source.is_none()) {
+                    inner.properties.clear();
                 }
                 if let Some(names) = &op.properties
                     && *target == id

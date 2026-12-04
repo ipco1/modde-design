@@ -207,7 +207,7 @@ pub fn applies(item: &Item, group: Group) -> bool {
 
 // ------------------------------------------------------------------ equality
 
-fn binding<'a>(item: &'a Item, pick: fn(&TokenBindings) -> &Option<String>) -> Option<&'a String> {
+fn binding(item: &Item, pick: fn(&TokenBindings) -> &Option<String>) -> Option<&String> {
     item.tokens.as_ref().and_then(|tokens| pick(tokens).as_ref())
 }
 

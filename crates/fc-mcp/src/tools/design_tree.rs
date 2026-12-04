@@ -517,7 +517,8 @@ Call `history_checkpoint` when the request is done: everything since the last on
   command) is kept as an override when the value differs from the main's and cleared when it is set back to it.
   A part's place, rotation, constraints, absolute choice and layout direction can't change, nodes can't be added,
   moved or reordered inside an instance (`edit the main component, or detach the instance first`), and `delete` on
-  a part hides it. A text, visibility or swap that a component property drives is edited through the property.
+  a part hides it. An instance keeps at most 500 overridden groups (a larger edit is refused; reset some first). A text,
+  visibility or swap that a component property drives is edited through the property.
 - Change the main (`update` its nodes) and every instance follows, keeping its overrides; renaming a layer in the
   main changes nothing (parts follow ids, after a swap or variant switch the main's name path). `instance_reset`
   `{"node": <instance, part or nested instance>, "groups": ["fill"], "properties": ["label"]}` clears overrides (with

@@ -43,6 +43,8 @@ pub enum ProblemKind {
     MissingIcon,
     /// Text contrast with what is under it is below WCAG AA.
     LowContrast,
+    /// Two variants of a component set have the same values, so an instance can't tell them apart.
+    DuplicateVariant,
 }
 
 /// One problem of one node.
@@ -83,6 +85,28 @@ pub fn problems(doc: &Document, roots: Option<&[Id]>) -> Vec<Problem> {
         }
     }
     found.extend(overlaps(doc, &hidden, scope.as_ref()));
+    found.extend(duplicate_variants(doc, scope.as_ref()));
+    found
+}
+
+/// A warning on each component set whose variants repeat a combination of values. The set is not refused: the
+/// first variant with a combination is the one an instance picks.
+fn duplicate_variants(doc: &Document, scope: Option<&HashSet<Id>>) -> Vec<Problem> {
+    use crate::components::{ComponentRole, role};
+    let mut combinations: HashMap<Id, HashSet<&std::collections::BTreeMap<String, String>>> = HashMap::new();
+    let mut found = Vec::new();
+    let is_in_scope = |id: Id| scope.is_none_or(|scope| scope.contains(&id));
+    for item in &doc.items {
+        let (Some(set), Some(ComponentRole::Main(main))) = (item.frame, role(item)) else { continue };
+        if !is_in_scope(set) || main.variant.is_empty() {
+            continue;
+        }
+        if !combinations.entry(set).or_default().insert(&main.variant) {
+            let values: Vec<String> = main.variant.iter().map(|(name, value)| format!("{name}={value}")).collect();
+            let message = format!("variant \"{}\" repeats {}; give it another value", item.name, values.join(", "));
+            found.push(Problem { node: set, kind: ProblemKind::DuplicateVariant, message });
+        }
+    }
     found
 }
 

@@ -34,6 +34,30 @@ const ROOT_OWN: [Group; 8] = [
     Group::Slot,
 ];
 
+/// Up to this many ids, a linear look-up over the slice beats hashing them: a gesture names one to a few items, and
+/// the lookup runs once per item of the board.
+const FEW_IDS: usize = 8;
+
+/// The ids a pass over the board looks for.
+struct Wanted<'a> {
+    few: &'a [Id],
+    many: Option<HashSet<Id>>,
+}
+
+impl<'a> Wanted<'a> {
+    fn of(ids: &'a [Id]) -> Wanted<'a> {
+        let many = (ids.len() > FEW_IDS).then(|| ids.iter().copied().collect());
+        Wanted { few: ids, many }
+    }
+
+    fn has(&self, id: Id) -> bool {
+        match &self.many {
+            Some(set) => set.contains(&id),
+            None => self.few.contains(&id),
+        }
+    }
+}
+
 /// A part or an instance as it was before a command.
 pub(crate) struct Snap {
     item: Item,
@@ -69,12 +93,12 @@ impl Watch {
     /// `can_add_items` is set for commands that create or paste items, which can land inside an instance.
     pub fn start(doc: &Document, touched: &[Id], can_add_items: bool) -> Option<Watch> {
         // One pass: is there a component at all, and what are the touched items like?
-        let wanted: HashSet<Id> = touched.iter().copied().collect();
+        let wanted = Wanted::of(touched);
         let mut has_component = false;
         let mut found: Vec<&Item> = Vec::with_capacity(touched.len());
         for item in &doc.items {
             has_component |= item.component.is_some();
-            if wanted.contains(&item.id) {
+            if wanted.has(item.id) {
                 found.push(item);
             }
         }
@@ -140,10 +164,10 @@ pub(crate) fn snap(doc: &Document, ids: &[Id]) -> Vec<Snap> {
     if ids.is_empty() {
         return Vec::new();
     }
-    let wanted: HashSet<Id> = ids.iter().copied().collect();
+    let wanted = Wanted::of(ids);
     doc.items
         .iter()
-        .filter(|item| wanted.contains(&item.id))
+        .filter(|item| wanted.has(item.id))
         .filter(|item| matches!(role(item), Some(ComponentRole::Part(_) | ComponentRole::Instance(_))))
         .map(|item| Snap { item: item.clone(), sizing: layout_of(doc, item) })
         .collect()
@@ -163,8 +187,8 @@ pub(crate) fn mains_around(doc: &Document, ids: &[Id]) -> HashSet<Id> {
     if ids.is_empty() {
         return HashSet::new();
     }
-    let wanted: HashSet<Id> = ids.iter().copied().collect();
-    let found: Vec<&Item> = doc.items.iter().filter(|item| wanted.contains(&item.id)).collect();
+    let wanted = Wanted::of(ids);
+    let found: Vec<&Item> = doc.items.iter().filter(|item| wanted.has(item.id)).collect();
     mains_above(doc, &found)
 }
 

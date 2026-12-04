@@ -547,10 +547,11 @@ impl Run<'_> {
     }
 }
 
+/// A value for a property of an exposed nested instance: its name, the property's name and the value.
+type ExposedValue = (String, String, PropertyValue);
+
 /// Values named `"Nested/property"` are for an exposed nested instance; the rest are this instance's own.
-fn split_exposed(
-    values: &BTreeMap<String, PropertyValue>,
-) -> (BTreeMap<String, PropertyValue>, Vec<(String, String, PropertyValue)>) {
+fn split_exposed(values: &BTreeMap<String, PropertyValue>) -> (BTreeMap<String, PropertyValue>, Vec<ExposedValue>) {
     let mut own = BTreeMap::new();
     let mut exposed = Vec::new();
     for (name, value) in values {

@@ -62,7 +62,7 @@ pub(super) fn words(ws: &Workspace, board: BoardId, id: Id) -> String {
     }
 }
 
-fn variant(ws: &Workspace, board: BoardId, id: Id) -> BTreeMap<String, String> {
+pub(super) fn variant(ws: &Workspace, board: BoardId, id: Id) -> BTreeMap<String, String> {
     match &item(ws, board, id).component {
         Some(ComponentRole::Main(main)) => main.variant.clone(),
         other => panic!("{other:?} is not a main"),
@@ -489,7 +489,7 @@ fn one_undo_takes_back_an_edit_and_every_instance_it_changed() {
 // ------------------------------------------------------------------ variants and properties (C5)
 
 /// A `state` set with two variants (`default`, `hover`) that differ in their dot, and an instance `i` of the first.
-fn variants_board() -> (Workspace, BoardId, BTreeMap<String, Id>) {
+pub(super) fn variants_board() -> (Workspace, BoardId, BTreeMap<String, Id>) {
     let mut ws = Workspace::default();
     let board = ws.add_project("Design");
     let variant = |key: &str, state: &str, dot: &str| {

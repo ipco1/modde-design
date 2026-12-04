@@ -80,6 +80,7 @@ fn the_scale_board_meets_its_targets() {
     let dirty = Dirty { mains: [mains[7]].into_iter().collect(), instances: Vec::new() };
     let (_, value_sync) = timed(|| sync::sync(&mut ws.board_mut(board).unwrap().doc, &dirty));
     println!("edit a value in a main: sync {:.2} ms (target 16)", ms(value_sync));
+    assert!(ms(value_sync) <= 16.0, "a value edit in a main syncs in 16 ms");
 
     // The same edit as a whole command, for what it costs around the sync.
     let style = ItemStyle { board, item: tree_child, fill: Some(Rgba::rgb(0, 255, 0)), ..Default::default() };
@@ -116,6 +117,8 @@ fn the_scale_board_meets_its_targets() {
         sync::sync(doc, &dirty)
     });
     println!("edit a part inside an instance: record and sync {:.2} ms (target 2)", ms(part_work));
+    // ponytail: the target is 2 ms; the check allows twice that so a noisy machine doesn't fail the bench.
+    assert!(ms(part_work) <= 4.0, "a part edit records and syncs in about 2 ms");
     let style = ItemStyle { board, item: part, fill: Some(Rgba::rgb(9, 9, 9)), ..Default::default() };
     let (_, part_command) = timed(|| command::apply(&mut ws, &Command::ItemStyle(style), &stamp()).unwrap());
     println!("edit a part inside an instance: whole command {:.2} ms", ms(part_command));
@@ -136,4 +139,5 @@ fn the_scale_board_meets_its_targets() {
     let dirty = Dirty { mains: [main].into_iter().collect(), instances: Vec::new() };
     let (rebuilt, structural) = timed(|| sync::sync(doc, &dirty));
     println!("structural edit of a main used {} times: sync {:.2} ms (target 50)", rebuilt.len(), ms(structural));
+    assert!(ms(structural) <= 50.0, "a structural edit of a main used 200 times syncs in 50 ms");
 }
