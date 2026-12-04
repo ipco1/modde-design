@@ -152,10 +152,17 @@ cargo clippy --workspace --all-targets
 
 ## 3. Owner feedback log (newest first)
 
-- **2026-12-04 (QA Modde v0.1.5, five Kiro agents)**
+- **2026-12-04 (collaboration up to cloudflared, two agents)**
+  - "Spawnea 2 agentes de sonnet 5.5 high para que hagan hasta el nivel de cloudflared p2p y ya después hacemos lo
+    de modde.design service en unas horas." Two Sonnet 5.5 (high) agents on provider Isaac, from `collab/v1`: one
+    builds the server (`fc-server`) and the slice 1 review fixes, the other the app side (Share live, Join, presence,
+    Host on this computer with `cloudflared`, `collab_*` tools). New dependencies for this (tokio, axum, tungstenite)
+    are approved. The modde.design service comes after.
+
+- **2026-12-04 (QA Modde v0.1.5, six Kiro agents)**
   - QA list "QA Modde v0.1.5" (brief `docs/agents/qa-0.1.5.md`). "Hay bugs de esa lista arreglados, omite esos y
-    procede los que no están arreglados. Usa kiro sonnet 5.5 high y compilador remoto." Five Sonnet 5.5 (high)
-    agents on provider Kiro SEIS, one track each, remote builds only. This replaces "at most two" for this job.
+    procede los que no están arreglados. Usa kiro sonnet 5.5 high y compilador remoto." Six Sonnet 5.5 (high)
+    agents on provider Kiro SEIS, one track each (the sixth for the Motion pen), remote builds only. This replaces "at most two" for this job.
   - Motion: only the unified Scale row (X and Y together); separated, just Scale X and Scale Y. No proportional
     Scale row beside them (answers "one or two Scale rows", 2026-12-04). Anchor Point never separates.
   - Motion's properties panel: Position and Scale unified with a link/unlink button, like Figma's W/H in Layout.

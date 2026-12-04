@@ -19,3 +19,4 @@ Rules: one worktree per track, cargo only through `scripts/remote-cargo.sh`, com
 | C Fills and strokes (Design + Motion) | eye and minus per fill and stroke, several stacked strokes each with its own weight, stroke properties in Motion's timeline | core `paint.rs`, `export/svg`, canvas paint, `inspector/design_paint.rs`, MCP paint tools |
 | D Motion panel and browser | Position and Scale link/unlink button (Figma's W/H), the page/frame browser lists pages, not the design file | `motion/properties/transform_rows.rs`, `motion/browser.rs` |
 | E Breadcrumb | Project / File / Page / Selected frame in Design and Motion | `breadcrumb.rs` |
+| F Motion pen | the Pen shows the path while drawing but creates no stroke or element (owner's item 11, screenshot in the thread) | `motion/create_tools.rs`, `motion/viewer.rs` |
