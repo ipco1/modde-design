@@ -2,6 +2,21 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-04 · Share live follows the kit (`Wc9Zy`)
+- Owner: "ajusta ahora en el kit de collab/v1". The Share modal's start state now follows `modde ui.pen` frame
+  `Wc9Zy` (Share live sketch, `53 · Collaboration servers`): "Live session" title (16 semibold), "Where the live
+  copy of “<project>” lives", server options as bordered rows with a radio on the left (the picked one with the
+  orange edge and `accent/subtle` tint, the whole row clickable, hover tint), cloud / desktop icons, the kit's
+  texts, a "Free" pill, and "Start live session" with the broadcast icon. In a session the invite link shows as
+  the kit's `Invite link row` (link icon, address · can edit) next to Copy link. `topbar/share/live.rs`,
+  `topbar/share.rs` (passes the project name), `icons.rs` (radio-button, cloud, desktop, broadcast).
+- Flagged: the "Free" pill is white on the kit's grey sketch; on the modal it uses `bg/pressed` (the "Soon"
+  badge's grey) so it shows in both themes. A server of your own keeps the hard-drives icon. The bottom note
+  ("The live copy lives on the server…") is gone; the subtitle says it.
+- Verified: `clippy -p fc-app --all-targets` clean, `test -p fc-app` passes (local `cargo-limited.sh`: the remote
+  builders' AWS session had expired). Looked at headless captures of the modal (light with and without
+  modde.design, dark) from a throwaway test, not committed. Not verified: a person clicking through it in the app.
+
 ## 2026-12-04 · Release v0.1.7, macOS only
 - Owner: "haz un release solo de mac para la última con los últimos commits". Workspace version 0.1.6 → 0.1.7
   (`Cargo.toml`, `Cargo.lock`, checked with `cargo tree --locked` on the builder).

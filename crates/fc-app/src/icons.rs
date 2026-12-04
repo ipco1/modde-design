@@ -264,6 +264,11 @@ pub enum Icon {
     FlipHorizontal,
     FlipVertical,
     RectangleDashed,
+    // Share live (server options, start)
+    RadioButton,
+    Cloud,
+    Desktop,
+    Broadcast,
 }
 
 macro_rules! icon_table {
@@ -524,6 +529,10 @@ icon_table! {
     FlipHorizontal => "flip-horizontal",
     FlipVertical => "flip-vertical",
     RectangleDashed => "rectangle-dashed",
+    RadioButton => "radio-button",
+    Cloud => "cloud",
+    Desktop => "desktop",
+    Broadcast => "broadcast",
 }
 
 /// Largest raster we cache; bigger requests are drawn from this size (icons are chrome, not content).

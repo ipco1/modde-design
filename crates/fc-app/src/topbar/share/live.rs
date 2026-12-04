@@ -1,19 +1,19 @@
 //! The "Share live" part of the Share modal (collab-server.md §10): pick where the live copy lives, start the
 //! session, and once in a room show the invite link, the members and Leave.
 //!
-//! Built after the nearest kit components (`Modal/share` rows, `Collab/PersonRow`, `Collab/InviteChip`); the final
-//! Share live screens aren't designed yet. // ponytail: remade after `modde ui.pen` frame `53 · Collaboration
-//! servers` (`Wc9Zy`) is finished. No row adds a server (owner, 2026-12-03).
+//! Before a session it follows `modde ui.pen` frame `Wc9Zy` (Share live sketch, in `53 · Collaboration servers`):
+//! a radio list of servers, Start with the broadcast icon, the invite link row. The in-room part still follows the
+//! nearest kit components (`Modal/share` rows, `Collab/PersonRow`). No row adds a server (owner, 2026-12-03).
 
-use super::{ROW_ICON_SIZE, RowLead, read_only_field, row, section_label};
+use super::{RowLead, row, section_label};
 use crate::app::FrankApp;
 use crate::collab::shared::lock;
 use crate::collab::ui::{Choice, Probe, Stage};
-use crate::i18n::tr;
+use crate::i18n::{tr, trf};
 use crate::icons::Icon;
 use crate::theme;
 use crate::widgets::{self, ButtonKind, ButtonSize, IconButtonSize, TooltipExt};
-use eframe::egui::{self, Align, Layout, RichText, Ui};
+use eframe::egui::{self, Align, Layout, RichText, Ui, vec2};
 use fc_core::access::Role;
 use fc_core::ids::PersonId;
 
@@ -33,11 +33,11 @@ pub(super) enum LiveAction {
 
 const ROLES: [(Role, &str); 3] = [(Role::Editor, "Can edit"), (Role::Commenter, "Can comment"), (Role::Viewer, "Can view")];
 
-pub(super) fn section(app: &FrankApp, ui: &mut Ui, actions: &mut Vec<LiveAction>) {
+pub(super) fn section(app: &FrankApp, ui: &mut Ui, project_name: &str, actions: &mut Vec<LiveAction>) {
     if app.collab.session().is_some() {
         in_room(app, ui, actions);
     } else {
-        start(app, ui, actions);
+        ui.scope(|ui| start(app, ui, project_name, actions));
     }
 }
 
@@ -45,45 +45,98 @@ fn host_of(server: &str) -> &str {
     server.split_once("://").map_or(server, |(_, rest)| rest).trim_end_matches('/')
 }
 
-fn start(app: &FrankApp, ui: &mut Ui, actions: &mut Vec<LiveAction>) {
+/// Gap between a server option's radio, its icon and its text (`Server option`, gap 12).
+const OPTION_GAP: f32 = 12.0;
+/// Inner padding of a server option (16 across, 12 down).
+const OPTION_PADDING_X: i8 = 16;
+const OPTION_PADDING_Y: i8 = 12;
+/// The radio and the server's icon in an option (20 px).
+const OPTION_ICON_SIZE: f32 = 20.0;
+/// Between an option's title and its detail line (`Option text`, gap 2).
+const OPTION_TEXT_GAP: f32 = 2.0;
+/// Inner padding of the badge pill (8 across, 2 down).
+const BADGE_PADDING_X: i8 = 8;
+const BADGE_PADDING_Y: i8 = 2;
+/// Space between the parts before a session (`Wc9Zy` gap 16).
+const START_GAP: f32 = 16.0;
+/// Size of the "Live session" title (`Sketch title`, 16 semibold).
+const TITLE_SIZE: f32 = 16.0;
+/// Inner padding of the invite link row (12 across, 8 down) and the gap after its link icon.
+const LINK_PADDING_X: i8 = 12;
+const LINK_PADDING_Y: i8 = 8;
+const LINK_GAP: f32 = 8.0;
+
+/// One server the live copy can live on, as `Server option` draws it.
+struct ServerOption<'a> {
+    icon: Icon,
+    title: &'a str,
+    detail: &'a str,
+    badge: Option<&'a str>,
+    is_picked: bool,
+}
+
+/// Before a session: the title, where the live copy of `project_name` lives (a radio list of servers), Start.
+/// Laid out after `modde ui.pen` frame `Wc9Zy` (Share live sketch).
+fn start(app: &FrankApp, ui: &mut Ui, project_name: &str, actions: &mut Vec<LiveAction>) {
     let share = &app.collab.share;
-    section_label(ui, "Share live");
+    // The sketch's gap between every part.
+    ui.spacing_mut().item_spacing.y = START_GAP;
+    let title = RichText::new(tr("Live session")).font(theme::semibold(TITLE_SIZE)).color(theme::text_primary());
+    ui.label(title);
+    let note = trf("Where the live copy of “{}” lives", &[&project_name]);
+    ui.label(RichText::new(note).font(theme::regular(theme::UI_MD)).color(theme::text_secondary()));
     let busy = share.is_busy();
     let mut choice = share.choice;
     // modde.design, listed first, only when it answers.
     if let Probe::Ready(info) = &share.modde {
-        let detail = "Hosted by Modde, nothing to set up";
-        picked_row(ui, RowLead::Icon(Icon::Globe), &info.name, detail, Some("Free"), choice == Choice::ModdeDesign, || {
+        let option = ServerOption {
+            icon: Icon::Cloud,
+            title: &info.name,
+            detail: "Sign in. Works from anywhere.",
+            badge: Some("Free"),
+            is_picked: choice == Choice::ModdeDesign,
+        };
+        if server_option(ui, &option, !busy).clicked() {
             actions.push(LiveAction::Pick(Choice::ModdeDesign));
-        });
+        }
     } else {
         // Without modde.design the only row is the local one, so it is the choice.
         choice = Choice::ThisComputer;
     }
-    let (title, detail, unreachable): (String, String, Option<String>) = match (&share.custom, crate::collab::ui::custom_server()) {
-        (Probe::Ready(info), Some(server)) => (info.name.clone(), format!("Your server at {}", host_of(&server)), None),
-        (Probe::Failed(why), Some(server)) => (host_of(&server).to_owned(), "Server not reachable".to_owned(), Some(why.clone())),
-        (Probe::Asking(_) | Probe::NotAsked, Some(server)) => (host_of(&server).to_owned(), "Connecting…".to_owned(), None),
+    let custom = crate::collab::ui::custom_server();
+    let (title, detail, unreachable): (String, String, Option<String>) = match (&share.custom, &custom) {
+        (Probe::Ready(info), Some(server)) => (info.name.clone(), format!("Your server at {}", host_of(server)), None),
+        (Probe::Failed(why), Some(server)) => {
+            (host_of(server).to_owned(), "Server not reachable".to_owned(), Some(why.clone()))
+        }
+        (Probe::Asking(_) | Probe::NotAsked, Some(server)) => {
+            (host_of(server).to_owned(), "Connecting…".to_owned(), None)
+        }
         (_, None) => (
             "Host on this computer".to_owned(),
-            "Starts a server here. With cloudflared installed the link works anywhere; without it, on your local network."
-                .to_owned(),
+            "Starts the open server here. Public link with cloudflared.".to_owned(),
             None,
         ),
     };
-    picked_row(ui, RowLead::Icon(Icon::Plug), &title, &detail, None, choice == Choice::ThisComputer, || {
+    // A server of your own (reached only through the config key) is a machine elsewhere, not this computer.
+    let icon = if custom.is_some() { Icon::HardDrives } else { Icon::Desktop };
+    let is_picked = choice == Choice::ThisComputer;
+    let option = ServerOption { icon, title: &title, detail: &detail, badge: None, is_picked };
+    if server_option(ui, &option, !busy).clicked() {
         actions.push(LiveAction::Pick(Choice::ThisComputer));
-    });
+    }
     ui.horizontal(|ui| {
-        ui.add_space(ROW_ICON_SIZE + 12.0 - ui.spacing().item_spacing.x);
         if let Some(why) = &unreachable {
-            let again = widgets::button(ui, ButtonKind::Secondary, ButtonSize::Medium, Some(Icon::ArrowClockwise), "Try again");
+            let icon = Some(Icon::ArrowClockwise);
+            let again = widgets::button(ui, ButtonKind::Secondary, ButtonSize::Medium, icon, "Try again");
             if again.tooltip(why).clicked() {
                 actions.push(LiveAction::TryAgain);
             }
         } else {
             ui.add_enabled_ui(!busy, |ui| {
-                if widgets::button(ui, ButtonKind::Primary, ButtonSize::Medium, None, "Start live session").clicked() {
+                let icon = Some(Icon::Broadcast);
+                let start = widgets::button(ui, ButtonKind::Primary, ButtonSize::Medium, icon, "Start live session");
+                if start.clicked() {
                     actions.push(LiveAction::Start);
                 }
             });
@@ -97,36 +150,110 @@ fn start(app: &FrankApp, ui: &mut Ui, actions: &mut Vec<LiveAction>) {
             }
         }
     });
-    let note = "The live copy lives on the server; your original project stays where it is.";
-    ui.label(RichText::new(note).font(theme::regular(theme::UI_SM)).color(theme::text_secondary()));
 }
 
-/// A row that picks a server: its title, detail, an optional word on the right and a check when it is the one.
-fn picked_row(
-    ui: &mut Ui,
-    lead: RowLead<'_>,
-    title: &str,
-    detail: &str,
-    word: Option<&str>,
-    is_picked: bool,
-    on_pick: impl FnOnce(),
-) {
-    let response = ui
-        .scope(|ui| {
-            row(ui, lead, title, detail, |ui| {
-                if is_picked {
-                    let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(theme::ICON_SIZE), egui::Sense::hover());
-                    crate::icons::paint(ui.painter(), rect, Icon::Check, theme::accent());
-                }
-                if let Some(word) = word {
-                    ui.label(RichText::new(tr(word)).font(theme::medium(theme::UI_SM)).color(theme::text_secondary()));
-                }
+/// A server option (`Server option`): radio, icon, title over detail, an optional badge; the picked one has the
+/// accent edge and tint. The whole row is the click target.
+fn server_option(ui: &mut Ui, option: &ServerOption<'_>, is_enabled: bool) -> egui::Response {
+    let fill = if option.is_picked { theme::accent_subtle() } else { egui::Color32::TRANSPARENT };
+    let edge = if option.is_picked { theme::accent() } else { theme::border() };
+    let frame = egui::Frame::new()
+        .fill(fill)
+        .stroke(egui::Stroke::new(1.0, edge))
+        .corner_radius(theme::RADIUS_MD)
+        .inner_margin(egui::Margin::symmetric(OPTION_PADDING_X, OPTION_PADDING_Y));
+    let shown = frame.show(ui, |ui| {
+        let width = ui.available_width();
+        ui.set_width(width);
+        let badge_room = option.badge.map_or(0.0, |badge| badge_width(ui, badge) + OPTION_GAP);
+        let text_width = width - (OPTION_ICON_SIZE + OPTION_GAP) * 2.0 - badge_room;
+        let title = RichText::new(option.title).font(theme::medium(theme::UI_LG)).color(theme::text_primary());
+        let detail = RichText::new(tr(option.detail)).font(theme::regular(theme::UI_SM));
+        let detail = detail.color(theme::text_secondary());
+        // A layout centres what it places only across a known height, so the text's height is measured first.
+        let title_font = theme::medium(theme::UI_LG);
+        let title_galley = ui.painter().layout_no_wrap(option.title.to_owned(), title_font, egui::Color32::PLACEHOLDER);
+        let title_height = title_galley.size().y;
+        let wrap = Some(egui::TextWrapMode::Wrap);
+        let detail_text = egui::WidgetText::from(detail.clone());
+        let detail_galley = detail_text.into_galley(ui, wrap, text_width, egui::TextStyle::Body);
+        let text_height = title_height + OPTION_TEXT_GAP + detail_galley.size().y;
+        let row_height = text_height.max(OPTION_ICON_SIZE);
+        // Radio, icon, text and badge centred on one line, as the kit's `alignItems: center`.
+        ui.allocate_ui_with_layout(vec2(width, row_height), Layout::left_to_right(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = OPTION_GAP;
+            let radio = if option.is_picked { Icon::RadioButton } else { Icon::Circle };
+            let radio_color = if option.is_picked { theme::accent() } else { theme::icon_secondary() };
+            option_icon(ui, radio, radio_color);
+            option_icon(ui, option.icon, theme::icon_default());
+            ui.allocate_ui_with_layout(vec2(text_width, text_height), Layout::top_down(Align::Min), |ui| {
+                ui.set_width(text_width);
+                ui.spacing_mut().item_spacing.y = OPTION_TEXT_GAP;
+                ui.add(egui::Label::new(title).truncate());
+                ui.add(egui::Label::new(detail).wrap());
             });
-        })
-        .response;
-    if ui.interact(response.rect, response.id.with("pick"), egui::Sense::click()).clicked() {
-        on_pick();
+            // The text fills what the badge leaves, so the badge sits at the right edge.
+            if let Some(badge) = option.badge {
+                badge_pill(ui, badge);
+            }
+        });
+    });
+    let rect = shown.response.rect;
+    let sense = if is_enabled { egui::Sense::click() } else { egui::Sense::hover() };
+    let response = ui.interact(rect, shown.response.id.with("pick"), sense);
+    if response.hovered() && is_enabled && !option.is_picked {
+        ui.painter().rect_filled(rect, theme::RADIUS_MD, theme::bg_hover());
     }
+    let label = option.title.to_owned();
+    let is_picked = option.is_picked;
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, is_enabled, is_picked, &label));
+    response
+}
+
+fn option_icon(ui: &mut Ui, icon: Icon, color: egui::Color32) {
+    let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(OPTION_ICON_SIZE), egui::Sense::hover());
+    crate::icons::paint(ui.painter(), rect, icon, color);
+}
+
+/// A word in a round pill (`Option badge`). The kit's pill is white on a grey sketch; on the modal's own surface
+/// it takes `bg/pressed` (the "Soon" badge's grey) so it shows in both themes.
+// ponytail: kit colour adapted to the modal's surface; the owner may pick another.
+fn badge_pill(ui: &mut Ui, word: &str) {
+    let galley = badge_galley(ui, word);
+    let padding = vec2(f32::from(BADGE_PADDING_X), f32::from(BADGE_PADDING_Y));
+    // Painted, not framed: a frame in a centred row takes the row's whole height.
+    let (rect, _) = ui.allocate_exact_size(galley.size() + padding * 2.0, egui::Sense::hover());
+    ui.painter().rect_filled(rect, u8::MAX, theme::bg_pressed());
+    ui.painter().galley(rect.min + padding, galley, theme::text_secondary());
+}
+
+fn badge_galley(ui: &Ui, word: &str) -> std::sync::Arc<egui::Galley> {
+    ui.painter().layout_no_wrap(tr(word).to_string(), theme::medium(theme::UI_SM), theme::text_secondary())
+}
+
+/// The pill's whole width, so the option's text can fill the rest.
+fn badge_width(ui: &Ui, word: &str) -> f32 {
+    badge_galley(ui, word).size().x + f32::from(BADGE_PADDING_X) * 2.0
+}
+
+/// The invite link with what it lets people do (`Invite link row`): link icon, the address, "· can edit".
+fn invite_link_row(ui: &mut Ui, link: &str, role: Role, width: f32) {
+    let text = format!("{link} · {}", tr(role_label(role)).to_lowercase());
+    egui::Frame::new()
+        .fill(theme::bg_input())
+        .stroke(egui::Stroke::new(1.0, theme::border_subtle()))
+        .corner_radius(theme::RADIUS_MD)
+        .inner_margin(egui::Margin::symmetric(LINK_PADDING_X, LINK_PADDING_Y))
+        .show(ui, |ui| {
+            ui.set_width(width);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = LINK_GAP;
+                let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(theme::ICON_SIZE), egui::Sense::hover());
+                crate::icons::paint(ui.painter(), rect, Icon::Link, theme::icon_secondary());
+                let shown = RichText::new(&text).font(theme::regular(theme::UI_MD)).color(theme::text_secondary());
+                ui.add(egui::Label::new(shown).truncate()).tooltip(link);
+            });
+        });
 }
 
 fn in_room(app: &FrankApp, ui: &mut Ui, actions: &mut Vec<LiveAction>) {
@@ -160,8 +287,9 @@ fn in_room(app: &FrankApp, ui: &mut Ui, actions: &mut Vec<LiveAction>) {
                         if widgets::button(ui, ButtonKind::Secondary, ButtonSize::Medium, Some(Icon::Copy), "Copy link").clicked() {
                             actions.push(LiveAction::Copy(link.clone()));
                         }
-                        let width = ui.available_width() - 16.0;
-                        read_only_field(ui, &link, width);
+                        // The row's frame adds its padding and edge around this width.
+                        let width = ui.available_width() - f32::from(LINK_PADDING_X) * 2.0 - 2.0;
+                        invite_link_row(ui, &link, wanted, width);
                     });
                 });
             }

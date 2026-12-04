@@ -101,7 +101,7 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context, state: &mut ShareState) {
             header(ui, &state.project_name, &mut actions);
             widgets::separator(ui);
             ui.add_space(SECTION_GAP / 2.0);
-            live::section(app_view, ui, &mut live_actions);
+            live::section(app_view, ui, &state.project_name, &mut live_actions);
             ui.add_space(SECTION_GAP / 2.0);
             widgets::separator(ui);
             ui.add_space(SECTION_GAP / 2.0);
