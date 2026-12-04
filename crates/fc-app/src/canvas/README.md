@@ -110,8 +110,9 @@ tool keys follow `Canvas`. Free single keys: everything except the tools' V H N 
 
 In `menu.rs`, add an `AddEntry { label, icon, add }` to a section of `ADD_SECTIONS` to create something at the clicked
 point, or a new inner slice for a new section (a line separates sections). An item kind's entries go in its card
-file's `ADD` slice instead; `cards::ADD_ENTRIES` collects them into the last section. For the selection, write a
-`SelectionSection` function and list it in `SELECTION_SECTIONS`.
+file's `ADD` slice instead; `cards::ADD_ENTRIES` collects them into the last section. For one item or a selection, add
+the entry to `item_menu` (Draft) or `design_layer_menu` (Design) in `menu.rs`, inside the submenu named after what
+it holds (rules in `docs/design/menus-and-bars.md`).
 
 ## Snap
 

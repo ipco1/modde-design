@@ -5,6 +5,7 @@
 //!   source") and two toggles, alpha or luma, and inverted.
 //! - **Parent & Link:** the pick whip (drag it onto a row to link, `rows.rs` finishes the drag) and the parent's
 //!   dropdown.
+//! - **T:** the checkbox that turns the track matte on (the layer above is its source) or off.
 //! - **Orient:** the compass switch, orient along path.
 //!
 //! Every change is one `layer_update` (`edit::update_layers`). A layer the core would refuse (a loop, a layer that
@@ -27,7 +28,7 @@ use fc_core::paint::{BlendMode, takes_effects};
 pub const MATTE_WIDTH: f32 = 92.0;
 pub const PARENT_WIDTH: f32 = 108.0;
 /// The Mode cell's width (points).
-pub const MODE_WIDTH: f32 = 80.0;
+pub const MODE_WIDTH: f32 = 76.0;
 /// A toggle's or the pick whip's square, and the icon in it (points).
 const SLOT: f32 = 16.0;
 const WHIP_SLOT: f32 = 20.0;
@@ -43,6 +44,8 @@ const MENU_WIDTH: f32 = 220.0;
 #[derive(Clone, Debug, PartialEq)]
 pub enum CellEvent {
     Switch { node: Id, switch: LayerSwitch },
+    /// A switch that changes this layer only, whatever else is selected (T: each layer's source is the one above it).
+    Single { node: Id, switch: LayerSwitch },
     /// The Mode cell picked a blend mode for `node` (Design's `paint_update`, not a layer switch).
     Blend { node: Id, mode: BlendMode },
     /// The pick whip of `node` started a drag at `from` (screen).
@@ -107,6 +110,56 @@ pub fn matte_cell(
         events.push(CellEvent::Switch { node, switch: matte_switch(matte, mode) });
     }
     events
+}
+
+/// The T cell of `node` (the kit's checkbox, 12 points, centred at `center`): checked while the layer has a track
+/// matte; a click clears it, or, with none, makes the layer above this one its matte (After Effects' way before the
+/// Matte menu: the matte sits directly above). The Matte cell picks another source.
+pub fn track_cell(app: &FrankApp, ui: &mut Ui, composition: &Composition, node: Id, center: Pos2) -> Option<CellEvent> {
+    const BOX: f32 = 12.0;
+    let has_matte = composition.layer(node).is_some_and(|layer| layer.matte.is_some());
+    let above = layer_above(app, node).filter(|above| matte_refusal(app, composition, node, *above).is_none());
+    let hit = Rect::from_center_size(center, Vec2::splat(SLOT + 4.0));
+    let response = ui.interact(hit, ui.scope_id().with(("track", node)), Sense::click());
+    let tooltip = match (has_matte, above) {
+        (true, _) => "Track matte on: click to turn it off".to_owned(),
+        (false, Some(above)) => format!("Use {} as this layer's track matte", layer_name(app, above)),
+        (false, None) => "Track matte: there is no layer above this one to use as a matte".to_owned(),
+    };
+    let response = response.on_hover_text(tooltip);
+    let painter = ui.painter();
+    let rect = Rect::from_center_size(center, Vec2::splat(BOX));
+    let radius = CornerRadius::same(theme::RADIUS_XS);
+    if has_matte {
+        painter.rect_filled(rect, radius, theme::accent());
+        icons::paint(painter, rect.shrink(1.0), Icon::Check, theme::icon_on_accent());
+    } else {
+        let stroke = if response.hovered() && above.is_some() { theme::accent() } else { theme::border_strong() };
+        painter.rect_stroke(rect, radius, Stroke::new(1.0, stroke), StrokeKind::Inside);
+    }
+    if !response.clicked() {
+        return None;
+    }
+    let switch = match (has_matte, above) {
+        (true, _) => LayerSwitch::Matte(None),
+        (false, Some(source)) => matte_switch(Matte { source, mode: MatteMode::Alpha, is_source_shown: false }, MatteMode::Alpha),
+        (false, None) => return None,
+    };
+    Some(CellEvent::Single { node, switch })
+}
+
+/// The layer listed just above `node` among its siblings (the one in front of it in Design), if any.
+fn layer_above(app: &FrankApp, node: Id) -> Option<Id> {
+    let parent = fc_core::design_tree::tree_parent(app.doc.item(node)?)?;
+    let mut above = None;
+    // Front first, as the rows list them.
+    for item in app.doc.items.iter().rev().filter(|item| fc_core::design_tree::tree_parent(item) == Some(parent)) {
+        if item.id == node {
+            return above;
+        }
+        above = Some(item.id);
+    }
+    None
 }
 
 /// The Parent & Link cell of `node`: the pick whip and the parent's dropdown.

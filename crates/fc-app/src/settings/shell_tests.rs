@@ -57,7 +57,7 @@ fn appearance_shows_the_three_themes_the_scales_and_reduce_motion() {
 fn about_names_the_app_and_its_licence() {
     let mut harness = Harness::open_at("about", Section::About);
     let texts = harness.frame(vec![]);
-    assert!(shows(&texts, "Modde Design"), "{texts:?}");
+    assert!(shows(&texts, "Modde"), "{texts:?}");
     assert!(shows(&texts, &format!("Version {} · AGPL-3.0", super::updates::VERSION)));
     for wanted in ["What's new", "Help and documentation", "Report a problem", "Licences"] {
         assert!(shows(&texts, wanted), "{wanted} in {texts:?}");

@@ -83,18 +83,24 @@ fn main() -> eframe::Result {
         }
     };
     crash::install(&root);
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title(settings::APP_NAME)
+        // Opens maximized, filling the screen with its title bar kept, like Adobe's apps (owner). The size below
+        // is what the window takes when the user restores it.
+        .with_maximized(true)
+        .with_inner_size([1440.0, 900.0])
+        .with_min_inner_size([960.0, 600.0]);
+    if let Some(icon) = widgets::logo_icon() {
+        viewport = viewport.with_icon(std::sync::Arc::new(icon));
+    }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("Frankencanvas")
-            // Opens maximized, filling the screen with its title bar kept, like Adobe's apps (owner). The size below
-            // is what the window takes when the user restores it.
-            .with_maximized(true)
-            .with_inner_size([1440.0, 900.0])
-            .with_min_inner_size([960.0, 600.0]),
+        viewport,
         event_loop_builder: x11_for_drag_and_drop(),
         ..Default::default()
     };
     eframe::run_native(
+        // The internal id (eframe's storage folder, the window class scripts look for), not a visible name: it
+        // changes with the code rename.
         "Frankencanvas",
         options,
         Box::new(move |cc| {

@@ -1,8 +1,9 @@
 //! Context-menu sections for creating next to, selecting from and sizing the selection (DR4.1.5, DR4.2.4,
-//! DR4.2.5, DR4.4.2). Each is a `menu::SelectionSection` listed in `menu::SELECTION_SECTIONS`.
+//! DR4.2.5, DR4.4.2). Select › sits at the item menu's top level; Same size › and Add next live in Arrange ›
+//! (`arrange_menu::section`).
 
 use super::create::{self, NextLink};
-use super::menu::{divider, entry, submenu};
+use super::menu::{entry, submenu};
 use super::select;
 use crate::app::FrankApp;
 use eframe::egui;
@@ -22,7 +23,6 @@ pub fn create_next(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
     if app.sel.single().is_none() {
         return ControlFlow::Continue(());
     }
-    divider(ui);
     if entry(ui, "Add next", "Shift+Enter") {
         ui.close();
         create::create_next(app, NextLink::None);

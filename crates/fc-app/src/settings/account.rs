@@ -20,7 +20,7 @@ const TOP_SPACE: f32 = 180.0;
 const BUTTONS_WIDTH: f32 = 213.0;
 /// Why the buttons are disabled.
 // ponytail: accounts need the sync server (DR10); enable the buttons when it exists.
-const NO_SERVER_YET: &str = "Accounts need a Modde Design server, which isn’t available yet.";
+const NO_SERVER_YET: &str = "Accounts need modde.design, which isn’t available yet.";
 
 pub fn show(_app: &mut FrankApp, ui: &mut Ui) {
     ui.with_layout(Layout::top_down(Align::Center), |ui| {

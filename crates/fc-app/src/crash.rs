@@ -78,7 +78,7 @@ fn show_dialog(report: &str, log_path: Option<&Path>) {
     let summary: String = report.lines().take(4).collect::<Vec<_>>().join("\n");
     rfd::MessageDialog::new()
         .set_level(rfd::MessageLevel::Error)
-        .set_title("Frankencanvas crashed")
+        .set_title("Modde crashed")
         .set_description(format!("{where_to_find}\n\n{summary}"))
         .set_buttons(rfd::MessageButtons::Ok)
         .show();

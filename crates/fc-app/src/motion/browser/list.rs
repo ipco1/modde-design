@@ -45,12 +45,14 @@ pub struct FrameRow {
     pub labels: RowLabels,
 }
 
-/// The texts of a row's duration, fps and change date columns ("2.0 s", "60", "3 d ago"); a dash for a missing one.
+/// The texts of a row: the duration, fps and change date ("2.0 s", "60", "3 d ago"; a dash for a missing one) and
+/// the line under its name ("2.0 s · 60 fps", "Not animated").
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RowLabels {
     pub duration: String,
     pub fps: String,
     pub changed: String,
+    pub meta: String,
 }
 
 /// One page (design space) of the project as the pages column shows it.
@@ -75,6 +77,10 @@ pub fn frame_rows(doc: &Document, frames: &[Id], now_ms: u64) -> Vec<FrameRow> {
             duration: composition
                 .map_or_else(String::new, |(duration_ms, _)| format!("{:.1} s", duration_ms / 1_000.0)),
             fps: composition.map_or_else(|| "—".to_owned(), |(_, fps)| format!("{fps:.0}")),
+            meta: composition.map_or_else(
+                || "Not animated".to_owned(),
+                |(duration_ms, fps)| format!("{:.1} s · {fps:.0} fps", duration_ms / 1_000.0),
+            ),
             changed: changed_at_ms
                 .map_or_else(|| "—".to_owned(), |at_ms| crate::dashboard::changed_label(at_ms, now_ms)),
         };
@@ -131,6 +137,12 @@ pub fn next_sort(current: (FramesSort, bool), clicked: FramesSort) -> (FramesSor
         (sort, true) if sort == clicked => (FramesSort::LayerOrder, false),
         _ => (clicked, false),
     }
+}
+
+/// Whether `name` is what the browser's search asks for: it holds the text, whatever the case; empty text is all.
+pub fn matches_search(search: &str, name: &str) -> bool {
+    let search = search.trim();
+    search.is_empty() || name.to_lowercase().contains(&search.to_lowercase())
 }
 
 /// "5 frames · 2 animated", "1 frame", "3 frames · none animated".
@@ -220,6 +232,23 @@ mod tests {
         assert_eq!(second, (FramesSort::Duration, true));
         assert_eq!(next_sort(second, FramesSort::Duration), (FramesSort::LayerOrder, false));
         assert_eq!(next_sort(second, FramesSort::Name), (FramesSort::Name, false));
+    }
+
+    #[test]
+    fn the_search_matches_a_part_of_a_name_without_regard_to_case() {
+        assert!(matches_search("", "Checkout"));
+        assert!(matches_search("  ", "Checkout"));
+        assert!(matches_search("out", "Checkout"));
+        assert!(matches_search("CHECK", "checkout button"));
+        assert!(!matches_search("cart", "Checkout"));
+    }
+
+    #[test]
+    fn a_row_reads_its_length_and_fps_or_that_it_is_not_animated() {
+        let mut doc = fc_core::Document::default();
+        let frame = doc.add_item(fc_core::ItemKind::Rect { radius: 0.0 }, fc_core::v2(0.0, 0.0), fc_core::v2(10.0, 10.0));
+        let rows = frame_rows(&doc, &[frame], 0);
+        assert_eq!(rows[0].labels.meta, "Not animated");
     }
 
     #[test]

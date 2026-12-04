@@ -9,6 +9,7 @@
 //! is here is what typing alone doesn't do: continuing lists on Enter, ending them on an empty item, closing code
 //! fences and toggles, `[] ` → `- [ ] `, Tab indentation, Backspace on a marker, and the formatting shortcuts.
 
+use super::inline::{RunRole, runs};
 use super::lines::{CENTER_SUFFIX, INDENT_SPACES, LineInfo, LineKind, lines};
 use super::tree::{Align, CalloutTone, HeadingLevel, MAX_INDENT};
 use crate::color::ColorRef;
@@ -98,9 +99,9 @@ pub fn line_at(infos: &[LineInfo], offset: usize) -> usize {
     infos.iter().position(|line| offset <= line.range.end).unwrap_or(infos.len() - 1)
 }
 
-/// The part of a line's start that the editor never shows: indentation, and list, quote, callout and toggle
-/// markers (drawn as bullets, boxes and bars instead). Heading and small-text markers are shown on the caret's line,
-/// so only their indentation is here.
+/// The part of a line's start that the editor never shows: indentation, and list, quote, callout, toggle, heading
+/// and small-text markers (drawn as bullets, boxes and bars, or as the heading's size, instead). The owner wants no
+/// Markdown in sight while editing (2026-12-03), so the caret's line hides its markers too.
 pub fn hidden_prefix(line: &LineInfo) -> Range<usize> {
     match line.kind {
         LineKind::Bullet(_)
@@ -109,10 +110,10 @@ pub fn hidden_prefix(line: &LineInfo) -> Range<usize> {
         | LineKind::Quote
         | LineKind::Callout(_)
         | LineKind::ToggleStart { .. }
-        | LineKind::CodeLine => line.prefix(),
-        LineKind::Paragraph(_)
+        | LineKind::Paragraph(_)
         | LineKind::Heading(_)
-        | LineKind::Divider
+        | LineKind::CodeLine => line.prefix(),
+        LineKind::Divider
         | LineKind::CodeFence { .. }
         | LineKind::ToggleEnd
         | LineKind::TableHeader
@@ -127,9 +128,216 @@ pub fn hidden_suffix(line: &LineInfo) -> Range<usize> {
     if line.is_text() { line.content.end..line.range.end } else { line.range.end..line.range.end }
 }
 
+/// The inline markers on `line` (`**`, backticks, `[`, `](address)`, a `\` escape), each with the construct it
+/// belongs to. The editor never shows them.
+fn inline_markers(text: &str, line: &LineInfo) -> Vec<(Range<usize>, Range<usize>)> {
+    let has_inline = line.is_text() || matches!(line.kind, LineKind::ToggleStart { .. });
+    if !has_inline || line.content.is_empty() {
+        return Vec::new();
+    }
+    runs(text, line.content.clone())
+        .into_iter()
+        .filter_map(|run| match run.role {
+            RunRole::Marker { construct } => Some((run.range, construct)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn is_marker_byte(markers: &[(Range<usize>, Range<usize>)], byte: usize) -> bool {
+    markers.iter().any(|(marker, _)| marker.contains(&byte))
+}
+
+/// Every character of `text[range]` is a hidden marker.
+fn is_all_markup(text: &str, markers: &[(Range<usize>, Range<usize>)], range: Range<usize>) -> bool {
+    text[range.clone()].char_indices().all(|(offset, _)| is_marker_byte(markers, range.start + offset))
+}
+
+fn char_before(text: &str, at: usize) -> Option<usize> {
+    text[..at].chars().next_back().map(|c| at - c.len_utf8())
+}
+
+fn char_after(text: &str, at: usize) -> Option<usize> {
+    text[at..].chars().next().map(|c| at + c.len_utf8())
+}
+
 /// Keeps the caret out of hidden markup. `previous` is where it was last frame: moving left out of a line's start
-/// goes to the end of the line above, moving right out of a hidden suffix goes to the next line's content.
+/// goes to the end of the line above, moving right out of a hidden suffix goes to the next line's content. A step
+/// of one character (an arrow key) keeps going until it has passed a character that shows, so no key press is spent
+/// on invisible `**`; a click or a jump that lands inside a marker goes to the marker's nearer edge.
 pub fn snap_caret(text: &str, previous: usize, caret: usize) -> usize {
+    let snapped = snap_caret_to_line(text, previous, caret);
+    if snapped != caret {
+        return snapped;
+    }
+    let infos = lines(text);
+    let line = &infos[line_at(&infos, caret)];
+    let markers = inline_markers(text, line);
+    if markers.is_empty() {
+        return caret;
+    }
+    let is_step = previous != caret && text[previous.min(caret)..previous.max(caret)].chars().count() == 1;
+    if is_step {
+        let is_right = caret > previous;
+        let mut at = caret;
+        loop {
+            let crossed = if is_right { previous..at } else { at..previous };
+            if !is_all_markup(text, &markers, crossed) {
+                return at;
+            }
+            let next = if is_right { char_after(text, at) } else { char_before(text, at) };
+            match next {
+                Some(next) if (line.content.start..=line.content.end).contains(&next) => at = next,
+                _ => return at,
+            }
+        }
+    }
+    match markers.iter().find(|(marker, _)| marker.start < caret && caret < marker.end) {
+        Some((marker, _)) if caret - marker.start < marker.end - caret => marker.start,
+        Some((marker, _)) => marker.end,
+        None => caret,
+    }
+}
+
+/// Backspace or Delete next to hidden markup: removes the character that shows, not a `*` nobody sees. When it was
+/// the last character of a bold, a link or another construct, the construct goes with it, so no empty `****` is left
+/// in the text. `None` when the line has no inline markup (the `TextEdit` deletes as usual).
+fn delete_across_markup(text: &str, caret: usize, is_backward: bool) -> Option<Edited> {
+    let infos = lines(text);
+    let line = &infos[line_at(&infos, caret)];
+    let markers = inline_markers(text, line);
+    if markers.is_empty() {
+        return None;
+    }
+    let mut at = caret;
+    let deleted = loop {
+        let (start, end) = if is_backward { (char_before(text, at)?, at) } else { (at, char_after(text, at)?) };
+        if start < line.content.start || end > line.content.end {
+            return None;
+        }
+        if !is_marker_byte(&markers, start) {
+            break start..end;
+        }
+        at = if is_backward { start } else { end };
+    };
+    let visible_len = |construct: &Range<usize>| {
+        let hidden: usize = markers
+            .iter()
+            .filter(|(marker, _)| construct.start <= marker.start && marker.end <= construct.end)
+            .map(|(marker, _)| marker.len())
+            .sum();
+        construct.len() - hidden
+    };
+    let removed = markers
+        .iter()
+        .map(|(_, construct)| construct.clone())
+        .filter(|construct| construct.start <= deleted.start && deleted.end <= construct.end)
+        .filter(|construct| visible_len(construct) == deleted.len())
+        .max_by_key(|construct| construct.len())
+        .unwrap_or(deleted);
+    let caret_after = if caret >= removed.end {
+        caret - removed.len()
+    } else if caret <= removed.start {
+        caret
+    } else {
+        removed.start
+    };
+    Some(Edited { text: replace(text, removed, ""), selection: Selection::caret(caret_after) })
+}
+
+/// Delete with a caret: across hidden markup like [`backspace`]. `None`: the `TextEdit` deletes as usual.
+pub fn delete_forward(text: &str, selection: Selection) -> Option<Edited> {
+    if !selection.is_caret() {
+        return None;
+    }
+    delete_across_markup(text, selection.head, false)
+}
+
+/// The word around `caret` when the caret sits inside it (word characters on both sides), for a mark applied with
+/// no selection.
+fn word_around(text: &str, caret: usize) -> Option<Range<usize>> {
+    let is_word = |c: char| c.is_alphanumeric() || c == '_' || c == '\'';
+    let before = text[..caret].chars().next_back()?;
+    let after = text[caret..].chars().next()?;
+    if !is_word(before) || !is_word(after) {
+        return None;
+    }
+    let start = text[..caret].char_indices().rev().take_while(|(_, c)| is_word(*c)).last().map_or(caret, |(i, _)| i);
+    let end = caret + text[caret..].chars().take_while(|c| is_word(*c)).map(char::len_utf8).sum::<usize>();
+    Some(start..end)
+}
+
+/// What the editor shows of `text`: every text line without its block marker and inline markup, the other lines
+/// (code, tables, dividers) as written. Formatting never changes it ([`keep_visible`]); only typing does.
+pub fn visible_text(text: &str) -> String {
+    let infos = lines(text);
+    let shown: Vec<String> = infos
+        .iter()
+        .map(|line| {
+            let has_inline = line.is_text() || matches!(line.kind, LineKind::ToggleStart { .. });
+            if !has_inline {
+                return text[line.range.clone()].to_owned();
+            }
+            runs(text, line.content.clone())
+                .into_iter()
+                .filter(|run| !matches!(run.role, RunRole::Marker { .. }))
+                .map(|run| &text[run.range])
+                .collect()
+        })
+        .collect();
+    shown.join("\n")
+}
+
+/// The formatting `edited` when it leaves what the editor shows as it was; otherwise `text` unchanged. A format
+/// applied across a construct's edge or inside inline code would write markup that doesn't parse, and markup that
+/// doesn't parse shows as characters (owner, 2026-12-03: no Markdown in sight).
+pub(super) fn keep_visible(text: &str, selection: Selection, edited: Edited) -> Edited {
+    if visible_text(&edited.text) == visible_text(text) { edited } else { Edited { text: text.to_owned(), selection } }
+}
+
+/// The range a format applies to: the selection without spaces or hidden markup at its edges, or with a caret
+/// inside a word, that word. `None`: nothing that shows is selected.
+pub(super) fn format_range(text: &str, selection: Selection) -> Option<Range<usize>> {
+    if selection.is_caret() {
+        return word_around(text, selection.head);
+    }
+    let (mut start, mut end) = trim_range(text, selection.start(), selection.end());
+    let infos = lines(text);
+    let markers = inline_markers(text, &infos[line_at(&infos, start)]);
+    while start < end && is_marker_byte(&markers, start) {
+        start = char_after(text, start).unwrap_or(end);
+    }
+    let markers = inline_markers(text, &infos[line_at(&infos, end)]);
+    while start < end && char_before(text, end).is_some_and(|before| is_marker_byte(&markers, before)) {
+        end = char_before(text, end).unwrap_or(start);
+    }
+    (start < end).then_some(start..end)
+}
+
+/// Wraps each run of text that shows inside `range` on its own, so the markup added never crosses the edge of a bold,
+/// a link or a span already there. The fallback when wrapping the whole range at once would.
+fn wrap_each_run(text: &str, range: Range<usize>, open: &str, close: &str) -> String {
+    let infos = lines(text);
+    let mut edits = Vec::new();
+    for line in &infos[line_at(&infos, range.start)..=line_at(&infos, range.end)] {
+        if !line.is_text() {
+            continue;
+        }
+        for run in runs(text, line.content.clone()) {
+            if matches!(run.role, RunRole::Marker { .. }) {
+                continue;
+            }
+            let (from, to) = trim_range(text, run.range.start.max(range.start), run.range.end.min(range.end));
+            if from < to {
+                edits.push((from..from, open.to_owned()));
+                edits.push((to..to, close.to_owned()));
+            }
+        }
+    }
+    apply_edits(text, &edits)
+}
+
+fn snap_caret_to_line(text: &str, previous: usize, caret: usize) -> usize {
     let infos = lines(text);
     let index = line_at(&infos, caret);
     let line = &infos[index];
@@ -137,7 +345,7 @@ pub fn snap_caret(text: &str, previous: usize, caret: usize) -> usize {
     if caret < prefix.end && !prefix.is_empty() {
         let is_moving_left = previous > caret && previous <= line.range.end;
         if is_moving_left && index > 0 {
-            return snap_caret(text, line.range.start, line.range.start - 1);
+            return snap_caret_to_line(text, line.range.start, line.range.start - 1);
         }
         return prefix.end;
     }
@@ -243,6 +451,11 @@ pub fn backspace(text: &str, selection: Selection) -> Option<Edited> {
     let infos = lines(text);
     let index = line_at(&infos, caret);
     let line = &infos[index];
+    if caret > line.content.start
+        && let Some(edited) = delete_across_markup(text, caret, true)
+    {
+        return Some(edited);
+    }
     let has_marker = line.is_text() || matches!(line.kind, LineKind::ToggleStart { .. });
     if !has_marker || caret != line.content.start {
         return None;
@@ -291,22 +504,42 @@ pub fn indent(text: &str, selection: Selection, direction: IndentDirection) -> E
 }
 
 /// Ctrl+B / I / U, Ctrl+Shift+X, Ctrl+J and the code mark (DR6.3). A selection already wrapped in the mark is
-/// unwrapped; otherwise each line's selected text is wrapped (spaces at the edges stay outside). With a caret, an
-/// empty pair is inserted around it, or removed if the caret sits in one.
+/// unwrapped; otherwise each line's selected text is wrapped (spaces at the edges stay outside). With a caret inside
+/// a word, the word is wrapped or unwrapped and the caret stays where it was in it. With a caret anywhere else the
+/// text is unchanged: the editor keeps the mark for what is typed next ([`wrap_typed`]), because an empty `****`
+/// would show as stars. Never changes what shows ([`keep_visible`]).
 pub fn toggle_mark(text: &str, selection: Selection, mark: InlineMark) -> Edited {
+    let edited = toggle_mark_unchecked(text, selection, mark);
+    if visible_text(&edited.text) == visible_text(text) || selection.is_caret() {
+        return keep_visible(text, selection, edited);
+    }
+    // The whole range crossed a construct's edge: wrap the text runs one by one instead.
+    let Some(range) = format_range(text, selection) else { return Edited { text: text.to_owned(), selection } };
+    let delimiter = mark.delimiter();
+    let each = wrap_each_run(text, range.clone(), delimiter, delimiter);
+    let grown = each.len() - text.len();
+    keep_visible(text, selection, Edited { text: each, selection: Selection::new(range.start, range.end + grown) })
+}
+
+fn toggle_mark_unchecked(text: &str, selection: Selection, mark: InlineMark) -> Edited {
     let delimiter = mark.delimiter();
     if selection.is_caret() {
         let caret = selection.head;
-        let is_in_empty_pair = text[..caret].ends_with(delimiter) && text[caret..].starts_with(delimiter);
-        if is_in_empty_pair {
-            let edited = replace(text, caret - delimiter.len()..caret + delimiter.len(), "");
-            return Edited { text: edited, selection: Selection::caret(caret - delimiter.len()) };
-        }
-        let doubled = format!("{delimiter}{delimiter}");
-        return insert(text, caret, &doubled, caret + delimiter.len());
+        let Some(word) = word_around(text, caret) else {
+            return Edited { text: text.to_owned(), selection };
+        };
+        let toggled = toggle_mark_unchecked(text, Selection::new(word.start, word.end), mark);
+        let caret_after = toggled.selection.start() + (caret - word.start);
+        return Edited { text: toggled.text, selection: Selection::caret(caret_after) };
     }
-    let (start, end) = trim_range(text, selection.start(), selection.end());
+    let Some(range) = format_range(text, selection) else { return Edited { text: text.to_owned(), selection } };
+    let (start, end) = (range.start, range.end);
     if let Some(edited) = unwrap_mark(text, start, end, mark) {
+        return edited;
+    }
+    if mark == InlineMark::Code
+        && let Some(edited) = code_from_formatted(text, start..end)
+    {
         return edited;
     }
     let infos = lines(text);
@@ -330,6 +563,40 @@ pub fn toggle_mark(text: &str, selection: Selection, mark: InlineMark) -> Edited
     let new_end = last.start + added - delimiter.len();
     let edited = Edited { text: apply_edits(text, &edits), selection: Selection::new(new_start, new_end) };
     Edited { selection: oriented(selection, edited.selection), ..edited }
+}
+
+/// Inline code shows its inside as written, so formatted text turned into code loses its markup first (as in
+/// Notion): `**a** b` → `` `a b` ``. `None` when the range spans lines or holds a backtick.
+fn code_from_formatted(text: &str, range: Range<usize>) -> Option<Edited> {
+    let infos = lines(text);
+    let line = &infos[line_at(&infos, range.start)];
+    if range.end > line.content.end {
+        return None;
+    }
+    let markers = inline_markers(text, line);
+    if markers.iter().all(|(marker, _)| marker.end <= range.start || range.end <= marker.start) {
+        return None;
+    }
+    let shown: String = text[range.clone()]
+        .char_indices()
+        .filter(|(offset, _)| !is_marker_byte(&markers, range.start + offset))
+        .map(|(_, c)| c)
+        .collect();
+    if shown.contains('`') {
+        return None;
+    }
+    let code = format!("`{shown}`");
+    let selection = Selection::new(range.start + 1, range.start + 1 + shown.len());
+    Some(Edited { text: replace(text, range, &code), selection })
+}
+
+/// Wraps the text just typed at `typed` in `marks` (the marks picked with a caret before typing, outermost first)
+/// and leaves the caret after it, inside the marks, so what is typed next has them too.
+pub fn wrap_typed(text: &str, typed: Range<usize>, marks: &[InlineMark]) -> Edited {
+    let open: String = marks.iter().map(|mark| mark.delimiter()).collect();
+    let close: String = marks.iter().rev().map(|mark| mark.delimiter()).collect();
+    let wrapped = format!("{}{open}{}{close}{}", &text[..typed.start], &text[typed.clone()], &text[typed.end..]);
+    Edited { text: wrapped, selection: Selection::caret(typed.end + open.len()) }
 }
 
 /// Removes `mark` when `start..end` sits right inside its delimiters. Star runs are counted so that unwrapping
@@ -362,17 +629,16 @@ fn unwrap_mark(text: &str, start: usize, end: usize, mark: InlineMark) -> Option
 /// Ctrl+K (DR6.3): `[selection]()` with the caret in the parentheses, or `[](url)` with the caret in the brackets
 /// when the selection is an address.
 pub fn insert_link(text: &str, selection: Selection) -> Edited {
-    let (start, end) = (selection.start(), selection.end());
-    let selected = &text[start..end];
+    let unchanged = || Edited { text: text.to_owned(), selection };
+    let Some(range) = format_range(text, selection) else { return unchanged() };
+    let selected = &text[range.clone()];
     let is_address = ["http://", "https://", "fc://"].iter().any(|scheme| selected.starts_with(scheme));
-    if is_address && !selected.contains(char::is_whitespace) {
-        let link = format!("[]({selected})");
-        let edited = replace(text, start..end, &link);
-        return Edited { text: edited, selection: Selection::caret(start + 1) };
-    }
-    let link = format!("[{selected}]()");
-    let caret = start + link.len() - 1;
-    Edited { text: replace(text, start..end, &link), selection: Selection::caret(caret) }
+    let address = if is_address && !selected.contains(char::is_whitespace) { selected } else { "" };
+    let link = format!("[{selected}]({address})");
+    // The caret ends on the link's words, where the toolbar shows the address field; never inside the hidden `()`.
+    let caret = range.start + 1 + selected.len();
+    let edited = Edited { text: replace(text, range, &link), selection: Selection::caret(caret) };
+    keep_visible(text, selection, edited)
 }
 
 /// Ctrl+Shift+1 / 2 / 0 / 9 and the block menu (DR6.2): sets the style of every text line the selection touches.
@@ -512,15 +778,22 @@ impl ColorAttribute {
 }
 
 /// Colours the selection (the text toolbar's colour and highlight swatches): `[text]{color=red}`, one span per line
-/// when it covers several. With a caret only, inserts an empty span with the caret inside, so typing comes out
-/// coloured.
+/// when it covers several. With a caret inside a word, colours the word; with a caret elsewhere nothing changes (an
+/// empty span would show as `[]{…}`). Never changes what shows ([`keep_visible`]).
 pub fn set_color(text: &str, selection: Selection, attribute: ColorAttribute, color: ColorRef) -> Edited {
     let suffix = format!("]{{{}={color}}}", attribute.key());
-    if selection.is_caret() {
-        let at = selection.head;
-        let inserted = format!("[{suffix}");
-        return insert(text, at, &inserted, at + 1);
+    let Some(range) = format_range(text, selection) else { return Edited { text: text.to_owned(), selection } };
+    let edited = wrap_per_line(text, Selection::new(range.start, range.end), "[", &suffix);
+    if visible_text(&edited.text) == visible_text(text) {
+        return edited;
     }
+    let each = wrap_each_run(text, range.clone(), "[", &suffix);
+    let grown = each.len() - text.len();
+    keep_visible(text, selection, Edited { text: each, selection: Selection::new(range.start, range.end + grown) })
+}
+
+/// Wraps each line's part of `selection` in `open` … `close`; the selection grows to cover the new spans.
+pub(super) fn wrap_per_line(text: &str, selection: Selection, open: &str, suffix: &str) -> Edited {
     let infos = lines(text);
     let mut edits = Vec::new();
     for line in &infos {
@@ -528,8 +801,8 @@ pub fn set_color(text: &str, selection: Selection, attribute: ColorAttribute, co
         let end = selection.end().min(line.content.end);
         let (start, end) = trim_range(text, start, end);
         if start < end {
-            edits.push((start..start, "[".to_owned()));
-            edits.push((end..end, suffix.clone()));
+            edits.push((start..start, open.to_owned()));
+            edits.push((end..end, suffix.to_owned()));
         }
     }
     // Every edit sits inside the selection, so the selection grows by what was added and covers the new spans.
@@ -639,10 +912,13 @@ mod tests {
         let first = parsed.blocks[0].content().unwrap();
         assert_eq!(first[1].style.color, Some(red));
 
-        let (text, selection) = at("say |");
         let mint = ColorRef::Palette { name: PaletteColor::Mint };
+        let (text, selection) = at("say |");
         let edited = set_color(&text, selection, ColorAttribute::Highlight, mint);
-        assert_eq!(show(&edited), "say [|]{highlight=mint}", "a caret gets an empty span to type into");
+        assert_eq!(show(&edited), "say |", "no empty span: it would show as brackets");
+        let (text, selection) = at("say he|llo");
+        let edited = set_color(&text, selection, ColorAttribute::Highlight, mint);
+        assert_eq!(show(&edited), "say «[hello]{highlight=mint}»", "a caret in a word colours the word");
     }
 
     #[test]
@@ -743,11 +1019,99 @@ mod tests {
     }
 
     #[test]
-    fn a_mark_with_a_caret_inserts_or_removes_an_empty_pair() {
-        let (text, selection) = at("a|");
-        let pair = toggle_mark(&text, selection, InlineMark::Bold);
-        assert_eq!(show(&pair), "a**|**");
-        assert_eq!(show(&toggle_mark(&pair.text, pair.selection, InlineMark::Bold)), "a|");
+    fn a_mark_with_a_caret_wraps_the_word_or_waits_for_typing() {
+        let (text, selection) = at("say hel|lo");
+        let bold = toggle_mark(&text, selection, InlineMark::Bold);
+        assert_eq!(show(&bold), "say **hel|lo**");
+        assert_eq!(show(&toggle_mark(&bold.text, bold.selection, InlineMark::Bold)), "say hel|lo");
+        // Outside a word nothing is inserted: an empty `****` would show as stars.
+        let (text, selection) = at("say |");
+        assert_eq!(show(&toggle_mark(&text, selection, InlineMark::Bold)), "say |");
+    }
+
+    #[test]
+    fn text_typed_after_a_mark_with_a_caret_gets_the_mark() {
+        let typed = wrap_typed("say hi", 4..6, &[InlineMark::Bold, InlineMark::Italic]);
+        assert_eq!(show(&typed), "say ***hi|***");
+    }
+
+    /// Every caret and every selection of a few texts with markup.
+    fn every_selection(text: &str) -> Vec<Selection> {
+        let bounds: Vec<usize> = text.char_indices().map(|(i, _)| i).chain([text.len()]).collect();
+        let mut all = Vec::new();
+        for &a in &bounds {
+            for &b in &bounds {
+                all.push(Selection::new(a, b));
+            }
+        }
+        all
+    }
+
+    #[test]
+    fn no_format_ever_changes_what_shows() {
+        use crate::color::palette::PaletteColor;
+        let samples = [
+            "plain words here",
+            "a **bold** and *it* text",
+            "*[Text](https://x.y)* end",
+            "x `code **raw**` y",
+            "[col]{color=red} and ~~gone~~",
+            "# Head **b**\n- item *i*",
+        ];
+        let red = ColorRef::Palette { name: PaletteColor::Red };
+        let marks = [
+            InlineMark::Bold,
+            InlineMark::Italic,
+            InlineMark::Underline,
+            InlineMark::Strike,
+            InlineMark::Code,
+            InlineMark::Highlight,
+        ];
+        for text in samples {
+            let shown = visible_text(text);
+            for selection in every_selection(text) {
+                for mark in marks {
+                    let edited = toggle_mark(text, selection, mark);
+                    assert_eq!(visible_text(&edited.text), shown, "{mark:?} on {text:?} at {selection:?}: {}", edited.text);
+                }
+                for attribute in [ColorAttribute::Text, ColorAttribute::Highlight] {
+                    let edited = set_color(text, selection, attribute, red);
+                    assert_eq!(visible_text(&edited.text), shown, "colour on {text:?} at {selection:?}: {}", edited.text);
+                }
+                let edited = insert_link(text, selection);
+                assert_eq!(visible_text(&edited.text), shown, "link on {text:?} at {selection:?}: {}", edited.text);
+            }
+        }
+    }
+
+    #[test]
+    fn formatted_text_turned_into_code_loses_its_markup() {
+        let (text, selection) = at("«a **b** c»");
+        assert_eq!(show(&toggle_mark(&text, selection, InlineMark::Code)), "`«a b c»`");
+    }
+
+    #[test]
+    fn arrows_never_stop_on_hidden_markers() {
+        let text = "a**b**c";
+        assert_eq!(snap_caret(text, 1, 2), 4, "right from before the stars passes them and the b");
+        assert_eq!(snap_caret(text, 4, 5), 7, "right from after the b passes the stars and the c");
+        assert_eq!(snap_caret(text, 7, 6), 6, "left from the end stops after the stars");
+        assert_eq!(snap_caret(text, 6, 5), 3, "left again passes the stars and the b");
+        assert_eq!(snap_caret(text, 0, 2), 3, "a click inside the stars goes to their nearer edge");
+    }
+
+    #[test]
+    fn backspace_and_delete_remove_what_shows_and_leave_no_empty_markers() {
+        let (text, selection) = at("**ab**|c");
+        assert_eq!(show(&backspace(&text, selection).unwrap()), "**a**|c");
+        let (text, selection) = at("x **b**|");
+        assert_eq!(show(&backspace(&text, selection).unwrap()), "x |");
+        let (text, selection) = at("**b|**");
+        assert_eq!(show(&backspace(&text, selection).unwrap()), "|");
+        let (text, selection) = at("a|**b**");
+        assert_eq!(show(&delete_forward(&text, selection).unwrap()), "a|");
+        let (text, selection) = at("plain|");
+        assert_eq!(backspace(&text, selection), None, "no markup: the text field deletes as usual");
     }
 
     #[test]
@@ -759,9 +1123,11 @@ mod tests {
     #[test]
     fn ctrl_k_wraps_text_in_a_link_or_an_address_in_a_link() {
         let (text, selection) = at("see «docs»");
-        assert_eq!(show(&insert_link(&text, selection)), "see [docs](|)");
+        assert_eq!(show(&insert_link(&text, selection)), "see [docs|]()");
         let (text, selection) = at("«https://x.y»");
-        assert_eq!(show(&insert_link(&text, selection)), "[|](https://x.y)");
+        assert_eq!(show(&insert_link(&text, selection)), "[https://x.y|](https://x.y)");
+        let (text, selection) = at("see |");
+        assert_eq!(show(&insert_link(&text, selection)), "see |", "nothing to link");
     }
 
     #[test]

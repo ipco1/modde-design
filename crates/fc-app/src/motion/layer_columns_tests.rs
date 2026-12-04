@@ -9,10 +9,10 @@ use eframe::egui::{self, Key, Modifiers, PointerButton, Pos2, pos2};
 use fc_core::Id;
 use fc_core::paint::BlendMode;
 
-/// The timeline's column header height (`timeline/mod.rs`).
+/// The height of the timeline's ruler and column titles: the first row starts this far under `timeline.area`'s top.
 const HEADER_HEIGHT: f32 = 32.0;
 /// Where the solo switch sits in a row, from the list's left edge (`rows.rs`).
-const SOLO_X: f32 = 40.0;
+const SOLO_X: f32 = 42.0;
 
 fn ready(name: &str) -> Harness {
     let mut harness = Harness::new(name);
@@ -56,8 +56,11 @@ fn the_wind_switch_of_a_row_and_the_headers_turn_motion_blur_on_for_that_layer_a
     click(&mut harness, pos2(left + x, y));
     assert!(harness.composition().layer(badge).is_some_and(|layer| layer.has_motion_blur));
     assert!(!harness.composition().motion_blur.is_on, "the composition's switch is its own");
+    // The composition's switch is the motion blur button in the header's top row, over the list.
     let area = harness.app.motion_ui.timeline.area.0;
-    click(&mut harness, pos2(left + x, area.top() + HEADER_HEIGHT * 0.5));
+    let width = harness.app.motion_ui.timeline.columns.layout().width;
+    let button = super::timeline::header::button_center(1, left, width, area.top() - HEADER_HEIGHT);
+    click(&mut harness, button);
     assert!(harness.composition().motion_blur.is_on);
     assert!(harness.composition().is_blurred(None));
     click(&mut harness, pos2(left + x, y));

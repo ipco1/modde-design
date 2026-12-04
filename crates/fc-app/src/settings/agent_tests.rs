@@ -101,7 +101,7 @@ fn stop_shows_the_stopped_state_and_start_brings_the_server_back() {
     for label in ["Stopped", "Start", "Agents can't reach the project until you start it.", "No agent connected"] {
         assert!(harness.shows(label), "{label}");
     }
-    assert!(harness.shows("Start the server, then add Frankencanvas to your agent."));
+    assert!(harness.shows("Start the server, then add Modde to your agent."));
     assert!(!harness.shows("Show the agent's cursor"), "the stopped screen has no cursor row");
     assert!(!harness.shows("Copy config"));
     // The access rows wait for the server: a click on them changes nothing.
@@ -216,14 +216,14 @@ fn an_agents_deletion_waits_for_the_user_and_happens_only_when_allowed() {
     };
 
     let refused = harness.send(delete(first), Some(kiro()));
-    assert!(harness.shows("Let Kiro delete an item?"));
+    assert!(harness.shows_soon("Let Kiro delete an item?"));
     harness.click_text("Cancel");
     let answer = harness.wait_for(refused);
     assert_eq!(answer.error.as_deref(), Some(crate::remote::NOT_ALLOWED));
     assert!(harness.app.doc.item(first).is_some(), "not deleted");
 
     let allowed = harness.send(delete(first), Some(kiro()));
-    assert!(harness.shows("From “Test”. They go to the trash, and you can undo it."));
+    assert!(harness.shows_soon("From “Test”. They go to the trash, and you can undo it."));
     harness.click_text("Delete");
     let answer = harness.wait_for(allowed);
     assert!(answer.ok, "{:?}", answer.error);

@@ -79,31 +79,45 @@ pub fn show(
     project_fonts: &[ProjectFont],
     width: f32,
 ) -> Option<String> {
-    let search_id = ui.make_persistent_id(("fc-font-search", id_salt));
-    let category_id = ui.make_persistent_id(("fc-font-category", id_salt));
-    let rows_id = ui.make_persistent_id(("fc-font-rows", id_salt));
     let mut picked = None;
     widgets::select_menu(ui, id_salt, current, width, |ui| {
-        let ctx = ui.ctx().clone();
-        // At most once a day, a newer list of Google families replaces the built-in one (on its own thread).
-        catalogue::refresh_in_background(move || ctx.request_repaint());
-        let mut search: String = ui.data_mut(|data| data.get_temp(search_id).unwrap_or_default());
-        let field = egui::TextEdit::singleline(&mut search).hint_text("Search fonts").desired_width(f32::INFINITY);
-        if ui.add(field).changed() {
-            ui.data_mut(|data| data.insert_temp(search_id, search.clone()));
-        }
-        let mut category: Option<Category> = ui.data_mut(|data| data.get_temp(category_id).unwrap_or_default());
-        if category_filters(ui, &mut category) {
-            ui.data_mut(|data| data.insert_temp(category_id, category));
-        }
-        let rows = cached_rows(ui, rows_id, search.trim(), category, project_fonts);
-        picked = list(ui, &rows, current, project_fonts);
-        if let Some(family) = &picked {
-            crate::prefs::note_recent_font(family);
-            ui.data_mut(|data| data.remove::<String>(search_id));
+        picked = menu(ui, id_salt, current, project_fonts);
+        if picked.is_some() {
             ui.close();
         }
     });
+    picked
+}
+
+/// The menu's contents (search, category filters and the list), for a field of its own such as the Design text
+/// bar's Family popover. Returns the family picked this frame; the caller closes the menu.
+pub fn menu(
+    ui: &mut egui::Ui,
+    id_salt: impl std::hash::Hash + std::fmt::Debug + Copy,
+    current: &str,
+    project_fonts: &[ProjectFont],
+) -> Option<String> {
+    let search_id = ui.make_persistent_id(("fc-font-search", id_salt));
+    let category_id = ui.make_persistent_id(("fc-font-category", id_salt));
+    let rows_id = ui.make_persistent_id(("fc-font-rows", id_salt));
+    let ctx = ui.ctx().clone();
+    // At most once a day, a newer list of Google families replaces the built-in one (on its own thread).
+    catalogue::refresh_in_background(move || ctx.request_repaint());
+    let mut search: String = ui.data_mut(|data| data.get_temp(search_id).unwrap_or_default());
+    let field = egui::TextEdit::singleline(&mut search).hint_text("Search fonts").desired_width(f32::INFINITY);
+    if ui.add(field).changed() {
+        ui.data_mut(|data| data.insert_temp(search_id, search.clone()));
+    }
+    let mut category: Option<Category> = ui.data_mut(|data| data.get_temp(category_id).unwrap_or_default());
+    if category_filters(ui, &mut category) {
+        ui.data_mut(|data| data.insert_temp(category_id, category));
+    }
+    let rows = cached_rows(ui, rows_id, search.trim(), category, project_fonts);
+    let picked = list(ui, &rows, current, project_fonts);
+    if let Some(family) = &picked {
+        crate::prefs::note_recent_font(family);
+        ui.data_mut(|data| data.remove::<String>(search_id));
+    }
     picked
 }
 

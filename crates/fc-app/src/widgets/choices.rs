@@ -202,11 +202,20 @@ pub struct Segment<'a, T> {
     /// Why the option can't be picked yet: the segment is disabled, shows a "Soon" badge after its word, and the
     /// reason is its tooltip. `None` for an option that works.
     pub unavailable: Option<&'a str>,
+    /// The icon colour while this segment is chosen in a `ModeSwitcher` (the mode's `mode/*` colour). `None` uses
+    /// the accent.
+    pub chosen_icon: Option<Color32>,
 }
 
 impl<'a, T> Segment<'a, T> {
     pub const fn new(value: T, content: SegmentContent<'a>) -> Self {
-        Self { value, content, unavailable: None }
+        Self { value, content, unavailable: None, chosen_icon: None }
+    }
+
+    /// Paints the icon in `color` while the segment is chosen (`ModeSwitcher`: each mode in its brand colour).
+    pub fn chosen_icon(mut self, color: Color32) -> Self {
+        self.chosen_icon = Some(color);
+        self
     }
 
     /// Disables the option with a "Soon" badge; `reason` is its tooltip ("Design mode is coming soon").
@@ -221,7 +230,7 @@ impl<'a, T> Segment<'a, T> {
 pub enum SegmentedKind {
     /// `SegmentedControl`: 24 tall, 12 px text (Home's view toggle, search tabs).
     Control,
-    /// `ModeSwitcher` in the top bar: 28 tall, 13 px text, the chosen mode's icon in the accent.
+    /// `ModeSwitcher` in the top bar: 28 tall, 13 px text, the chosen mode's icon in its `mode/*` colour.
     ModeSwitcher,
     /// The Settings window's rows (pen `50 · Settings`): 24 tall, 11 px Medium text, segments 2 px apart, the
     /// chosen one on `bg/panel`.
@@ -354,7 +363,7 @@ fn paint_segment<T>(
     };
     let icon_color = match (is_available, is_selected, kind) {
         (false, false, _) => palette.icon_disabled,
-        (_, true, SegmentedKind::ModeSwitcher) => palette.accent,
+        (_, true, SegmentedKind::ModeSwitcher) => segment.chosen_icon.unwrap_or(palette.accent),
         (_, true, SegmentedKind::Control | SegmentedKind::Settings) => palette.text_primary,
         (true, false, SegmentedKind::ModeSwitcher) => palette.icon_default,
         (true, false, SegmentedKind::Control | SegmentedKind::Settings) => palette.text_secondary,

@@ -2,13 +2,18 @@
 //!
 //! How it works:
 //! - The `TextEdit` edits the source string itself. Its layouter returns [`layout`] in [`Mode::Edit`], so the
-//!   source shows formatted, with its markup hidden except around the caret. Typing `# `, `**b**` or pasting
+//!   source shows formatted, with its inline markup (`**`, backticks, link addresses) and its block markers always
+//!   hidden: no Markdown shows, around the caret either (owner, 2026-12-03). Typing `# `, `**b**` or pasting
 //!   Markdown needs no conversion: the text already is the format.
-//! - Keys that do more than insert a character (Enter in a list, Tab, Backspace on a marker, the formatting
-//!   shortcuts, paste) are taken out of egui's input before the `TextEdit` sees them and applied with
-//!   `fc_core::richtext::edit`, pure functions with their own tests.
+//! - Keys that do more than insert a character (Enter in a list, Tab, Backspace and Delete next to markup, the
+//!   formatting shortcuts, paste) are taken out of egui's input before the `TextEdit` sees them and applied with
+//!   `fc_core::richtext::edit`, pure functions with their own tests. Backspace and Delete remove the character that
+//!   shows and never leave an empty `****`.
+//! - Ctrl+B and the other marks with a caret inside a word format the word; elsewhere the mark waits and the next
+//!   typed text gets it (`edit::wrap_typed`).
 //! - After the `TextEdit` runs, `[] ` turns into a checklist item (`edit::after_typing`), and a caret that moved
-//!   into hidden markup is put back on the text (`edit::snap_caret`).
+//!   into hidden markup is put back on the text (`edit::snap_caret`); an arrow key steps over hidden markup in one
+//!   press.
 //!
 //! - With a [`CompletionSource`], typing `@`, `/` or `:` opens the popup under the caret (`popup.rs`): people,
 //!   commands, emoji, boards and items to link to.
@@ -37,6 +42,7 @@ enum EditAction {
     Indent(IndentDirection),
     Enter,
     Backspace,
+    Delete,
 }
 
 /// One keyboard shortcut of the editor. `Ctrl` is Cmd on macOS.
@@ -151,15 +157,20 @@ impl<'a> RichEditor<'a> {
         };
         if has_focus {
             let selection = previous.map_or(Selection::caret(source.len()), |range| to_selection(source, range));
-            if let Some(edited) = take_editing_keys(ui, source, selection) {
+            let (edited, pending) = take_editing_keys(ui, source, selection);
+            if let Some(edited) = edited {
                 *source = edited.text;
                 store_selection(&ctx, id, source, edited.selection);
                 changed = true;
+            }
+            for (mark, at) in pending {
+                toggle_pending_mark(&ctx, id, mark, at);
             }
         }
         let caret = TextEditState::load(&ctx, id)
             .and_then(|state| state.cursor.char_range())
             .map_or(0, |range| byte_at_char(source, range.primary.index.0));
+        let length_before = source.len();
 
         let mut laid_out: Option<Arc<RichLayout>> = None;
         let mut layouter = |ui: &egui::Ui, text: &dyn TextBuffer, _wrap_width: f32| -> Arc<Galley> {
@@ -193,7 +204,22 @@ impl<'a> RichEditor<'a> {
         changed |= typed;
         if let Some(range) = output.cursor_range {
             let selection = to_selection(source, range);
-            if typed && let Some(edited) = edit::after_typing(source, selection) {
+            let pending = take_pending_marks(&ctx, id, caret);
+            let typed_range = caret..selection.head;
+            let is_insert = typed
+                && selection.is_caret()
+                && selection.head > caret
+                && source.len() == length_before + typed_range.len();
+            if is_insert && !pending.is_empty() {
+                let edited = edit::wrap_typed(source, typed_range, &pending);
+                *source = edited.text;
+                store_selection(&ctx, id, source, edited.selection);
+            } else if !typed && !pending.is_empty() && selection.head == caret {
+                // Nothing typed yet and the caret hasn't moved: the marks keep waiting.
+                for mark in pending {
+                    toggle_pending_mark(&ctx, id, mark, caret);
+                }
+            } else if typed && let Some(edited) = edit::after_typing(source, selection) {
                 *source = edited.text;
                 store_selection(&ctx, id, source, edited.selection);
             } else if !typed && selection.is_caret() {
@@ -254,6 +280,55 @@ pub fn caret_byte(ctx: &egui::Context, id: egui::Id, text: &str) -> usize {
     range.map_or(text.len(), |range| byte_at_char(text, range.primary.index.0))
 }
 
+/// Applies a mark as Ctrl+B does, for the toolbar's buttons: through `edit::toggle_mark`, and with a caret outside a
+/// word the mark waits for the next typed text instead of inserting an empty pair that would show as stars.
+pub fn toggle_mark(ctx: &egui::Context, id: egui::Id, source: &mut String, mark: InlineMark) -> bool {
+    let range = TextEditState::load(ctx, id).and_then(|state| state.cursor.char_range());
+    let selection = range.map_or(Selection::caret(source.len()), |range| to_selection(source, range));
+    let edited = edit::toggle_mark(source, selection, mark);
+    if selection.is_caret() && edited.text == *source {
+        toggle_pending_mark(ctx, id, mark, selection.head);
+        return false;
+    }
+    store_selection(ctx, id, &edited.text, edited.selection);
+    *source = edited.text;
+    true
+}
+
+/// The marks waiting for typed text in editor `id`, and the caret (byte) they were picked at.
+type PendingMarks = (Vec<InlineMark>, usize);
+
+fn pending_marks_id(id: egui::Id) -> egui::Id {
+    id.with("pending_marks")
+}
+
+/// Adds `mark` to the marks waiting at `at`, or takes it away when it is already waiting (a second Ctrl+B).
+fn toggle_pending_mark(ctx: &egui::Context, id: egui::Id, mark: InlineMark, at: usize) {
+    ctx.data_mut(|data| {
+        let pending = data.get_temp_mut_or_default::<PendingMarks>(pending_marks_id(id));
+        if pending.1 != at {
+            *pending = (Vec::new(), at);
+        }
+        match pending.0.iter().position(|waiting| *waiting == mark) {
+            Some(index) => {
+                pending.0.remove(index);
+            }
+            None => pending.0.push(mark),
+        }
+    });
+}
+
+/// The marks waiting at `caret`, removed from the editor. Marks picked elsewhere (the caret moved since) are dropped.
+fn take_pending_marks(ctx: &egui::Context, id: egui::Id, caret: usize) -> Vec<InlineMark> {
+    let pending = ctx.data_mut(|data| data.remove_temp::<PendingMarks>(pending_marks_id(id)));
+    pending.filter(|(_, at)| *at == caret).map(|(marks, _)| marks).unwrap_or_default()
+}
+
+/// Whether `mark` waits for the next typed text in editor `id` (the toolbar shows its button on).
+pub fn is_mark_pending(ctx: &egui::Context, id: egui::Id, mark: InlineMark) -> bool {
+    ctx.data(|data| data.get_temp::<PendingMarks>(pending_marks_id(id))).is_some_and(|(marks, _)| marks.contains(&mark))
+}
+
 /// Applies `edit` to the selection of editor `id` in `source`, as a toolbar button does. Returns true when the text
 /// changed.
 pub fn edit_source(
@@ -308,8 +383,11 @@ fn memoized_layout(
 
 /// Applies this frame's shortcut and paste events, in order, and removes them from egui's input. Stops at the
 /// first event the `TextEdit` handles itself (typing, arrows), so edits keep their order.
-fn take_editing_keys(ui: &mut egui::Ui, source: &str, selection: Selection) -> Option<Edited> {
+/// The editing shortcuts in this frame's keys, applied in order. Also returns the marks picked with a caret outside
+/// a word, which wait for the next typed text ([`toggle_pending_mark`]).
+fn take_editing_keys(ui: &mut egui::Ui, source: &str, selection: Selection) -> (Option<Edited>, Vec<(InlineMark, usize)>) {
     let mut current: Option<Edited> = None;
+    let mut pending = Vec::new();
     ui.input_mut(|input| {
         let mut index = 0;
         while index < input.events.len() {
@@ -327,6 +405,12 @@ fn take_editing_keys(ui: &mut egui::Ui, source: &str, selection: Selection) -> O
                         continue;
                     };
                     let Some(edited) = apply(action, text, selection) else { return };
+                    if let EditAction::Mark(mark) = action
+                        && selection.is_caret()
+                        && edited.text == text
+                    {
+                        pending.push((mark, selection.head));
+                    }
                     Some(edited)
                 }
                 Event::Text(_) | Event::Cut | Event::Copy => return,
@@ -341,7 +425,7 @@ fn take_editing_keys(ui: &mut egui::Ui, source: &str, selection: Selection) -> O
             }
         }
     });
-    current
+    (current, pending)
 }
 
 /// Keys the `TextEdit` acts on by itself; an editing shortcut after one of them waits for the next frame's order.
@@ -352,6 +436,9 @@ fn is_text_edit_key(key: Key) -> bool {
 fn action_for(key: Key, physical_key: Option<Key>, modifiers: egui::Modifiers) -> Option<EditAction> {
     if key == Key::Backspace && modifiers.is_none() {
         return Some(EditAction::Backspace);
+    }
+    if key == Key::Delete && modifiers.is_none() {
+        return Some(EditAction::Delete);
     }
     SHORTCUTS
         .iter()
@@ -373,6 +460,7 @@ fn apply(action: EditAction, text: &str, selection: Selection) -> Option<Edited>
         EditAction::Indent(direction) => Some(edit::indent(text, selection, direction)),
         EditAction::Enter => edit::enter(text, selection),
         EditAction::Backspace => edit::backspace(text, selection),
+        EditAction::Delete => edit::delete_forward(text, selection),
     }
 }
 

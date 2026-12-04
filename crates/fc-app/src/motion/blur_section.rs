@@ -14,7 +14,6 @@ use fc_core::motion::apply::CompositionUpdate;
 use fc_core::motion::blur::{MAX_SAMPLES, MAX_SHUTTER_ANGLE, MAX_SHUTTER_PHASE, MIN_SAMPLES, MIN_SHUTTER_PHASE};
 use fc_core::motion::composition::Composition;
 
-const FIELD_WIDTH: f32 = 120.0;
 /// A drag step of the angle and the phase, in degrees per point.
 const DEGREES_PER_POINT: f64 = 1.0;
 
@@ -22,8 +21,11 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui, composition: &Composition) {
     widgets::section_header(ui, "Motion blur", None);
     let settings = composition.motion_blur;
     let mut is_on = settings.is_on;
-    let is_changed =
-        widgets::property_row(ui, "Blur", |ui| widgets::switch(ui, &mut is_on, "Layers with the switch").changed());
+    // The field column is 136 points wide: "Layers with the switch" was wider, so the hint is the tooltip.
+    let is_changed = widgets::property_row(ui, "Blur", |ui| {
+        let switch = widgets::switch(ui, &mut is_on, "On");
+        switch.on_hover_text("Motion blur for the layers whose own switch is on").changed()
+    });
     if is_changed {
         edit::update_composition(app, CompositionUpdate { has_motion_blur: Some(is_on), ..Default::default() });
     }
@@ -34,7 +36,8 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui, composition: &Composition) {
             .speed(DEGREES_PER_POINT)
             .suffix("°")
             .max_decimals(0);
-        let field = widgets::drag_value(ui, drag, FIELD_WIDTH);
+        let width = ui.available_width();
+        let field = widgets::drag_value(ui, drag, width);
         field.on_hover_text("How long the shutter stays open: 360° is a whole frame").changed()
     });
     if is_changed {
@@ -47,7 +50,8 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui, composition: &Composition) {
             .speed(DEGREES_PER_POINT)
             .suffix("°")
             .max_decimals(0);
-        let field = widgets::drag_value(ui, drag, FIELD_WIDTH);
+        let width = ui.available_width();
+        let field = widgets::drag_value(ui, drag, width);
         field.on_hover_text("Where it opens: -90° centres a 180° shutter on the frame").changed()
     });
     if is_changed {
@@ -56,7 +60,8 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui, composition: &Composition) {
     let mut samples = settings.samples;
     let is_changed = widgets::property_row(ui, "Samples", |ui| {
         let drag = egui::DragValue::new(&mut samples).range(MIN_SAMPLES..=MAX_SAMPLES).speed(0.2);
-        let field = widgets::drag_value(ui, drag, FIELD_WIDTH);
+        let width = ui.available_width();
+        let field = widgets::drag_value(ui, drag, width);
         field.on_hover_text("Instants drawn per frame in a render; the viewer previews with fewer").changed()
     });
     if is_changed {

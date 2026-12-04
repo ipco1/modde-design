@@ -52,6 +52,7 @@ mod rich_tests;
 mod smart_reflow;
 mod scrollbars;
 mod select;
+mod selection_bar;
 mod selection_keys;
 mod selection_menu;
 pub(crate) mod snap;
@@ -378,6 +379,7 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
         draw_mode::paint(app, ui, &painter, rect);
         crate::design::vector_edit::paint(app, &painter, rect);
         editor::show(app, ui, rect);
+        selection_bar::show(app, ui, rect);
         draw_mode::bar(app, ui);
     }
     media_controls::show(app, ui, rect);

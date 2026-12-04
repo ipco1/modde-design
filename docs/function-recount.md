@@ -4,14 +4,62 @@ Read-only recount of the three function lists against the code on `main` (`79974
 (nothing built or run, so "built" means the code exists, not that a person used it). The lists are reference, not
 the plan (`docs/ROADMAP.md`); this file says what is still unbuilt in them.
 
+**Recount at `7c64e5d` (2026-12-03, after the 16 Design tracks), two read-only agents, nothing built or run:**
+Motion 94 / 9 / 0 / 0 of 103 (unchanged). Design 260 built, 89 partial, 133 missing, 3 server, 8 n/a of 493
+(A–E 154 / 53 / 59 / 3 / 2 of 271; F–K 106 / 36 / 74 / 6 n/a of 222, 21 server inside partial and missing).
+Draft unchanged (373 / ~10 / ~5 / 52). Settings and Account unchanged. Collaboration 11 / 5 / 1 / 19 of 36
+(comments panel Missing → Built, `@` mentions Partial → Built, named versions Partial → server). J shortcuts
+86 same / 15 other / 77 none of 178. Judgment calls that could stay Partial: D1.1, D2.1, D2.3, E3.3, B8.3, K2.3.
+
 | Area | List | Built | Partial | Missing | Needs a server |
 |:--|:--|--:|--:|--:|--:|
-| Motion | P0 of `motion-funciones.md` (MO1–MO28) | 38 of 103 | 53 | 12 | 0 |
-| Design | `design-funciones.md`, parts A–K (493 rows) | 191 | 130 | 164 | 20 |
-| Mood board | open lines of `TODO.md` DR1–DR18 (154) | 27 built, not ticked | 40 | 36 local | 51 (+6 DR19) |
+| Motion | P0 of `motion-funciones.md` (MO1–MO28) | 94 of 103 | 9 | 0 | 0 |
+| Design | `design-funciones.md`, parts A–K (493 rows, 8 n/a) | 225 | 119 | 141 | 23 (inside partial and missing) |
+| Draft | open lines of `TODO.md` §0.4, §1, DR1–DR18 (154; 286 more are ticked) | 87 built, not ticked | 10 | 5 local | 52 (+6 DR19) |
+| Settings | `docs/design/settings-account-collab.md` part 1 (60 rows) | 55 | 4 | 0 | 1 |
+| Account | same file, part 2 (39 rows) | 1 | 5 | 1 | 32 |
+| Collaboration | same file, part 3 (36 rows) | 9 | 7 | 2 | 18 |
 
-Mood board: local missing P0 13, P1 14, P2 7. Design shortcuts: 61 of 178 bound like Figma, 17 under another key.
-Motion shortcuts: 71 of 122 After Effects commands bound; none can be rebound yet.
+All rows recounted on 2026-12-03 against `82cb769` by read-only agents (nothing built or run; no person used it).
+The part sections below are older (Motion `889d398`, Design and Draft `79974b1`) except "Motion P0 recount at
+`82cb769`". Design: of the 260 rows still partial or missing, `docs/design/web-cut.md` parks 154 (A–E 98, F–K 56);
+J shortcuts 72 same key, 19 other key, 87 none of 178. Draft: local missing P0 is only DR4.1.3 (owner decision);
+merge `1c20353` dropped track I's second OS windows, Linux/macOS `fc://` registration and second-launch handoff
+(DR2.2.6, DR2.3.4, DR2.3.5 back to partial). Settings has no earlier count.
+
+Older notes (2026-12-02): Mood board: local missing P0 13, P1 14, P2 7. Design shortcuts: 61 of 178 bound like Figma, 17 under another key.
+Motion shortcuts: 71 of 122 After Effects commands bound; 69 of those 71 can be rebound in Settings › Keyboard
+shortcuts (`*` and the Space-hold hand are hard-wired).
+
+## Motion P0 recount at `82cb769` (2026-12-03, after the six-track finish)
+
+Two read-only agents, same rules as the parts below, nothing built or run, no person has used it (MOP1 pending).
+MO1–MO13: 67 built, 2 partial, 0 missing of 69. MO14–MO28: 27 built, 7 partial, 0 missing of 34. Appendix A: 97 of
+122 After Effects commands bound, 96 rebindable. The part tables below are the `889d398` count.
+
+What is still partial:
+
+| Id | What is missing |
+|:--|:--|
+| MO6.3 | No Stroke or Effects sections; `Property::Blur` has no panel row or diamond (`properties.rs`) |
+| MO9.1 | Radius per corner (Design has one radius per rect or frame) |
+| MO23.2 | The queue row has no per-item motion blur control (core and MCP have it); `{fps}` in a file name uses the composition's fps, not the item's (`fc-render/src/video/plan.rs:35`) |
+| MO23.3 | No codec, alpha or colour per output module |
+| MO26 | `view_set` can't maximise the panel |
+| MO27.1.1 | 25 Appendix A commands still unbound (Viewer 9, Timeline 7, Keyframes 4, Markers 2, Time 2, Properties 1) |
+| MO27.1.2 | Not every command is in the editor: playback speed, `layers_sequence`, reverse keys, duplicate composition, rotate/bounce/blur styles |
+| MO27.1.3 | A panel key put on an app or mode key never fires: the app/mode binding matches first (`shortcuts.rs:188-189,368-404`); the Settings warning says the opposite |
+| MO27.1.9 | Hard-coded key labels in the browser menu (`browser/compositions.rs:135-156`, names keys that do other things), the marker menus (`timeline/markers.rs:236-280`) and the time zoom tooltip (`timeline/mod.rs:368`) |
+
+Likely runtime defect, also true at `889d398`: egui-winit turns Ctrl+C / Ctrl+V into `Event::Copy` / `Event::Paste`
+without a key event, so `motion.copy_keys` and `motion.paste_keys` probably never fire in the real window (tests
+inject key events, so they pass).
+
+
+Motion was recounted on 2026-12-03 against `889d398` (two read-only agents, nothing built or run). Changed since
+`79974b1`: MO1.5, MO6.2 and MO22.6 became Built (MO1.4 commits 3178ae8/4aa55ed, MO1.5 08ef4c9/0c3fa84);
+MO27.1, MO27.1.2, MO27.1.4 and MO27.1.5 went from Missing to Partial (shortcut editor, 173cf4c and its tests
+297c98f/daa4dac). MO1.4 stays Partial: the frame's pixel size can't be changed from Motion.
 
 The five parts follow: Motion MO1–MO13, Motion MO14–MO28, Design A–E, Design F–K, mood board.
 
@@ -48,8 +96,8 @@ Main code locations:
 | MO8.3 | Switches and modes | **Missing** | Its only P0 content is motion blur (MO8.3.2). Shy is P1 and 3D is P2. The only switch in the switches column is Orient (MO14.3). | `timeline/rows.rs:30–38` (columns), `timeline/switches.rs` |
 | MO8.3.2 | Motion blur per layer | **Missing** | Nothing in `TimeLayer`, the evaluator, the renders (`fc-render`), the row switches or `layer_update`. | `composition.rs:121`, `apply/switches.rs` |
 | MO13.3 | Snapping in time | **Missing** | Keys, bars and the playhead snap only to whole frames (MO13.4). They never snap to the playhead, other keys, layer ends, markers or the work area ends, and no Shift toggle exists. | `composition.rs:606` (`snap` = frame grid), `rows.rs:689` (`snap_delta`), `rows.rs:204` (ruler scrub) |
-| MO1.4 | Composition settings | Partial | Core, UI and MCP have name (rename in the browser), duration, fps and repeat. Background is in core and MCP (`composition_update.background`) but has no field in the panel. Playback speed and poster frame are missing everywhere. Ctrl+K only clears the selection so the panel shows the composition. | `properties.rs:129`, `apply.rs:192` (CompositionUpdate), `keys.rs` Ctrl+K |
-| MO1.5 | Delete a composition | Done (not tried by a person) | Delete (browser, MCP `composition_delete`) moves the composition to the project trash; `trash_restore` puts it back with the same id and place, refused while its frame is gone. Deleting the frame trashes its compositions with it. A queued item shows "Composition missing" until restore. | `trash.rs` (`Trashed::Composition`), `apply/layers.rs` `composition_delete`, `motion/trash_tests.rs` |
+| MO1.4 | Composition settings | Partial | Name (browser rename), duration, fps, repeat, background, speed (0.1–4×, negative plays backwards, preview only) and poster frame are in core, MCP and the panel (2026-12-03). Missing: changing the frame's pixel size from Motion (only a Resolution scale). Ctrl+K only clears the selection. | `properties.rs:130–255`, `apply.rs:193` (CompositionUpdate), `apply/layers.rs:75–120`, `composition.rs:80–87,660` |
+| MO1.5 | Delete a composition | **Built** (2026-12-03, was Partial; not tried by a person) | Delete (browser, MCP `composition_delete`) moves the composition to the project trash; `trash_restore` puts it back with the same id and place, refused while its frame is gone. Deleting the frame trashes its compositions with it. A queued item shows "Composition missing" until restore. | `trash.rs` (`Trashed::Composition`), `apply/layers.rs` `composition_delete`, `motion/trash_tests.rs` |
 | MO2.1 | Viewer manipulation tools | Partial | V, H (and holding Space), Z and W (P1) are built. Missing: the anchor tool (MO2.1.4) and the rule that holding a tool's key activates it only while held. | `bars.rs:44–80`, `viewer.rs:162–177`, `keys.rs` |
 | MO2.2 | Creation tools | Partial | Rectangle and Ellipse (Q cycles them) and Text (Ctrl+T) are built, and a new layer starts at the playhead. Missing: polygon, star, line and the pen (G). | `bars.rs:62–72`, `viewer.rs:571` (`add_layer`), `keys.rs` `next_shape_tool` |
 | MO2.4 | Quick animation | Partial | The menu offers Fade, Slide (below and left) and Scale, as "in" or "out". Missing: Rotate, Bounce, "More…", the "both" option (in and out), and choosing other slide sides from the UI. Core styles only have fade, slide and scale. | `bars.rs:115`, `fc-core/src/motion/styles.rs:20` |
@@ -58,7 +106,7 @@ Main code locations:
 | MO4.2 | Edit in the viewer | Partial | Selecting, moving (drag) and rotating (W) write keys by MO10.2's rules, and viewer and timeline share one selection. Design's scale and resize handles are missing: the viewer only draws an outline. | `viewer.rs:473–628` |
 | MO5.3 | Time code, go to a time | Partial | The time code is display only, in the transport and the timeline header. Missing: typing a time or a relative value (`+10`, `-0.5s`) and Alt+Shift+J. | `bars.rs:199,275`, `rows.rs:189` |
 | MO5.6 | Scrub | Partial | Dragging the ruler scrubs live, on whole frames. Missing: Shift snapping to keys, markers and layer edges. | `rows.rs:204–242` |
-| MO6.2 | Composition settings in the panel | Partial | The panel shows duration, FPS, repeat, format and resolution. Missing: name, background, speed and poster frame. The section shows even with a selection, which is harmless. | `properties.rs:37–160` |
+| MO6.2 | Composition settings in the panel | **Built** (2026-12-03, was Partial) | Duration, FPS, repeat, background, speed, poster frame, format and resolution. Minor: the name is edited in the browser. Colour profile is P1. | `properties.rs:40–255` |
 | MO6.3 | Design properties with key diamonds | Partial | Diamonds with the three states and interpolated values exist for X, Y, Scale, Rotation, Opacity, Radius and Fill, plus a Layer section. Missing: Width and Height rows (core can animate them), layout, stroke, effects, and blend mode. Non-animatable properties are not shown without a diamond (MO6.3.3). | `properties.rs:180–335` |
 | MO7.4 | Time zoom and scroll | Partial | The footer slider, `=` and `-`, `;` and Shift+`;` work. Missing: Alt+wheel zoom, Shift+wheel horizontal scroll, and dragging with the right button or Space to pan the time area. Today the time area only scrolls through zoom or D. | `timeline/mod.rs:247–270`, `keys.rs` |
 | MO7.5 | Panel footer | Partial | The frame render time (MO7.5.1) and the zoom slider (MO7.5.3) are built. The switches/modes toggle (MO7.5.2, F4) is missing; every column is always shown. | `timeline/mod.rs:271` |
@@ -124,8 +172,8 @@ hold).
 | | Count |
 |:--|--:|
 | P0 total (top-level P0 functions + P0 sub-functions marked as such) | 69 |
-| Built | 31 |
-| Partial | 34 |
+| Built | 33 (2026-12-03; was 31) |
+| Partial | 32 (was 34) |
 | Missing | 4 |
 
 ---
@@ -149,10 +197,10 @@ counted under P1. Section 28 ("Puntos de contacto") has no P0 items; its Draft c
 |:--|:--|:--|:--|:--|
 | MO18.1 | Motion blur per layer and per composition | **Missing** | No field, switch, evaluator, renderer or MCP support. `motion_blur` appears nowhere in fc-core, fc-app, fc-render or fc-mcp | `fc-core/src/motion/composition.rs:62-157` (no field on `Composition` or `TimeLayer`) |
 | MO23.4.1 | Render checkbox per queue item | **Missing** | `RenderItem` has no "render" flag. `render_all` renders every item that isn't done | `fc-core/src/motion/output.rs:115-129`, `fc-app/src/motion/render.rs:93-105` |
-| MO27.1 | Customisable shortcuts | **Missing** | Bindings are a `const` table. The only user control is DR18's on/off list (`prefs.disabled_shortcuts`). Motion's bindings are not in `shortcuts::AREAS`, so that list doesn't show them and the user can't even turn them off from the UI, although `keys.rs:3` says they can | `fc-app/src/motion/keys.rs:42-140`, `fc-app/src/shortcuts.rs:79-99,121`, `fc-app/src/prefs_window.rs:91-110` |
-| MO27.1.2 | Shortcut editor (Ctrl+Alt+', list of every command, search, record, remove, several keys, reset) | **Missing** | Settings › Keyboard shortcuts is a placeholder that opens the old on/off list (`// ponytail`). Ctrl+Alt+' is not bound | `fc-app/src/settings/keyboard.rs:13-21` |
-| MO27.1.4 | Conflicts (reassign or cancel; a panel key shadowing an app key is a warning) | **Missing** | Nothing can be assigned, so nothing is checked | — |
-| MO27.1.5 | Sets: save as, rename, delete, switch (P0 part) | **Missing** | There is one fixed set and no storage for sets | — |
+| MO27.1 | Customisable shortcuts | **Partial** (2026-12-03, was Missing) | Every Motion binding has an id, name and group; its keys can be changed, turned off and reset in Settings › Keyboard shortcuts and through `prefs_set` (`custom_shortcuts`, `shortcuts_on`, `restores_default_shortcuts`), saved in the user's preferences. Missing: `*` (marker, typed-text path with the stale id `is_shortcut_on("*")`) and the Space-hold hand are hard-wired; commands with no default key aren't in the catalog, so they can't be given one | `shortcuts.rs:193-224`, `shortcuts/catalog.rs:70-100`, `shortcuts/user_set.rs:29-58,192-236`, `motion/timeline/markers.rs:426-433`, `motion/viewer.rs:174` |
+| MO27.1.2 | Shortcut editor (Ctrl+Alt+', list of every command, search, record, remove, several keys, reset) | **Partial** (2026-12-03, was Missing) | Built: search by name, group or keys; click to record (Esc cancels); per-row reset; Restore defaults with a confirm; opens from Settings and `?`. Missing: Ctrl+Alt+' unbound; commands without a default key aren't listed; no "remove" (only the on/off switch); recording sets one chord, several keys only through `prefs_set` (up to 4) | `settings/keyboard.rs:103-130,258-310`, `settings/keyboard_row.rs:61-70` |
+| MO27.1.4 | Conflicts (reassign or cancel; a panel key shadowing an app key is a warning) | **Partial** (2026-12-03, was Missing) | Keys another enabled shortcut in the same map uses show a conflict with "Use for …" or Cancel; `prefs_set` refuses them naming the other shortcut. Missing: the panel-shadows-app warning (no panel scope, MO27.1.3) | `shortcuts/catalog.rs:28-40`, `shortcuts/user_set.rs:71-81,141-189`, `settings/keyboard.rs:276-310` |
+| MO27.1.5 | Sets: save as, rename, delete, switch (P0 part) | **Partial** (2026-12-03, was Missing) | Switching between "After Effects (default)" and one "Custom" set works in Settings and with `prefs_set shortcut_set`. Save as, rename and delete don't exist (`// ponytail: one custom set`) | `settings/keyboard.rs:147-153`, `fc-core/src/remote.rs:904-911` |
 | MO27.2 | Time units preference: time, frames or timecode | **Missing** | The UI always shows `bars::timecode`. No preference exists | `fc-app/src/motion/bars.rs:275`, `fc-app/src/prefs.rs` (no Motion fields) |
 | MO27.2 | Default duration and FPS for new compositions | **Missing** | Hard-coded constants (2000 ms, 60 fps). No preference | `fc-core/src/motion/composition.rs:34-36` |
 | MO15.1 | Style library: fade, slide, scale, rotate, bounce, blur, each with duration, easing and direction | **Partial** | Only fade, slide and scale exist (in and out). Rotate, bounce (as a style) and blur are missing. MCP takes duration, easing, side and distance, but the app menu has 6 fixed entries with no options | `fc-core/src/motion/styles.rs:19-33`, `fc-app/src/motion/bars.rs:115-140`, MCP `animation_style_apply` |
@@ -161,7 +209,7 @@ counted under P1. Section 28 ("Puntos de contacto") has no P0 items; its Draft c
 | MO22.1 | Duration and range (whole, work area, custom) | **Partial** | Duration is in the app and MCP. The app's queue-row range menu offers the whole composition, the work area and between markers. A custom start/end time is MCP only (`range: {start_ms, end_ms}`). The Output section shows no range | `fc-app/src/motion/properties.rs:129-139`, `render.rs:383-440` |
 | MO22.2 | FPS: 24, 25, 30, 50, 60, 120 or a free value | **Partial** | The app offers the six presets but no free value. MCP accepts 1–240. A queue item can't override the FPS (see MO23.2) | `properties.rs:26,140-147`, `fc-core/src/motion/apply/layers.rs:372` |
 | MO22.3 | Resolution 0.5–4× or a fixed size with fit or crop | **Partial** | The app offers 0.5, 1, 2 and 3× but not 4× (the core allows 0.25–4). No fixed size with fit or crop exists anywhere | `properties.rs:28,100-104`, `output.rs:15-16` |
-| MO22.6 | Background and transparency | **Partial** | Alpha formats keep transparency and others paint the background (core, render and MCP `composition_update background`). The app has no background field (also noted in TODO "background field") | `composition.rs:74-75`, `output.rs:83-88`, `properties.rs` (no field) |
+| MO22.6 | Background and transparency | **Built** (2026-12-03, was Partial) | The panel's Background row (colour field and "No background") sends `CompositionUpdate { background }`, the same path as MCP `composition_update`; alpha formats stay transparent with no background | `properties.rs:158-206`, `composition.rs:79`, `output.rs:79,204,213` |
 | MO23.1 | Add to queue from the panel, Ctrl+M, the frame browser, or by dragging to the tab | **Partial** | The panel button, Ctrl+M and the browser menu work. Dragging compositions onto the queue tab doesn't exist | `render.rs:73-80`, `browser/compositions.rs:150`, `browser.rs:184-190` |
 | MO23.1.1 | Several compositions at once, one item each | **Partial** | MCP works with one op per composition in one call. The app only queues the active composition or one browser row | `edit.rs` `queue_add` |
 | MO23.2 | Item render settings: range, FPS, resolution, quality, motion blur | **Partial** | Range is per item in the app and MCP. Format and scale are per item in the core and MCP (`render_queue_update`), but the queue row can't change them. FPS, quality and motion blur per item don't exist ("Best quality" is a fixed label) | `output.rs:115-129`, `apply/markers.rs:105-114`, `render.rs:362-380` |
@@ -169,10 +217,10 @@ counted under P1. Section 28 ("Puntos de contacto") has no P0 items; its Draft c
 | MO23.4 | States (queued, no output, rendering, done, failed, stopped, composition missing), progress, elapsed and estimated time | **Partial** | Queued, Rendering %, Done (elapsed), Failed and Stopped are shown. "Composition missing" shows as the row name plus Failed. Elapsed time shows only after the render; no estimate exists. States are app memory, and MCP returns only per-call results | `render.rs:37-46,474-487` |
 | MO23.5 | Render, pause, stop; works on a snapshot; in the background | **Partial** | Render, Stop, the snapshot (`doc.clone()`) and the worker thread are built. Pause is missing. MCP `render_queue_render` is synchronous and has no stop tool | `render.rs:93-117,121-186`, `fc-mcp/src/tools/motion_output.rs:211-262` |
 | MO23.6 | Manage the queue: reorder, duplicate, delete, re-render a done item | **Partial** | Only delete exists (row context menu, `render_queue_remove`). Reorder, duplicate and re-render are missing. Changing a done item's range re-queues it, but that is a side effect | `render.rs:283-297,351-358` |
-| MO26 | MCP for every Motion action (spec table) | **Partial** | Present: `composition_*`, `timeline_read` (includes the queue), `layer_timing_update`, `layer_update`, `layers_sequence`, `layers_stagger`, `keys_*`, `keys_interpolation_set`, `animation_style_apply`, `marker_*`, `work_area_set`, `motion_path_set`, `render_queue_add/update/remove/render`, `composition_export`, `composition_frame_render`, `motion_apply`. Missing: `keys_reverse`, `render_queue_stop`, `playhead_set`, Motion fields in `view_set` (tabs, time zoom, maximise), and every `shortcut_*` tool. `easing_create`, `animation_style_create`, output templates and property links are P1 | `fc-mcp/src/tools/motion.rs`, `motion_output.rs:29-50`, `fc-core/src/remote.rs:102-130` |
-| MO27.1.1 | Default "After Effects" set; editing it makes a named copy | **Partial** | 71 of the 122 Appendix A commands are bound (see below). There is no set object, so nothing can copy it | `keys.rs:42-140` |
+| MO26 | MCP for every Motion action (spec table) | **Partial** | Present: `composition_*`, `timeline_read` (includes the queue), `layer_timing_update`, `layer_update`, `layers_sequence`, `layers_stagger`, `keys_*`, `keys_interpolation_set`, `animation_style_apply`, `marker_*`, `work_area_set`, `motion_path_set`, `render_queue_add/update/remove/render`, `composition_export`, `composition_frame_render`, `motion_apply`. Missing: `keys_reverse`, `render_queue_stop`, `playhead_set`, Motion fields in `view_set` (tabs, time zoom, maximise), and `shortcut_preset_save`. Shortcuts are listed, set, reset and switched through `prefs_set` (`lists_shortcuts`, `custom_shortcuts`, `restores_default_shortcuts`, `shortcut_set`; live only, 2026-12-03). `easing_create`, `animation_style_create`, output templates and property links are P1 | `fc-mcp/src/tools/motion.rs`, `motion_output.rs:29-50`, `fc-core/src/remote.rs:102-130` |
+| MO27.1.1 | Default "After Effects" set; editing it makes a named copy | **Partial** | 71 of the 122 Appendix A commands are bound (see below). The default set can't be edited; any change moves to one "Custom" copy, which can't be named (2026-12-03) | `keys.rs:42-140` |
 | MO27.1.3 | Scopes: app > mode > panel | **Partial** | The mode level works: in Motion, `shortcuts::handle` runs only app, top bar and Motion bindings, so P, R and T reveal properties. The panel level doesn't exist: every Motion binding is `Scope::App`, and no binding depends on which panel has focus (the `\` focus key is not bound either) | `shortcuts.rs:116-128`, `keys.rs:36-40` |
-| MO27.1.7 | Reserved keys (Esc, OS keys; single letters don't fire while typing) | **Partial** | Typing in a text field blocks every Motion key (`Scope::App` + `egui_wants_keyboard_input`). With no editor, there is no reserved list to enforce | `shortcuts.rs:50-58,121` |
+| MO27.1.7 | Reserved keys (Esc, OS keys; single letters don't fire while typing) | **Partial** | Typing in a text field blocks every Motion key (`Scope::App` + `egui_wants_keyboard_input`). Esc is refused as a key and cancels recording (2026-12-03). OS keys (Alt+F4) are not reserved | `shortcuts.rs:50-58,121` |
 | MO27.1.9 | Menus and tooltips show the active set's key | **Partial** | Labels are hard-coded strings ("Ctrl+M", "Ctrl+Shift+C", "*"). They match the defaults only because nothing can change them. No lookup from the bindings exists | `properties.rs:73`, `browser/compositions.rs:150`, `timeline/rows.rs:447-451` |
 
 **Built:** MO14.1, MO15.1.1, MO15.3 (A), MO22.4 (P0 formats), MO23.1.2, MO25, MO27.2 (auto-key off).
@@ -223,9 +271,9 @@ actions, timed comments, morph, trim path, gradients and video layers are not bu
 | | Count |
 |:--|--:|
 | P0 functions in MO14–MO28 (including P0 sub-functions and P0 items of MO27.2) | **34** |
-| Built | **7** |
-| Partial | **19** |
-| Missing | **8** |
+| Built | **8** (2026-12-03; was 7) |
+| Partial | **22** (was 19) |
+| Missing | **4** (was 8) |
 
 Built here means core plus app plus MCP. No app part has been used by a person yet: MOP1 is still "ready for a
 person" in `docs/ROADMAP.md:109`.

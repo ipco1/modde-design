@@ -20,7 +20,6 @@ use crate::richtext::emoji::PickerState;
 use eframe::egui;
 use fc_core::command::Command;
 use fc_core::ids::LabelId;
-use std::ops::ControlFlow;
 
 /// Key of the queued commands in egui's temporary data.
 const QUEUE_KEY: &str = "fc-organise-queue";
@@ -60,17 +59,6 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
         let _ = app.dispatch(command);
     }
     labels::manager_window(app, ctx);
-}
-
-/// The item menu's organisation entries for the selection: Labels ▸, React ▸, Send to Unsorted tray, and Add to
-/// / Remove from favourites.
-pub fn menu_section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
-    crate::canvas::menu::divider(ui);
-    labels::menu(app, ui);
-    badges::react_menu(app, ui);
-    tray::send_entry(app, ui);
-    favourites::menu_entry(app, ui);
-    ControlFlow::Continue(())
 }
 
 #[cfg(test)]

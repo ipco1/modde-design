@@ -79,12 +79,17 @@ fn hidden_markup_takes_no_visible_room() {
 }
 
 #[test]
-fn the_editor_shows_markup_only_around_the_caret() {
+fn the_editor_never_shows_markup_even_around_the_caret() {
     in_frame(|ctx| {
-        let source = "**bold** rest";
-        let inside = layout(ctx, source, &params(400.0), Mode::Edit { caret: 4 });
-        let outside = layout(ctx, source, &params(400.0), Mode::Edit { caret: source.len() });
-        assert!(text_width(&inside) > text_width(&outside) + 5.0);
+        // The owner: "no se tiene que ver que es **" (2026-12-03). The stars and the heading's `# ` take no room,
+        // with the caret inside them or not, exactly as on the card.
+        for source in ["**bold** rest", "# Heading"] {
+            let inside = layout(ctx, source, &params(400.0), Mode::Edit { caret: 3 });
+            let outside = layout(ctx, source, &params(400.0), Mode::Edit { caret: source.len() });
+            let card = display(ctx, source);
+            assert!((text_width(&inside) - text_width(&outside)).abs() < 0.5, "{source}");
+            assert!((text_width(&inside) - text_width(&card)).abs() < 0.5, "{source}");
+        }
     });
 }
 

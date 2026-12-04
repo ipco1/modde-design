@@ -253,9 +253,48 @@ pub struct ItemUpdate {
     /// Path closed or open.
     #[serde(default)]
     pub closed: Option<bool>,
+    /// Turns a rectangle, ellipse, polygon or star into another of these shapes (the selection bar's Shape list).
+    /// The box, style and text stay.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape: Option<ShapeKind>,
     /// Where the item's content came from, shown as "From …" (any kind). `null` removes it.
     #[serde(default, deserialize_with = "crate::patch::clearable", skip_serializing_if = "Option::is_none")]
     pub origin: Option<Option<crate::origin::Origin>>,
+}
+
+/// A shape an `item_update` can turn a rectangle, ellipse, polygon or star into.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ShapeKind {
+    Rectangle,
+    Ellipse,
+    /// A regular three-corner polygon.
+    Triangle,
+    /// The Star tool's five-point star.
+    Star,
+}
+
+impl ShapeKind {
+    /// The item kind this shape is.
+    pub fn item_kind(self) -> ItemKind {
+        match self {
+            ShapeKind::Rectangle => ItemKind::Rect { radius: 0.0 },
+            ShapeKind::Ellipse => ItemKind::Ellipse,
+            ShapeKind::Triangle => ItemKind::Polygon(kinds::Polygon::regular(3)),
+            ShapeKind::Star => ItemKind::Polygon(kinds::Polygon::star()),
+        }
+    }
+
+    /// The shape `kind` is, if it is one of these.
+    pub fn of(kind: &ItemKind) -> Option<ShapeKind> {
+        match kind {
+            ItemKind::Rect { .. } => Some(ShapeKind::Rectangle),
+            ItemKind::Ellipse => Some(ShapeKind::Ellipse),
+            ItemKind::Polygon(polygon) if polygon.is_star() => Some(ShapeKind::Star),
+            ItemKind::Polygon(polygon) if polygon.corners == 3 => Some(ShapeKind::Triangle),
+            _ => None,
+        }
+    }
 }
 
 /// Moves, resizes, rotates, scales or fades one item (drag, resize/rotate handles, inspector).
@@ -1286,6 +1325,10 @@ fn item_update(doc: &mut Document, c: &ItemUpdate) -> Result<Outcome, CommandErr
     if c.closed.is_some() && !matches!(it.kind, ItemKind::Path { .. }) {
         return Err(bad("closed"));
     }
+    let is_shape = matches!(it.kind, ItemKind::Rect { .. } | ItemKind::Ellipse | ItemKind::Polygon(_));
+    if c.shape.is_some() && !is_shape {
+        return Err(bad("shape"));
+    }
     let origin = match &c.origin {
         Some(Some(origin)) => Some(Some(origin.checked()?)),
         Some(None) => Some(None),
@@ -1315,6 +1358,13 @@ fn item_update(doc: &mut Document, c: &ItemUpdate) -> Result<Outcome, CommandErr
         ItemKind::Rect { radius } if c.radius.is_some() => *radius = c.radius.expect("checked").max(0.0),
         ItemKind::Path { closed, .. } if c.closed.is_some() => *closed = c.closed.expect("checked"),
         _ => {}
+    }
+    if let Some(shape) = c.shape
+        && ShapeKind::of(&it.kind) != Some(shape)
+    {
+        it.kind = shape.item_kind();
+        // Per-corner radii belong to the rectangle that had them.
+        it.corners = None;
     }
     if c.radius.is_some() {
         // One radius for the whole rectangle replaces the four corners.
@@ -1732,5 +1782,22 @@ mod tests {
         let file = crate::kinds::Attachment { asset: Some("/etc/passwd".into()), ..Default::default() };
         assert!(apply_as_user(&mut ws, &create(ItemKind::File(file))).is_err());
         apply_as_user(&mut ws, &create(media("ab12.png"))).unwrap();
+    }
+
+    #[test]
+    fn a_shape_turns_into_another_shape_and_keeps_its_style() {
+        let (mut w, p) = ws();
+        let create = |kind| Command::ItemCreate(ItemCreate { board: p, kind, pos: Some(V2::ZERO), size: None, name: None, wall: None, index: None });
+        let shape = run(&mut w, create(ItemKind::Rect { radius: 8.0 })).items[0];
+        let note = run(&mut w, create(ItemKind::Note { text: "a".into() })).items[0];
+        let fill = w.board(p).unwrap().doc.item(shape).unwrap().style.fill;
+        let turn = |item, shape| Command::ItemUpdate(ItemUpdate { board: p, item, shape: Some(shape), ..Default::default() });
+        run(&mut w, turn(shape, ShapeKind::Star));
+        let item = w.board(p).unwrap().doc.item(shape).unwrap();
+        assert_eq!(ShapeKind::of(&item.kind), Some(ShapeKind::Star));
+        assert_eq!(item.style.fill, fill, "the style stays");
+        run(&mut w, turn(shape, ShapeKind::Ellipse));
+        assert_eq!(w.board(p).unwrap().doc.item(shape).unwrap().kind, ItemKind::Ellipse);
+        assert!(apply_as_user(&mut w, &turn(note, ShapeKind::Triangle)).is_err(), "a note is not a shape");
     }
 }

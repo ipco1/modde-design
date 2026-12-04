@@ -1,14 +1,15 @@
 //! The panel's rows for the anchor point, scale by axis and size (MO6.3, MO9.1), and the properties that can't be
 //! animated, shown without a diamond (MO6.3.3).
 //!
-//! - **Anchor X and Y** are in pixels from the layer's left and top edges, as After Effects shows them. Typing in
-//!   one on a layer whose anchor isn't animated moves the still anchor (`layer_anchor_set`, the layer holds its
-//!   place only where it isn't scaled or turned); on an animated one, or while recording, it writes a key.
-//! - **Scale X and Y** are per cent, on top of Scale. **Width and Height** are the design size plus the keys; with no
-//!   keys a change is Design's resize (`handles::design_resize_by`).
+//! - **Anchor X and Y** (one line, as the pen's Anchor) are in pixels from the layer's left and top edges, as After
+//!   Effects shows them. Typing in one on a layer whose anchor isn't animated moves the still anchor
+//!   (`layer_anchor_set`, the layer holds its place only where it isn't scaled or turned); on an animated one, or
+//!   while recording, it writes a key.
+//! - **Scale X and Y** are per cent, on top of Scale. **Size** (width and height, one line) is the design size plus
+//!   the keys; with no keys a change is Design's resize (`handles::design_resize_by`).
 //! - The fixed rows (font, text, layout, blend mode) only say what Design has; they apply to the whole composition.
 
-use super::{Base, Row, property_row};
+use super::{Base, Row, property_line};
 use crate::app::FrankApp;
 use crate::motion::{anchor_tool, edit};
 use crate::widgets;
@@ -17,13 +18,13 @@ use fc_core::motion::apply::CompositionUpdate;
 use fc_core::motion::composition::{Composition, KeyValue, Property};
 use fc_core::{Id, ItemKind, V2, v2};
 
-// ponytail: the kit's properties panel (`smUKp`) has no rows for the anchor, per-axis scale, size or the fixed
-// properties; these follow its X, Y and Scale rows (diamond, label, field). The "Size" and "Fixed in the composition"
-// sections and the composition's W / H fields are mine.
+// ponytail: the kit's properties panel (`smUKp`) has no rows for the per-axis scale, size or the fixed properties;
+// these follow its Position and Scale lines (diamond, label, fields). The "Scale X / Y" and "Size" lines, the "Fixed
+// in the composition" section and the composition's W / H fields are mine.
 
 pub(super) const ANCHOR_ROWS: [Row; 2] = [
     Row {
-        label: "Anchor X",
+        label: "X",
         property: Property::AnchorX,
         shown: |value, base| base.width * 0.5 + base.anchor.x + value,
         stored: |shown, base| shown - base.width * 0.5 - base.anchor.x,
@@ -31,7 +32,7 @@ pub(super) const ANCHOR_ROWS: [Row; 2] = [
         speed: 1.0,
     },
     Row {
-        label: "Anchor Y",
+        label: "Y",
         property: Property::AnchorY,
         shown: |value, base| base.height * 0.5 + base.anchor.y + value,
         stored: |shown, base| shown - base.height * 0.5 - base.anchor.y,
@@ -61,7 +62,7 @@ pub(super) const SCALE_ROWS: [Row; 2] = [
 
 pub(super) const SIZE_ROWS: [Row; 2] = [
     Row {
-        label: "Width",
+        label: "W",
         property: Property::Width,
         shown: |value, base| base.width + value,
         stored: |shown, base| shown - base.width,
@@ -69,7 +70,7 @@ pub(super) const SIZE_ROWS: [Row; 2] = [
         speed: 1.0,
     },
     Row {
-        label: "Height",
+        label: "H",
         property: Property::Height,
         shown: |value, base| base.height + value,
         stored: |shown, base| shown - base.height,
@@ -78,19 +79,16 @@ pub(super) const SIZE_ROWS: [Row; 2] = [
     },
 ];
 
-/// Anchor and per-axis scale, below Transform's own rows.
+/// Scale by axis, below Transform's own lines.
 pub(super) fn transform_extras(app: &mut FrankApp, ui: &mut Ui, composition: &Composition, node: Id, base: &Base) {
-    for row in ANCHOR_ROWS.iter().chain(SCALE_ROWS.iter()) {
-        property_row(app, ui, composition, node, row, base);
+    for row in &SCALE_ROWS {
+        property_line(app, ui, composition, node, row.label, &[row], base);
     }
 }
 
-/// The Size section.
-pub(super) fn size_section(app: &mut FrankApp, ui: &mut Ui, composition: &Composition, node: Id, base: &Base) {
-    widgets::section_header(ui, "Size", None);
-    for row in &SIZE_ROWS {
-        property_row(app, ui, composition, node, row, base);
-    }
+/// The Size line: width and height.
+pub(super) fn size_line(app: &mut FrankApp, ui: &mut Ui, composition: &Composition, node: Id, base: &Base) {
+    property_line(app, ui, composition, node, "Size", &[&SIZE_ROWS[0], &SIZE_ROWS[1]], base);
 }
 
 /// A typed anchor on a layer whose anchor isn't animated moves the still anchor. Returns whether it did (else the
@@ -131,11 +129,13 @@ pub(super) fn composition_size_row(app: &mut FrankApp, ui: &mut Ui, composition:
     let (mut width, mut height) = (frame.transform.size.x, frame.transform.size.y);
     let (mut is_width_changed, mut is_height_changed) = (false, false);
     widgets::property_row(ui, "Size", |ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        let side = ((ui.available_width() - 4.0) / 2.0).max(MIN_FIELD_WIDTH);
         let sides = MIN_SIDE..=MAX_SIDE;
         let wide = egui::DragValue::new(&mut width).range(sides.clone()).speed(1.0).max_decimals(0).prefix("W ");
-        is_width_changed = widgets::drag_value(ui, wide, SIZE_FIELD_WIDTH).changed();
+        is_width_changed = widgets::drag_value(ui, wide, side).changed();
         let tall = egui::DragValue::new(&mut height).range(sides).speed(1.0).max_decimals(0).prefix("H ");
-        is_height_changed = widgets::drag_value(ui, tall, SIZE_FIELD_WIDTH).changed();
+        is_height_changed = widgets::drag_value(ui, tall, side).changed();
     });
     if is_width_changed || is_height_changed {
         let update = CompositionUpdate {
@@ -147,8 +147,8 @@ pub(super) fn composition_size_row(app: &mut FrankApp, ui: &mut Ui, composition:
     }
 }
 
-/// The fields of the size row, and the sides a frame takes (pixels).
-const SIZE_FIELD_WIDTH: f32 = 56.0;
+/// The least width of a field of the size row, and the sides a frame takes (pixels).
+const MIN_FIELD_WIDTH: f32 = 40.0;
 const MIN_SIDE: f32 = 1.0;
 const MAX_SIDE: f32 = 16_384.0;
 
@@ -177,7 +177,7 @@ pub(super) fn fixed_rows(app: &FrankApp, ui: &mut Ui, node: Id) {
     widgets::section_header(ui, "Fixed in the composition", None);
     for (label, value) in rows {
         widgets::property_row(ui, label, |ui| {
-            ui.label(egui_text(&value));
+            ui.add(egui::Label::new(egui_text(&value)).truncate());
         });
     }
 }

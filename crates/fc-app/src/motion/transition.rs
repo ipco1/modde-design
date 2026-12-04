@@ -20,7 +20,8 @@ use fc_core::motion::{MotionApply, MotionCommand};
 use fc_core::{Command, Document, Id};
 use std::collections::BTreeMap;
 
-const FIELD_WIDTH: f32 = 120.0;
+/// The step's select: what the 136 point field column leaves beside the remove button.
+const STEP_SELECT_WIDTH: f32 = 88.0;
 const LENGTH_WIDTH: f32 = 64.0;
 /// A new step's length: MOA4's hover, the length the kit's frame shows.
 pub const NEW_STEP_MS: f32 = 150.0;
@@ -140,7 +141,6 @@ pub fn section(app: &mut FrankApp, ui: &mut Ui, composition: &Composition) {
     if variants.len() < 2 {
         return;
     }
-    widgets::separator(ui);
     if app.motion_ui.transition.main != Some(main) {
         app.motion_ui.transition = TransitionDraft { main: Some(main), ..Default::default() };
     }
@@ -194,7 +194,7 @@ fn step_rows(ui: &mut Ui, index: usize, step: &mut DraftStep, labels: &[(Id, Str
     let options: Vec<SelectOption<'_, Id>> =
         labels.iter().map(|(id, label)| SelectOption { value: *id, label: label.as_str() }).collect();
     widgets::property_row(ui, &format!("Step {}", index + 1), |ui| {
-        widgets::select(ui, ("transition-to", index), &mut step.target, &options, FIELD_WIDTH);
+        widgets::select(ui, ("transition-to", index), &mut step.target, &options, STEP_SELECT_WIDTH);
         let remove = widgets::button(ui, ButtonKind::Ghost, ButtonSize::Small, Some(Icon::X), "");
         if remove.on_hover_text("Remove step").clicked() {
             *removed = Some(index);

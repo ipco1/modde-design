@@ -2,8 +2,9 @@
 //!
 //! The card and the editor use the same layout, so text doesn't move when editing starts:
 //! - The galley holds the **whole source**, character for character, so the editor's `TextEdit` can map its caret.
-//!   Markup is laid out at [`HIDDEN_FONT_SIZE`] and transparent, so it takes no room. In [`Mode::Edit`] the markup
-//!   around the caret is shown, muted, so the user sees what they are editing.
+//!   Markup is laid out at [`HIDDEN_FONT_SIZE`] and transparent, so it takes no room. Inline markup and the markers
+//!   of text lines stay hidden in [`Mode::Edit`] too; only code fences, table rows and a video's address show on
+//!   the caret's line, muted.
 //! - Each source line is laid out on its own at its own wrap width. Its rows are then moved right (indent, list
 //!   gutter, centring) and down (block spacing), and the lines are joined with [`Galley::concat`]. Moving rows gives
 //!   hanging indents and per-line centring, which a single `LayoutJob` can't do.
@@ -266,7 +267,6 @@ impl RichLayout {
 
 /// Where the caret is, for deciding which markup to show.
 struct Caret {
-    byte: usize,
     line: usize,
     /// The source lines of the code block the caret is in, fences included.
     code_block: Option<Range<usize>>,
@@ -304,7 +304,7 @@ pub fn layout(ctx: &egui::Context, source: &str, params: &LayoutParams, mode: Mo
         Mode::Display => None,
         Mode::Edit { caret } => {
             let line = line_at(&infos, caret);
-            Some(Caret { byte: caret, line, code_block: code_block_around(&infos, line) })
+            Some(Caret { line, code_block: code_block_around(&infos, line) })
         }
     };
     let mut plans = plan_lines(source, &infos, params, caret.as_ref());
@@ -641,11 +641,9 @@ impl LinePieces<'_> {
     fn append_inline(&self, job: &mut LayoutJob, content: Range<usize>, links: &mut Vec<LinkRun>) {
         for run in runs(self.source, content) {
             let format = match &run.role {
-                RunRole::Marker { construct } => {
-                    let is_inside =
-                        self.caret.is_some_and(|caret| construct.start < caret.byte && caret.byte < construct.end);
-                    self.marker(is_inside)
-                }
+                // Inline markup (`**`, backticks, `](address)`) never shows, even around the caret: the owner wants
+                // no Markdown in sight (2026-12-03). The caret steps over it (`edit::snap_caret`).
+                RunRole::Marker { .. } => look::hidden_format(),
                 _ => look::run_format(self.context, &run),
             };
             if let (Some(target), false) = (&run.style.link, matches!(run.role, RunRole::Marker { .. })) {

@@ -385,7 +385,7 @@ pub fn agent_finished(app: &mut FrankApp, agent: &str, changes: usize, board: Op
 /// sounds are on. Answers whether this computer has desktop notifications at all.
 pub fn send_test(app: &mut FrankApp) -> bool {
     let summary = crate::settings::APP_NAME.to_owned();
-    let body = "Notifications from Modde Design show like this.".to_owned();
+    let body = "Notifications from Modde show like this.".to_owned();
     app.reminders_ui.desktop.send(desktop::Message::Notify { summary, body });
     if NoticeSwitches::now().plays_sound {
         app.reminders_ui.desktop.send(desktop::Message::Chime);

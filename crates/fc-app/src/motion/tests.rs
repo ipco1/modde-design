@@ -417,6 +417,8 @@ fn the_easing_menu_of_a_key_sets_linear_ease_in_and_ease_out_on_the_right_sides(
 fn a_right_click_on_a_key_opens_the_easing_menu_for_it() {
     let mut harness = animated("easing-right-click");
     let badge = harness.id("badge");
+    // The layer search keeps only the badge in the list, so its property rows fit the panel.
+    harness.app.motion_ui.timeline.search = "Badge".to_owned();
     harness.app.motion_ui.timeline.expanded.insert(badge);
     harness.frame(vec![]);
     let composition = harness.composition().clone();

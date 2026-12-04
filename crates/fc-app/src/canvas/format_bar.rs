@@ -340,7 +340,9 @@ fn button_row(
     for group in GROUPS.iter() {
         divider(ui);
         for bar_button in group.iter() {
-            let is_on = is_on(bar_button.action, frame, state, buffer, caret);
+            let is_pending = matches!(bar_button.action, BarAction::Mark(mark)
+                if crate::richtext::editor::is_mark_pending(ui.ctx(), frame.editor_id, mark));
+            let is_on = is_pending || is_on(bar_button.action, frame, state, buffer, caret);
             let has_dropdown = matches!(bar_button.action, BarAction::Colors(_));
             let response = icon_button(ui, bar_button, is_on, has_dropdown);
             if has_dropdown && is_on {
@@ -388,10 +390,7 @@ fn run(
 ) {
     let id = frame.editor_id;
     match action {
-        BarAction::Mark(mark) => {
-            let toggle = |text: &str, selection| edit::toggle_mark(text, selection, mark);
-            output.is_changed |= edit_source(ctx, id, buffer, toggle);
-        }
+        BarAction::Mark(mark) => output.is_changed |= crate::richtext::editor::toggle_mark(ctx, id, buffer, mark),
         BarAction::Block(style) => {
             output.is_changed |= edit_source(ctx, id, buffer, |text, selection| toggle_block(text, selection, style));
         }

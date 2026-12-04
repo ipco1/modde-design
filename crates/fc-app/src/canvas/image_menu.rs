@@ -1,8 +1,9 @@
-//! The selection menu's image section (DR5.5, DR5.6): view large, crop, caption, replace, download and copy the
-//! path of one image card; open or unstack one image stack; stack several images.
+//! The rows of the item menu's Image › and Video › submenus (DR5.5, DR5.6, pen X-02): view large, crop, caption,
+//! replace, download and copy the path of one image or video card; open or unstack one image stack; stack several
+//! images. `menu::kind_submenu` draws them inside the submenu named after the kind.
 
 use super::cards::media::CAPTION_PART;
-use super::menu::{divider, entry};
+use super::menu::entry;
 use super::{Field, emit};
 use crate::app::FrankApp;
 use crate::image_viewer;
@@ -12,7 +13,7 @@ use fc_core::{Command, Id, ItemKind, MediaKind};
 use std::collections::HashSet;
 use std::ops::ControlFlow;
 
-/// The menu section (listed in `menu::SELECTION_SECTIONS`).
+/// The rows for the selection; none when it holds no image, video or stack.
 pub fn section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
     if let Some(id) = app.sel.single() {
         match app.doc.item(id).map(|item| (&item.kind, item.caption.is_empty())) {
@@ -40,7 +41,6 @@ pub fn stack_selection(app: &mut FrankApp) {
 }
 
 fn media_entries(app: &mut FrankApp, ui: &mut egui::Ui, id: Id, media: MediaKind, has_no_caption: bool) {
-    divider(ui);
     if entry(ui, "View large", "") {
         image_viewer::open(app, id);
         ui.close();
@@ -68,7 +68,6 @@ fn media_entries(app: &mut FrankApp, ui: &mut egui::Ui, id: Id, media: MediaKind
 }
 
 fn stack_entries(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
-    divider(ui);
     if entry(ui, "Open gallery", "") {
         image_viewer::open(app, id);
         ui.close();

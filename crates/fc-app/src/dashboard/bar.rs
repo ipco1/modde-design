@@ -1,4 +1,4 @@
-//! Home's top bar (pen `HomeTopBar`, H-01..H-06): the app's mark and name (back to the board), the search field
+//! Home's top bar (pen `HomeTopBar`, H-01..H-06): the Modde logotipo (back to the board), the search field
 //! that opens the search box under it (Ctrl+K, H-06), New project, the theme toggle, notifications and the user.
 
 use super::Action;
@@ -10,11 +10,8 @@ use eframe::egui::{self, Align, Align2, Layout, Rect, Sense, Ui, UiBuilder, Vec2
 use fc_core::ids::PersonId;
 
 const BAR_PADDING_X: f32 = 16.0;
-/// The app mark (pen `Brand/mark`).
-const LOGO_SIZE: f32 = 24.0;
-const LOGO_NAME_GAP: f32 = 8.0;
-// ponytail: the pen says "Nombre de la app"; the name is the project's working title.
-const APP_NAME: &str = "Frankencanvas";
+/// The logotipo's height (pen `brand/lockup`, 89.45 × 18).
+const LOCKUP_HEIGHT: f32 = 18.0;
 /// The search field (pen: 480 × 32), centred on the bar when it fits.
 const SEARCH_WIDTH: f32 = 480.0;
 const SEARCH_HEIGHT: f32 = 32.0;
@@ -56,16 +53,13 @@ pub(super) fn show(app: &mut FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
     search(app, ui, bar, room, actions);
 }
 
-/// The mark and the app's name; a click goes back to the board. Returns the x where it ends.
+/// The logotipo; a click goes back to the board. Returns the x where it ends.
 fn brand(ui: &mut Ui, inner: Rect, actions: &mut Vec<Action>) -> f32 {
-    let name = ui.painter().layout_no_wrap(APP_NAME.to_owned(), theme::semibold(theme::UI_LG), theme::text_primary());
-    let width = LOGO_SIZE + LOGO_NAME_GAP + name.size().x;
-    let rect = Rect::from_min_size(pos2(inner.left(), inner.center().y - LOGO_SIZE / 2.0), vec2(width, LOGO_SIZE));
+    let size = vec2(LOCKUP_HEIGHT * widgets::LOCKUP_ASPECT, LOCKUP_HEIGHT);
+    let rect = Rect::from_min_size(pos2(inner.left(), inner.center().y - LOCKUP_HEIGHT / 2.0), size);
     let response = ui.allocate_rect(rect, Sense::click()).tooltip("Back to the board (Esc)");
-    let logo = Rect::from_min_size(rect.min, Vec2::splat(LOGO_SIZE));
-    widgets::paint_logo(ui.painter(), logo);
-    let name_pos = pos2(logo.right() + LOGO_NAME_GAP, rect.center().y - name.size().y / 2.0);
-    ui.painter().galley(name_pos, name, theme::text_primary());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, crate::settings::APP_NAME));
+    widgets::paint_lockup(ui.painter(), rect);
     widgets::focus_ring(ui, &response, rect, theme::RADIUS_SM);
     if response.clicked() {
         actions.push(Action::Close);

@@ -5,12 +5,13 @@
 //! is the board's name, renamed when editing ends. A shortcut carries a link badge, and reads as broken once its
 //! board is deleted. Hover draws a dashed outline (`overlays.rs`).
 //!
-//! A design space's card (DR5.21, pen `Card/DesignSpace`) says "Open in Design" under its thumbnail, and its tile is
-//! the Design renderer's picture of the space, its cover frame or all its layers (`media/space_preview.rs`, rendered
-//! off the UI thread and redrawn when the space changes, with an "Updating" chip meanwhile); an empty space
-//! shows the Design mark on the canvas grey and "Empty" (`Card/DesignSpace/empty`, DR5.21.3). A shortcut whose
-//! board is in the trash fades, says when it was deleted and has a Restore button (`Card/DesignSpace/deleted`,
-//! DR5.21.9) that sends the trash window's command (`trash_restore`).
+//! A design space's card (DR5.21, pen `Card/DesignSpace`, 280 × 226) is a card of its own: on top the preview, the
+//! Design renderer's picture of the space's screens, its cover frame or all its layers (`media/space_preview.rs`,
+//! rendered off the UI thread and redrawn when the space changes, with an "Updating" badge meanwhile); under it the
+//! body, the Design mark, the space's name and "3 screens · edited 5 min ago". An empty space shows the Design mark
+//! on the canvas grey and "Empty" (`Card/DesignSpace/empty`, DR5.21.3). Hover darkens the preview and offers "Open in
+//! Design". A shortcut whose board is in the trash fades, says when it was deleted and has a Restore button
+//! (`Card/DesignSpace/deleted`, DR5.21.9) that sends the trash window's command (`trash_restore`).
 //!
 //! Per frame the card reads only the board it opens, and only while it is on screen (the canvas culls first). The
 //! thumbnail is the board's cached layout (`media/board_thumbnail.rs`, at most 200 cards, rebuilt when the board
@@ -77,6 +78,30 @@ const RESTORE_FONT: f32 = 12.0;
 /// Gap between the Restore button and the card's right edge, and between the button and the text (world units).
 const RESTORE_GAP: f32 = 8.0;
 
+/// A design space card's body under the preview (pen `Card/DesignSpace` Body: 56 high, 12 padding), in world units.
+const SPACE_BODY_HEIGHT: f32 = 56.0;
+const SPACE_BODY_PADDING: f32 = 12.0;
+/// The Design mark's square in the body (28, radius 6, a 16 px icon) and the text after it (x = 48).
+const SPACE_MARK_SIDE: f32 = 28.0;
+const SPACE_MARK_RADIUS: f32 = 6.0;
+const SPACE_MARK_ICON: f32 = 16.0;
+const SPACE_TEXT_LEFT: f32 = 48.0;
+/// Name 13 semibold over the meta line 11 (their middles from the body's top).
+const SPACE_NAME_FONT: f32 = 13.0;
+const SPACE_META_FONT: f32 = 11.0;
+const SPACE_NAME_MID: f32 = 21.0;
+const SPACE_META_MID: f32 = 37.0;
+/// The "Updating" badge: a 22 high pill 8 from the preview's top and 24 from its right, a 12 px icon.
+const UPDATING_HEIGHT: f32 = 22.0;
+const UPDATING_TOP: f32 = 8.0;
+const UPDATING_RIGHT: f32 = 24.0;
+const UPDATING_ICON: f32 = 12.0;
+const UPDATING_PADDING_X: f32 = 8.0;
+/// The hover's "Open in Design": the kit's medium primary button.
+const OPEN_HEIGHT: f32 = crate::widgets::BUTTON_HEIGHT_MD;
+const OPEN_PADDING_X: f32 = 12.0;
+const OPEN_FONT: f32 = 13.0;
+
 pub struct BoardCard;
 
 /// The design space entry (DR5.21): a board that opens in Design mode. The toolbar's design space button arms it.
@@ -134,20 +159,25 @@ impl Card for BoardCard {
             && is_shortcut
             && let Some(trashed) = TrashedBoard::find(paint.ws, board)
         {
-            paint_deleted(paint, view, &trashed);
+            if trashed.board.kind == fc_core::BoardKind::Design {
+                let target = Target { board: trashed.board, doc: Some(&trashed.board.doc) };
+                let when = deleted_label(trashed.deleted_ms, fc_core::author::unix_ms_now());
+                paint_space_card(paint, view, &target, is_shortcut, Some(&when));
+            } else {
+                paint_deleted(paint, view, &trashed);
+            }
+            return None;
+        }
+        if let Some(space) = target.as_ref().filter(|target| target.board.kind == fc_core::BoardKind::Design) {
+            paint_space_card(paint, view, space, is_shortcut, None);
             return None;
         }
         let painter = paint.painter;
         let geo = view.geo;
         let look = TileLook::of(paint.ws, target.as_ref());
-        let has_thumbnail = match target.as_ref() {
-            Some(space) if is_design_space_with_layers(space) => paint_space_picture(paint, geo, space),
-            _ => paint_thumbnail(painter, paint.media, geo, target.as_ref()),
-        };
+        let has_thumbnail = paint_thumbnail(painter, paint.media, geo, target.as_ref());
         if has_thumbnail {
             paint_icon_chip(paint, geo, &look);
-        } else if target.as_ref().is_some_and(is_empty_design_space) {
-            paint_empty_space_tile(painter, geo);
         } else {
             paint_empty_tile(paint, geo, &look);
         }
@@ -163,12 +193,18 @@ impl Card for BoardCard {
     }
 
     fn interact(&self, ui: &egui::Ui, paint: &mut CardPaint<'_>, view: &CardView<'_>) {
-        let Some((board, true)) = opened_board(view.item) else { return };
-        if paint.ws.board(board).is_some() {
+        let Some((board, is_shortcut)) = opened_board(view.item) else { return };
+        if let Some(found) = paint.ws.board(board) {
+            open_button_interact(ui, paint, view, found);
+            return;
+        }
+        if !is_shortcut {
             return;
         }
         let Some(trashed) = TrashedBoard::find(paint.ws, board) else { return };
-        let Some(button) = restore_button(paint, view.geo) else { return };
+        let row_height =
+            if trashed.board.kind == fc_core::BoardKind::Design { SPACE_BODY_HEIGHT } else { BOARD_ROW_HEIGHT };
+        let Some(button) = restore_button(paint, view.geo, row_height) else { return };
         let id = egui::Id::unique(("fc-board-card-restore", view.item.id));
         let response = ui
             .interact(button.rect.intersect(paint.rect), id, egui::Sense::click())
@@ -452,18 +488,6 @@ fn paint_bottom(painter: &Painter, paint: &mut CardPaint<'_>, view: &CardView<'_
             max_width,
         );
     }
-    if target.is_some_and(is_empty_design_space) {
-        let line = Line { text: "Empty", font: fonts.regular(SUMMARY_FONT), color: theme::text_secondary() };
-        paint_centered(painter, geo, line, center_x, row_top + SUMMARY_MID, max_width);
-        return;
-    }
-    let is_design_space = target.is_some_and(|target| target.board.kind == fc_core::BoardKind::Design);
-    if is_design_space {
-        // A design space says what a double-click does instead of counting its layers.
-        let line = Line { text: "Open in Design", font: fonts.strong(SUMMARY_FONT), color: theme::accent_text() };
-        paint_centered(painter, geo, line, center_x, row_top + SUMMARY_MID, max_width);
-        return;
-    }
     let summary = match target {
         Some(Target { doc: Some(doc), .. }) => BoardSummary::of_doc(doc).text(),
         Some(Target { doc: None, .. }) => "Open now".to_owned(),
@@ -481,87 +505,208 @@ fn paint_centered(painter: &Painter, geo: &Geo, line: Line<'_>, center_x: f32, m
     painter.add(epaint::TextShape::new(geo.at(min), galley, line.color).with_angle(geo.rotation));
 }
 
-/// A design space with something in it, read from the workspace (not the space on screen).
-fn is_design_space_with_layers(target: &Target<'_>) -> bool {
-    target.board.kind == fc_core::BoardKind::Design && target.doc.is_some_and(|doc| !doc.items.is_empty())
-}
-
-/// A design space's tile (DR5.21.4, pen `Card/DesignSpace`): the Design renderer's picture of its cover frame or of
-/// all its layers (`media/space_preview.rs`), fitted in the tile on the canvas grey, with an "Updating" chip while
-/// a newer picture is on its way. Until the first picture arrives the tile is the block thumbnail. Returns whether
-/// the tile shows the board's content (it always does here).
-fn paint_space_picture(paint: &mut CardPaint<'_>, geo: &Geo, target: &Target<'_>) -> bool {
-    let Some(doc) = target.doc else { return false };
-    let (tile_min, tile) = tile_box(geo);
-    let tile_rect = geo.sub(tile_min, tile);
-    let request = SpaceRequest {
-        space: target.board.id,
-        doc,
-        display_px: tile_rect.size().max_elem() * paint.painter.pixels_per_point(),
-        revision: paint.media.frame_previews.revision(),
-    };
-    let picture = paint.media.space_previews.picture(paint.painter.ctx(), &request);
-    let SpacePicture::Ready { texture, size, is_updating } = picture else {
-        return paint_thumbnail(paint.painter, paint.media, geo, Some(target));
-    };
-    let corners = radius(TILE_RADIUS * geo.scale);
-    let fill = theme::bg_canvas().gamma_multiply(geo.opacity);
-    let backdrop = epaint::RectShape::new(tile_rect, corners, fill, hairline(geo), StrokeKind::Inside);
-    paint.painter.add(backdrop.with_angle(geo.rotation));
-    let inner = tile_rect.shrink(THUMB_PADDING * geo.scale);
-    let fit = (inner.width() / size.x.max(1.0)).min(inner.height() / size.y.max(1.0));
-    let shown = Rect::from_center_size(inner.center(), size * fit);
-    let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-    paint.painter.image(texture, shown, uv, Color32::WHITE.gamma_multiply(geo.opacity));
-    if is_updating {
-        paint_updating_chip(paint, geo);
-    }
-    true
-}
-
-/// The "Updating" chip in the tile's bottom-right corner, while the space's picture is being redrawn.
-// ponytail: the kit's `Card/DesignSpace/updating` badge drawn with the card's chip look (surface, hairline,
-// secondary 12 px text); check its exact colours against the pen.
-fn paint_updating_chip(paint: &mut CardPaint<'_>, geo: &Geo) {
-    if !geo.shows_text(SUMMARY_FONT) {
-        return;
-    }
-    let font = paint.fonts.regular(SUMMARY_FONT);
-    let label = geo.galley(paint.painter, "Updating", font.clone(), theme::text_secondary(), geo.size.x);
-    let width = label.size().x / geo.scale + CHIP_INSET * 2.0;
-    let (tile_min, tile) = tile_box(geo);
-    let min = tile_min + tile - vec2(width + CHIP_INSET, BADGE_SIZE + CHIP_INSET);
-    let corners = radius(f32::from(theme::RADIUS_MD) * geo.scale);
-    let chip = epaint::RectShape::new(
-        geo.sub(min, vec2(width, BADGE_SIZE)),
-        corners,
-        card_surface(),
-        hairline(geo),
-        StrokeKind::Inside,
-    );
-    paint.painter.add(chip.with_angle(geo.rotation));
-    let line = Line { text: "Updating", font, color: theme::text_secondary() };
-    paint_centered(paint.painter, geo, line, min.x + width * 0.5, min.y + BADGE_SIZE * 0.5, width);
-}
-
 /// A design space with nothing in it yet (its card shows `Card/DesignSpace/empty`). The open space reads from
 /// `doc: None`, so it never counts as empty here: its card is the board on screen.
 fn is_empty_design_space(target: &Target<'_>) -> bool {
     target.board.kind == fc_core::BoardKind::Design && target.doc.is_some_and(|doc| doc.items.is_empty())
 }
 
-/// An empty design space's tile: the canvas grey with the Design mark in the middle (pen `Card/DesignSpace/empty`).
-fn paint_empty_space_tile(painter: &Painter, geo: &Geo) {
-    let (tile_min, tile) = tile_box(geo);
-    let corners = radius(TILE_RADIUS * geo.scale);
-    let fill = theme::bg_canvas().gamma_multiply(geo.opacity);
-    let shape = epaint::RectShape::new(geo.sub(tile_min, tile), corners, fill, hairline(geo), StrokeKind::Inside);
-    painter.add(shape.with_angle(geo.rotation));
-    if EMPTY_SPACE_ICON * geo.scale < MIN_ICON_SIDE {
+/// A design space card's preview: the card above the body (world units from the card's top-left corner).
+fn space_preview_box(geo: &Geo) -> (Vec2, Vec2) {
+    (Vec2::ZERO, vec2(geo.size.x, (geo.size.y - SPACE_BODY_HEIGHT).max(1.0)))
+}
+
+/// A design space's card (pen `Card/DesignSpace`): the preview over the body. `deleted` ("Deleted 2 min ago") is set
+/// for a shortcut whose space is in the trash: the card fades and the body gets Restore (`interact`).
+fn paint_space_card(
+    paint: &mut CardPaint<'_>,
+    view: &CardView<'_>,
+    target: &Target<'_>,
+    is_shortcut: bool,
+    deleted: Option<&str>,
+) {
+    let opacity = if deleted.is_some() { DELETED_OPACITY } else { 1.0 };
+    let geo = &Geo { opacity: view.geo.opacity * opacity, ..*view.geo };
+    paint::card(paint.painter, geo, card_surface());
+    let (preview_min, preview) = space_preview_box(geo);
+    let top_corners = paint::radius_top(CARD_RADIUS * geo.scale);
+    geo.fill(paint.painter, preview_min, preview, top_corners, theme::bg_canvas());
+    let is_empty = is_empty_design_space(target);
+    if is_empty {
+        geo.icon(paint.painter, Icon::BoundingBox, preview * 0.5, EMPTY_SPACE_ICON, theme::icon_disabled());
+    } else if paint_space_preview(paint, geo, target) && deleted.is_none() {
+        paint_updating_badge(paint, geo);
+    }
+    if is_shortcut {
+        paint_shortcut_badge(paint.painter, geo, false);
+    }
+    if deleted.is_none() && paint.hovered == Some(view.item.id) {
+        paint_open_overlay(paint, geo);
+    }
+    let meta = match deleted {
+        Some(when) => when.to_owned(),
+        None if is_empty => "Empty".to_owned(),
+        None => match target.doc {
+            Some(doc) => {
+                let revision = paint.media.frame_previews.revision();
+                let screens = screen_count(paint.painter.ctx(), target.board.id, doc, revision);
+                let changed_ms = target.board.changed.as_ref().map(|stamp| stamp.at_ms);
+                space_meta(screens, changed_ms, fc_core::author::unix_ms_now())
+            }
+            None => "Open now".to_owned(),
+        },
+    };
+    paint_space_body(paint, view, geo, target, &meta, deleted.is_some());
+}
+
+/// The space's picture, fitted in the preview with an 8 px margin. Returns whether a newer one is on its way.
+fn paint_space_preview(paint: &mut CardPaint<'_>, geo: &Geo, target: &Target<'_>) -> bool {
+    let Some(doc) = target.doc else { return false };
+    let (preview_min, preview) = space_preview_box(geo);
+    let rect = geo.sub(preview_min, preview);
+    let request = SpaceRequest {
+        space: target.board.id,
+        doc,
+        display_px: rect.size().max_elem() * paint.painter.pixels_per_point(),
+        revision: paint.media.frame_previews.revision(),
+    };
+    match paint.media.space_previews.picture(paint.painter.ctx(), &request) {
+        SpacePicture::Ready { texture, size, is_updating } => {
+            let inner = rect.shrink(THUMB_PADDING * geo.scale);
+            let fit = (inner.width() / size.x.max(1.0)).min(inner.height() / size.y.max(1.0));
+            let shown = Rect::from_center_size(inner.center(), size * fit);
+            let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+            paint.painter.image(texture, shown, uv, Color32::WHITE.gamma_multiply(geo.opacity));
+            is_updating
+        }
+        SpacePicture::Loading => {
+            paint.is_loading = true;
+            false
+        }
+        SpacePicture::Missing => false,
+    }
+}
+
+/// The body: the Design mark, the space's name and the meta line (`Card/DesignSpace` Body), with Restore on a
+/// deleted space.
+fn paint_space_body(
+    paint: &mut CardPaint<'_>,
+    view: &CardView<'_>,
+    geo: &Geo,
+    target: &Target<'_>,
+    meta: &str,
+    is_deleted: bool,
+) {
+    let painter = paint.painter;
+    let top = geo.size.y - SPACE_BODY_HEIGHT;
+    let mark_min = vec2(SPACE_BODY_PADDING, top + (SPACE_BODY_HEIGHT - SPACE_MARK_SIDE) * 0.5);
+    let mark_corners = radius(SPACE_MARK_RADIUS * geo.scale);
+    geo.fill(painter, mark_min, Vec2::splat(SPACE_MARK_SIDE), mark_corners, theme::accent_subtle());
+    let mark_center = mark_min + Vec2::splat(SPACE_MARK_SIDE * 0.5);
+    geo.icon(painter, Icon::BoundingBox, mark_center, SPACE_MARK_ICON, theme::accent_text());
+    if !geo.shows_text(SPACE_META_FONT) {
         return;
     }
-    let center = tile_min + tile * 0.5;
-    geo.icon(painter, Icon::BoundingBox, center, EMPTY_SPACE_ICON, theme::icon_disabled());
+    let button = if is_deleted { restore_button(paint, view.geo, SPACE_BODY_HEIGHT) } else { None };
+    let right = button.as_ref().map_or(geo.size.x - SPACE_BODY_PADDING, |button| button.left - RESTORE_GAP);
+    let max_width = (right - SPACE_TEXT_LEFT).max(1.0);
+    let fonts = paint.fonts;
+    if view.editing != Some(Field::Title) {
+        let name = Line { text: &target.board.name, font: fonts.strong(SPACE_NAME_FONT), color: theme::text_primary() };
+        geo.line_mid(painter, name, vec2(SPACE_TEXT_LEFT, top + SPACE_NAME_MID), max_width, Anchor::Start);
+    }
+    let meta = Line { text: meta, font: fonts.regular(SPACE_META_FONT), color: theme::text_secondary() };
+    geo.line_mid(painter, meta, vec2(SPACE_TEXT_LEFT, top + SPACE_META_MID), max_width, Anchor::Start);
+    if let Some(button) = button {
+        paint_restore_button(paint, view.geo, &button);
+    }
+}
+
+/// The "Updating" badge at the preview's top right, while the space's picture is being redrawn.
+fn paint_updating_badge(paint: &CardPaint<'_>, geo: &Geo) {
+    if !geo.shows_text(SPACE_META_FONT) {
+        return;
+    }
+    let painter = paint.painter;
+    let font = paint.fonts.strong(SPACE_META_FONT);
+    let label = geo.galley(painter, "Updating", font.clone(), theme::text_secondary(), geo.size.x);
+    let icon_gap = 4.0;
+    let width = UPDATING_PADDING_X * 2.0 + UPDATING_ICON + icon_gap + label.size().x / geo.scale;
+    let (_, preview) = space_preview_box(geo);
+    let min = vec2(preview.x - UPDATING_RIGHT - width, UPDATING_TOP);
+    let pill = radius(UPDATING_HEIGHT * 0.5 * geo.scale);
+    geo.fill(painter, min, vec2(width, UPDATING_HEIGHT), pill, card_surface());
+    let middle = min.y + UPDATING_HEIGHT * 0.5;
+    let icon_center = vec2(min.x + UPDATING_PADDING_X + UPDATING_ICON * 0.5, middle);
+    geo.icon(painter, Icon::ArrowsClockwise, icon_center, UPDATING_ICON, theme::accent_text());
+    let at = vec2(min.x + UPDATING_PADDING_X + UPDATING_ICON + icon_gap, middle);
+    geo.line_mid(painter, Line { text: "Updating", font, color: theme::text_secondary() }, at, width, Anchor::Start);
+}
+
+/// Hover (`Card/DesignSpace/hover`): the preview darkens under an "Open in Design" button.
+fn paint_open_overlay(paint: &CardPaint<'_>, geo: &Geo) {
+    let painter = paint.painter;
+    let (preview_min, preview) = space_preview_box(geo);
+    geo.fill(painter, preview_min, preview, paint::radius_top(CARD_RADIUS * geo.scale), theme::overlay_scrim());
+    let Some((min, size)) = open_button(paint, geo) else { return };
+    geo.fill(painter, min, size, radius(f32::from(theme::RADIUS_MD) * geo.scale), theme::accent());
+    let line = Line { text: "Open in Design", font: paint.fonts.strong(OPEN_FONT), color: theme::text_on_accent() };
+    paint_centered(painter, geo, line, min.x + size.x * 0.5, min.y + size.y * 0.5, size.x);
+}
+
+/// The hover button's box (world units), centred in the preview; `None` while too small to read or rotated.
+fn open_button(paint: &CardPaint<'_>, geo: &Geo) -> Option<(Vec2, Vec2)> {
+    if !geo.shows_text(OPEN_FONT) || geo.rotation != 0.0 {
+        return None;
+    }
+    let font = paint.fonts.strong(OPEN_FONT);
+    let label = geo.galley(paint.painter, "Open in Design", font, theme::text_on_accent(), geo.size.x);
+    let size = vec2(label.size().x / geo.scale + OPEN_PADDING_X * 2.0, OPEN_HEIGHT);
+    let (_, preview) = space_preview_box(geo);
+    Some((preview * 0.5 - size * 0.5, size))
+}
+
+/// The hover button's click: opens the design space, as a double-click on the card does.
+fn open_button_interact(ui: &egui::Ui, paint: &mut CardPaint<'_>, view: &CardView<'_>, board: &Board) {
+    if board.kind != fc_core::BoardKind::Design || paint.hovered != Some(view.item.id) {
+        return;
+    }
+    let Some((min, size)) = open_button(paint, view.geo) else { return };
+    let id = egui::Id::unique(("fc-space-card-open", view.item.id));
+    let response = ui
+        .interact(view.geo.sub(min, size).intersect(paint.rect), id, egui::Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    if response.clicked() {
+        boards::request(ui.ctx(), BoardRequest::Open(board.id));
+    }
+}
+
+/// The space's screens (top-level frames), counted once per app revision per space.
+fn screen_count(ctx: &egui::Context, space: BoardId, doc: &Document, revision: u64) -> usize {
+    let key = egui::Id::unique(("fc-space-card-screens", space));
+    if let Some((seen, count)) = ctx.data(|data| data.get_temp::<(u64, usize)>(key))
+        && seen == revision
+    {
+        return count;
+    }
+    let count = doc.items.iter().filter(|item| fc_core::kinds::frame::is_top_artboard(doc, item)).count();
+    ctx.data_mut(|data| data.insert_temp(key, (revision, count)));
+    count
+}
+
+/// "3 screens · edited 5 min ago".
+fn space_meta(screens: usize, changed_ms: Option<u64>, now_ms: u64) -> String {
+    let count = if screens == 1 { "1 screen".to_owned() } else { format!("{screens} screens") };
+    match changed_ms {
+        Some(changed_ms) => format!("{count} · edited {}", ago(changed_ms, now_ms)),
+        None => count,
+    }
+}
+
+/// "5 min ago", "just now", "Nov 3, 2026", to follow a verb.
+fn ago(at_ms: u64, now_ms: u64) -> String {
+    let when = crate::dashboard::changed_label(at_ms, now_ms);
+    if when == "Just now" { "just now".to_owned() } else { when }
 }
 
 /// A shortcut to a board in the trash (pen `Card/DesignSpace/deleted`): the board as it was, faded, its name, when
@@ -572,8 +717,6 @@ fn paint_deleted(paint: &mut CardPaint<'_>, view: &CardView<'_>, trashed: &Trash
     let look = TileLook::of(paint.ws, Some(&target));
     if paint_thumbnail(paint.painter, paint.media, &faded, Some(&target)) {
         paint_icon_chip(paint, &faded, &look);
-    } else if is_empty_design_space(&target) {
-        paint_empty_space_tile(paint.painter, &faded);
     } else {
         paint_empty_tile(paint, &faded, &look);
     }
@@ -581,7 +724,7 @@ fn paint_deleted(paint: &mut CardPaint<'_>, view: &CardView<'_>, trashed: &Trash
     if !geo.shows_text(SUMMARY_FONT) {
         return;
     }
-    let button = restore_button(paint, geo);
+    let button = restore_button(paint, geo, BOARD_ROW_HEIGHT);
     let text_right = button.as_ref().map_or(geo.size.x - TEXT_INSET, |button| button.left - RESTORE_GAP);
     let max_width = (text_right - TEXT_INSET).max(1.0);
     let row_top = geo.size.y - BOARD_ROW_HEIGHT;
@@ -600,9 +743,7 @@ fn paint_deleted(paint: &mut CardPaint<'_>, view: &CardView<'_>, trashed: &Trash
 
 /// "Deleted 5 min ago", "Deleted just now", "Deleted Nov 3, 2026".
 fn deleted_label(deleted_ms: u64, now_ms: u64) -> String {
-    let when = crate::dashboard::changed_label(deleted_ms, now_ms);
-    let when = if when == "Just now" { "just now".to_owned() } else { when };
-    format!("Deleted {when}")
+    format!("Deleted {}", ago(deleted_ms, now_ms))
 }
 
 /// Where the Restore button sits: the right end of the name row, as tall as the kit's small button.
@@ -611,12 +752,15 @@ struct RestoreButton {
     rect: Rect,
     /// Its left edge, in world units from the card's left.
     left: f32,
+    /// The height of the row it sits in, at the card's bottom (world units).
+    row_height: f32,
 }
 
-/// The Restore button's place, `None` while the card is too small on screen for a label.
+/// The Restore button's place at the right of the bottom row (`row_height` high), `None` while the card is too small
+/// on screen for a label.
 // ponytail: the pen puts the button at the right of a left-aligned body row; board cards centre their text, so a
 // deleted card's text moves to the left to make room, as in the pen.
-fn restore_button(paint: &CardPaint<'_>, geo: &Geo) -> Option<RestoreButton> {
+fn restore_button(paint: &CardPaint<'_>, geo: &Geo, row_height: f32) -> Option<RestoreButton> {
     if !geo.shows_text(RESTORE_FONT) || geo.rotation != 0.0 {
         return None;
     }
@@ -624,9 +768,9 @@ fn restore_button(paint: &CardPaint<'_>, geo: &Geo) -> Option<RestoreButton> {
     let label = geo.galley(paint.painter, "Restore", font, theme::text_primary(), geo.size.x);
     let width = label.size().x / geo.scale + RESTORE_PADDING_X * 2.0;
     let left = geo.size.x - RESTORE_GAP - width;
-    let top = geo.size.y - BOARD_ROW_HEIGHT * 0.5 - RESTORE_HEIGHT * 0.5;
+    let top = geo.size.y - row_height * 0.5 - RESTORE_HEIGHT * 0.5;
     let rect = geo.sub(vec2(left, top), vec2(width, RESTORE_HEIGHT));
-    Some(RestoreButton { rect, left })
+    Some(RestoreButton { rect, left, row_height })
 }
 
 /// The kit's small secondary button with "Restore", at full opacity on the faded card.
@@ -640,7 +784,7 @@ fn paint_restore_button(paint: &CardPaint<'_>, geo: &Geo, button: &RestoreButton
     let font = paint.fonts.regular(RESTORE_FONT);
     let line = Line { text: "Restore", font, color: theme::text_primary() };
     let center_x = button.left + (button.rect.width() / geo.scale) * 0.5;
-    paint_centered(paint.painter, geo, line, center_x, geo.size.y - BOARD_ROW_HEIGHT * 0.5, geo.size.x);
+    paint_centered(paint.painter, geo, line, center_x, geo.size.y - button.row_height * 0.5, geo.size.x);
 }
 
 #[cfg(test)]
@@ -667,6 +811,14 @@ mod tests {
         let now = 10 * 24 * 60 * 60 * 1_000;
         assert_eq!(deleted_label(now - 2 * 60_000, now), "Deleted 2 min ago");
         assert_eq!(deleted_label(now, now), "Deleted just now");
+    }
+
+    #[test]
+    fn a_design_space_card_counts_its_screens_and_says_when_it_was_edited() {
+        let now = 10 * 24 * 60 * 60 * 1_000;
+        assert_eq!(space_meta(3, Some(now - 5 * 60_000), now), "3 screens · edited 5 min ago");
+        assert_eq!(space_meta(1, Some(now), now), "1 screen · edited just now");
+        assert_eq!(space_meta(0, None, now), "0 screens");
     }
 
     #[test]

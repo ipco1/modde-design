@@ -22,7 +22,7 @@ on one infinite canvas, written in Rust.
   (light/dark). The page is laid out in labelled rows, top to bottom: kit (cover, foundations, icons), components
   (base, Draft, Design, bars), components (Motion, menus and bars), screens Home + Draft, screens Design + extra
   states, screens Motion, settings · account · collaboration (`50 · Settings` `x4w1M`, `51 · Account` `tNvZS`,
-  `52 · Collaboration` `CrUcg`; rows in `docs/design/settings-account-collab.md`). New frames go in the
+  `52 · Collaboration` `CrUcg`, `53 · Collaboration servers` `nMwIp`; rows in `docs/design/settings-account-collab.md`). New frames go in the
   row of their kind. Every layer name is English too. Motion: components `kXscc`, bars and panels `MbAyr`, screens `smUKp`/`lABwq` (M-01 to M-09); its
   layout is the owner's (After Effects timeline, DaVinci-style page/frame browser, output section at the top of the
   properties panel). Context menus and floating bars: `eGS4e` (rules in `docs/design/menus-and-bars.md`; screens
@@ -151,6 +151,58 @@ cargo clippy --workspace --all-targets
 ```
 
 ## 3. Owner feedback log (newest first)
+
+- **2026-12-03 (no Markdown while editing)**
+  - "Esto no tiene que pasar, o sea no se tiene que ver que es **" (a note showing `****Text**` while edited). Text
+    editing is WYSIWYG: no Markdown marker shows, around the caret either (`**`, backticks, link addresses, `# `,
+    `- `). The source stays Markdown; the editor hides it and steps over it.
+
+- **2026-12-03 (Design web rows, eight Isaac agents, compile once)**
+  - "Spawnea con el provider Isaac modelos sonnet 5.5 high que hagan el To build in scope for web pages … primero
+    programa todo … al final haces 1 test compilando todo junto … después testamos a mano mañana." Eight tracks
+    (`docs/agents/design-web-8.md`) write code with no cargo at all; the lead merges and compiles once. This
+    replaces "verify before done" for this run only.
+
+- **2026-12-03 (menus and floating bars, four agents)**
+  - "Spawnea 4 agentes, primero haz todo el código, non stop y al final testea si compila. 4 agentes opus 5.5
+    medium." Four sub-agents (Opus, medium effort) at the same time for the `eGS4e` menus and floating bars and
+    the Design space card; they write all the code first and compile once at the end, through
+    `scripts/remote-cargo.sh`. This replaces "at most two" for this job.
+
+- **2026-12-03 (app name, logo and icon)**
+  - "El nombre de la app es Modde o Modde.design." Visible strings say **Modde** (window title, Home, About,
+    dialogs); modde.design is the domain and the private service. This replaces "Modde Design" (2026-12-01).
+  - The app's logo and icon come from the kit: the isotipo `brand/logo` (gradient D) in bars, the app menu, About
+    and as the window icon; the logotipo `brand/lockup` on Home. PNG exports in `crates/fc-app/assets/brand/`.
+    Colours come next (the app still has the blue accent).
+
+- **2026-12-03 (collaboration: self-hosted and modde.design)**
+  - The public repo ships a self-hosted collaboration mode (it may do less, but it works), and the app can also
+    connect to **modde.design**, our private service, free "hasta que se diga lo contrario". "Diseña el self-host
+    con en mente el modo modde.design": one client and one open server; modde.design only adds private plug-ins
+    (accounts, storage, scale, billing). Design: `docs/design/collab-server.md`.
+  - "Lo de my server que no se vea en la UI, que sea algo full escondido para que la gente sí desee registrarse":
+    no UI to add a self-hosted server. It is reached only through its invite link or a config key (documented in
+    the READMEs). The Share modal offers modde.design and Host on this computer.
+
+- **2026-12-03 (finish Design's partials, sixteen agents)**
+  - "Dame un prompt para 16 agentes de sonnet que terminen design, lo que está en parcial" → "sí" (launch them).
+    Sixteen sub-agents (Kiro, Sonnet, high effort) at the same time, one track each from
+    `docs/agents/design-partials-16.md`, remote builds through `scripts/remote-cargo.sh`. This replaces "at most
+    two" for this job. The same day: "Detén todo", then "spawnea max 8 agents entonces, recuerda compilar remoto
+    only": eight agents, two tracks each, and no cargo on this machine at all (only `scripts/remote-cargo.sh`).
+
+- **2026-12-03 (finish Motion, six agents, remote builds)**
+  - "Spawnea 6 agents de sonnet en high con kiro para terminar motion. Usa el remote compiler." Six sub-agents
+    (Kiro, Sonnet, high effort) at the same time for the rest of Motion's P0. This replaces "at most two" for
+    this job. Every cargo command goes through `scripts/remote-cargo.sh` (EC2 builders, `scripts/builder/README.md`),
+    not the local `cargo-limited.sh`.
+
+- **2026-12-03 (Design targets web pages)**
+  - Design mode's goal is web pages, as a peer of paper.design and pen.dev. Rows not needed for that can be
+    parked (review in `docs/design/web-cut.md`).
+  - "Lo de collab, history regrésalo al scope": part I of the Design list (collaboration, history and import)
+    stays in scope; none of it is parked.
 
 - **2026-12-02 (fewer agents)**
   - "Baja los agentes a 2." At most two sub-agents run at the same time; the rest of the work waits for one to

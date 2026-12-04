@@ -183,7 +183,7 @@ fn people_section(ui: &mut Ui, you: &(AvatarPerson, String), live_note: &str) {
 }
 
 fn link_section(ui: &mut Ui, board_link: &str, actions: &mut Vec<Action>) {
-    let detail = "Opens this board in Frankencanvas. Paste it in a note, a document or an agent's prompt.";
+    let detail = "Opens this board in Modde. Paste it in a note, a document or an agent's prompt.";
     row(ui, RowLead::Icon(Icon::Link), "Link to this board", detail, |_| {});
     ui.horizontal(|ui| {
         ui.add_space(ROW_ICON_SIZE + ROW_GAP - ui.spacing().item_spacing.x);

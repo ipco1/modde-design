@@ -26,7 +26,7 @@ use eframe::egui::{self, Align2, Color32, Rect, Sense, Stroke, Ui, Vec2, pos2, v
 use fc_core::motion::composition::{Composition, KeyValue, Property, TimeLayer};
 use fc_core::motion::easing::Interpolation;
 use fc_core::{Document, Id, ItemKind};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
 pub const ROW_HEIGHT: f32 = 28.0;
@@ -34,14 +34,17 @@ pub const ROW_HEIGHT: f32 = 28.0;
 pub(super) const INDENT: f32 = 16.0;
 /// Where the list's columns start (points from the list's left edge), as in the pen.
 const EYE_X: f32 = 18.0;
-const SOLO_X: f32 = 40.0;
-const LOCK_X: f32 = 62.0;
-const LABEL_X: f32 = 86.0;
-const NUMBER_X: f32 = 108.0;
+const SOLO_X: f32 = 42.0;
+const LOCK_X: f32 = 66.0;
+const LABEL_X: f32 = 85.0;
+pub(super) const NUMBER_X: f32 = 100.0;
+pub(super) const EYE_COLUMN_X: [f32; 3] = [EYE_X, SOLO_X, LOCK_X];
 pub(super) const NAME_X: f32 = super::columns::NAME_X;
 /// Half the side of a key's diamond, and how far from a bar's end a press trims instead of moving (points).
 pub(super) const KEY_HALF: f32 = 5.0;
 const BAR_EDGE: f32 = 6.0;
+/// A bar's gap above and below in its row: the kit's 24-point bar in a 28-point row.
+const BAR_INSET: f32 = 2.0;
 /// Most nesting levels the rows show (deeper layers stay inside their parent's row).
 const MAX_DEPTH: usize = 12;
 /// The part of a frame's or group's row (from each edge) that puts a dropped layer before or after it, not inside.
@@ -58,7 +61,7 @@ const MODIFIED_EPSILON: f32 = 1e-4;
 // Labels can't be chosen yet (MO8.2 "Label" is P1).
 const LABELS: [(Color32, Color32, Color32); 6] = [
     (Color32::from_rgb(0x6B, 0x6B, 0x6B), Color32::from_rgb(0xB3, 0xB3, 0xB3), Color32::from_rgb(0x9A, 0x9A, 0x9A)),
-    (Color32::from_rgb(0x1F, 0x66, 0xC9), Color32::from_rgb(0xCD, 0xE4, 0xF8), Color32::from_rgb(0x7C, 0xC4, 0xF0)),
+    (Color32::from_rgb(0x1F, 0x66, 0xC9), Color32::from_rgb(0xCD, 0xE3, 0xFF), Color32::from_rgb(0x7C, 0xC4, 0xF0)),
     (Color32::from_rgb(0x74, 0x40, 0xD0), Color32::from_rgb(0xE5, 0xD6, 0xFF), Color32::from_rgb(0xC9, 0xB0, 0xF7)),
     (Color32::from_rgb(0x18, 0x7A, 0x35), Color32::from_rgb(0xC8, 0xF0, 0xC8), Color32::from_rgb(0x96, 0xDE, 0x9C)),
     (Color32::from_rgb(0xA1, 0x62, 0x07), Color32::from_rgb(0xF6, 0xE7, 0xB0), Color32::from_rgb(0xEC, 0xCF, 0x6E)),
@@ -171,6 +174,12 @@ fn row_key(app: &FrankApp, composition: &Composition) -> u64 {
             track.property.hash(&mut hasher);
         }
     }
+    // What the header's search and shy button leave out.
+    app.motion_ui.timeline.search.hash(&mut hasher);
+    app.motion_ui.timeline.hides_shy.hash(&mut hasher);
+    let mut shy: Vec<&Id> = app.motion_ui.timeline.shy.iter().collect();
+    shy.sort();
+    shy.hash(&mut hasher);
     hasher.finish()
 }
 
@@ -195,23 +204,59 @@ pub fn build(doc: &Document, composition: &Composition, timeline: &TimelineState
     }
     let mut rows = Vec::new();
     let top = children.get(&composition.frame).cloned().unwrap_or_default();
+    let found = search_matches(doc, &children, composition.frame, &timeline.search);
+    let scene = Scene { children: &children, composition, timeline, found: found.as_ref() };
+    // Layer numbers stay as they are while layers leave the list, as in After Effects.
     for (index, node) in top.into_iter().enumerate() {
-        push_layer(&mut rows, &children, composition, timeline, node, 0, index + 1);
+        push_layer(&mut rows, &scene, node, 0, index + 1);
     }
     rows
 }
 
-fn push_layer(
-    rows: &mut Vec<Row>,
-    children: &HashMap<Id, Vec<Id>>,
-    composition: &Composition,
-    timeline: &TimelineState,
-    node: Id,
-    depth: usize,
-    number: usize,
-) {
+/// What the rows are built from.
+struct Scene<'a> {
+    children: &'a HashMap<Id, Vec<Id>>,
+    composition: &'a Composition,
+    timeline: &'a TimelineState,
+    /// While the header's search has text: the layers whose names hold it and the layers that hold those.
+    found: Option<&'a HashSet<Id>>,
+}
+
+/// The layers a search leaves in the list: those whose name holds `search`, and every layer around them, so a match
+/// inside a closed layer can be reached. `None` when the search is empty.
+fn search_matches(doc: &Document, children: &HashMap<Id, Vec<Id>>, frame: Id, search: &str) -> Option<HashSet<Id>> {
+    if search.trim().is_empty() {
+        return None;
+    }
+    let mut found = HashSet::new();
+    // Deepest first: a layer is in when its name matches or any layer in it is.
+    fn visit(doc: &Document, children: &HashMap<Id, Vec<Id>>, node: Id, search: &str, found: &mut HashSet<Id>, depth: usize) -> bool {
+        let name = doc.item(node).map(|item| item.name.as_str()).unwrap_or_default();
+        let mut is_in = super::super::browser::matches_search(search, name);
+        if depth < MAX_DEPTH {
+            for child in children.get(&node).into_iter().flatten() {
+                is_in |= visit(doc, children, *child, search, found, depth + 1);
+            }
+        }
+        if is_in {
+            found.insert(node);
+        }
+        is_in
+    }
+    for node in children.get(&frame).into_iter().flatten() {
+        visit(doc, children, *node, search, &mut found, 0);
+    }
+    Some(found)
+}
+
+fn push_layer(rows: &mut Vec<Row>, scene: &Scene<'_>, node: Id, depth: usize, number: usize) {
+    let Scene { children, composition, timeline, found } = *scene;
+    if (timeline.hides_shy && timeline.shy.contains(&node)) || found.is_some_and(|found| !found.contains(&node)) {
+        return;
+    }
     let inside = children.get(&node).cloned().unwrap_or_default();
     rows.push(Row::Layer { node, depth, number, has_children: !inside.is_empty() });
+    // A search opens the layers around its matches; it doesn't open their properties.
     let is_open = timeline.expanded.contains(&node);
     match timeline.revealed.get(&node) {
         Some(revealed) => {
@@ -220,9 +265,9 @@ fn push_layer(
         None if is_open => push_groups(rows, composition, timeline, node, depth),
         None => {}
     }
-    if is_open && depth < MAX_DEPTH {
+    if (is_open || found.is_some()) && depth < MAX_DEPTH {
         for child in inside {
-            push_layer(rows, children, composition, timeline, child, depth + 1, number);
+            push_layer(rows, scene, child, depth + 1, number);
         }
     }
 }
@@ -273,55 +318,7 @@ pub fn animated_properties(layer: Option<&TimeLayer>) -> Vec<Property> {
     Property::ALL.into_iter().filter(|property| layer.track(*property).is_some_and(|track| !track.keys.is_empty())).collect()
 }
 
-/// The header: the time code over the list's column names, and the ruler over the time area. A right-click on the
-/// list's header shows or hides columns (MO8.2.1); the wind icon is the composition's motion blur switch (MO18.1).
-pub fn header(app: &mut FrankApp, ui: &mut Ui, rect: Rect, composition: &Composition) {
-    let layout = app.motion_ui.timeline.columns.layout();
-    let list = Rect::from_min_max(rect.min, pos2(rect.left() + layout.width, rect.max.y));
-    let columns_menu = ui.interact(list, ui.scope_id().with("motion-columns-header"), Sense::click());
-    columns_menu.context_menu(|ui| super::columns::menu(ui, &mut app.motion_ui.timeline.columns));
-    let painter = ui.painter();
-    let code = super::super::bars::time_label(app.motion_ui.playhead_ms, composition.fps);
-    painter.text(pos2(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, code, theme::mono(theme::UI_MD), theme::accent_text());
-    let label = |text: &str, x: f32| {
-        painter.text(pos2(rect.left() + x, rect.center().y), Align2::LEFT_CENTER, text, theme::regular(theme::UI_XS), theme::text_secondary());
-    };
-    label("Source name", NAME_X);
-    label("#", NUMBER_X);
-    for column in [Column::Mode, Column::Matte, Column::Parent] {
-        if let Some(x) = layout.x(column) {
-            label(column.label(), x);
-        }
-    }
-    if let Some(x) = layout.center(Column::Orient) {
-        let orient = Rect::from_center_size(pos2(rect.left() + x, rect.center().y), Vec2::splat(12.0));
-        icons::paint(painter, orient, Icon::Compass, theme::icon_secondary());
-    }
-    if let Some(x) = layout.center(Column::MotionBlur) {
-        composition_blur_switch(app, ui, pos2(rect.left() + x, rect.center().y), composition);
-    }
-    let ruler = Rect::from_min_max(pos2(rect.left() + layout.width, rect.top()), rect.max);
-    paint_ruler(app, ui, ruler, composition);
-}
-
-/// The wind icon in the header's switches column: the composition's motion blur switch (accent while on).
-fn composition_blur_switch(app: &mut FrankApp, ui: &mut Ui, center: egui::Pos2, composition: &Composition) {
-    let is_on = composition.motion_blur.is_on;
-    let tooltip = if is_on {
-        "Motion blur is on for the layers that have it (click to turn off)"
-    } else {
-        "Motion blur is off for the whole composition (click to turn on)"
-    };
-    let rect = Rect::from_center_size(center, Vec2::splat(18.0));
-    let response = ui.interact(rect, ui.scope_id().with("motion-composition-blur"), Sense::click()).on_hover_text(tooltip);
-    let color = if is_on { theme::accent() } else { theme::icon_secondary() };
-    icons::paint(ui.painter(), Rect::from_center_size(center, Vec2::splat(12.0)), Icon::Wind, color);
-    if response.clicked() {
-        super::super::layer_columns::toggle_composition_blur(app);
-    }
-}
-
-fn paint_ruler(app: &mut FrankApp, ui: &mut Ui, ruler: Rect, composition: &Composition) {
+pub(super) fn paint_ruler(app: &mut FrankApp, ui: &mut Ui, ruler: Rect, composition: &Composition) {
     let response = ui.interact(ruler, ui.scope_id().with("motion-ruler"), Sense::click_and_drag());
     let timeline = &app.motion_ui.timeline;
     let painter = ui.painter().with_clip_rect(ruler);
@@ -333,14 +330,14 @@ fn paint_ruler(app: &mut FrankApp, ui: &mut Ui, ruler: Rect, composition: &Compo
         if time_ms > composition.duration_ms + 0.5 {
             break;
         }
+        // The kit's ticks (`Timeline/Ruler`): a label centred over each mark, a dot over the minor ones, the marks
+        // 24 down from the ruler's top, 6 long (major) or 4.
         let x = timeline.x_of(time_ms);
         let is_major = index % 2 == 0;
-        let top = if is_major { ruler.bottom() - 10.0 } else { ruler.bottom() - 5.0 };
-        painter.vline(x, top..=ruler.bottom(), Stroke::new(1.0, theme::border_strong()));
-        if is_major {
-            let text = format!("{}s", trim_seconds(time_ms / 1_000.0));
-            painter.text(pos2(x + 3.0, ruler.top() + 9.0), Align2::LEFT_CENTER, text, theme::regular(theme::UI_XS), theme::text_secondary());
-        }
+        let mark_bottom = ruler.top() + if is_major { 30.0 } else { 28.0 };
+        painter.vline(x, (ruler.top() + 24.0)..=mark_bottom, Stroke::new(1.0, theme::border_strong()));
+        let text = if is_major { format!("{}s", trim_seconds(time_ms / 1_000.0)) } else { "·".to_owned() };
+        painter.text(pos2(x, ruler.top() + 15.0), Align2::CENTER_CENTER, text, theme::regular(theme::UI_XS), theme::text_secondary());
     }
     let end_x = timeline.x_of(composition.duration_ms);
     painter.rect_filled(Rect::from_min_max(pos2(end_x, ruler.top()), ruler.max), 0.0, theme::palette().bg_hover);
@@ -423,6 +420,8 @@ pub(super) enum RowEvent {
     /// A group's caret: open it (`is_open`) or close it.
     ToggleGroup { node: Id, group: PropertyGroup, is_open: bool },
     ToggleHidden(Id),
+    /// The shy switch: the layer leaves the list while the header's shy button is on.
+    ToggleShy(Id),
     ToggleSolo(Id),
     /// Alt+click on solo: this layer alone.
     SoloAlone(Id),
@@ -480,6 +479,12 @@ fn paint_row(app: &FrankApp, ui: &mut Ui, row: &Row, rect: Rect, composition: &C
     if is_selected && matches!(row, Row::Layer { .. }) {
         painter.rect_filled(list, 0.0, theme::accent_subtle());
     }
+    // A property with a selected key is tinted across the list and the keys (M-03).
+    if let Row::Property { property, .. } = row
+        && app.motion_ui.timeline.selected_keys.iter().any(|key| key.node == node && key.property == *property)
+    {
+        painter.rect_filled(rect, 0.0, theme::accent_subtle());
+    }
     painter.hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, theme::border_subtle()));
     match row {
         Row::Layer { node, depth, number, has_children } => {
@@ -526,15 +531,23 @@ fn layer_list(app: &FrankApp, ui: &mut Ui, list: Rect, layout: &Layout, node: Id
     if switch(ui, LOCK_X, Icon::Lock, item.is_locked, "Lock the layer", "lock") {
         events.push(RowEvent::ToggleLock(node));
     }
+    if let Some(x) = layout.center(Column::Shy) {
+        let is_shy = app.motion_ui.timeline.shy.contains(&node);
+        let tooltip = "Shy: with the header's shy button on, this layer leaves the list (it still renders)";
+        if switch(ui, x, Icon::EyeClosed, is_shy, tooltip, "shy") {
+            events.push(RowEvent::ToggleShy(node));
+        }
+    }
     let painter = ui.painter();
     if depth == 0 {
         let (chip, _, _) = label(number);
         painter.rect_filled(Rect::from_center_size(pos2(list.left() + LABEL_X, center_y), Vec2::splat(10.0)), 2.0, chip);
-        painter.text(pos2(list.left() + NUMBER_X, center_y), Align2::LEFT_CENTER, number.to_string(), theme::regular(theme::UI_SM), theme::text_secondary());
+        painter.text(pos2(list.left() + NUMBER_X, center_y), Align2::LEFT_CENTER, number.to_string(), theme::regular(theme::UI_XS), theme::text_secondary());
     }
     let indent = NAME_X + depth as f32 * INDENT;
     if has_children || super::super::composition(app).and_then(|composition| composition.layer(node)).is_some() {
-        let caret_rect = Rect::from_center_size(pos2(list.left() + indent - 10.0, center_y), Vec2::splat(14.0));
+        // The kit's chevron: 12 points wide from the column's left edge.
+        let caret_rect = Rect::from_center_size(pos2(list.left() + indent + 6.0, center_y), Vec2::splat(14.0));
         let is_open = app.motion_ui.timeline.expanded.contains(&node);
         let caret = ui.interact(caret_rect, ui.scope_id().with(("open", node)), Sense::click());
         icons::paint(ui.painter(), caret_rect, if is_open { Icon::CaretDown } else { Icon::CaretRight }, theme::icon_secondary());
@@ -542,9 +555,10 @@ fn layer_list(app: &FrankApp, ui: &mut Ui, list: Rect, layout: &Layout, node: Id
             events.push(RowEvent::ToggleOpen(node));
         }
     }
-    let name_rect = Rect::from_min_max(pos2(list.left() + indent, list.top()), pos2(list.left() + layout.name_right() - 8.0, list.bottom()));
+    let name_rect = Rect::from_min_max(pos2(list.left() + indent + 14.0, list.top()), pos2(list.left() + layout.name_right() - 8.0, list.bottom()));
     let is_renaming = app.motion_ui.timeline.renaming.as_ref().is_some_and(|(renaming, _)| *renaming == node);
     let name_response = ui.interact(name_rect, ui.scope_id().with(("name", node)), Sense::click_and_drag());
+    let is_selected_row = app.sel.items.contains(&node);
     let icon = match item.kind {
         ItemKind::Frame(_) => Icon::FrameCorners,
         ItemKind::Text { .. } => Icon::TextT,
@@ -554,11 +568,12 @@ fn layer_list(app: &FrankApp, ui: &mut Ui, list: Rect, layout: &Layout, node: Id
         _ => Icon::Square,
     };
     let painter = ui.painter();
-    icons::paint(painter, Rect::from_center_size(pos2(name_rect.left() + 7.0, center_y), Vec2::splat(14.0)), icon, theme::icon_secondary());
+    let name_font = if is_selected_row { theme::medium(theme::UI_SM) } else { theme::regular(theme::UI_SM) };
+    icons::paint(painter, Rect::from_center_size(pos2(name_rect.left() + 10.0, center_y), Vec2::splat(theme::ICON_SIZE)), icon, theme::icon_default());
     if is_renaming {
         rename_field(app, ui, name_rect, node, events);
     } else {
-        painter.with_clip_rect(name_rect).text(pos2(name_rect.left() + 20.0, center_y), Align2::LEFT_CENTER, &item.name, theme::regular(theme::UI_SM), theme::text_primary());
+        painter.with_clip_rect(name_rect).text(pos2(name_rect.left() + 22.0, center_y), Align2::LEFT_CENTER, &item.name, name_font, theme::text_primary());
     }
     if let Some(composition) = super::super::composition(app)
         && let Some(inherited) = super::super::component::inherited(&app.doc, composition, node)
@@ -570,6 +585,9 @@ fn layer_list(app: &FrankApp, ui: &mut Ui, list: Rect, layout: &Layout, node: Id
         let mut cells: Vec<Vec<switches::CellEvent>> = Vec::new();
         if let Some(x) = layout.x(Column::Mode) {
             cells.push(switches::mode_cell(app, ui, node, list.left() + x, center_y).into_iter().collect());
+        }
+        if let Some(x) = layout.center(Column::Track) {
+            cells.push(switches::track_cell(app, ui, composition, node, pos2(list.left() + x, center_y)).into_iter().collect());
         }
         if let Some(x) = layout.x(Column::Matte) {
             cells.push(switches::matte_cell(app, ui, composition, node, list.left() + x, center_y));
@@ -641,7 +659,7 @@ fn layer_list(app: &FrankApp, ui: &mut Ui, list: Rect, layout: &Layout, node: Id
 fn rename_field(app: &FrankApp, ui: &mut Ui, name_rect: Rect, node: Id, events: &mut Vec<RowEvent>) {
     let Some((_, typed)) = &app.motion_ui.timeline.renaming else { return };
     let mut text = typed.clone();
-    let field_rect = Rect::from_min_max(pos2(name_rect.left() + 20.0, name_rect.top() + 2.0), pos2(name_rect.right(), name_rect.bottom() - 2.0));
+    let field_rect = Rect::from_min_max(pos2(name_rect.left() + 22.0, name_rect.top() + 2.0), pos2(name_rect.right(), name_rect.bottom() - 2.0));
     let edit_id = ui.scope_id().with(("motion-layer-rename", node));
     let field = egui::TextEdit::singleline(&mut text).id(edit_id).desired_width(field_rect.width()).font(theme::regular(theme::UI_SM));
     let response = ui.put(field_rect, field);
@@ -707,7 +725,7 @@ fn layer_time(app: &FrankApp, ui: &mut Ui, time: Rect, composition: &Composition
     let layer = composition.layer(node);
     let span = bar_span(layer, composition.duration_ms);
     let (start, end) = dragged_span(timeline.drag.as_ref(), node, span, timeline.shown_delta_ms);
-    let bar = Rect::from_min_max(pos2(timeline.x_of(start), time.top() + 1.0), pos2(timeline.x_of(end), time.bottom() - 1.0));
+    let bar = Rect::from_min_max(pos2(timeline.x_of(start), time.top() + BAR_INSET), pos2(timeline.x_of(end), time.bottom() - BAR_INSET));
     let (_, fill, selected_fill) = label(number.max(1));
     let is_selected = app.sel.items.contains(&node);
     let painter = ui.painter().with_clip_rect(time);
@@ -762,7 +780,7 @@ fn layer_time(app: &FrankApp, ui: &mut Ui, time: Rect, composition: &Composition
     if response.drag_started() {
         match summary_key {
             Some(keys) => summary::begin_summary_drag(app, keys, modifiers.alt, events),
-            None if modifiers.alt && matches!(edge, Some(BarPart::In | BarPart::Out)) => {
+            None if (modifiers.alt || timeline.is_stretch_mode) && matches!(edge, Some(BarPart::In | BarPart::Out)) => {
                 events.push(RowEvent::BeginStretch { node, part: edge.unwrap_or(BarPart::Move) });
             }
             None => events.push(RowEvent::BeginBarDrag { node, part: edge.unwrap_or(BarPart::Move) }),
@@ -1145,6 +1163,12 @@ fn apply(app: &mut FrankApp, ui: &Ui, composition: &Composition, event: RowEvent
                 solo.insert(node);
             }
         }
+        RowEvent::ToggleShy(node) => {
+            let shy = &mut app.motion_ui.timeline.shy;
+            if !shy.remove(&node) {
+                shy.insert(node);
+            }
+        }
         RowEvent::SoloAlone(node) => super::super::layer_columns::solo_alone(app, node),
         RowEvent::TypeRename { node, text } => app.motion_ui.timeline.renaming = Some((node, text)),
         RowEvent::EndRename { node, text } => match text {
@@ -1243,6 +1267,9 @@ fn apply(app: &mut FrankApp, ui: &Ui, composition: &Composition, event: RowEvent
                 vec![node]
             };
             edit::update_layers(app, &nodes, switch);
+        }
+        RowEvent::Cell(switches::CellEvent::Single { node, switch }) => {
+            edit::update_layers(app, &[node], switch);
         }
         RowEvent::Cell(switches::CellEvent::Blend { node, mode }) => {
             // The Mode of a selected row changes every selected layer, as the other cells do.

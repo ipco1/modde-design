@@ -1,4 +1,7 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="crates/fc-app/assets/brand/lockup-dark.png">
+  <img src="crates/fc-app/assets/brand/lockup-light.png" height="36" alt="Modde">
+</picture>
 
 # Frankencanvas (kiroween1)
 

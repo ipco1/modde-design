@@ -1,13 +1,18 @@
 //! The bottom panel, After Effects style (MO7, pen M-02 to M-06): open composition tabs and the Render queue tab
-//! across the top; under a composition tab, the layer list on the left and the time area on the right, scrolling
-//! together row by row (`rows.rs`), or the graph editor in place of the time area (`graph.rs`, Shift+F3); the footer
-//! with the frame render time and the time zoom.
+//! across the top; under a composition tab, the header (`header.rs`: timecode, layer search, snap, the shy, motion
+//! blur and stretch buttons and the column titles over the list; the time navigator and the ruler over the time
+//! area), the layer list on the left and the time area on the right, scrolling together row by row (`rows.rs`), or
+//! the graph editor in place of the time area (`graph.rs`, Shift+F3); the footer (`footer.rs`) with the frame render
+//! time, the switches and modes button and the time zoom.
 //!
-//! Time maps to x through `TimelineState::{scroll_ms, px_per_ms}`; the first frame a composition shows fits it.
+//! Time maps to x through `TimelineState::{scroll_ms, px_per_ms}` after a lead-in of [`TIME_ORIGIN`] points (the kit's
+//! first key and bar start 12 points in, so a key at 0 isn't cut); the first frame a composition shows fits it.
 
 pub mod columns;
+mod footer;
 pub mod graph;
 pub mod groups;
+pub mod header;
 pub mod key_time;
 pub mod graph_curves;
 pub mod markers;
@@ -32,19 +37,17 @@ use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 const TABS_HEIGHT: f32 = 32.0;
-const HEADER_HEIGHT: f32 = 32.0;
 pub const FOOTER_HEIGHT: f32 = 28.0;
-/// Width of the layer list with every column shown (points); the headless tests find the list's left edge with it.
-/// The list's real width is `columns::Columns::layout`'s: narrower with columns hidden.
+/// Where time 0 sits in the time area (points from its left edge): the kit's bars and first keys start 12 points in.
+pub const TIME_ORIGIN: f32 = 12.0;
+/// Width of the layer list with the default columns shown (points, the kit's 640); the headless tests find the
+/// list's left edge with it. The list's real width is `columns::Columns::layout`'s: narrower with columns hidden.
 #[cfg(test)]
-pub const LIST_WIDTH: f32 = 664.0;
+pub const LIST_WIDTH: f32 = 640.0;
 /// How far the time zoom goes in past fitting the composition.
 pub const MAX_ZOOM_IN: f32 = 40.0;
 /// Two presses of U or S this close are one double press (UU, SS: After Effects' "modified" and "selected").
 pub const DOUBLE_PRESS: std::time::Duration = std::time::Duration::from_millis(400);
-const ZOOM_SLIDER_WIDTH: f32 = 200.0;
-/// The switches/modes toggle's centre in the footer (points from its left edge), after the render time text.
-const FOOTER_TOGGLE_X: f32 = 232.0;
 const TAB_MAX_WIDTH: f32 = 200.0;
 /// How far left of the graph toggle the maximize button sits (points).
 const MAXIMIZE_OFFSET: f32 = 28.0;
@@ -111,17 +114,24 @@ pub struct TimelineState {
     pub is_hovered: bool,
     /// The last U or S press, for UU and SS.
     pub last_reveal: Option<(RevealPress, Instant)>,
+    /// What the header's search field holds: only the layers whose names hold it (and the layers around them) show.
+    pub search: String,
+    /// Layers marked shy by their row's switch (view state, MO8.3.1), and whether the header's shy button hides them.
+    pub shy: HashSet<Id>,
+    pub hides_shy: bool,
+    /// The header's stretch button: dragging a bar's end stretches its keys in time, as Alt+drag does (MO8.4.3).
+    pub is_stretch_mode: bool,
 }
 
 impl TimelineState {
     /// The x of composition time `time_ms` in the time area.
     pub fn x_of(&self, time_ms: f32) -> f32 {
-        self.area.0.left() + (time_ms - self.scroll_ms) * self.px_per_ms
+        self.area.0.left() + TIME_ORIGIN + (time_ms - self.scroll_ms) * self.px_per_ms
     }
 
     /// The composition time at `x`.
     pub fn time_at(&self, x: f32) -> f32 {
-        self.scroll_ms + (x - self.area.0.left()) / self.px_per_ms.max(f32::EPSILON)
+        self.scroll_ms + (x - self.area.0.left() - TIME_ORIGIN) / self.px_per_ms.max(f32::EPSILON)
     }
 }
 
@@ -261,22 +271,23 @@ fn timeline_body(app: &mut FrankApp, ui: &mut Ui) {
     };
     let list_width = app.motion_ui.timeline.columns.layout().width;
     let area_left = rect.left() + list_width;
-    let header = Rect::from_min_max(rect.min, pos2(rect.right(), rect.top() + HEADER_HEIGHT));
+    let header = Rect::from_min_max(rect.min, pos2(rect.right(), rect.top() + header::HEIGHT));
     let footer = Rect::from_min_max(pos2(rect.left(), rect.bottom() - FOOTER_HEIGHT), rect.max);
     let middle = Rect::from_min_max(pos2(rect.left(), header.bottom()), pos2(rect.right(), footer.top()));
+    // The time area starts at the ruler, under the navigator: the playhead and the shade start there too.
+    let time_area = Rect::from_min_max(pos2(area_left, rect.top() + header::CONTROLS_HEIGHT), pos2(rect.right(), footer.top()));
     let timeline = &mut app.motion_ui.timeline;
-    timeline.area = super::LastRect(Rect::from_min_max(pos2(area_left, header.top()), pos2(rect.right(), footer.top())));
+    timeline.area = super::LastRect(time_area);
     if timeline.fitted_to != Some(composition.id()) || timeline.px_per_ms <= 0.0 {
         timeline.fitted_to = Some(composition.id());
         fit(timeline, composition.duration_ms);
     }
     let painter = ui.painter();
-    painter.vline(area_left, middle.y_range(), egui::Stroke::new(1.0, theme::border()));
+    painter.vline(area_left, rect.top()..=footer.top(), egui::Stroke::new(1.0, theme::border()));
     painter.hline(rect.x_range(), header.bottom(), egui::Stroke::new(1.0, theme::border()));
     painter.hline(rect.x_range(), footer.top(), egui::Stroke::new(1.0, theme::border()));
-    let time_area = Rect::from_min_max(pos2(area_left, header.top()), pos2(rect.right(), footer.top()));
     navigate::handle(app, ui, time_area, composition.duration_ms);
-    rows::header(app, ui, header, &composition);
+    header::show(app, ui, header, &composition);
     if app.motion_ui.timeline.shows_graph {
         let list = Rect::from_min_max(middle.min, pos2(area_left, middle.bottom()));
         let graph_rect = Rect::from_min_max(pos2(area_left, middle.top()), middle.max);
@@ -289,7 +300,7 @@ fn timeline_body(app: &mut FrankApp, ui: &mut Ui) {
     navigate::space_pan(app, ui, Rect::from_min_max(pos2(area_left, middle.top()), middle.max), composition.duration_ms);
     markers::shade_outside_work_area(app, ui, time_area, &composition);
     rows::playhead(app, ui, &composition, time_area);
-    footer_bar(app, ui, footer, composition.duration_ms);
+    footer::show(app, ui, footer, composition.duration_ms);
 }
 
 /// A composition dragged from the browser and released over the layers nests into this one, its bar starting at
@@ -335,38 +346,4 @@ pub fn show_playhead(app: &mut FrankApp) {
     let timeline = &mut app.motion_ui.timeline;
     let visible_ms = timeline.area.0.width() / timeline.px_per_ms.max(f32::EPSILON);
     timeline.scroll_ms = (playhead_ms - visible_ms * 0.5).max(0.0);
-}
-
-/// The footer's switches/modes toggle (MO7.5.2, F4): which group of columns the layer list shows.
-fn columns_toggle(app: &mut FrankApp, ui: &mut Ui, footer: Rect) {
-    let center = pos2(footer.left() + FOOTER_TOGGLE_X, footer.center().y);
-    let mut toggle_ui = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_center_size(center, Vec2::splat(theme::ICON_BUTTON_SIZE))));
-    let view = app.motion_ui.timeline.columns.view;
-    let is_filtered = view != columns::ColumnView::All;
-    let tooltip = crate::shortcuts::with_hint(&format!("Columns: {}", view.label()), "motion.switches_and_modes");
-    if widgets::icon_button(&mut toggle_ui, Icon::Columns, IconButtonSize::Small, is_filtered, &tooltip).clicked() {
-        app.motion_ui.timeline.columns.cycle_view();
-    }
-}
-
-fn footer_bar(app: &mut FrankApp, ui: &mut Ui, rect: Rect, duration_ms: f32) {
-    let painter = ui.painter();
-    let text = format!("Frame render time: {:.1} ms", app.motion_ui.frame_render_ms);
-    painter.text(pos2(rect.left() + 12.0, rect.center().y), Align2::LEFT_CENTER, text, theme::regular(theme::UI_XS), theme::text_secondary());
-    columns_toggle(app, ui, rect);
-    // The snap controls follow the columns toggle, so neither moves with the render time text's width.
-    let snap_left = rect.left() + FOOTER_TOGGLE_X + theme::ICON_BUTTON_SIZE * 0.5 + 8.0;
-    snap::footer_controls(app, ui, snap_left, rect);
-    let slider_rect = Rect::from_min_max(pos2(rect.right() - ZOOM_SLIDER_WIDTH - 48.0, rect.top()), pos2(rect.right() - 12.0, rect.bottom()));
-    let mut slider_ui = ui.new_child(egui::UiBuilder::new().max_rect(slider_rect).layout(egui::Layout::left_to_right(egui::Align::Center)));
-    let timeline = &mut app.motion_ui.timeline;
-    let fitted = (timeline.area.0.width() - 24.0).max(40.0) / duration_ms.max(1.0);
-    let mut zoom = timeline.px_per_ms / fitted;
-    icons::paint(slider_ui.painter(), Rect::from_center_size(pos2(slider_rect.left() + 8.0, rect.center().y), Vec2::splat(14.0)), Icon::MagnifyingGlassMinus, theme::icon_secondary());
-    slider_ui.add_space(20.0);
-    let slider = egui::Slider::new(&mut zoom, 1.0..=MAX_ZOOM_IN).logarithmic(true).show_value(false);
-    let response = slider_ui.add_sized(vec2(ZOOM_SLIDER_WIDTH, 16.0), slider).on_hover_text("Time zoom (= and -, Shift+; fits)");
-    if response.changed() {
-        timeline.px_per_ms = fitted * zoom;
-    }
 }

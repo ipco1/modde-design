@@ -50,6 +50,8 @@ pub struct Palette {
     /// Menus, floating bars, popovers and tooltips are dark in both themes (pen `overlay/*`, Figma's way).
     pub overlay_bg: Color32,
     pub overlay_line: Color32,
+    pub overlay_hover: Color32,
+    pub overlay_pressed: Color32,
     pub overlay_field: Color32,
     pub overlay_text: Color32,
     pub overlay_text_secondary: Color32,
@@ -99,6 +101,11 @@ pub struct Palette {
     pub danger: Color32,
     pub warning: Color32,
     pub success: Color32,
+    /// Each mode's brand colour (pen `mode/*`): Draft amber, Design orange, Motion wine. The mode switcher paints
+    /// the active mode in it.
+    pub mode_draft: Color32,
+    pub mode_design: Color32,
+    pub mode_motion: Color32,
     pub selection_box: Color32,
     /// Selection outlines, handles and frame labels of main components and instances (Figma's purple).
     pub selection_component: Color32,
@@ -134,6 +141,8 @@ pub const LIGHT: Palette = Palette {
     overlay_scrim: rgba(0x00000066),
     overlay_bg: rgb(0x1E1E1E),
     overlay_line: rgb(0x383838),
+    overlay_hover: rgb(0x2C2C2C),
+    overlay_pressed: rgb(0x383838),
     overlay_field: rgb(0x383838),
     overlay_text: rgb(0xFFFFFF),
     overlay_text_secondary: rgb(0xB3B3B3),
@@ -164,14 +173,17 @@ pub const LIGHT: Palette = Palette {
     text_color_orange: rgb(0xB35600),
     text_color_purple: rgb(0x7440D0),
     card_purple: rgb(0x7C4DDB),
-    accent: rgb(0x0070D6),
-    accent_hover: rgb(0x005FB8),
-    accent_pressed: rgb(0x00519E),
-    accent_subtle: rgba(0x0070D61A),
-    accent_text: rgb(0x0068C7),
-    danger: rgb(0xF24822),
-    warning: rgb(0xF2A60C),
+    accent: rgb(0xF25B02),
+    accent_hover: rgb(0xD94F00),
+    accent_pressed: rgb(0xBF4500),
+    accent_subtle: rgba(0xF25B021A),
+    accent_text: rgb(0xC94A00),
+    danger: rgb(0xDC2626),
+    warning: rgb(0xD4B106),
     success: rgb(0x14AE5C),
+    mode_draft: rgb(0xFFA300),
+    mode_design: rgb(0xF25B02),
+    mode_motion: rgb(0xB71A43),
     selection_box: rgb(0x0D99FF),
     // ponytail: Figma's component purple, read off the kit's `Canvas/Selection` component state; not a pen variable.
     selection_component: rgb(0x9747FF),
@@ -197,6 +209,8 @@ pub const DARK: Palette = Palette {
     overlay_scrim: rgba(0x00000099),
     overlay_bg: rgb(0x1E1E1E),
     overlay_line: rgb(0x383838),
+    overlay_hover: rgb(0x2C2C2C),
+    overlay_pressed: rgb(0x383838),
     overlay_field: rgb(0x383838),
     overlay_text: rgb(0xFFFFFF),
     overlay_text_secondary: rgb(0xB3B3B3),
@@ -227,14 +241,17 @@ pub const DARK: Palette = Palette {
     text_color_orange: rgb(0xFFA552),
     text_color_purple: rgb(0xB794FF),
     card_purple: rgb(0x6A42BA),
-    accent: rgb(0x0070D6),
-    accent_hover: rgb(0x0075D9),
-    accent_pressed: rgb(0x0062B8),
-    accent_subtle: rgba(0x3D9BFF33),
-    accent_text: rgb(0x4DB5FF),
-    danger: rgb(0xFF6A4D),
-    warning: rgb(0xFFC233),
+    accent: rgb(0xF25B02),
+    accent_hover: rgb(0xFF6E1F),
+    accent_pressed: rgb(0xE05200),
+    accent_subtle: rgba(0xFF6E1F33),
+    accent_text: rgb(0xFF8A47),
+    danger: rgb(0xF87171),
+    warning: rgb(0xFFE14D),
     success: rgb(0x3CCB7F),
+    mode_draft: rgb(0xFFB733),
+    mode_design: rgb(0xFF7A2E),
+    mode_motion: rgb(0xE0456E),
     selection_box: rgb(0x0D99FF),
     selection_component: rgb(0x9747FF),
     text_component: rgb(0xB794FF),
@@ -321,6 +338,10 @@ tokens!(
     overlay_bg,
     /// Dividers in dark menus (`overlay/line`).
     overlay_line,
+    /// A hovered button or row on the dark surface (`overlay/hover`).
+    overlay_hover,
+    /// A pressed or open button on the dark surface (`overlay/pressed`).
+    overlay_pressed,
     /// A number or text field inside a dark menu (`overlay/field`).
     overlay_field,
     /// Text and icons on the dark surface (`overlay/text`).
@@ -363,6 +384,12 @@ tokens!(
     danger,
     warning,
     success,
+    /// Draft's brand colour (`mode/draft`).
+    mode_draft,
+    /// Design's brand colour (`mode/design`).
+    mode_design,
+    /// Motion's brand colour (`mode/motion`).
+    mode_motion,
     /// Marquee and selection outlines on the canvas.
     selection_box,
     /// Selection outlines of components and instances.

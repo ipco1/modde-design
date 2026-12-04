@@ -23,7 +23,7 @@ const IMAGE_CHANNEL_TOLERANCE: u8 = 2;
 /// How often the frame loop wakes up while the image is decoding.
 const IMAGE_JOB_REPAINT: Duration = Duration::from_millis(100);
 /// Text for other apps when the copied items have no words, no file and no names.
-const FALLBACK_TEXT: &str = "Frankencanvas items";
+const FALLBACK_TEXT: &str = "Modde items";
 
 /// What we last put on the OS clipboard, to recognise it when it is pasted back.
 #[derive(Clone, Debug, Default)]

@@ -57,7 +57,7 @@ const TOAST_BOTTOM_INSET: f32 = 20.0;
 const CONTENT_MARGIN: egui::Margin = egui::Margin { left: 32, right: 32, top: 8, bottom: 24 };
 
 /// The app's name where people read it (code names stay Frankencanvas until the rename).
-pub const APP_NAME: &str = "Modde Design";
+pub const APP_NAME: &str = "Modde";
 /// The repository: help, releases, the licence and new issues live there.
 pub const REPOSITORY: &str = "https://github.com/ipco1/kiroween1";
 /// Help and documentation: the repository's README.

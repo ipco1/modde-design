@@ -2,6 +2,245 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-03 · Release v0.1.5 "Close to main feat"
+- Owner: "manda a main y márcalo como release 0.1.5 - Close to main feat". Workspace version 0.1.2 → 0.1.5
+  (`Cargo.toml`, `Cargo.lock`); tag `v0.1.5` on main (CI builds the release on `v*` tags; it runs no tests).
+- Holds today's work: Modde name, logo and icon; brand colours; floating bars and collapsed menus (`eGS4e`);
+  WYSIWYG text editing; Motion matched to M-02 (below). Known open: the two `theme` contrast tests (white on
+  `#F25B02`, `accent/text` on a selected row) fail, waiting for the owner's call on the orange.
+
+## 2026-12-03 · Motion screen matched to the kit (M-02), two Sonnet agents
+- Owner: compare Motion with Pencil, then "dale procede spawnea agentes sonnet 5.5 xhigh".
+- Track 1 (`motion/mod.rs`, `properties.rs` + `properties/`, `output_ui.rs`, `layer_section.rs`, `bars.rs`; small
+  width fixes in `blur_section.rs`, `component.rs`, `timing.rs`, `transition.rs`): the right panel was clipped
+  because rows wider than 240 pt make an egui side panel slide, not clip; sections now draw in a fixed 216 pt
+  column (a test fails if one overflows). "Properties" header with collapse; compact Output (Add to queue, Export,
+  summary line) with a caret to the full settings; Transform/Appearance/Fill as M-02; transport as M-02; toolbar
+  groups (Shapes, Pen, wand, easing) with carets. Not done: "Full" preview resolution, "Fit" label, motion-path
+  button.
+- Track 2 (`motion/browser*`, `motion/timeline/` + new `header.rs`, `footer.rs`, `media/frame_preview.rs`): the
+  Browser thumbnail was empty because it was posed at 0 ms, before the intro fades in; the still is now the frame
+  as designed (or the poster when set), the preview worker coalesces per frame and only on-screen tiles ask.
+  Browser header with search/grid/list, page counts; timeline header with layer search, Shy, Motion blur,
+  Stretch; columns as M-02; kit-coloured layer bars (by layer number until layers get a label field); footer with
+  Switches / modes and the orange zoom slider. Lead: `TIMELINE_HEIGHT` 320, `BROWSER_WIDTH` 304, section hairlines
+  through `Column::section`.
+- Lead: `settings/full_app.rs` `shows_soon`: the agent-deletion test waited a fixed 3 frames for a request sent
+  from another thread and failed whenever the socket was slower; it now waits for the question with the answer
+  timeout.
+- Verified: remote clippy clean and `test --workspace` 3102 passed before the test fix (3 failed: the two theme
+  contrast tests and the racy agent test). Not verified: Motion by a person.
+
+## 2026-12-03 · Formatting never writes Markdown that shows
+- Owner: a text showed `*[Text]([]{highlight=green})*`; "que sea de fondo en el motor como Obsidian … pero a la
+  vista del UI no se vea nada del formato markdown".
+- Cause: some formats wrote markup that doesn't parse, which then shows as characters: the link left the caret
+  inside its hidden `()`, a colour or size with a caret inserted an empty `[]{…}`, code wrapped formatted text
+  (inside code, markup is literal), and a format across a construct's edge left unmatched delimiters.
+- `fc-core/src/richtext/edit.rs`: new `visible_text` and the guard `keep_visible`: a format that would change what
+  shows changes nothing. `format_range` trims hidden markup off a selection's edges and takes the word at a caret;
+  a range that crosses a construct is wrapped run by run (`wrap_each_run`); code from formatted text drops its
+  markup first (`code_from_formatted`); `insert_link` leaves the caret on the link's words; `set_color` and
+  `span_edit::set_font` with a caret format the word or do nothing. The old "remove an empty pair" case is gone
+  (it could delete real `**` inside code). Test `no_format_ever_changes_what_shows` runs every mark, both colours
+  and the link at every caret and selection of six texts.
+- Verified: remote `clippy --workspace --all-targets` clean; `test --workspace` 3086 passed, 2 failed (the
+  `theme` contrast tests waiting for the owner). Not verified: in the app by a person (it is open).
+
+## 2026-12-03 · Text editing shows no Markdown
+- Owner: a note showed `****Text**` while edited; "no se tiene que ver que es **".
+- `fc-core/src/richtext/edit.rs`: `hidden_prefix` hides heading and small-text markers too; `snap_caret` steps an
+  arrow key over hidden inline markers in one press and moves a click out of them; `backspace` and new
+  `delete_forward` remove the character that shows, taking an emptied construct with it (no `****` left); a mark
+  with a caret inside a word formats the word, elsewhere nothing is inserted and the new `wrap_typed` gives the
+  next typed text the mark. Five new tests.
+- `fc-app/src/richtext/layout.rs`: inline markers are always hidden in `Mode::Edit`. `richtext/editor.rs`: Delete
+  key, marks waiting for typed text (`toggle_mark`, `is_mark_pending`); `canvas/format_bar.rs` uses them and shows
+  a waiting mark's button on. The layout test now checks the editor and the card are the same width.
+- Verified: remote `clippy --workspace --all-targets` clean; `test --workspace`: everything passes except the two
+  `theme` contrast tests waiting for the owner. Not verified: typing in the app (it is open for the owner).
+- Not done: Ctrl+Backspace (word delete) and deleting a selection that cuts through a bold still go through egui
+  and can leave stray markers.
+
+## 2026-12-03 · Brand colours, floating bars on selection, collapsed menus (pen `eGS4e`, four agents)
+- Owner: "Spawnea 4 agentes … primero haz todo el código … al final testea si compila" (Opus, medium).
+- Lead: `theme.rs` accent `#F25B02` (hover/pressed/subtle/text from the pen), danger `#DC2626`, warning `#D4B106` /
+  `#FFE14D`, new `mode_draft/design/motion` and `overlay_hover/pressed`; the mode switcher paints the chosen mode's
+  icon in its colour (`Segment::chosen_icon`); Design's mode icon is `bounding-box`, the text tool's is the T.
+  New `canvas/selection_bar/` (`mod.rs` routes by selection, places 8 px above or flipped below (X-09), hides while a
+  press that started on the board is held, while editing or a menu is open, closes a popover when the selection
+  changes; `parts.rs` the bar parts and non-`Popup` popovers). Removed the unused `organise::menu_section`.
+- Track A: `parts.rs` to the kit (states, swatches, palette/list/tab/submenu popover parts), note and text bars
+  (X-03, X-09 text styles), shape bar; core `ItemUpdate.shape` (rectangle/ellipse/triangle/star) on `item_update`,
+  tests `fc-mcp/tests/shape_tools.rs`. Aa is disabled on notes (core sets a typeface only on text labels).
+- Track B: image (X-04), video/audio, line, board card, several items (X-05), locked bars; existing Commands only.
+  Video Play/Pause shows disabled (a selected video always plays; needs a per-card paused flag). The old media bar
+  under a selected video still draws too.
+- Track C: menus collapsed (`canvas/menu.rs`, `selection_menu.rs`, `arrange_menu.rs`, `image_menu.rs`,
+  `view_menu.rs`): empty canvas ~14 → 11 rows (X-01), one item ~40–60 → ~20 (X-02, kind submenu Image ›/Video ›…),
+  Design layer menu in X-06 order with Add motion ›. Not done: Move to page ›, Motion menus, the kit's 4 px submenu gap.
+- Track D: Design text bar (X-08) and frame bar; Draft Design-space card (kit layout, states, cached preview) and
+  Frame preview card (one component: header, picture, play, meta, hover hint); `design/font_picker.rs` exposes
+  `menu()`, `boards::BoardRequest::Open`.
+- Verified: remote `clippy --workspace --all-targets` clean; `test --workspace --no-fail-fast` 3081 passed, 2 failed:
+  `theme::tests` contrast (white on `#F25B02` 3.35:1; `accent/text` on a selected row 4.16:1 light, 4.46:1 dark),
+  waiting for the owner's call. Not verified: nobody has used the bars or menus in the app yet.
+
+## 2026-12-03 · Modde name, logo and window icon in the app
+- Owner: "El nombre de la app es Modde o Modde.design"; the logo and icon first, colours after.
+- Assets: `crates/fc-app/assets/brand/` `logo.png` (pen `brand/logo` SeZoN, 512 px), `lockup-light.png` and
+  `lockup-dark.png` (pen `brand/lockup` oMDtG at 8x, black and white letters). PNG because the pen's mesh gradient
+  exports to SVG only as a 22 px raster. The dark export came from a temporary copy inside `ftQbq` (dark theme),
+  deleted in the same call; the pen file is unchanged.
+- `widgets.rs`: `paint_logo` draws the isotipo (was a diamond in a square), new `paint_lockup` (light/dark by
+  theme), `logo_icon` (window icon), one mipmapped texture per PNG. `dashboard/bar.rs`: Home shows the logotipo
+  (was mark + "Frankencanvas"). `main.rs`: title from `settings::APP_NAME`, window icon. `run_native` id stays
+  "Frankencanvas" (eframe storage folder, window class; changes with the code rename).
+- Name: `settings::APP_NAME` = "Modde" (was "Modde Design"); "Frankencanvas" → "Modde" in Share, crash dialog,
+  project import/export filters, Settings › Agent, clipboard fallback text, reminders sample, account note
+  ("Accounts need modde.design"). MCP messages, crate names and data folders still say Frankencanvas.
+- README shows the logotipo (light/dark `<picture>`); `assets/icon.svg` (the green "K" placeholder) deleted.
+- Verified: remote `build -p fc-app`, `clippy -p fc-app --all-targets` (no warnings), `test -p fc-app` filtered to
+  settings/dashboard/clipboard/reminders/widgets: 170 pass, 1 failure
+  (`an_agents_deletion_waits_for_the_user_and_happens_only_when_allowed`) that passes alone (shared preferences
+  between tests; not touched here). Ran the app: window title "Modde", the D in the top bar's logo menu.
+  Not verified: Home's logotipo and Settings › About on screen (could not drive the app to them), the window icon in a
+  taskbar (Hyprland shows none), `test --workspace`.
+
+## 2026-12-03 · Design web rows: eight tracks merged and compiled once (branch `design/web-8`, `6973a8a`)
+Owner: eight Isaac (Sonnet 5.5 high) agents wrote the in-scope web rows with no cargo; the lead merged and compiled
+once (`docs/agents/design-web-8.md`, track notes in `docs/agents/design-web-8/track-<N>.md` on the branch).
+- Tracks: 1 slots + component description (G9.1, G9.5, G3.4, G9.6, G10.3); 2 React + CSS export, CSS notes cases,
+  export assets list (K3.3, K2.3, K1.4); 3 canvas blend modes and exact layer blur (D9.2, D9.5, D7.4); 4 per-span
+  family and spacing, bulk fills/effects/sides, project-wide comments, notifications bell (E12.1, B5.1, I3.7,
+  I3.12); 5 duplicate variable, import CSS tokens, Web UI kit template (H2.3, H2.9, H7.1); 6 web pages, SVG and
+  pasted markup as layers (I7.4, C12.1, I7.3 partial); 7 branches (I6.1, I6.3, I6.4, I6.6–I6.10); 8 Sketch and
+  Figma file import (I7.2, I7.1 partial: no zstd, gradients first stop).
+- Integration: the two `design_import` MCP modules split (`design_import` = files, renamed tool
+  `design_page_import`; `design_import_layers` = HTML/SVG, tool `design_import`); React `is_slot` wired to
+  `Frame::slot`. Compile fixes (9 errors, 20 clippy warnings) and test fixes: React page imports components passed
+  as props, Sketch instances on another page link with `@key`, clearing a span attribute after a first set, HTML
+  import cut to `MAX_LAYERS` after building, project comment list finds boards made since by `parent`, slot test
+  on a Design board, tool list.
+- Verified on the remote builder: `clippy --workspace --all-targets` clean, `test --workspace` 3 271 passed,
+  0 failed, 18 ignored. Not merged into `main` (the main checkout has someone's uncommitted work). No person has
+  used any of it; the app was not run.
+
+## 2026-12-03 · Collaboration v1, slice 1: core and `fc-sync` (branch `collab/v1`, worktree `collab-v1`)
+Scope: 62 collaboration rows across the modes (Draft DR10 29, Design I1–I4 30, Motion MO24 3); v1 takes 16 (open,
+self-hosted), 15 are modde.design only, 31 later. Slice 1 of `docs/design/collab-server.md` §14:
+- fc-core: `Author::Member { person }` and `Author::MemberAgent { client, person }` (additive; old files load),
+  `Author::member`/`agent_client`; `access.rs` with `Role` and `allows(role, &Command)` over every Command variant;
+  new variants handled in `kinds/comment.rs` `author_name`, `search/link.rs` (`member:`/`member_agent:` filters),
+  `trash.rs` `DeletedBy` (members count as others, ponytail); fc-app `inspector.rs`, `canvas/cards/comment.rs`,
+  `versions/mod.rs` show room authors.
+- New crate `crates/fc-sync` (no I/O): `protocol.rs` (messages, `Capabilities::self_hosted`, size caps),
+  `id_space.rs` (replica id ranges through `apply_as`, counters restored on a refused Command), `room.rs` (roles,
+  server-written author and time, order, recent ops), `replica.rs` (apply at once, rebase on confirm, drop and
+  report what no longer applies, `MAX_PENDING`), 14 tests incl. a 20-seed, three-replica random delivery test.
+- Verified on the remote builder: `clippy --workspace --all-targets` clean in touched files, `test -p fc-sync -p
+  fc-core` pass. Not done: fc-app and fc-mcp test suites not run; nothing runs over a network yet (slice 2,
+  `fc-server`); no person used it.
+
+## 2026-12-03 · Live collaboration design: self-hosted server built for modde.design
+Owner: the repo ships a self-hosted collaboration mode, and modde.design is a private, free service on the same
+protocol. New `docs/design/collab-server.md`. It covers the open/private line (open `fc-sync` and `fc-server` with
+`Auth`, `RoomStore` and `AssetStore` plug-ins; modde.design swaps the plug-ins), rooms per project with every app
+as a replica, the WebSocket protocol, server order with optimistic apply and rebase, replica-tagged ids through an
+`apply_as` wrapper, roles in one `fc_core::access::allows`, assets by hash, presence, a server picker driven by
+`Capabilities`, `collab_*` MCP tools, budgets, the core changes it needs, scenario CO1 and open decisions O1–O6.
+Pencil board `53 · Collaboration servers` (`nMwIp`, right of `52 · Collaboration`) explains it in five parts; PNG
+`docs/design/interfaz/pantallas/collaboration/nMwIp.png`. AGENTS log entry added. Not verified: design only, no code, nothing built or run.
+
+## 2026-12-03 · Design partials finish: eight agents, merged into `main` at `7c64e5d`
+Owner: finish Design's partial rows. A 16-agent run was stopped ("detén todo") before any commit; it ran again
+as eight Kiro Sonnet 5.5 (high) agents, two tracks each from `docs/agents/design-partials-16.md`, remote builds
+only. One more agent merged the eight branches (order C, B, E, A, D, F, G, H), fast-forwarded into `main`.
+- C (tracks 5+7): per-corner radius on rects, frames and images (`Item::corners`, canvas handles), stroke width per
+  side (`StrokeStyle::sides`), multi-selection panel for opacity, radius and text family/size/weight/colour.
+- B (tracks 3+6): angular gradient (`FillKind::Angular`), gradient bar with draggable stops, fill order, stops and
+  shadow colours bound to variables, background blur drawn on canvas/SVG/render (`media/glass.rs`), gradient text.
+- E (tracks 8+9): per-span size and weight (`[text]{size= weight=}`, `design_apply` `rich_text`), link popover,
+  text styles created/edited/deleted in Assets, missing-fonts list (`variables_replace_font`).
+- A (tracks 1+2): the code export writes paint as CSS (gradients, stacked fills, image fills, shadows, blur,
+  backdrop blur, blend, image filters, `<video>`), semantic tags from layer names, `alt`, safe `<a href>`,
+  `prefers-color-scheme`; Copy as HTML/Tailwind (Ctrl+Alt+C, Ctrl+Alt+Shift+C); frame export presets.
+- D (tracks 4+13): new colour picker (`design/color/`, Hex/RGB/HSL, CSS colours, contrast line, Variables tab,
+  create variable), eyedropper on `I`, `variables_from_color`, `variables_css` / Copy as CSS, variables carried
+  on paste into another project, Check tab with `design_check`'s list.
+- F (tracks 10+16): space-around/evenly, baseline alignment, drop at the slot and arrow reorder in a flow, Ctrl+D
+  after the original, grid cell fields; Ctrl+Y redoes on the Design canvas (Outlines Ctrl+Shift+O), Figma align,
+  distribute and stacking keys, Tab focus fix, board key-conflict test.
+- G (tracks 11+12): combine as variants, edit variant values, add and rename variants, swap an instance's main,
+  components from other pages (`component_link`), component properties added/renamed/deleted after creation.
+- H (tracks 14+15): comment tool on `C` in Design, layer anchors, image attachments, per-message reactions,
+  comments panel with unread, pin clusters; view a version read-only, duplicate and rename versions; pasted SVG
+  markup becomes an SVG card, `svg::inline()`.
+- Integration: every pending CSS line (four-value radius, per-side border, conic gradient, `var()` stops and
+  shadows, gradient text, styled spans, inline SVG, Tailwind classes, unitless numbers), hidden linked copies
+  skipped by every exporter, 8 mcp-parity rows. Number variables are unitless when named like opacity, weight,
+  ratio… (`variables::css::is_unitless`, a ponytail; a real unit on number variables is the proper fix).
+- Verified (remote builders): `clippy --workspace --all-targets` 0 warnings; `test --workspace --no-fail-fast`
+  3068 passed, 0 failed, 18 ignored. Not verified: nobody used any of it in the app; the Chromium hand-off
+  scenario was not run; the new UI has no Pencil designs (all `// ponytail:`). Not recounted yet.
+- Ops: `modde-builder-2` filled its disk (290 of 290 GB); the incremental caches of its nine idle slots were
+  cleared (74 % after). The 25 merged or empty worktrees were removed.
+
+## 2026-12-03 · Motion P0 finish: six tracks, merged into `main` at `82cb769`
+Owner: six Kiro Sonnet 5.5 (high) agents, remote builds. Each track ran in its own worktree from `889d398`; one
+more agent merged them (order 4, 2, 3, 6, 1, 5) on `motion/p0-finish`, fast-forwarded into `main`.
+- Track 1, anchor and transform (MO2.1.4, MO9.1, MO6.3, MO2.1, MO4.2, MO1.4, MO2.2): `Property` anchor_x/anchor_y,
+  scale_x/scale_y; a still anchor on `TimeLayer`; op `layer_anchor_set`; scale and rotation pivot on the anchor in
+  every pose path; `composition_update` width/height resizes the frame; Y anchor tool, eight viewer handles, held
+  tool keys, Polygon/Star/Line/Pen; Size and Anchor rows. Open: per-corner radius (Design has one radius), handles
+  on several layers, pen curve handles, stroke/effects rows.
+- Track 2, motion blur and columns (MO8.3, MO8.3.2, MO18.1, MO18.2, MO23.2 blur, MO8.2, MO8.2.1, MO7.5): layer,
+  composition (shutter angle, phase, samples) and render-item blur, sampled and averaged in every video export and
+  `composition_frame_render`; viewer preview from a worker; Mode column with blend modes, rename (Enter), Alt+click
+  solo, column view menu, F4. Open: Lottie and the Draft card skip blur; the column view isn't saved.
+- Track 3, timeline interaction (MO13.3, MO13.4, MO5.6, MO10.3, MO10.4, MO9.3, MO8.6, MO8.4.3, MO8.1, MO7.4, MO7.6,
+  MO9.2): `motion/snap.rs` and op `time_grid_set`; snapping to playhead, keys, layer ends, markers, work area;
+  marquee, range select, bar stretch, row reorder (`design_move`), property groups, U/UU/SS, wheel zoom and pan,
+  backtick maximizes.
+- Track 4, output and render queue (MO22.1–22.3, MO23.1–23.6): queue checkbox, own fps, quality, fixed size (fit or
+  crop), 4×, several modules, project folder, name template, overwrite rule; ops `render_queue_move`,
+  `render_queue_duplicate`; tools `render_queue_status`, `render_queue_pause`, `render_queue_stop`, and the MCP
+  render runs on a worker. Open: codec/colour/alpha module options; queue folders must be inside the project.
+- Track 5, shortcuts, preferences, time (MO27.1.x, MO27.2, MO5.3, MO3.1.1, MO3.2.1, MO26): named shortcut sets
+  (save as, rename, delete), app/mode/panel scopes with panel focus (`\`), held and typed shortcuts (Space-hold,
+  `*`), reserved OS keys, hints from the set in use, Ctrl+Alt+' editor; `time_units` and default duration/fps;
+  typed time (Alt+Shift+J); tools `playhead_set`, `shortcut_preset_save`; Motion `view_set` fields; browser list
+  view and composition counts. Open: maximize in `view_set`; agents' `composition_create` ignores the defaults.
+- Track 6, keys, graph, styles, layers (MO12.1, MO12.4, MO12.5, MO11.3, MO10.7, MO9.5, MO15.x, MO2.4, MO8.5.2,
+  MO8.11): graph editor drags values and bezier handles, coloured curves, fit; draggable custom curve; ops
+  `keys_reverse`, `layers_duplicate`; rotate/bounce/blur styles (`Property::Blur`), in/out/both, chain; stagger
+  order and easing; layer delete, lock, order, Ctrl+Alt+V; time layers survive the trash; `keys_remove` keeps the
+  last value. Open: Lottie ignores blur keys; no Blur row in the panel.
+- Integration: one rename (track 2's, Enter); U is track 3's press-twice; Delete works from the viewer too; the
+  time grid reaches markers, work area, poster frame and nested starts; new preference `snaps_in_time` (Settings ›
+  Motion, `prefs_set`), the footer magnet overrides it per session; mcp-parity inventory rows added.
+- Verified (remote builders, integration agent): `clippy --workspace --all-targets` 0 warnings;
+  `test --workspace --no-fail-fast` 2730 passed, 0 failed, 17 ignored. Not verified: nobody has used any of it in
+  the app (MOP1 still pending); no release-build timing on a heavy board; the Pencil kit has no designs for the new
+  UI (all marked `// ponytail:`). Not recounted yet: the statuses above are the tracks' own claims.
+
+## 2026-12-03 · Motion P0 recount at `889d398`
+- `docs/function-recount.md`: two read-only agents recounted Motion's P0 against `889d398` (the old count was at
+  `79974b1`). Now 41 of 103 built, 54 partial, 8 missing (was 38 / 53 / 12). MO1–MO13: 33 / 32 / 4 (MO1.5 and
+  MO6.2 built). MO14–MO28: 8 / 22 / 4 (MO22.6 built; MO27.1, .1.2, .1.4, .1.5 missing → partial with the
+  shortcut editor). Shortcuts: still 71 of 122 AE commands bound, 69 of them rebindable. The doc's counts had
+  drifted from its own MO1.5 row; fixed.
+- Verified: code read only, nothing built or run; no person has used Motion yet (MOP1).
+
+## 2026-12-03 · Design scope cut for web pages
+
+Research only, no code. `docs/design/web-cut.md` (written by a sub-agent) gives a verdict for every unbuilt
+Design row (keep, simplify or park) against paper.design and pen.dev, with before and after counts and a
+top 10 to build, starting with K2.3 (the HTML export writes one solid colour per box; no `<a>`, no `alt`,
+no gradients, spot-checked in `export/code/emit.rs`). Owner's decision the same day: part I (collaboration,
+history, import) stays in scope, so the cut parks 156 rows, not 196; added to the file and to AGENTS.md
+section 3. Not verified: the cut is judgment from docs and public pages; nobody used Paper or Pen.
+
 ## 2026-12-03 · Merge origin/main into local main
 
 A merge commit (not a rebase) of `origin/main` `8da5f14` into local `main` `a4e60c6`. The plain merge

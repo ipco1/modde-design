@@ -19,15 +19,15 @@ use fc_core::color::palette::PaletteColor;
 use fc_core::kinds::file::Attachment;
 use fc_core::{Command, ItemKind, V2, command};
 
-/// The menu section, after Paste and Add › (pen rules, `docs/design/menus-and-bars.md`, Draft · empty canvas):
-/// Select all, View ›, Board background ›, Present ›, then the board's own entries and export. Preferences live in
-/// the app menu.
+/// The menu section, after Paste and Add › (pen X-01, `docs/design/menus-and-bars.md`, Draft · empty canvas):
+/// Select all, View ›, Board background ›, Present ›, then the board's own entries and Import and export ›.
+/// Preferences live in the app menu.
 pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     let point = app.canvas.menu_world;
     if hit_at(app, point).is_some() {
         return;
     }
-    if row(ui, Some(Icon::SelectionAll), "Select all", "Ctrl+A").clicked() {
+    if row(ui, None, "Select all", "Ctrl+A").clicked() {
         select_all(app);
         ui.close();
     }
@@ -37,16 +37,17 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     submenu(ui, "Present", true, |ui| crate::present::menu_rows(app, ui));
     menu_separator(ui);
     crate::boards::space_card::link_menu(app, ui, point);
-    if row(ui, Some(Icon::GearSix), "Board settings…", "").clicked() {
+    if row(ui, None, "Board settings…", "").clicked() {
         ui.close();
         crate::boards::open_settings(app, app.current);
     }
-    if row(ui, Some(Icon::SquaresFour), "Templates…", "").clicked() {
+    if row(ui, None, "Templates…", "").clicked() {
         ui.close();
         crate::templates::open_library(app);
     }
-    menu_separator(ui);
-    crate::board_export::menu_entries(app, ui);
+    // ponytail: the kit's X-01 has no export rows; Export board ›, Export project… and Import project… share one
+    // submenu so the top level stays at the kit's length.
+    submenu(ui, "Import and export", true, |ui| crate::board_export::menu_entries(app, ui));
 }
 
 /// View ›: the board's grid and snap, the minimap, double-click adds a note.

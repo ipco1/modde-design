@@ -6,7 +6,7 @@
 //! exactly such a span rewrites that span's attribute list instead of nesting a second bracket, so picking sizes
 //! one after the other keeps the source short.
 
-use super::edit::{Edited, Selection, apply_edits, insert, replace, trim_range};
+use super::edit::{Edited, Selection, apply_edits, replace, trim_range};
 use super::inline::{self, RunRole};
 use super::lines::lines;
 use super::serialize::escape_url;
@@ -40,18 +40,20 @@ impl FontAttribute {
 }
 
 /// Sets (`Some`) or clears (`None`) the size or weight of the selected text: `[text]{size=24}`, one span per line
-/// when the selection covers several. With a caret only, a span is opened with the caret inside so typing comes out
-/// sized; clearing at a caret does nothing. Clearing text that no span of its own sets leaves it as it is.
+/// when the selection covers several. With a caret inside a word, the word; with a caret elsewhere nothing changes
+/// (an empty span would show as `[]{…}`). Clearing text that no span of its own sets leaves it as it is. Never
+/// changes what shows (`edit::keep_visible`).
 pub fn set_font(text: &str, selection: Selection, attribute: FontAttribute, value: Option<u16>) -> Edited {
+    let edited = set_font_unchecked(text, selection, attribute, value);
+    super::edit::keep_visible(text, selection, edited)
+}
+
+fn set_font_unchecked(text: &str, selection: Selection, attribute: FontAttribute, value: Option<u16>) -> Edited {
     let value = value.map(|value| attribute.clamp(value));
     let unchanged = || Edited { text: text.to_owned(), selection };
-    if selection.is_caret() {
-        let Some(value) = value else { return unchanged() };
-        let at = selection.head;
-        let inserted = format!("[]{{{}={value}}}", attribute.key());
-        return insert(text, at, &inserted, at + 1);
-    }
-    let (start, end) = trim_range(text, selection.start(), selection.end());
+    let Some(range) = super::edit::format_range(text, selection) else { return unchanged() };
+    let selection = Selection::new(range.start, range.end);
+    let (start, end) = (range.start, range.end);
     if let Some(edited) = rewrite_exact_span(text, start..end, attribute, value) {
         return edited;
     }
@@ -249,9 +251,10 @@ mod tests {
     }
 
     #[test]
-    fn every_selected_line_gets_its_own_span_and_a_caret_opens_an_empty_one() {
+    fn every_selected_line_gets_its_own_span_and_a_caret_sizes_its_word_only() {
         assert_eq!(size("«one\n- two»", Some(20)), "«[one]{size=20}\n- [two]{size=20}»");
-        assert_eq!(size("say |", Some(20)), "say [|]{size=20}");
+        assert_eq!(size("say |", Some(20)), "say |", "no empty span: it would show as brackets");
+        assert_eq!(size("s|ay", Some(20)), "«[say]{size=20}»");
     }
 
     #[test]

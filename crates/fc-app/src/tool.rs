@@ -121,7 +121,7 @@ pub const TOOLS: &[ToolInfo] = &[
     },
     ToolInfo {
         tool: Tool::Text,
-        icon: Icon::TextH,
+        icon: Icon::TextT,
         name: "Heading",
         key: Key::T,
         hint: "Click to add a heading, or press T at the pointer.",

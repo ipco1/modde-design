@@ -26,7 +26,6 @@ pub fn section(app: &mut FrankApp, ui: &mut Ui) {
         [key] => format!("Key · {}", key.property.name()),
         _ => format!("{} keys", keys.len()),
     };
-    widgets::separator(ui);
     widgets::section_header(ui, &title, None);
     let mut time_ms = earliest_ms;
     let response = widgets::property_row(ui, "Time", |ui| {

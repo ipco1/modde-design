@@ -241,9 +241,15 @@ fn the_panel_shows_a_time_row_while_keys_are_selected() {
 
 // ------------------------------------------------------------------ MO10.3: selecting keys
 
+/// The layer search keeps only the badge in the list, so its property rows fit the panel.
+fn list_only_the_badge(harness: &mut Harness) {
+    harness.app.motion_ui.timeline.search = "Badge".to_owned();
+}
+
 /// The rows of the badge opened: its groups, with Appearance open because opacity is animated.
 fn open_badge(harness: &mut Harness) -> Id {
     let badge = harness.id("badge");
+    list_only_the_badge(harness);
     harness.app.motion_ui.timeline.expanded.insert(badge);
     harness.frame(vec![]);
     harness.frame(vec![]);
@@ -276,6 +282,7 @@ fn a_rectangle_with_shift_adds_to_the_keys_already_selected() {
     let (badge, title) = (harness.id("badge"), harness.id("title"));
     harness.app.motion_ui.timeline.selected_keys = vec![key(title, Property::Opacity, 400.0)];
     let badge = {
+        list_only_the_badge(&mut harness);
         harness.app.motion_ui.timeline.expanded.insert(badge);
         harness.frame(vec![]);
         harness.frame(vec![]);

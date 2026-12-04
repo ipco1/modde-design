@@ -89,13 +89,13 @@ use fc_core::{BoardId, Id};
 use std::time::Instant;
 
 /// Height of the bottom panel when Motion opens (points); the user drags its edge.
-const TIMELINE_HEIGHT: f32 = 300.0;
+const TIMELINE_HEIGHT: f32 = 320.0;
 const TIMELINE_MIN_HEIGHT: f32 = 160.0;
 // ponytail: 160 points of viewer stay visible; the spec only says "the viewer reduced".
 /// What is left of the viewer while the timeline is maximized (points).
 const MAXIMIZED_VIEWER_HEIGHT: f32 = 160.0;
 /// Width of the frames browser and of the properties panel (points), as in the pen.
-const BROWSER_WIDTH: f32 = 300.0;
+const BROWSER_WIDTH: f32 = 304.0;
 const PROPERTIES_WIDTH: f32 = 240.0;
 
 /// The tools of the Motion toolbar (MO2), After Effects' keys.
@@ -225,6 +225,9 @@ pub fn enter(app: &mut FrankApp) {
     }
     app.motion_ui.board = Some(app.current);
     app.motion_ui.playback = None;
+    // The properties panel is part of this screen: opening Motion shows it, whatever Draft left (the panel's header
+    // button and the top bar's toggle hide and show it, the same `show_inspector` as in the other modes).
+    app.show_inspector = true;
     let selected = app.sel.items.iter().find_map(|id| top_frame_of(app, *id));
     let remembered = composition(app).map(Composition::id);
     match (selected, remembered) {
@@ -433,11 +436,13 @@ pub fn shell(app: &mut FrankApp, ui: &mut egui::Ui) -> egui::Rect {
         .frame(widgets::docked_frame())
         .show(ui, |ui| browser::show(app, ui));
     app.motion_ui.focus.note_rect(focus::MotionPanel::Browser, left.response.rect);
-    egui::Panel::right("motion-properties")
-        .exact_size(PROPERTIES_WIDTH)
-        .resizable(false)
-        .frame(widgets::docked_frame())
-        .show(ui, |ui| properties::show(app, ui));
+    if app.show_inspector {
+        egui::Panel::right("motion-properties")
+            .exact_size(PROPERTIES_WIDTH)
+            .resizable(false)
+            .frame(widgets::docked_frame())
+            .show(ui, |ui| properties::show(app, ui));
+    }
     let mut viewer_rect = ui.max_rect();
     egui::CentralPanel::no_frame().show(ui, |ui| {
         viewer_rect = viewer::show(app, ui);

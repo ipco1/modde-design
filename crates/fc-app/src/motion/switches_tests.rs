@@ -11,11 +11,12 @@ use fc_core::design_tree::NodeRef;
 use fc_core::motion::apply::MatteInput;
 use fc_core::motion::composition::MatteMode;
 
-/// The timeline's column header height (`timeline/mod.rs`).
+/// The height of the timeline's ruler and column titles: the first row starts this far under `timeline.area`'s top.
 const HEADER_HEIGHT: f32 = 32.0;
-/// Where the Orient switch and the pick whip sit in a row, from the list's left edge (`rows.rs`, `switches.rs`).
+/// Where the Orient switch (once the header's menu shows its column, after Shy) and the pick whip sit in a row, from
+/// the list's left edge (`rows.rs`, `switches.rs`).
 const ORIENT_X: f32 = 618.0;
-const WHIP_X: f32 = 506.0;
+const WHIP_X: f32 = 486.0;
 
 /// The centre line of `node`'s layer row, and the list's left edge.
 fn row_y(harness: &Harness, node: Id) -> (f32, f32) {
@@ -24,7 +25,7 @@ fn row_y(harness: &Harness, node: Id) -> (f32, f32) {
     let index = index.expect("the layer has a row");
     let area = timeline.area.0;
     let top = area.top() + HEADER_HEIGHT;
-    (top + ROW_HEIGHT * index as f32 + ROW_HEIGHT * 0.5, area.left() - super::timeline::LIST_WIDTH)
+    (top + ROW_HEIGHT * index as f32 + ROW_HEIGHT * 0.5, area.left() - timeline.columns.layout().width)
 }
 
 fn click(harness: &mut Harness, at: Pos2) {
@@ -55,6 +56,9 @@ fn ready(name: &str) -> Harness {
 fn the_rows_compass_turns_orient_along_path_on_and_off() {
     let mut harness = ready("orient-switch");
     let badge = harness.id("badge");
+    harness.app.motion_ui.timeline.columns.set_shown(super::timeline::columns::Column::Orient, true);
+    harness.frame(vec![]);
+    harness.frame(vec![]);
     let (y, left) = row_y(&harness, badge);
     click(&mut harness, pos2(left + ORIENT_X, y));
     assert!(harness.composition().layer(badge).is_some_and(|layer| layer.orient_along_path));

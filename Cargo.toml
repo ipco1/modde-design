@@ -6,7 +6,7 @@ members = ["crates/fc-core", "crates/fc-app", "crates/fc-mcp", "crates/fc-net", 
 default-members = ["crates/fc-app"]
 
 [workspace.package]
-version = "0.1.2"
+version = "0.1.5"
 edition = "2024"
 license = "AGPL-3.0-only"
 

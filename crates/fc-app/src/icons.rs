@@ -60,6 +60,8 @@ pub enum Icon {
     X,
     Eye,
     EyeSlash,
+    /// The shy switch (Motion timeline, `icon/timeline/shy` in the kit).
+    EyeClosed,
     Scribble,
     Crop,
     Stack,
@@ -84,6 +86,8 @@ pub enum Icon {
     TextAlignCenter,
     Smiley,
     Hash,
+    /// The grid view (Motion browser, `icon/view/grid` in the kit).
+    HashStraight,
     Drop,
     Palette,
     // Files, audio and video (DR5.7, DR5.8, DR5.9).
@@ -242,6 +246,20 @@ pub enum Icon {
     Robot,
     HardDrives,
     FolderOpen,
+    // selection bars (image, video, line, several)
+    ArrowSquareIn,
+    ClosedCaptioning,
+    SpeakerSimpleHigh,
+    SpeakerSimpleSlash,
+    SelectionPlus,
+    LineSegments,
+    LockSimpleOpen,
+    // selection bars (note, shape)
+    Triangle,
+    SquareHalf,
+    // Motion transport (previous and next frame)
+    ArrowLineLeft,
+    ArrowLineRight,
 }
 
 macro_rules! icon_table {
@@ -310,6 +328,7 @@ icon_table! {
     X => "x",
     Eye => "eye",
     EyeSlash => "eye-slash",
+    EyeClosed => "eye-closed",
     Scribble => "scribble",
     Crop => "crop",
     Stack => "stack",
@@ -333,6 +352,7 @@ icon_table! {
     TextAlignCenter => "text-align-center",
     Smiley => "smiley",
     Hash => "hash",
+    HashStraight => "hash-straight",
     Drop => "drop",
     Palette => "palette",
     File => "file",
@@ -486,6 +506,17 @@ icon_table! {
     Robot => "robot",
     HardDrives => "hard-drives",
     FolderOpen => "folder-open",
+    ArrowSquareIn => "arrow-square-in",
+    ClosedCaptioning => "closed-captioning",
+    SpeakerSimpleHigh => "speaker-simple-high",
+    SpeakerSimpleSlash => "speaker-simple-slash",
+    SelectionPlus => "selection-plus",
+    LineSegments => "line-segments",
+    LockSimpleOpen => "lock-simple-open",
+    Triangle => "triangle",
+    SquareHalf => "square-half",
+    ArrowLineLeft => "arrow-line-left",
+    ArrowLineRight => "arrow-line-right",
 }
 
 /// Largest raster we cache; bigger requests are drawn from this size (icons are chrome, not content).

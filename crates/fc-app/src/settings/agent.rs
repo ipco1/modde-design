@@ -107,7 +107,7 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
         connected_list(app, ui, &prefs);
         config_block(app, ui);
     } else {
-        empty_block(ui, "Start the server, then add Frankencanvas to your agent.");
+        empty_block(ui, "Start the server, then add Modde to your agent.");
     }
     super::apply(app, &set);
 }
@@ -168,7 +168,7 @@ fn connected_list(app: &mut FrankApp, ui: &mut Ui, prefs: &crate::prefs::Prefs) 
     crate::remote::order_clients(&mut clients);
     if clients.is_empty() {
         // ponytail: the pen's empty text is for a stopped server; this one fits a running server with no agent.
-        empty_block(ui, "Add Frankencanvas to your agent with the config below.");
+        empty_block(ui, "Add Modde to your agent with the config below.");
         return;
     }
     let agents_can_edit = prefs.agents_can_edit;

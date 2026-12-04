@@ -166,6 +166,19 @@ impl AppHarness {
         self.settle().iter().any(|text| text.text == label)
     }
 
+    /// Runs frames until `label` is painted, for what another thread starts (an agent's request): a fixed number of
+    /// frames races the socket. False after the answer timeout.
+    pub fn shows_soon(&mut self, label: &str) -> bool {
+        let started = std::time::Instant::now();
+        while started.elapsed() < ANSWER_TIMEOUT {
+            if self.frame(vec![]).iter().any(|text| text.text == label) {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        false
+    }
+
     /// The Settings window's rect on screen: centred, 880 × 620.
     pub fn window(&self) -> Rect {
         Rect::from_center_size(Rect::from_min_size(Pos2::ZERO, self.screen).center(), Vec2::new(880.0, 620.0))

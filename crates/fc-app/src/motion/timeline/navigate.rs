@@ -24,7 +24,7 @@ pub fn zoom_around(timeline: &mut TimelineState, duration_ms: f32, factor: f32, 
     let fitted = fitted_px_per_ms(timeline, duration_ms);
     let anchor_ms = timeline.time_at(anchor_x);
     timeline.px_per_ms = (timeline.px_per_ms * factor).clamp(fitted * 0.5, fitted * super::MAX_ZOOM_IN);
-    timeline.scroll_ms = anchor_ms - (anchor_x - timeline.area.0.left()) / timeline.px_per_ms;
+    timeline.scroll_ms = anchor_ms - (anchor_x - timeline.area.0.left() - super::TIME_ORIGIN) / timeline.px_per_ms;
 }
 
 /// Moves the view along the time by `delta_ms` (positive: later), staying inside the composition.

@@ -213,15 +213,25 @@ pub fn shown_spacing(settings: LayoutSettings) -> f32 {
     settings.spacing.unwrap_or(DEFAULT_GAP)
 }
 
-/// The context menu section: Arrange, Connect and Convert submenus. Listed in `menu::SELECTION_SECTIONS`.
+/// The item menu's structure rows (pen X-02): the long note's "Turn into a page", Arrange › (align, distribute,
+/// layouts, swap, wrap, same size, add next, free walls, avoid overlaps), Connect › and Convert to ›.
 pub fn section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
     let targets = Targets::of(app);
-    divider(ui);
     if targets.is_long_note && entry(ui, "Turn this long note into a page", "") {
         convert_to(app, &targets, ConvertTarget::Page);
         ui.close();
     }
-    submenu(ui, "Arrange", true, |ui| arrange_menu(app, ui, &targets));
+    let arranged = submenu(ui, "Arrange", true, |ui| {
+        arrange_menu(app, ui, &targets);
+        divider(ui);
+        super::selection_menu::same_size(app, ui)?;
+        super::selection_menu::create_next(app, ui)?;
+        super::cards::free_wall_menu_section(app, ui)?;
+        divider(ui);
+        avoid_overlaps_entry(app, ui);
+        ControlFlow::Continue(())
+    });
+    arranged.unwrap_or(ControlFlow::Continue(()))?;
     if targets.all.len() >= 2 || targets.has_links {
         submenu(ui, "Connect", true, |ui| connect_menu(app, ui, &targets));
     }
@@ -289,8 +299,10 @@ fn arrange_menu(app: &mut FrankApp, ui: &mut egui::Ui, targets: &Targets) {
         wrap(app, targets);
         ui.close();
     }
-    divider(ui);
-    // A saved preference (Settings › Canvas › Avoid overlaps, `prefs_set avoids_overlaps` over MCP).
+}
+
+/// A saved preference (Settings › Canvas › Avoid overlaps, `prefs_set avoids_overlaps` over MCP).
+fn avoid_overlaps_entry(app: &mut FrankApp, ui: &mut egui::Ui) {
     let avoids_overlaps = app.canvas.view.prefs.avoids_overlaps;
     if toggle_entry(ui, avoids_overlaps, "Avoid overlaps") {
         let set = fc_core::remote::PrefsSet { avoids_overlaps: Some(!avoids_overlaps), ..Default::default() };

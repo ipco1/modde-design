@@ -20,7 +20,7 @@ use fc_core::{Document, Id};
 
 const ROW_HEIGHT: f32 = 28.0;
 /// Width of the start and length fields, as the properties panel's other fields.
-const FIELD_WIDTH: f32 = 120.0;
+const FIELD_WIDTH: f32 = 136.0;
 const MARK_SIZE: f32 = 12.0;
 /// The inherited strip's height inside a layer bar, and its keys' half side (points).
 const STRIP_HEIGHT: f32 = 10.0;

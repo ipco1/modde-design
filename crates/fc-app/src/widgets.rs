@@ -182,6 +182,19 @@ pub fn wide_button(ui: &mut Ui, kind: ButtonKind, label: &str) -> Response {
     show_button(ui, &spec)
 }
 
+/// A button `width` wide with its icon and label centred: the one that takes what a hugging button leaves in a row
+/// of actions (Motion's "Add to queue" next to "Export").
+pub fn sized_button(
+    ui: &mut Ui,
+    kind: ButtonKind,
+    size: ButtonSize,
+    icon: Option<Icon>,
+    label: &str,
+    width: f32,
+) -> Response {
+    show_button(ui, &ButtonSpec { kind, size, icon, label, has_caret: false, width: Some(width) })
+}
+
 /// A secondary button with an optional leading icon and a caret that opens a menu (Home's `Status: all ▾`). It
 /// stays pressed while the menu it opens (`Popup::menu(&response)`) is open; the caller shows the menu.
 pub fn menu_button(ui: &mut Ui, icon: Option<Icon>, label: &str) -> Response {
@@ -548,16 +561,55 @@ pub fn person_avatar(people: &[Person], person: PersonId, name: &str) -> AvatarP
 // Brand
 // ---------------------------------------------------------------------------------------------------------------
 
-/// The diamond's share of the mark's side (12 in a 20 px mark, 14 in a 24 px one).
-const LOGO_GLYPH_SHARE: f32 = 0.6;
+// The Modde isotipo (pen `brand/logo`, SeZoN) and logotipo (pen `brand/lockup`, oMDtG), exported from the pen as
+// PNGs: their mesh gradient has no SVG equivalent. The lockup has two exports, black letters for the light theme
+// and white for the dark one.
+const LOGO_PNG: &[u8] = include_bytes!("../assets/brand/logo.png");
+const LOCKUP_LIGHT_PNG: &[u8] = include_bytes!("../assets/brand/lockup-light.png");
+const LOCKUP_DARK_PNG: &[u8] = include_bytes!("../assets/brand/lockup-dark.png");
+/// The logotipo's width over its height (pen 89.45 × 18).
+pub const LOCKUP_ASPECT: f32 = 89.45 / 18.0;
 
-/// The app mark (pen `Brand/mark`) in `rect`: a dark rounded square with a diamond, inverted in dark mode.
-// ponytail: the pen's mark (a diamond in a square), drawn from tokens; a real logo comes with the brand pass.
+/// The Modde isotipo, the gradient D (pen `brand/logo`), in `rect`. Small places: bars, menus, About.
 pub fn paint_logo(painter: &egui::Painter, rect: Rect) {
-    painter.rect_filled(rect, theme::RADIUS_SM, theme::text_primary());
-    let glyph_side = (rect.width() * LOGO_GLYPH_SHARE).round();
-    let glyph = Rect::from_center_size(rect.center(), Vec2::splat(glyph_side));
-    icons::paint(painter, glyph, Icon::Diamond, theme::bg_panel());
+    paint_brand(painter, rect, "brand-logo", LOGO_PNG);
+}
+
+/// The Modde logotipo (pen `brand/lockup`) in `rect`, sized `LOCKUP_ASPECT`; its letters follow the theme.
+pub fn paint_lockup(painter: &egui::Painter, rect: Rect) {
+    match theme::mode() {
+        theme::ThemeMode::Light => paint_brand(painter, rect, "brand-lockup-light", LOCKUP_LIGHT_PNG),
+        theme::ThemeMode::Dark => paint_brand(painter, rect, "brand-lockup-dark", LOCKUP_DARK_PNG),
+    }
+}
+
+/// The isotipo as the window's icon (taskbar, title bar, Alt+Tab).
+pub fn logo_icon() -> Option<egui::IconData> {
+    let image = decode_png(LOGO_PNG)?;
+    Some(egui::IconData { width: image.width(), height: image.height(), rgba: image.into_raw() })
+}
+
+fn decode_png(png: &[u8]) -> Option<image::RgbaImage> {
+    Some(image::load_from_memory_with_format(png, image::ImageFormat::Png).ok()?.to_rgba8())
+}
+
+/// Decodes `png` once into a mipmapped texture (the exports are large and drawn small) and paints it in `rect`.
+fn paint_brand(painter: &egui::Painter, rect: Rect, key: &'static str, png: &'static [u8]) {
+    let ctx = painter.ctx();
+    let id = egui::Id::unique(key);
+    let texture = ctx.data(|data| data.get_temp::<egui::TextureHandle>(id)).or_else(|| {
+        let image = decode_png(png)?;
+        let size = [image.width() as usize, image.height() as usize];
+        let pixels = egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw());
+        let options = egui::TextureOptions::LINEAR.with_mipmap_mode(Some(egui::TextureFilter::Linear));
+        let texture = ctx.load_texture(key, pixels, options);
+        ctx.data_mut(|data| data.insert_temp(id, texture.clone()));
+        Some(texture)
+    });
+    if let Some(texture) = texture {
+        let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        painter.image(texture.id(), rect, uv, Color32::WHITE);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------

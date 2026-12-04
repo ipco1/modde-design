@@ -1,6 +1,7 @@
-//! The layer list's columns (MO8.2): which ones show and where each sits. A right-click on the list header opens the
-//! menu that shows or hides each one (MO8.2.1, After Effects' "Columns"), and the footer's button, or F4, switches
-//! the list between the Modes group, the Switches group and both (MO7.5.2).
+//! The layer list's columns (MO8.2): which ones show and where each sits, with the kit's widths (`Timeline/LayerRow`:
+//! Mode 76, T 24, Matte 92, Parent & Link 108, then the switches). A right-click on the list header opens the menu
+//! that shows or hides each one (MO8.2.1, After Effects' "Columns"), and the footer's button, or F4, switches the
+//! list between the Modes group, the Switches group and both (MO7.5.2).
 //!
 //! What the list shows is view state of this window, never shared data, so it has no Command or MCP tool: the
 //! values the columns edit (blend mode, switches, matte, parent) all do (`layer_update`, `paint_update`).
@@ -13,20 +14,26 @@ use std::collections::HashSet;
 
 /// Where the name column starts (points from the list's left edge) and its width at the default layout; the
 /// columns that show follow it.
-pub const NAME_X: f32 = 128.0;
-pub const NAME_WIDTH: f32 = 192.0;
+pub const NAME_X: f32 = 124.0;
+pub const NAME_WIDTH: f32 = 160.0;
 /// Room after the last column.
-const END_PADDING: f32 = 13.0;
+const END_PADDING: f32 = 8.0;
+/// A switch's slot: its icon is centred 10 points from its column's left edge, the kit's 20-point slot.
+const SWITCH_CENTER: f32 = 10.0;
 
 /// A column after the name, in the order the list draws them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Column {
     /// The layer's blend mode (Design's), a menu.
     Mode,
+    /// T: the track matte's checkbox, on when the layer is matted.
+    Track,
     /// Track matte.
     Matte,
     /// Parent & Link.
     Parent,
+    /// The shy switch (view state: with the header's shy button on, shy layers leave the list).
+    Shy,
     /// The Orient switch.
     Orient,
     /// The motion blur switch.
@@ -34,37 +41,44 @@ pub enum Column {
 }
 
 impl Column {
-    pub const ALL: [Column; 5] = [Column::Mode, Column::Matte, Column::Parent, Column::Orient, Column::MotionBlur];
+    pub const ALL: [Column; 7] =
+        [Column::Mode, Column::Track, Column::Matte, Column::Parent, Column::Shy, Column::Orient, Column::MotionBlur];
 
     /// The name the header and the columns menu show.
     pub fn label(self) -> &'static str {
         match self {
             Column::Mode => "Mode",
+            Column::Track => "T (track matte)",
             Column::Matte => "Matte",
             Column::Parent => "Parent & Link",
+            Column::Shy => "Shy",
             Column::Orient => "Orient along path",
             Column::MotionBlur => "Motion blur",
         }
     }
 
-    /// Width in points, as the pen's cells (`Timeline/MatteCell`, `Timeline/ParentCell`) and a switch's square.
+    /// Width in points, as the kit's cells and a switch's slot.
     fn width(self) -> f32 {
         match self {
-            Column::Mode => 80.0,
-            Column::Matte => 96.0,
-            Column::Parent => 113.0,
-            Column::Orient => 18.0,
-            Column::MotionBlur => 24.0,
+            Column::Mode => 76.0,
+            Column::Track => 24.0,
+            Column::Matte => 92.0,
+            Column::Parent => 108.0,
+            Column::Shy | Column::Orient | Column::MotionBlur => 24.0,
         }
+    }
+
+    fn is_switch(self) -> bool {
+        matches!(self, Column::Shy | Column::Orient | Column::MotionBlur)
     }
 
     fn is_in(self, view: ColumnView) -> bool {
         match (view, self) {
             (ColumnView::All, _) | (_, Column::Parent) => true,
-            (ColumnView::Modes, Column::Mode | Column::Matte) => true,
-            (ColumnView::Switches, Column::Orient | Column::MotionBlur) => true,
-            (ColumnView::Modes, Column::Orient | Column::MotionBlur) => false,
-            (ColumnView::Switches, Column::Mode | Column::Matte) => false,
+            (ColumnView::Modes, Column::Mode | Column::Track | Column::Matte) => true,
+            (ColumnView::Switches, Column::Shy | Column::Orient | Column::MotionBlur) => true,
+            (ColumnView::Modes, Column::Shy | Column::Orient | Column::MotionBlur) => false,
+            (ColumnView::Switches, Column::Mode | Column::Track | Column::Matte) => false,
         }
     }
 }
@@ -102,10 +116,18 @@ impl ColumnView {
 /// Which columns the list shows.
 // ponytail: lasts as long as the window; After Effects keeps it per project. Persist it with the view state when
 // a person asks.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Columns {
     hidden: HashSet<Column>,
     pub view: ColumnView,
+}
+
+impl Default for Columns {
+    /// The kit's list: every column but Orient (the compass), which the header's menu brings back. The kit's switches
+    /// are shy and motion blur only.
+    fn default() -> Self {
+        Columns { hidden: HashSet::from([Column::Orient]), view: ColumnView::default() }
+    }
 }
 
 impl Columns {
@@ -115,6 +137,16 @@ impl Columns {
 
     fn toggle(&mut self, column: Column) {
         if !self.hidden.remove(&column) {
+            self.hidden.insert(column);
+        }
+    }
+
+    /// Shows or hides `column` (the header's menu does it one click at a time; the tests do it in one call).
+    #[cfg(test)]
+    pub fn set_shown(&mut self, column: Column, is_shown: bool) {
+        if is_shown {
+            self.hidden.remove(&column);
+        } else {
             self.hidden.insert(column);
         }
     }
@@ -153,9 +185,10 @@ impl Layout {
         self.starts[index]
     }
 
-    /// The middle of a switch column (its square), `None` while it is hidden.
+    /// The middle of a column's cell: a switch's slot, the T box, `None` while it is hidden.
     pub fn center(&self, column: Column) -> Option<f32> {
-        Some(self.x(column)? + column.width() * 0.5)
+        let half = if column.is_switch() { SWITCH_CENTER } else { column.width() * 0.5 };
+        Some(self.x(column)? + half)
     }
 
     /// Where the name column ends: the first shown column's edge, or the list's.
@@ -188,20 +221,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_default_layout_is_the_pens_and_a_hidden_column_closes_its_gap() {
+    fn the_default_layout_is_the_kits_and_a_hidden_column_closes_its_gap() {
         let columns = Columns::default();
         let layout = columns.layout();
-        assert_eq!(layout.x(Column::Mode), Some(320.0));
-        assert_eq!(layout.x(Column::Matte), Some(400.0));
-        assert_eq!(layout.x(Column::Parent), Some(496.0));
-        assert_eq!(layout.center(Column::Orient), Some(618.0));
+        assert_eq!(layout.x(Column::Mode), Some(284.0));
+        assert_eq!(layout.x(Column::Track), Some(360.0));
+        assert_eq!(layout.x(Column::Matte), Some(384.0));
+        assert_eq!(layout.x(Column::Parent), Some(476.0));
+        assert_eq!(layout.center(Column::Shy), Some(594.0));
+        assert_eq!(layout.x(Column::Orient), None, "the compass is behind the header's menu");
+        assert_eq!(layout.center(Column::MotionBlur), Some(618.0));
         assert_eq!(layout.width, super::super::LIST_WIDTH);
 
         let mut columns = Columns::default();
         columns.toggle(Column::Matte);
         let layout = columns.layout();
         assert_eq!(layout.x(Column::Matte), None);
-        assert_eq!(layout.x(Column::Parent), Some(400.0), "Parent & Link moves left over the gap");
+        assert_eq!(layout.x(Column::Parent), Some(384.0), "Parent & Link moves left over the gap");
         assert!(layout.width < super::super::LIST_WIDTH);
     }
 
@@ -209,7 +245,9 @@ mod tests {
     fn the_name_takes_the_room_of_columns_that_are_gone() {
         let mut columns = Columns::default();
         for column in Column::ALL {
-            columns.toggle(column);
+            if columns.is_shown(column) {
+                columns.toggle(column);
+            }
         }
         let layout = columns.layout();
         assert_eq!(layout.name_right(), NAME_X + NAME_WIDTH);
@@ -224,7 +262,7 @@ mod tests {
         assert!(!columns.is_shown(Column::Mode) && columns.is_shown(Column::MotionBlur));
         assert!(columns.is_shown(Column::Parent), "Parent & Link stays");
         columns.cycle_view();
-        assert!(columns.is_shown(Column::Matte) && !columns.is_shown(Column::Orient));
+        assert!(columns.is_shown(Column::Matte) && columns.is_shown(Column::Track) && !columns.is_shown(Column::Shy));
         columns.cycle_view();
         assert_eq!(columns.view, ColumnView::All);
     }

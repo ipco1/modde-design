@@ -24,7 +24,7 @@ use fc_core::variables::{
 use fc_core::Command;
 
 /// Width of the Keyframe section's fields, as the properties panel's other fields.
-const FIELD_WIDTH: f32 = 120.0;
+const FIELD_WIDTH: f32 = 136.0;
 /// The select option that follows no variable.
 const NOT_BOUND: &str = "—";
 
@@ -253,7 +253,6 @@ pub fn keyframe_section(app: &mut FrankApp, ui: &mut Ui) {
         [key] => format!("Keyframe · {}", key.property.name()),
         _ => format!("{} keyframes", keys.len()),
     };
-    widgets::separator(ui);
     widgets::section_header(ui, &title, None);
     let bound_length = bound_length(app, &keys);
     let picked_length = binding_row(ui, "Length", ("keyframe-length", 0), &durations, bound_length.as_deref());

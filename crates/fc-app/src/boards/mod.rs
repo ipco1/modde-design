@@ -84,6 +84,8 @@ pub enum BoardRequest {
     CopyLink(BoardId),
     /// A board's row in the project tree: open it in a new tab (`tabs.rs`).
     OpenInTab(BoardId),
+    /// Open the board here (a design space card's "Open in Design" button).
+    Open(BoardId),
 }
 
 /// What a copied image becomes once it is in the project's assets.
@@ -138,6 +140,7 @@ fn run_request(app: &mut FrankApp, ctx: &egui::Context, board_request: BoardRequ
         BoardRequest::Duplicate(board) => duplicate_board(app, board),
         BoardRequest::CopyLink(board) => copy_link(app, ctx, board),
         BoardRequest::OpenInTab(board) => tabs::run(app, DocumentTabs::Open { board }),
+        BoardRequest::Open(board) => app.open_board(board),
     }
 }
 

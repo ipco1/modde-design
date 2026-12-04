@@ -315484,7 +315484,8 @@
                               "fill": "$text/secondary",
                               "content": "Assets",
                               "fontFamily": "$font/ui",
-                              "fontSize": 13
+                              "fontSize": 13,
+                              "fontWeight": "normal"
                             }
                           ]
                         },
@@ -315543,7 +315544,8 @@
                               "fill": "$text/primary",
                               "content": "Sky plane",
                               "fontFamily": "$font/ui",
-                              "fontSize": 12
+                              "fontSize": 12,
+                              "fontWeight": "normal"
                             }
                           ]
                         },
@@ -315567,7 +315569,8 @@
                               "fill": "$text/primary",
                               "content": "Lilac plane",
                               "fontFamily": "$font/ui",
-                              "fontSize": 12
+                              "fontSize": 12,
+                              "fontWeight": "normal"
                             }
                           ]
                         }
@@ -316026,7 +316029,8 @@
                                   "fill": "$text/primary",
                                   "content": "Flatten",
                                   "fontFamily": "$font/ui",
-                                  "fontSize": 11
+                                  "fontSize": 11,
+                                  "fontWeight": "normal"
                                 }
                               ]
                             }
@@ -316041,7 +316045,8 @@
                           "width": 216,
                           "content": "Children keep their depth inside this group.",
                           "fontFamily": "$font/ui",
-                          "fontSize": 11
+                          "fontSize": 11,
+                          "fontWeight": "normal"
                         }
                       ]
                     },
@@ -316204,7 +316209,8 @@
                               "fill": "$text/secondary",
                               "content": "Assets",
                               "fontFamily": "$font/ui",
-                              "fontSize": 13
+                              "fontSize": 13,
+                              "fontWeight": "normal"
                             }
                           ]
                         },
@@ -316263,7 +316269,8 @@
                               "fill": "$text/primary",
                               "content": "Sky plane",
                               "fontFamily": "$font/ui",
-                              "fontSize": 12
+                              "fontSize": 12,
+                              "fontWeight": "normal"
                             }
                           ]
                         },
@@ -316287,7 +316294,8 @@
                               "fill": "$text/primary",
                               "content": "Lilac plane",
                               "fontFamily": "$font/ui",
-                              "fontSize": 12
+                              "fontSize": 12,
+                              "fontWeight": "normal"
                             }
                           ]
                         }
@@ -316723,7 +316731,8 @@
                                   "fill": "$text/primary",
                                   "content": "Preserve 3D",
                                   "fontFamily": "$font/ui",
-                                  "fontSize": 11
+                                  "fontSize": 11,
+                                  "fontWeight": "normal"
                                 }
                               ]
                             },
@@ -316761,7 +316770,8 @@
                           "width": 216,
                           "content": "Children render into a single plane before projection.",
                           "fontFamily": "$font/ui",
-                          "fontSize": 11
+                          "fontSize": 11,
+                          "fontWeight": "normal"
                         }
                       ]
                     },
@@ -316951,7 +316961,8 @@
                               "fill": "$text/secondary",
                               "content": "Assets",
                               "fontFamily": "$font/ui",
-                              "fontSize": 13
+                              "fontSize": 13,
+                              "fontWeight": "normal"
                             }
                           ]
                         },
@@ -317010,7 +317021,8 @@
                               "fill": "$text/primary",
                               "content": "Sky plane",
                               "fontFamily": "$font/ui",
-                              "fontSize": 12
+                              "fontSize": 12,
+                              "fontWeight": "normal"
                             }
                           ]
                         },
@@ -317034,7 +317046,8 @@
                               "fill": "$text/primary",
                               "content": "Lilac plane",
                               "fontFamily": "$font/ui",
-                              "fontSize": 12
+                              "fontSize": 12,
+                              "fontWeight": "normal"
                             }
                           ]
                         }
@@ -317493,7 +317506,8 @@
                                   "fill": "$text/primary",
                                   "content": "Flatten",
                                   "fontFamily": "$font/ui",
-                                  "fontSize": 11
+                                  "fontSize": 11,
+                                  "fontWeight": "normal"
                                 }
                               ]
                             }
@@ -317508,7 +317522,8 @@
                           "width": 216,
                           "content": "Children keep their depth inside this group.",
                           "fontFamily": "$font/ui",
-                          "fontSize": 11
+                          "fontSize": 11,
+                          "fontWeight": "normal"
                         }
                       ]
                     },
@@ -317671,7 +317686,8 @@
                               "fill": "$text/secondary",
                               "content": "Assets",
                               "fontFamily": "$font/ui",
-                              "fontSize": 13
+                              "fontSize": 13,
+                              "fontWeight": "normal"
                             }
                           ]
                         },
@@ -317730,7 +317746,8 @@
                               "fill": "$text/primary",
                               "content": "Sky plane",
                               "fontFamily": "$font/ui",
-                              "fontSize": 12
+                              "fontSize": 12,
+                              "fontWeight": "normal"
                             }
                           ]
                         },
@@ -317754,7 +317771,8 @@
                               "fill": "$text/primary",
                               "content": "Lilac plane",
                               "fontFamily": "$font/ui",
-                              "fontSize": 12
+                              "fontSize": 12,
+                              "fontWeight": "normal"
                             }
                           ]
                         }
@@ -318190,7 +318208,8 @@
                                   "fill": "$text/primary",
                                   "content": "Preserve 3D",
                                   "fontFamily": "$font/ui",
-                                  "fontSize": 11
+                                  "fontSize": 11,
+                                  "fontWeight": "normal"
                                 }
                               ]
                             },
@@ -318228,7 +318247,8 @@
                           "width": 216,
                           "content": "Children render into a single plane before projection.",
                           "fontFamily": "$font/ui",
-                          "fontSize": 11
+                          "fontSize": 11,
+                          "fontWeight": "normal"
                         }
                       ]
                     },
@@ -319376,7 +319396,8 @@
                               "fill": "#FFFFFF",
                               "content": "Select",
                               "fontFamily": "$font/ui",
-                              "fontSize": 12
+                              "fontSize": 12,
+                              "fontWeight": "normal"
                             },
                             {
                               "type": "text",
@@ -319385,7 +319406,8 @@
                               "fill": "#C2C2C7",
                               "content": "V",
                               "fontFamily": "$font/ui",
-                              "fontSize": 12
+                              "fontSize": 12,
+                              "fontWeight": "normal"
                             }
                           ]
                         },
@@ -319412,7 +319434,8 @@
                               "fill": "#FFFFFF",
                               "content": "Hand",
                               "fontFamily": "$font/ui",
-                              "fontSize": 12
+                              "fontSize": 12,
+                              "fontWeight": "normal"
                             },
                             {
                               "type": "text",
@@ -319421,7 +319444,8 @@
                               "fill": "#C2C2C7",
                               "content": "H",
                               "fontFamily": "$font/ui",
-                              "fontSize": 12
+                              "fontSize": 12,
+                              "fontWeight": "normal"
                             }
                           ]
                         },
@@ -319458,7 +319482,8 @@
                               "fill": "#C2C2C7",
                               "content": "K",
                               "fontFamily": "$font/ui",
-                              "fontSize": 12
+                              "fontSize": 12,
+                              "fontWeight": "normal"
                             }
                           ]
                         }
@@ -319753,7 +319778,8 @@
                                       "fill": "$text/primary",
                                       "content": "1.25",
                                       "fontFamily": "$font/ui",
-                                      "fontSize": 12
+                                      "fontSize": 12,
+                                      "fontWeight": "normal"
                                     },
                                     {
                                       "type": "text",
@@ -319762,7 +319788,8 @@
                                       "fill": "$text/secondary",
                                       "content": "×",
                                       "fontFamily": "$font/ui",
-                                      "fontSize": 12
+                                      "fontSize": 12,
+                                      "fontWeight": "normal"
                                     }
                                   ]
                                 },
@@ -319845,7 +319872,8 @@
                               "fill": "#FFFFFF",
                               "content": "Select",
                               "fontFamily": "$font/ui",
-                              "fontSize": 12
+                              "fontSize": 12,
+                              "fontWeight": "normal"
                             },
                             {
                               "type": "text",
@@ -319854,7 +319882,8 @@
                               "fill": "#C2C2C7",
                               "content": "V",
                               "fontFamily": "$font/ui",
-                              "fontSize": 12
+                              "fontSize": 12,
+                              "fontWeight": "normal"
                             }
                           ]
                         },
@@ -319881,7 +319910,8 @@
                               "fill": "#FFFFFF",
                               "content": "Hand",
                               "fontFamily": "$font/ui",
-                              "fontSize": 12
+                              "fontSize": 12,
+                              "fontWeight": "normal"
                             },
                             {
                               "type": "text",
@@ -319890,7 +319920,8 @@
                               "fill": "#C2C2C7",
                               "content": "H",
                               "fontFamily": "$font/ui",
-                              "fontSize": 12
+                              "fontSize": 12,
+                              "fontWeight": "normal"
                             }
                           ]
                         },
@@ -319927,7 +319958,8 @@
                               "fill": "#C2C2C7",
                               "content": "K",
                               "fontFamily": "$font/ui",
-                              "fontSize": 12
+                              "fontSize": 12,
+                              "fontWeight": "normal"
                             }
                           ]
                         }
@@ -320222,7 +320254,8 @@
                                       "fill": "$text/primary",
                                       "content": "1.25",
                                       "fontFamily": "$font/ui",
-                                      "fontSize": 12
+                                      "fontSize": 12,
+                                      "fontWeight": "normal"
                                     },
                                     {
                                       "type": "text",
@@ -320231,7 +320264,8 @@
                                       "fill": "$text/secondary",
                                       "content": "×",
                                       "fontFamily": "$font/ui",
-                                      "fontSize": 12
+                                      "fontSize": 12,
+                                      "fontWeight": "normal"
                                     }
                                   ]
                                 },
@@ -323901,6 +323935,3700 @@
                           "content": "✓"
                         }
                       }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "frame",
+          "id": "nMwIp",
+          "x": 30200,
+          "y": 51302,
+          "name": "53 · Collaboration servers",
+          "theme": {
+            "mode": "light"
+          },
+          "width": 2400,
+          "fill": "$bg/panel",
+          "layout": "vertical",
+          "gap": 64,
+          "padding": 48,
+          "children": [
+            {
+              "type": "frame",
+              "id": "yAWZR",
+              "name": "Header",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": 8,
+              "children": [
+                {
+                  "type": "text",
+                  "id": "sofla",
+                  "name": "Title",
+                  "fill": "$text/primary",
+                  "content": "53 · Collaboration servers",
+                  "lineHeight": 1.2,
+                  "fontFamily": "$font/ui",
+                  "fontSize": 28,
+                  "fontWeight": "$weight/semibold"
+                },
+                {
+                  "type": "text",
+                  "id": "pUwAN",
+                  "name": "Label",
+                  "fill": "$text/secondary",
+                  "textGrowth": "fixed-width",
+                  "width": 1600,
+                  "content": "How live collaboration works. The open repo ships a free self-hosted server. modde.design is our own service, free for now. Both run the same server program and talk to the same app; modde.design only adds private plug-ins for accounts, storage and scale. Spec: docs/design/collab-server.md.",
+                  "lineHeight": 1.4,
+                  "fontFamily": "$font/ui",
+                  "fontSize": 14,
+                  "fontWeight": "$weight/regular"
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "NX7u6",
+              "name": "1 · Two ways to connect",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": 20,
+              "children": [
+                {
+                  "type": "text",
+                  "id": "ZyRYf",
+                  "name": "Section title",
+                  "fill": "$text/primary",
+                  "content": "1 · Two ways to connect",
+                  "lineHeight": 1.4,
+                  "fontFamily": "$font/ui",
+                  "fontSize": 20,
+                  "fontWeight": "$weight/semibold"
+                },
+                {
+                  "type": "text",
+                  "id": "JFodz",
+                  "name": "Section note",
+                  "fill": "$text/secondary",
+                  "textGrowth": "fixed-width",
+                  "width": 1600,
+                  "content": "The app is the same in both. Only the server it talks to changes, and the user picks it in the Share window.",
+                  "lineHeight": 1.4,
+                  "fontFamily": "$font/ui",
+                  "fontSize": 13,
+                  "fontWeight": "$weight/regular"
+                },
+                {
+                  "type": "frame",
+                  "id": "PDpIc",
+                  "name": "Modes",
+                  "width": "fill_container",
+                  "gap": 40,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "n1VzT",
+                      "name": "Self-hosted",
+                      "width": "fill_container",
+                      "fill": "$bg/elevated",
+                      "cornerRadius": "$radius/lg",
+                      "stroke": "$border/subtle",
+                      "layout": "vertical",
+                      "gap": 12,
+                      "padding": 24,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "KdpcO",
+                          "name": "Mode head",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": 4,
+                          "padding": [
+                            0,
+                            0,
+                            8,
+                            0
+                          ],
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "XnQjY",
+                              "name": "Mode title",
+                              "fill": "$text/primary",
+                              "content": "Self-hosted · open source · in the repo",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 20,
+                              "fontWeight": "$weight/semibold"
+                            },
+                            {
+                              "type": "text",
+                              "id": "NH723",
+                              "name": "Mode note",
+                              "fill": "$text/secondary",
+                              "textGrowth": "fixed-width",
+                              "width": "fill_container",
+                              "content": "What the judges run. Free forever. Anyone can run it.",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 13,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "TqrxQ",
+                          "name": "Clients",
+                          "width": "fill_container",
+                          "gap": 12,
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "OpOi1",
+                              "name": "Client 1",
+                              "width": "fill_container",
+                              "fill": "$bg/canvas",
+                              "cornerRadius": "$radius/md",
+                              "stroke": "$border/default",
+                              "layout": "vertical",
+                              "gap": 4,
+                              "padding": [
+                                12,
+                                16
+                              ],
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "A2s6q",
+                                  "name": "Box head",
+                                  "gap": 8,
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "icon",
+                                      "id": "YkoOU",
+                                      "name": "Box icon",
+                                      "width": 20,
+                                      "height": 20,
+                                      "icon": "user",
+                                      "library": "phosphor",
+                                      "fill": "$icon/default"
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "AsIbU",
+                                      "name": "Box title",
+                                      "fill": "$text/primary",
+                                      "content": "Your app",
+                                      "lineHeight": 1.4,
+                                      "fontFamily": "$font/ui",
+                                      "fontSize": 15,
+                                      "fontWeight": "$weight/semibold"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "DkAl6",
+                                  "name": "Box note",
+                                  "fill": "$text/secondary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "Host or guest, same app",
+                                  "lineHeight": 1.4,
+                                  "fontFamily": "$font/ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "$weight/regular"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "zpJHm",
+                              "name": "Client 2",
+                              "width": "fill_container",
+                              "fill": "$bg/canvas",
+                              "cornerRadius": "$radius/md",
+                              "stroke": "$border/default",
+                              "layout": "vertical",
+                              "gap": 4,
+                              "padding": [
+                                12,
+                                16
+                              ],
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "UTwlD",
+                                  "name": "Box head",
+                                  "gap": 8,
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "icon",
+                                      "id": "JeoT2",
+                                      "name": "Box icon",
+                                      "width": 20,
+                                      "height": 20,
+                                      "icon": "user",
+                                      "library": "phosphor",
+                                      "fill": "$icon/default"
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "jFbr7",
+                                      "name": "Box title",
+                                      "fill": "$text/primary",
+                                      "content": "A friend’s app",
+                                      "lineHeight": 1.4,
+                                      "fontFamily": "$font/ui",
+                                      "fontSize": 15,
+                                      "fontWeight": "$weight/semibold"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "DeN64",
+                                  "name": "Box note",
+                                  "fill": "$text/secondary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "Joins from a link",
+                                  "lineHeight": 1.4,
+                                  "fontFamily": "$font/ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "$weight/regular"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "dez61",
+                              "name": "Client 3",
+                              "width": "fill_container",
+                              "fill": "$bg/canvas",
+                              "cornerRadius": "$radius/md",
+                              "stroke": "$border/default",
+                              "layout": "vertical",
+                              "gap": 4,
+                              "padding": [
+                                12,
+                                16
+                              ],
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "OSXdZ",
+                                  "name": "Box head",
+                                  "gap": 8,
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "icon",
+                                      "id": "JS2ID",
+                                      "name": "Box icon",
+                                      "width": 20,
+                                      "height": 20,
+                                      "icon": "robot",
+                                      "library": "phosphor",
+                                      "fill": "$icon/default"
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "I03Wkh",
+                                      "name": "Box title",
+                                      "fill": "$text/primary",
+                                      "content": "An agent",
+                                      "lineHeight": 1.4,
+                                      "fontFamily": "$font/ui",
+                                      "fontSize": 15,
+                                      "fontWeight": "$weight/semibold"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "APvjJ",
+                                  "name": "Box note",
+                                  "fill": "$text/secondary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "Works through its person’s app (MCP)",
+                                  "lineHeight": 1.4,
+                                  "fontFamily": "$font/ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "$weight/regular"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "gziaj",
+                          "name": "Arrow",
+                          "gap": 8,
+                          "padding": [
+                            0,
+                            0,
+                            0,
+                            24
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "BitPH",
+                              "name": "Arrow icon",
+                              "width": 20,
+                              "height": 20,
+                              "icon": "arrow-down",
+                              "library": "phosphor",
+                              "fill": "$icon/secondary"
+                            },
+                            {
+                              "type": "text",
+                              "id": "wJf7o",
+                              "name": "Arrow label",
+                              "fill": "$text/secondary",
+                              "content": "Every edit goes to the server over the internet (wss://)",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 13,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "A2w93I",
+                          "name": "Server",
+                          "width": "fill_container",
+                          "fill": "$bg/canvas",
+                          "cornerRadius": "$radius/md",
+                          "stroke": "$border/default",
+                          "layout": "vertical",
+                          "gap": 4,
+                          "padding": [
+                            12,
+                            16
+                          ],
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "N0dZp",
+                              "name": "Box head",
+                              "gap": 8,
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "L7jfF",
+                                  "name": "Box icon",
+                                  "width": 20,
+                                  "height": 20,
+                                  "icon": "hard-drives",
+                                  "library": "phosphor",
+                                  "fill": "$icon/default"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "aVx8O",
+                                  "name": "Box title",
+                                  "fill": "$text/primary",
+                                  "content": "fc-server on your computer or your VPS",
+                                  "lineHeight": 1.4,
+                                  "fontFamily": "$font/ui",
+                                  "fontSize": 15,
+                                  "fontWeight": "$weight/semibold"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "XoTBL",
+                              "name": "Box note",
+                              "fill": "$text/secondary",
+                              "textGrowth": "fixed-width",
+                              "width": "fill_container",
+                              "content": "“Host on this computer” starts it from the app. With cloudflared you get a public link.",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 13,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "IWNlz",
+                          "name": "Arrow",
+                          "gap": 8,
+                          "padding": [
+                            0,
+                            0,
+                            0,
+                            24
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "QMtP7",
+                              "name": "Arrow icon",
+                              "width": 20,
+                              "height": 20,
+                              "icon": "arrow-down",
+                              "library": "phosphor",
+                              "fill": "$icon/secondary"
+                            },
+                            {
+                              "type": "text",
+                              "id": "HtUiT",
+                              "name": "Arrow label",
+                              "fill": "$text/secondary",
+                              "content": "The server keeps the shared copy",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 13,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "bPQa8",
+                          "name": "Plug-ins",
+                          "width": "fill_container",
+                          "gap": 12,
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "MIjAi",
+                              "name": "Identity",
+                              "width": "fill_container",
+                              "fill": "$bg/canvas",
+                              "cornerRadius": "$radius/md",
+                              "stroke": "$border/default",
+                              "layout": "vertical",
+                              "gap": 4,
+                              "padding": [
+                                12,
+                                16
+                              ],
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "NwbiB",
+                                  "name": "Box head",
+                                  "gap": 8,
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "icon",
+                                      "id": "ZWliF",
+                                      "name": "Box icon",
+                                      "width": 20,
+                                      "height": 20,
+                                      "icon": "key",
+                                      "library": "phosphor",
+                                      "fill": "$icon/default"
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "AJRC3",
+                                      "name": "Box title",
+                                      "fill": "$text/primary",
+                                      "content": "Invite links",
+                                      "lineHeight": 1.4,
+                                      "fontFamily": "$font/ui",
+                                      "fontSize": 15,
+                                      "fontWeight": "$weight/semibold"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "JCY7A",
+                                  "name": "Box note",
+                                  "fill": "$text/secondary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "A link with a role. Each person keeps a token on their device. No accounts.",
+                                  "lineHeight": 1.4,
+                                  "fontFamily": "$font/ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "$weight/regular"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "l8zo2",
+                              "name": "Storage",
+                              "width": "fill_container",
+                              "fill": "$bg/canvas",
+                              "cornerRadius": "$radius/md",
+                              "stroke": "$border/default",
+                              "layout": "vertical",
+                              "gap": 4,
+                              "padding": [
+                                12,
+                                16
+                              ],
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "ifqJC",
+                                  "name": "Box head",
+                                  "gap": 8,
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "icon",
+                                      "id": "oglWV",
+                                      "name": "Box icon",
+                                      "width": 20,
+                                      "height": 20,
+                                      "icon": "database",
+                                      "library": "phosphor",
+                                      "fill": "$icon/default"
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "FSS3R",
+                                      "name": "Box title",
+                                      "fill": "$text/primary",
+                                      "content": "A project folder",
+                                      "lineHeight": 1.4,
+                                      "fontFamily": "$font/ui",
+                                      "fontSize": 15,
+                                      "fontWeight": "$weight/semibold"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "TrFyf",
+                                  "name": "Box note",
+                                  "fill": "$text/secondary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "Each room is a normal project folder with its assets. Open it in the app any time.",
+                                  "lineHeight": 1.4,
+                                  "fontFamily": "$font/ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "$weight/regular"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "Ty023",
+                      "name": "modde.design",
+                      "width": "fill_container",
+                      "fill": "$bg/elevated",
+                      "cornerRadius": "$radius/lg",
+                      "stroke": "$border/subtle",
+                      "layout": "vertical",
+                      "gap": 12,
+                      "padding": 24,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "TpJe3",
+                          "name": "Mode head",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": 4,
+                          "padding": [
+                            0,
+                            0,
+                            8,
+                            0
+                          ],
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "wHu5w",
+                              "name": "Mode title",
+                              "fill": "$text/primary",
+                              "content": "modde.design · our service · private",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 20,
+                              "fontWeight": "$weight/semibold"
+                            },
+                            {
+                              "type": "text",
+                              "id": "cAO0A",
+                              "name": "Mode note",
+                              "fill": "$text/secondary",
+                              "textGrowth": "fixed-width",
+                              "width": "fill_container",
+                              "content": "Free until we say otherwise. Same program as self-hosted, plus private plug-ins.",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 13,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "UaZ2c",
+                          "name": "Clients",
+                          "width": "fill_container",
+                          "gap": 12,
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "kKs60",
+                              "name": "Client 1",
+                              "width": "fill_container",
+                              "fill": "$bg/canvas",
+                              "cornerRadius": "$radius/md",
+                              "stroke": "$border/default",
+                              "layout": "vertical",
+                              "gap": 4,
+                              "padding": [
+                                12,
+                                16
+                              ],
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "DkUCa",
+                                  "name": "Box head",
+                                  "gap": 8,
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "icon",
+                                      "id": "UYEbm",
+                                      "name": "Box icon",
+                                      "width": 20,
+                                      "height": 20,
+                                      "icon": "user",
+                                      "library": "phosphor",
+                                      "fill": "$icon/default"
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "ENLkO",
+                                      "name": "Box title",
+                                      "fill": "$text/primary",
+                                      "content": "Your app",
+                                      "lineHeight": 1.4,
+                                      "fontFamily": "$font/ui",
+                                      "fontSize": 15,
+                                      "fontWeight": "$weight/semibold"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "eS7qo",
+                                  "name": "Box note",
+                                  "fill": "$text/secondary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "Host or guest, same app",
+                                  "lineHeight": 1.4,
+                                  "fontFamily": "$font/ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "$weight/regular"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "LvotW",
+                              "name": "Client 2",
+                              "width": "fill_container",
+                              "fill": "$bg/canvas",
+                              "cornerRadius": "$radius/md",
+                              "stroke": "$border/default",
+                              "layout": "vertical",
+                              "gap": 4,
+                              "padding": [
+                                12,
+                                16
+                              ],
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "sRzr4",
+                                  "name": "Box head",
+                                  "gap": 8,
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "icon",
+                                      "id": "uRhC8",
+                                      "name": "Box icon",
+                                      "width": 20,
+                                      "height": 20,
+                                      "icon": "user",
+                                      "library": "phosphor",
+                                      "fill": "$icon/default"
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "a7yu8",
+                                      "name": "Box title",
+                                      "fill": "$text/primary",
+                                      "content": "A friend’s app",
+                                      "lineHeight": 1.4,
+                                      "fontFamily": "$font/ui",
+                                      "fontSize": 15,
+                                      "fontWeight": "$weight/semibold"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "M3LoiJ",
+                                  "name": "Box note",
+                                  "fill": "$text/secondary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "Joins from a link",
+                                  "lineHeight": 1.4,
+                                  "fontFamily": "$font/ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "$weight/regular"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "Mcyfu",
+                              "name": "Client 3",
+                              "width": "fill_container",
+                              "fill": "$bg/canvas",
+                              "cornerRadius": "$radius/md",
+                              "stroke": "$border/default",
+                              "layout": "vertical",
+                              "gap": 4,
+                              "padding": [
+                                12,
+                                16
+                              ],
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "tSVs7",
+                                  "name": "Box head",
+                                  "gap": 8,
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "icon",
+                                      "id": "V1lgZ",
+                                      "name": "Box icon",
+                                      "width": 20,
+                                      "height": 20,
+                                      "icon": "robot",
+                                      "library": "phosphor",
+                                      "fill": "$icon/default"
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "NHuQA",
+                                      "name": "Box title",
+                                      "fill": "$text/primary",
+                                      "content": "An agent",
+                                      "lineHeight": 1.4,
+                                      "fontFamily": "$font/ui",
+                                      "fontSize": 15,
+                                      "fontWeight": "$weight/semibold"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "E1ucst",
+                                  "name": "Box note",
+                                  "fill": "$text/secondary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "Works through its person’s app (MCP)",
+                                  "lineHeight": 1.4,
+                                  "fontFamily": "$font/ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "$weight/regular"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "NnEUP",
+                          "name": "Arrow",
+                          "gap": 8,
+                          "padding": [
+                            0,
+                            0,
+                            0,
+                            24
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "dcrRR",
+                              "name": "Arrow icon",
+                              "width": 20,
+                              "height": 20,
+                              "icon": "arrow-down",
+                              "library": "phosphor",
+                              "fill": "$icon/secondary"
+                            },
+                            {
+                              "type": "text",
+                              "id": "TxHbc",
+                              "name": "Arrow label",
+                              "fill": "$text/secondary",
+                              "content": "Every edit goes to the server over the internet (wss://)",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 13,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "QeYtZ",
+                          "name": "Server",
+                          "width": "fill_container",
+                          "fill": "$accent/subtle",
+                          "cornerRadius": "$radius/md",
+                          "stroke": "$accent/default",
+                          "layout": "vertical",
+                          "gap": 4,
+                          "padding": [
+                            12,
+                            16
+                          ],
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "x1knN",
+                              "name": "Box head",
+                              "gap": 8,
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "icon",
+                                  "id": "hyvpy",
+                                  "name": "Box icon",
+                                  "width": 20,
+                                  "height": 20,
+                                  "icon": "cloud",
+                                  "library": "phosphor",
+                                  "fill": "$accent/text"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "b4IX7",
+                                  "name": "Box title",
+                                  "fill": "$text/primary",
+                                  "content": "fc-server in our cloud",
+                                  "lineHeight": 1.4,
+                                  "fontFamily": "$font/ui",
+                                  "fontSize": 15,
+                                  "fontWeight": "$weight/semibold"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "text",
+                              "id": "YwG59",
+                              "name": "Box note",
+                              "fill": "$text/secondary",
+                              "textGrowth": "fixed-width",
+                              "width": "fill_container",
+                              "content": "Many servers, backups, long history. We run it.",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 13,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "p385U1",
+                          "name": "Arrow",
+                          "gap": 8,
+                          "padding": [
+                            0,
+                            0,
+                            0,
+                            24
+                          ],
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "UfSCo",
+                              "name": "Arrow icon",
+                              "width": 20,
+                              "height": 20,
+                              "icon": "arrow-down",
+                              "library": "phosphor",
+                              "fill": "$icon/secondary"
+                            },
+                            {
+                              "type": "text",
+                              "id": "f9onN",
+                              "name": "Arrow label",
+                              "fill": "$text/secondary",
+                              "content": "The server keeps the shared copy",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 13,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "goXT1",
+                          "name": "Plug-ins",
+                          "width": "fill_container",
+                          "gap": 12,
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "soxNB",
+                              "name": "Identity",
+                              "width": "fill_container",
+                              "fill": "$accent/subtle",
+                              "cornerRadius": "$radius/md",
+                              "stroke": "$accent/default",
+                              "layout": "vertical",
+                              "gap": 4,
+                              "padding": [
+                                12,
+                                16
+                              ],
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "R80beY",
+                                  "name": "Box head",
+                                  "gap": 8,
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "icon",
+                                      "id": "cFcA6",
+                                      "name": "Box icon",
+                                      "width": 20,
+                                      "height": 20,
+                                      "icon": "key",
+                                      "library": "phosphor",
+                                      "fill": "$accent/text"
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "BKXFg",
+                                      "name": "Box title",
+                                      "fill": "$text/primary",
+                                      "content": "Accounts",
+                                      "lineHeight": 1.4,
+                                      "fontFamily": "$font/ui",
+                                      "fontSize": 15,
+                                      "fontWeight": "$weight/semibold"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "hw97r",
+                                  "name": "Box note",
+                                  "fill": "$text/secondary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "Sign in with Google, GitHub or email. Same identity on every device. Email invites and teams.",
+                                  "lineHeight": 1.4,
+                                  "fontFamily": "$font/ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "$weight/regular"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "eA5OA",
+                              "name": "Storage",
+                              "width": "fill_container",
+                              "fill": "$accent/subtle",
+                              "cornerRadius": "$radius/md",
+                              "stroke": "$accent/default",
+                              "layout": "vertical",
+                              "gap": 4,
+                              "padding": [
+                                12,
+                                16
+                              ],
+                              "children": [
+                                {
+                                  "type": "frame",
+                                  "id": "TR8Dp",
+                                  "name": "Box head",
+                                  "gap": 8,
+                                  "alignItems": "center",
+                                  "children": [
+                                    {
+                                      "type": "icon",
+                                      "id": "GN3w3",
+                                      "name": "Box icon",
+                                      "width": 20,
+                                      "height": 20,
+                                      "icon": "database",
+                                      "library": "phosphor",
+                                      "fill": "$accent/text"
+                                    },
+                                    {
+                                      "type": "text",
+                                      "id": "X1yYV",
+                                      "name": "Box title",
+                                      "fill": "$text/primary",
+                                      "content": "Database + cloud storage",
+                                      "lineHeight": 1.4,
+                                      "fontFamily": "$font/ui",
+                                      "fontSize": 15,
+                                      "fontWeight": "$weight/semibold"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "mkbsL",
+                                  "name": "Box note",
+                                  "fill": "$text/secondary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "Rooms in a database, files behind a CDN.",
+                                  "lineHeight": 1.4,
+                                  "fontFamily": "$font/ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "$weight/regular"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "rabcn",
+              "name": "2 · One program, two sets of plug-ins",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": 20,
+              "children": [
+                {
+                  "type": "text",
+                  "id": "lfM6i",
+                  "name": "Section title",
+                  "fill": "$text/primary",
+                  "content": "2 · One program, two sets of plug-ins",
+                  "lineHeight": 1.4,
+                  "fontFamily": "$font/ui",
+                  "fontSize": 20,
+                  "fontWeight": "$weight/semibold"
+                },
+                {
+                  "type": "text",
+                  "id": "kOkYE",
+                  "name": "Section note",
+                  "fill": "$text/secondary",
+                  "textGrowth": "fixed-width",
+                  "width": 1600,
+                  "content": "Everything that changes how a board is edited lives in the open part, so both modes always edit the same way. modde.design only swaps the three plug-ins and adds paid services. Grey = open repo (AGPL). Orange = private, modde.design only.",
+                  "lineHeight": 1.4,
+                  "fontFamily": "$font/ui",
+                  "fontSize": 13,
+                  "fontWeight": "$weight/regular"
+                },
+                {
+                  "type": "frame",
+                  "id": "Wqamc",
+                  "name": "Stack",
+                  "width": "fill_container",
+                  "layout": "vertical",
+                  "gap": 12,
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "haeJc",
+                      "name": "App layer",
+                      "width": "fill_container",
+                      "fill": "$bg/elevated",
+                      "cornerRadius": "$radius/md",
+                      "stroke": "$border/default",
+                      "layout": "vertical",
+                      "gap": 4,
+                      "padding": [
+                        16,
+                        20
+                      ],
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "LFnz8",
+                          "name": "Cell title",
+                          "fill": "$text/primary",
+                          "content": "Modde app · the same app for both",
+                          "lineHeight": 1.4,
+                          "fontFamily": "$font/ui",
+                          "fontSize": 15,
+                          "fontWeight": "$weight/semibold"
+                        },
+                        {
+                          "type": "text",
+                          "id": "kC3Um",
+                          "name": "Cell note",
+                          "fill": "$text/secondary",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "Share window with a server picker, Join from a link, cursors and avatars, sync status. MCP tools collab_* for agents.",
+                          "lineHeight": 1.4,
+                          "fontFamily": "$font/ui",
+                          "fontSize": 13,
+                          "fontWeight": "$weight/regular"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "edzGR",
+                      "name": "Core layer",
+                      "width": "fill_container",
+                      "fill": "$bg/canvas",
+                      "cornerRadius": "$radius/md",
+                      "stroke": "$border/default",
+                      "layout": "vertical",
+                      "gap": 4,
+                      "padding": [
+                        16,
+                        20
+                      ],
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "ZpT8l",
+                          "name": "Cell title",
+                          "fill": "$text/primary",
+                          "content": "Shared core · open (fc-sync + fc-server)",
+                          "lineHeight": 1.4,
+                          "fontFamily": "$font/ui",
+                          "fontSize": 15,
+                          "fontWeight": "$weight/semibold"
+                        },
+                        {
+                          "type": "text",
+                          "id": "hJjx4",
+                          "name": "Cell note",
+                          "fill": "$text/secondary",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "Puts every edit in one order, saves it, sends it to everyone. Roles (owner, editor, commenter, viewer). Files travel by hash. Presence. Checks every copy stays the same.",
+                          "lineHeight": 1.4,
+                          "fontFamily": "$font/ui",
+                          "fontSize": 13,
+                          "fontWeight": "$weight/regular"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "S4ub4l",
+                      "name": "Plug-in rows",
+                      "width": "fill_container",
+                      "gap": 12,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "D8nEd",
+                          "name": "Identity slot",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": 8,
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "HzoQx",
+                              "name": "Slot label",
+                              "fill": "$text/secondary",
+                              "content": "Identity",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 13,
+                              "fontWeight": "$weight/medium"
+                            },
+                            {
+                              "type": "frame",
+                              "id": "U2QPy",
+                              "name": "Open plug-in",
+                              "width": "fill_container",
+                              "fill": "$bg/elevated",
+                              "cornerRadius": "$radius/md",
+                              "stroke": "$border/default",
+                              "layout": "vertical",
+                              "gap": 4,
+                              "padding": [
+                                16,
+                                20
+                              ],
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "phkBo",
+                                  "name": "Cell title",
+                                  "fill": "$text/primary",
+                                  "content": "Invite links + device tokens",
+                                  "lineHeight": 1.4,
+                                  "fontFamily": "$font/ui",
+                                  "fontSize": 15,
+                                  "fontWeight": "$weight/semibold"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "o1gJJ",
+                                  "name": "Cell note",
+                                  "fill": "$text/secondary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "Self-hosted",
+                                  "lineHeight": 1.4,
+                                  "fontFamily": "$font/ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "$weight/regular"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "x2uXL",
+                              "name": "Private plug-in",
+                              "width": "fill_container",
+                              "fill": "$accent/subtle",
+                              "cornerRadius": "$radius/md",
+                              "stroke": "$accent/default",
+                              "layout": "vertical",
+                              "gap": 4,
+                              "padding": [
+                                16,
+                                20
+                              ],
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "t3axII",
+                                  "name": "Cell title",
+                                  "fill": "$text/primary",
+                                  "content": "Accounts, sign-in, email invites",
+                                  "lineHeight": 1.4,
+                                  "fontFamily": "$font/ui",
+                                  "fontSize": 15,
+                                  "fontWeight": "$weight/semibold"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "HCanT",
+                                  "name": "Cell note",
+                                  "fill": "$text/secondary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "modde.design",
+                                  "lineHeight": 1.4,
+                                  "fontFamily": "$font/ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "$weight/regular"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "A3IDmH",
+                          "name": "Room storage slot",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": 8,
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "GgO7C",
+                              "name": "Slot label",
+                              "fill": "$text/secondary",
+                              "content": "Room storage",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 13,
+                              "fontWeight": "$weight/medium"
+                            },
+                            {
+                              "type": "frame",
+                              "id": "B774TT",
+                              "name": "Open plug-in",
+                              "width": "fill_container",
+                              "fill": "$bg/elevated",
+                              "cornerRadius": "$radius/md",
+                              "stroke": "$border/default",
+                              "layout": "vertical",
+                              "gap": 4,
+                              "padding": [
+                                16,
+                                20
+                              ],
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "OuSli",
+                                  "name": "Cell title",
+                                  "fill": "$text/primary",
+                                  "content": "Project folders on disk",
+                                  "lineHeight": 1.4,
+                                  "fontFamily": "$font/ui",
+                                  "fontSize": 15,
+                                  "fontWeight": "$weight/semibold"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "Yo5JX",
+                                  "name": "Cell note",
+                                  "fill": "$text/secondary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "Self-hosted",
+                                  "lineHeight": 1.4,
+                                  "fontFamily": "$font/ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "$weight/regular"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "itAql",
+                              "name": "Private plug-in",
+                              "width": "fill_container",
+                              "fill": "$accent/subtle",
+                              "cornerRadius": "$radius/md",
+                              "stroke": "$accent/default",
+                              "layout": "vertical",
+                              "gap": 4,
+                              "padding": [
+                                16,
+                                20
+                              ],
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "DOtgN",
+                                  "name": "Cell title",
+                                  "fill": "$text/primary",
+                                  "content": "Database, backups",
+                                  "lineHeight": 1.4,
+                                  "fontFamily": "$font/ui",
+                                  "fontSize": 15,
+                                  "fontWeight": "$weight/semibold"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "T7MOxg",
+                                  "name": "Cell note",
+                                  "fill": "$text/secondary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "modde.design",
+                                  "lineHeight": 1.4,
+                                  "fontFamily": "$font/ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "$weight/regular"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "chICV",
+                          "name": "File storage slot",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": 8,
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "BUlOL",
+                              "name": "Slot label",
+                              "fill": "$text/secondary",
+                              "content": "File storage",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 13,
+                              "fontWeight": "$weight/medium"
+                            },
+                            {
+                              "type": "frame",
+                              "id": "qvaCA",
+                              "name": "Open plug-in",
+                              "width": "fill_container",
+                              "fill": "$bg/elevated",
+                              "cornerRadius": "$radius/md",
+                              "stroke": "$border/default",
+                              "layout": "vertical",
+                              "gap": 4,
+                              "padding": [
+                                16,
+                                20
+                              ],
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "F8wfu",
+                                  "name": "Cell title",
+                                  "fill": "$text/primary",
+                                  "content": "assets/ folder on disk",
+                                  "lineHeight": 1.4,
+                                  "fontFamily": "$font/ui",
+                                  "fontSize": 15,
+                                  "fontWeight": "$weight/semibold"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "oMAix",
+                                  "name": "Cell note",
+                                  "fill": "$text/secondary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "Self-hosted",
+                                  "lineHeight": 1.4,
+                                  "fontFamily": "$font/ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "$weight/regular"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "frame",
+                              "id": "mCkfN",
+                              "name": "Private plug-in",
+                              "width": "fill_container",
+                              "fill": "$accent/subtle",
+                              "cornerRadius": "$radius/md",
+                              "stroke": "$accent/default",
+                              "layout": "vertical",
+                              "gap": 4,
+                              "padding": [
+                                16,
+                                20
+                              ],
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "gBAcC",
+                                  "name": "Cell title",
+                                  "fill": "$text/primary",
+                                  "content": "Cloud storage + CDN",
+                                  "lineHeight": 1.4,
+                                  "fontFamily": "$font/ui",
+                                  "fontSize": 15,
+                                  "fontWeight": "$weight/semibold"
+                                },
+                                {
+                                  "type": "text",
+                                  "id": "Mdlzy",
+                                  "name": "Cell note",
+                                  "fill": "$text/secondary",
+                                  "textGrowth": "fixed-width",
+                                  "width": "fill_container",
+                                  "content": "modde.design",
+                                  "lineHeight": 1.4,
+                                  "fontFamily": "$font/ui",
+                                  "fontSize": 13,
+                                  "fontWeight": "$weight/regular"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "KtRun",
+                      "name": "Private extras",
+                      "width": "fill_container",
+                      "fill": "$accent/subtle",
+                      "cornerRadius": "$radius/md",
+                      "stroke": "$accent/default",
+                      "layout": "vertical",
+                      "gap": 4,
+                      "padding": [
+                        16,
+                        20
+                      ],
+                      "children": [
+                        {
+                          "type": "text",
+                          "id": "M2ylaA",
+                          "name": "Cell title",
+                          "fill": "$text/primary",
+                          "content": "Only on modde.design",
+                          "lineHeight": 1.4,
+                          "fontFamily": "$font/ui",
+                          "fontSize": 15,
+                          "fontWeight": "$weight/semibold"
+                        },
+                        {
+                          "type": "text",
+                          "id": "hqGFn",
+                          "name": "Cell note",
+                          "fill": "$text/secondary",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "Teams, notifications by email, billing, public read-only links (with the web view), many servers.",
+                          "lineHeight": 1.4,
+                          "fontFamily": "$font/ui",
+                          "fontSize": 13,
+                          "fontWeight": "$weight/regular"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "mDL6U",
+              "name": "3 · How one edit travels",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": 20,
+              "children": [
+                {
+                  "type": "text",
+                  "id": "c3aUPc",
+                  "name": "Section title",
+                  "fill": "$text/primary",
+                  "content": "3 · How one edit travels",
+                  "lineHeight": 1.4,
+                  "fontFamily": "$font/ui",
+                  "fontSize": 20,
+                  "fontWeight": "$weight/semibold"
+                },
+                {
+                  "type": "text",
+                  "id": "XLatZ",
+                  "name": "Section note",
+                  "fill": "$text/secondary",
+                  "textGrowth": "fixed-width",
+                  "width": 1600,
+                  "content": "Like Figma: one server decides the order, and your own screen never waits for it.",
+                  "lineHeight": 1.4,
+                  "fontFamily": "$font/ui",
+                  "fontSize": 13,
+                  "fontWeight": "$weight/regular"
+                },
+                {
+                  "type": "frame",
+                  "id": "C8vM3",
+                  "name": "Steps",
+                  "width": "fill_container",
+                  "gap": 12,
+                  "alignItems": "center",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "maDu4",
+                      "name": "Step 1",
+                      "width": "fill_container",
+                      "fill": "$bg/canvas",
+                      "cornerRadius": "$radius/md",
+                      "stroke": "$border/default",
+                      "layout": "vertical",
+                      "gap": 8,
+                      "padding": 20,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "ZvuJs",
+                          "name": "Step head",
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "sExru",
+                              "name": "Step number",
+                              "width": 24,
+                              "height": 24,
+                              "fill": "$text/primary",
+                              "cornerRadius": "$radius/full",
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "JkEfd",
+                                  "name": "Number",
+                                  "fill": "$bg/canvas",
+                                  "content": "1",
+                                  "lineHeight": 1.4,
+                                  "fontFamily": "$font/ui",
+                                  "fontSize": 12,
+                                  "fontWeight": "$weight/semibold"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "icon",
+                              "id": "gTL2P",
+                              "name": "Step icon",
+                              "width": 20,
+                              "height": 20,
+                              "icon": "user",
+                              "library": "phosphor",
+                              "fill": "$icon/default"
+                            },
+                            {
+                              "type": "text",
+                              "id": "VxMDY",
+                              "name": "Step title",
+                              "fill": "$text/primary",
+                              "content": "You move a card",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 15,
+                              "fontWeight": "$weight/semibold"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "lGQkX",
+                          "name": "Step note",
+                          "fill": "$text/secondary",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "Your screen changes at once.",
+                          "lineHeight": 1.4,
+                          "fontFamily": "$font/ui",
+                          "fontSize": 13,
+                          "fontWeight": "$weight/regular"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "icon",
+                      "id": "Oto0F",
+                      "name": "Step arrow",
+                      "width": 20,
+                      "height": 20,
+                      "icon": "arrow-right",
+                      "library": "phosphor",
+                      "fill": "$icon/secondary"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "T10SA",
+                      "name": "Step 2",
+                      "width": "fill_container",
+                      "fill": "$bg/canvas",
+                      "cornerRadius": "$radius/md",
+                      "stroke": "$border/default",
+                      "layout": "vertical",
+                      "gap": 8,
+                      "padding": 20,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "x61lO",
+                          "name": "Step head",
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "MV62N",
+                              "name": "Step number",
+                              "width": 24,
+                              "height": 24,
+                              "fill": "$text/primary",
+                              "cornerRadius": "$radius/full",
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "Jzt1P",
+                                  "name": "Number",
+                                  "fill": "$bg/canvas",
+                                  "content": "2",
+                                  "lineHeight": 1.4,
+                                  "fontFamily": "$font/ui",
+                                  "fontSize": 12,
+                                  "fontWeight": "$weight/semibold"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "icon",
+                              "id": "dmfYw",
+                              "name": "Step icon",
+                              "width": 20,
+                              "height": 20,
+                              "icon": "paper-plane-tilt",
+                              "library": "phosphor",
+                              "fill": "$icon/default"
+                            },
+                            {
+                              "type": "text",
+                              "id": "ZPoVU",
+                              "name": "Step title",
+                              "fill": "$text/primary",
+                              "content": "The app sends it",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 15,
+                              "fontWeight": "$weight/semibold"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "RBTLr",
+                          "name": "Step note",
+                          "fill": "$text/secondary",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "Only the change travels, not the board.",
+                          "lineHeight": 1.4,
+                          "fontFamily": "$font/ui",
+                          "fontSize": 13,
+                          "fontWeight": "$weight/regular"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "icon",
+                      "id": "CKpB4",
+                      "name": "Step arrow",
+                      "width": 20,
+                      "height": 20,
+                      "icon": "arrow-right",
+                      "library": "phosphor",
+                      "fill": "$icon/secondary"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "rH782",
+                      "name": "Step 3",
+                      "width": "fill_container",
+                      "fill": "$bg/canvas",
+                      "cornerRadius": "$radius/md",
+                      "stroke": "$border/default",
+                      "layout": "vertical",
+                      "gap": 8,
+                      "padding": 20,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "TyZyx",
+                          "name": "Step head",
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "b2yuJ",
+                              "name": "Step number",
+                              "width": 24,
+                              "height": 24,
+                              "fill": "$text/primary",
+                              "cornerRadius": "$radius/full",
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "MCaAb",
+                                  "name": "Number",
+                                  "fill": "$bg/canvas",
+                                  "content": "3",
+                                  "lineHeight": 1.4,
+                                  "fontFamily": "$font/ui",
+                                  "fontSize": 12,
+                                  "fontWeight": "$weight/semibold"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "icon",
+                              "id": "zlRk1",
+                              "name": "Step icon",
+                              "width": 20,
+                              "height": 20,
+                              "icon": "list-numbers",
+                              "library": "phosphor",
+                              "fill": "$icon/default"
+                            },
+                            {
+                              "type": "text",
+                              "id": "Oze1c",
+                              "name": "Step title",
+                              "fill": "$text/primary",
+                              "content": "The server orders it",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 15,
+                              "fontWeight": "$weight/semibold"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "qSq1O",
+                          "name": "Step note",
+                          "fill": "$text/secondary",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "Saves it, gives it a number, checks your role.",
+                          "lineHeight": 1.4,
+                          "fontFamily": "$font/ui",
+                          "fontSize": 13,
+                          "fontWeight": "$weight/regular"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "icon",
+                      "id": "hLzpo",
+                      "name": "Step arrow",
+                      "width": 20,
+                      "height": 20,
+                      "icon": "arrow-right",
+                      "library": "phosphor",
+                      "fill": "$icon/secondary"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "MO9IH",
+                      "name": "Step 4",
+                      "width": "fill_container",
+                      "fill": "$bg/canvas",
+                      "cornerRadius": "$radius/md",
+                      "stroke": "$border/default",
+                      "layout": "vertical",
+                      "gap": 8,
+                      "padding": 20,
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "LYGwv",
+                          "name": "Step head",
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "frame",
+                              "id": "z09dCl",
+                              "name": "Step number",
+                              "width": 24,
+                              "height": 24,
+                              "fill": "$text/primary",
+                              "cornerRadius": "$radius/full",
+                              "justifyContent": "center",
+                              "alignItems": "center",
+                              "children": [
+                                {
+                                  "type": "text",
+                                  "id": "LiHiQ",
+                                  "name": "Number",
+                                  "fill": "$bg/canvas",
+                                  "content": "4",
+                                  "lineHeight": 1.4,
+                                  "fontFamily": "$font/ui",
+                                  "fontSize": 12,
+                                  "fontWeight": "$weight/semibold"
+                                }
+                              ]
+                            },
+                            {
+                              "type": "icon",
+                              "id": "s5q6u",
+                              "name": "Step icon",
+                              "width": 20,
+                              "height": 20,
+                              "icon": "users-three",
+                              "library": "phosphor",
+                              "fill": "$icon/default"
+                            },
+                            {
+                              "type": "text",
+                              "id": "uSSGk",
+                              "name": "Step title",
+                              "fill": "$text/primary",
+                              "content": "Everyone gets it",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 15,
+                              "fontWeight": "$weight/semibold"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "text",
+                          "id": "dk37T",
+                          "name": "Step note",
+                          "fill": "$text/secondary",
+                          "textGrowth": "fixed-width",
+                          "width": "fill_container",
+                          "content": "Same changes, same order, same board. Your app fixes its guess if someone was first.",
+                          "lineHeight": 1.4,
+                          "fontFamily": "$font/ui",
+                          "fontSize": 13,
+                          "fontWeight": "$weight/regular"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "PLKPv",
+              "name": "4 · What each mode has",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": 20,
+              "children": [
+                {
+                  "type": "text",
+                  "id": "Z7DCM",
+                  "name": "Section title",
+                  "fill": "$text/primary",
+                  "content": "4 · What each mode has",
+                  "lineHeight": 1.4,
+                  "fontFamily": "$font/ui",
+                  "fontSize": 20,
+                  "fontWeight": "$weight/semibold"
+                },
+                {
+                  "type": "text",
+                  "id": "hxkjE",
+                  "name": "Section note",
+                  "fill": "$text/secondary",
+                  "textGrowth": "fixed-width",
+                  "width": 1600,
+                  "content": "The server tells the app what it supports, and the app shows only that. Nothing appears as “coming soon”.",
+                  "lineHeight": 1.4,
+                  "fontFamily": "$font/ui",
+                  "fontSize": 13,
+                  "fontWeight": "$weight/regular"
+                },
+                {
+                  "type": "frame",
+                  "id": "P0OsvI",
+                  "name": "Table",
+                  "clip": true,
+                  "width": 1200,
+                  "fill": "$bg/canvas",
+                  "cornerRadius": "$radius/md",
+                  "stroke": "$border/default",
+                  "layout": "vertical",
+                  "children": [
+                    {
+                      "type": "frame",
+                      "id": "GHY8L",
+                      "name": "Header row",
+                      "width": "fill_container",
+                      "fill": "$bg/elevated",
+                      "gap": 16,
+                      "padding": [
+                        12,
+                        20
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "HCpni",
+                          "name": "Feature",
+                          "width": "fill_container",
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "S5EZHb",
+                              "name": "Feature text",
+                              "fill": "$text/primary",
+                              "content": "Feature",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 14,
+                              "fontWeight": "$weight/semibold"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "n2t0Ks",
+                          "name": "Self-hosted",
+                          "width": 280,
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "LF5Hs",
+                              "name": "Self-hosted text",
+                              "fill": "$text/primary",
+                              "content": "Self-hosted",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 14,
+                              "fontWeight": "$weight/semibold"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "z1p6E",
+                          "name": "modde.design",
+                          "width": 280,
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "Z1SkL",
+                              "name": "modde.design text",
+                              "fill": "$text/primary",
+                              "content": "modde.design",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 14,
+                              "fontWeight": "$weight/semibold"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "x68kuj",
+                      "name": "Row",
+                      "width": "fill_container",
+                      "stroke": "$border/subtle",
+                      "gap": 16,
+                      "padding": [
+                        12,
+                        20
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "WVhir",
+                          "name": "Feature",
+                          "width": "fill_container",
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "UtOD0",
+                              "name": "Feature text",
+                              "fill": "$text/primary",
+                              "content": "Live editing, cursors, avatars",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 14,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "VLc0W",
+                          "name": "Self-hosted",
+                          "width": 280,
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "bWFFk",
+                              "name": "Self-hosted icon",
+                              "width": 16,
+                              "height": 16,
+                              "icon": "check",
+                              "library": "phosphor",
+                              "fill": "$status/success"
+                            },
+                            {
+                              "type": "text",
+                              "id": "TNQ74",
+                              "name": "Self-hosted text",
+                              "fill": "$text/primary",
+                              "content": "Yes",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 13,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "gJNEq",
+                          "name": "modde.design",
+                          "width": 280,
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "ALrqu",
+                              "name": "modde.design icon",
+                              "width": 16,
+                              "height": 16,
+                              "icon": "check",
+                              "library": "phosphor",
+                              "fill": "$status/success"
+                            },
+                            {
+                              "type": "text",
+                              "id": "pP908",
+                              "name": "modde.design text",
+                              "fill": "$text/primary",
+                              "content": "Yes",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 13,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "V7dHGR",
+                      "name": "Row",
+                      "width": "fill_container",
+                      "stroke": "$border/subtle",
+                      "gap": 16,
+                      "padding": [
+                        12,
+                        20
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "hTBLD",
+                          "name": "Feature",
+                          "width": "fill_container",
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "e60kk",
+                              "name": "Feature text",
+                              "fill": "$text/primary",
+                              "content": "Agents as collaborators (MCP)",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 14,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "Y9By2y",
+                          "name": "Self-hosted",
+                          "width": 280,
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "bDXdZ",
+                              "name": "Self-hosted icon",
+                              "width": 16,
+                              "height": 16,
+                              "icon": "check",
+                              "library": "phosphor",
+                              "fill": "$status/success"
+                            },
+                            {
+                              "type": "text",
+                              "id": "X3mYFi",
+                              "name": "Self-hosted text",
+                              "fill": "$text/primary",
+                              "content": "Yes",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 13,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "F4pELT",
+                          "name": "modde.design",
+                          "width": 280,
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "If7Ts",
+                              "name": "modde.design icon",
+                              "width": 16,
+                              "height": 16,
+                              "icon": "check",
+                              "library": "phosphor",
+                              "fill": "$status/success"
+                            },
+                            {
+                              "type": "text",
+                              "id": "g5Cn8p",
+                              "name": "modde.design text",
+                              "fill": "$text/primary",
+                              "content": "Yes",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 13,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "GUFvj",
+                      "name": "Row",
+                      "width": "fill_container",
+                      "stroke": "$border/subtle",
+                      "gap": 16,
+                      "padding": [
+                        12,
+                        20
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "GjRbL",
+                          "name": "Feature",
+                          "width": "fill_container",
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "v7AQ3N",
+                              "name": "Feature text",
+                              "fill": "$text/primary",
+                              "content": "Roles and undo per person",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 14,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "Msjvq",
+                          "name": "Self-hosted",
+                          "width": 280,
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "rqnMv",
+                              "name": "Self-hosted icon",
+                              "width": 16,
+                              "height": 16,
+                              "icon": "check",
+                              "library": "phosphor",
+                              "fill": "$status/success"
+                            },
+                            {
+                              "type": "text",
+                              "id": "Wfcfi",
+                              "name": "Self-hosted text",
+                              "fill": "$text/primary",
+                              "content": "Yes",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 13,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "BlVBQ",
+                          "name": "modde.design",
+                          "width": 280,
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "QlfhF",
+                              "name": "modde.design icon",
+                              "width": 16,
+                              "height": 16,
+                              "icon": "check",
+                              "library": "phosphor",
+                              "fill": "$status/success"
+                            },
+                            {
+                              "type": "text",
+                              "id": "EPBb7",
+                              "name": "modde.design text",
+                              "fill": "$text/primary",
+                              "content": "Yes",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 13,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "krzZK",
+                      "name": "Row",
+                      "width": "fill_container",
+                      "stroke": "$border/subtle",
+                      "gap": 16,
+                      "padding": [
+                        12,
+                        20
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "jVoc7",
+                          "name": "Feature",
+                          "width": "fill_container",
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "TCIRn",
+                              "name": "Feature text",
+                              "fill": "$text/primary",
+                              "content": "Comments",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 14,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "kPKj9",
+                          "name": "Self-hosted",
+                          "width": 280,
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "Q80EX",
+                              "name": "Self-hosted icon",
+                              "width": 16,
+                              "height": 16,
+                              "icon": "check",
+                              "library": "phosphor",
+                              "fill": "$status/success"
+                            },
+                            {
+                              "type": "text",
+                              "id": "q6bhq",
+                              "name": "Self-hosted text",
+                              "fill": "$text/primary",
+                              "content": "Yes",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 13,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "VHioA",
+                          "name": "modde.design",
+                          "width": 280,
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "GkZws",
+                              "name": "modde.design icon",
+                              "width": 16,
+                              "height": 16,
+                              "icon": "check",
+                              "library": "phosphor",
+                              "fill": "$status/success"
+                            },
+                            {
+                              "type": "text",
+                              "id": "l0xfz",
+                              "name": "modde.design text",
+                              "fill": "$text/primary",
+                              "content": "Yes",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 13,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "o6QMI",
+                      "name": "Row",
+                      "width": "fill_container",
+                      "stroke": "$border/subtle",
+                      "gap": 16,
+                      "padding": [
+                        12,
+                        20
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "wIfhh",
+                          "name": "Feature",
+                          "width": "fill_container",
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "X08WV",
+                              "name": "Feature text",
+                              "fill": "$text/primary",
+                              "content": "Images and videos",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 14,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "C4KVw",
+                          "name": "Self-hosted",
+                          "width": 280,
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "kkl2S",
+                              "name": "Self-hosted icon",
+                              "width": 16,
+                              "height": 16,
+                              "icon": "check",
+                              "library": "phosphor",
+                              "fill": "$status/success"
+                            },
+                            {
+                              "type": "text",
+                              "id": "dndIV",
+                              "name": "Self-hosted text",
+                              "fill": "$text/primary",
+                              "content": "Your disk",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 13,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "ygpHh",
+                          "name": "modde.design",
+                          "width": 280,
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "EFXHO",
+                              "name": "modde.design icon",
+                              "width": 16,
+                              "height": 16,
+                              "icon": "check",
+                              "library": "phosphor",
+                              "fill": "$status/success"
+                            },
+                            {
+                              "type": "text",
+                              "id": "B4GwKL",
+                              "name": "modde.design text",
+                              "fill": "$text/primary",
+                              "content": "Cloud + CDN",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 13,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "EZIcJ",
+                      "name": "Row",
+                      "width": "fill_container",
+                      "stroke": "$border/subtle",
+                      "gap": 16,
+                      "padding": [
+                        12,
+                        20
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "Quwa4",
+                          "name": "Feature",
+                          "width": "fill_container",
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "a4VZK",
+                              "name": "Feature text",
+                              "fill": "$text/primary",
+                              "content": "How people join",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 14,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "zV83r",
+                          "name": "Self-hosted",
+                          "width": 280,
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "i3A53",
+                              "name": "Self-hosted icon",
+                              "width": 16,
+                              "height": 16,
+                              "icon": "check",
+                              "library": "phosphor",
+                              "fill": "$status/success"
+                            },
+                            {
+                              "type": "text",
+                              "id": "aF8SD",
+                              "name": "Self-hosted text",
+                              "fill": "$text/primary",
+                              "content": "Invite link",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 13,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "h1gEW",
+                          "name": "modde.design",
+                          "width": 280,
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "lNh2Z",
+                              "name": "modde.design icon",
+                              "width": 16,
+                              "height": 16,
+                              "icon": "check",
+                              "library": "phosphor",
+                              "fill": "$status/success"
+                            },
+                            {
+                              "type": "text",
+                              "id": "yh9Dp",
+                              "name": "modde.design text",
+                              "fill": "$text/primary",
+                              "content": "Account or invite",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 13,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "o1EG0i",
+                      "name": "Row",
+                      "width": "fill_container",
+                      "stroke": "$border/subtle",
+                      "gap": 16,
+                      "padding": [
+                        12,
+                        20
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "OiXTv",
+                          "name": "Feature",
+                          "width": "fill_container",
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "YouHC",
+                              "name": "Feature text",
+                              "fill": "$text/primary",
+                              "content": "Same identity on every device",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 14,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "NkVSy",
+                          "name": "Self-hosted",
+                          "width": 280,
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "xpU7C",
+                              "name": "Self-hosted icon",
+                              "width": 16,
+                              "height": 16,
+                              "icon": "minus",
+                              "library": "phosphor",
+                              "fill": "$icon/secondary"
+                            },
+                            {
+                              "type": "text",
+                              "id": "RSa4K",
+                              "name": "Self-hosted text",
+                              "fill": "$text/secondary",
+                              "content": "No",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 13,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "K4g8u",
+                          "name": "modde.design",
+                          "width": 280,
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "UP1Hu",
+                              "name": "modde.design icon",
+                              "width": 16,
+                              "height": 16,
+                              "icon": "check",
+                              "library": "phosphor",
+                              "fill": "$status/success"
+                            },
+                            {
+                              "type": "text",
+                              "id": "JtWdj",
+                              "name": "modde.design text",
+                              "fill": "$text/primary",
+                              "content": "Yes",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 13,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "abKmv",
+                      "name": "Row",
+                      "width": "fill_container",
+                      "stroke": "$border/subtle",
+                      "gap": 16,
+                      "padding": [
+                        12,
+                        20
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "bpxsD",
+                          "name": "Feature",
+                          "width": "fill_container",
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "UBly7",
+                              "name": "Feature text",
+                              "fill": "$text/primary",
+                              "content": "Email invites, notifications",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 14,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "oLoF0",
+                          "name": "Self-hosted",
+                          "width": 280,
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "KHmW0",
+                              "name": "Self-hosted icon",
+                              "width": 16,
+                              "height": 16,
+                              "icon": "minus",
+                              "library": "phosphor",
+                              "fill": "$icon/secondary"
+                            },
+                            {
+                              "type": "text",
+                              "id": "r8xQHM",
+                              "name": "Self-hosted text",
+                              "fill": "$text/secondary",
+                              "content": "No",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 13,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "FMLGF",
+                          "name": "modde.design",
+                          "width": 280,
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "GqTcT",
+                              "name": "modde.design icon",
+                              "width": 16,
+                              "height": 16,
+                              "icon": "check",
+                              "library": "phosphor",
+                              "fill": "$status/success"
+                            },
+                            {
+                              "type": "text",
+                              "id": "paSbc",
+                              "name": "modde.design text",
+                              "fill": "$text/primary",
+                              "content": "Yes",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 13,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "C8wg4",
+                      "name": "Row",
+                      "width": "fill_container",
+                      "stroke": "$border/subtle",
+                      "gap": 16,
+                      "padding": [
+                        12,
+                        20
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "e8v4OO",
+                          "name": "Feature",
+                          "width": "fill_container",
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "YHXDH",
+                              "name": "Feature text",
+                              "fill": "$text/primary",
+                              "content": "Teams",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 14,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "IolVx",
+                          "name": "Self-hosted",
+                          "width": 280,
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "X4WWjk",
+                              "name": "Self-hosted icon",
+                              "width": 16,
+                              "height": 16,
+                              "icon": "minus",
+                              "library": "phosphor",
+                              "fill": "$icon/secondary"
+                            },
+                            {
+                              "type": "text",
+                              "id": "T1dI9",
+                              "name": "Self-hosted text",
+                              "fill": "$text/secondary",
+                              "content": "No",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 13,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "Ulcve",
+                          "name": "modde.design",
+                          "width": 280,
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "CeZ17",
+                              "name": "modde.design icon",
+                              "width": 16,
+                              "height": 16,
+                              "icon": "check",
+                              "library": "phosphor",
+                              "fill": "$status/success"
+                            },
+                            {
+                              "type": "text",
+                              "id": "kpYCz",
+                              "name": "modde.design text",
+                              "fill": "$text/primary",
+                              "content": "Yes",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 13,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "GGWWn",
+                      "name": "Row",
+                      "width": "fill_container",
+                      "stroke": "$border/subtle",
+                      "gap": 16,
+                      "padding": [
+                        12,
+                        20
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "m4aSa3",
+                          "name": "Feature",
+                          "width": "fill_container",
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "DPWOm",
+                              "name": "Feature text",
+                              "fill": "$text/primary",
+                              "content": "Public read-only link",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 14,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "Ae0T6",
+                          "name": "Self-hosted",
+                          "width": 280,
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "Syopw",
+                              "name": "Self-hosted icon",
+                              "width": 16,
+                              "height": 16,
+                              "icon": "minus",
+                              "library": "phosphor",
+                              "fill": "$icon/secondary"
+                            },
+                            {
+                              "type": "text",
+                              "id": "bm9Dv",
+                              "name": "Self-hosted text",
+                              "fill": "$text/secondary",
+                              "content": "No",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 13,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "RJ1U4",
+                          "name": "modde.design",
+                          "width": 280,
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "ToKP3",
+                              "name": "modde.design icon",
+                              "width": 16,
+                              "height": 16,
+                              "icon": "check",
+                              "library": "phosphor",
+                              "fill": "$status/success"
+                            },
+                            {
+                              "type": "text",
+                              "id": "P5zE8Q",
+                              "name": "modde.design text",
+                              "fill": "$text/primary",
+                              "content": "With the web view",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 13,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "SvzxX",
+                      "name": "Row",
+                      "width": "fill_container",
+                      "stroke": "$border/subtle",
+                      "gap": 16,
+                      "padding": [
+                        12,
+                        20
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "N6fgZB",
+                          "name": "Feature",
+                          "width": "fill_container",
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "rqz6Z",
+                              "name": "Feature text",
+                              "fill": "$text/primary",
+                              "content": "Backups, many servers",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 14,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "sy2zY",
+                          "name": "Self-hosted",
+                          "width": 280,
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "Q3GBC",
+                              "name": "Self-hosted icon",
+                              "width": 16,
+                              "height": 16,
+                              "icon": "minus",
+                              "library": "phosphor",
+                              "fill": "$icon/secondary"
+                            },
+                            {
+                              "type": "text",
+                              "id": "G0ekhj",
+                              "name": "Self-hosted text",
+                              "fill": "$text/secondary",
+                              "content": "You copy the folder",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 13,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "X1nut",
+                          "name": "modde.design",
+                          "width": 280,
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "T7HVQ",
+                              "name": "modde.design icon",
+                              "width": 16,
+                              "height": 16,
+                              "icon": "check",
+                              "library": "phosphor",
+                              "fill": "$status/success"
+                            },
+                            {
+                              "type": "text",
+                              "id": "ou5Fk",
+                              "name": "modde.design text",
+                              "fill": "$text/primary",
+                              "content": "We run it",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 13,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "htq4S",
+                      "name": "Row",
+                      "width": "fill_container",
+                      "stroke": "$border/subtle",
+                      "gap": 16,
+                      "padding": [
+                        12,
+                        20
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "P2vnF",
+                          "name": "Feature",
+                          "width": "fill_container",
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "MEirt",
+                              "name": "Feature text",
+                              "fill": "$text/primary",
+                              "content": "People per room",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 14,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "P2bfn",
+                          "name": "Self-hosted",
+                          "width": 280,
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "V2iIQ",
+                              "name": "Self-hosted icon",
+                              "width": 16,
+                              "height": 16,
+                              "icon": "check",
+                              "library": "phosphor",
+                              "fill": "$status/success"
+                            },
+                            {
+                              "type": "text",
+                              "id": "p5VHPu",
+                              "name": "Self-hosted text",
+                              "fill": "$text/primary",
+                              "content": "10 (you can change it)",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 13,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "AbVX0",
+                          "name": "modde.design",
+                          "width": 280,
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "Q0dQRm",
+                              "name": "modde.design icon",
+                              "width": 16,
+                              "height": 16,
+                              "icon": "check",
+                              "library": "phosphor",
+                              "fill": "$status/success"
+                            },
+                            {
+                              "type": "text",
+                              "id": "cbz5I",
+                              "name": "modde.design text",
+                              "fill": "$text/primary",
+                              "content": "By plan",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 13,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "K1eJ58",
+                      "name": "Row",
+                      "width": "fill_container",
+                      "stroke": "$border/subtle",
+                      "gap": 16,
+                      "padding": [
+                        12,
+                        20
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "frame",
+                          "id": "QIdrj",
+                          "name": "Feature",
+                          "width": "fill_container",
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "vBPqT",
+                              "name": "Feature text",
+                              "fill": "$text/primary",
+                              "content": "Price",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 14,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "YKAtO",
+                          "name": "Self-hosted",
+                          "width": 280,
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "hS4i3",
+                              "name": "Self-hosted icon",
+                              "width": 16,
+                              "height": 16,
+                              "icon": "check",
+                              "library": "phosphor",
+                              "fill": "$status/success"
+                            },
+                            {
+                              "type": "text",
+                              "id": "g38cKl",
+                              "name": "Self-hosted text",
+                              "fill": "$text/primary",
+                              "content": "Free, forever",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 13,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "R4oHT",
+                          "name": "modde.design",
+                          "width": 280,
+                          "gap": 8,
+                          "alignItems": "center",
+                          "children": [
+                            {
+                              "type": "icon",
+                              "id": "ST3la",
+                              "name": "modde.design icon",
+                              "width": 16,
+                              "height": 16,
+                              "icon": "check",
+                              "library": "phosphor",
+                              "fill": "$status/success"
+                            },
+                            {
+                              "type": "text",
+                              "id": "RJjaf",
+                              "name": "modde.design text",
+                              "fill": "$text/primary",
+                              "content": "Free until we say otherwise",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 13,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "frame",
+              "id": "UHJRC",
+              "name": "5 · In the app",
+              "width": "fill_container",
+              "layout": "vertical",
+              "gap": 20,
+              "children": [
+                {
+                  "type": "text",
+                  "id": "k6D1BL",
+                  "name": "Section title",
+                  "fill": "$text/primary",
+                  "content": "5 · In the app",
+                  "lineHeight": 1.4,
+                  "fontFamily": "$font/ui",
+                  "fontSize": 20,
+                  "fontWeight": "$weight/semibold"
+                },
+                {
+                  "type": "text",
+                  "id": "RFfeO",
+                  "name": "Section note",
+                  "fill": "$text/secondary",
+                  "textGrowth": "fixed-width",
+                  "width": 1600,
+                  "content": "The Share window gets a “Live session” part: pick where the live copy lives, then start. Guests open the link and join; no setup on their side. A self-hosted server has no option here on purpose: the app reaches it only through its invite link or a setting outside the UI (see the spec), so people sign up for modde.design.",
+                  "lineHeight": 1.4,
+                  "fontFamily": "$font/ui",
+                  "fontSize": 13,
+                  "fontWeight": "$weight/regular"
+                },
+                {
+                  "type": "frame",
+                  "id": "Wc9Zy",
+                  "name": "Share live sketch",
+                  "width": 600,
+                  "fill": "$bg/canvas",
+                  "cornerRadius": "$radius/lg",
+                  "stroke": "$border/default",
+                  "layout": "vertical",
+                  "gap": 16,
+                  "padding": 24,
+                  "children": [
+                    {
+                      "type": "text",
+                      "id": "aPsib",
+                      "name": "Sketch title",
+                      "fill": "$text/primary",
+                      "content": "Live session",
+                      "lineHeight": 1.4,
+                      "fontFamily": "$font/ui",
+                      "fontSize": 16,
+                      "fontWeight": "$weight/semibold"
+                    },
+                    {
+                      "type": "text",
+                      "id": "a5UFYM",
+                      "name": "Sketch note",
+                      "fill": "$text/secondary",
+                      "content": "Where the live copy of “Halloween moodboard” lives",
+                      "lineHeight": 1.4,
+                      "fontFamily": "$font/ui",
+                      "fontSize": 13,
+                      "fontWeight": "$weight/regular"
+                    },
+                    {
+                      "type": "frame",
+                      "id": "nn9gM",
+                      "name": "Server option",
+                      "width": "fill_container",
+                      "fill": "$bg/canvas",
+                      "cornerRadius": "$radius/md",
+                      "stroke": "$border/default",
+                      "gap": 12,
+                      "padding": [
+                        12,
+                        16
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "TIPhc",
+                          "name": "Option radio",
+                          "width": 20,
+                          "height": 20,
+                          "icon": "circle",
+                          "library": "phosphor",
+                          "fill": "$icon/secondary"
+                        },
+                        {
+                          "type": "icon",
+                          "id": "rwCo6",
+                          "name": "Option icon",
+                          "width": 20,
+                          "height": 20,
+                          "icon": "cloud",
+                          "library": "phosphor",
+                          "fill": "$icon/default"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "hDfwD",
+                          "name": "Option text",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": 2,
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "V4wMT",
+                              "name": "Option title",
+                              "fill": "$text/primary",
+                              "content": "modde.design",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 14,
+                              "fontWeight": "$weight/medium"
+                            },
+                            {
+                              "type": "text",
+                              "id": "E3jhR5",
+                              "name": "Option note",
+                              "fill": "$text/secondary",
+                              "textGrowth": "fixed-width",
+                              "width": "fill_container",
+                              "content": "Sign in. Works from anywhere. Shown only when the service is up.",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 12,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "frame",
+                          "id": "fkwoz",
+                          "name": "Option badge",
+                          "fill": "$bg/elevated",
+                          "cornerRadius": "$radius/full",
+                          "padding": [
+                            2,
+                            8
+                          ],
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "BA6zQ",
+                              "name": "Badge text",
+                              "fill": "$text/secondary",
+                              "content": "Free",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 12,
+                              "fontWeight": "$weight/medium"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "JijT9",
+                      "name": "Server option",
+                      "width": "fill_container",
+                      "fill": "$accent/subtle",
+                      "cornerRadius": "$radius/md",
+                      "stroke": "$accent/default",
+                      "gap": 12,
+                      "padding": [
+                        12,
+                        16
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "S1PXAv",
+                          "name": "Option radio",
+                          "width": 20,
+                          "height": 20,
+                          "icon": "radio-button",
+                          "library": "phosphor",
+                          "fill": "$accent/default"
+                        },
+                        {
+                          "type": "icon",
+                          "id": "loODc",
+                          "name": "Option icon",
+                          "width": 20,
+                          "height": 20,
+                          "icon": "desktop",
+                          "library": "phosphor",
+                          "fill": "$icon/default"
+                        },
+                        {
+                          "type": "frame",
+                          "id": "qjAhT",
+                          "name": "Option text",
+                          "width": "fill_container",
+                          "layout": "vertical",
+                          "gap": 2,
+                          "children": [
+                            {
+                              "type": "text",
+                              "id": "ORUZu",
+                              "name": "Option title",
+                              "fill": "$text/primary",
+                              "content": "Host on this computer",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 14,
+                              "fontWeight": "$weight/medium"
+                            },
+                            {
+                              "type": "text",
+                              "id": "m1jc4H",
+                              "name": "Option note",
+                              "fill": "$text/secondary",
+                              "textGrowth": "fixed-width",
+                              "width": "fill_container",
+                              "content": "Starts the open server here. Public link with cloudflared.",
+                              "lineHeight": 1.4,
+                              "fontFamily": "$font/ui",
+                              "fontSize": 12,
+                              "fontWeight": "$weight/regular"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "fbQla",
+                      "name": "Start button",
+                      "fill": "$accent/default",
+                      "cornerRadius": "$radius/md",
+                      "gap": 8,
+                      "padding": [
+                        8,
+                        16
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "wKJ8V",
+                          "name": "Start icon",
+                          "width": 16,
+                          "height": 16,
+                          "icon": "broadcast",
+                          "library": "phosphor",
+                          "fill": "$icon/on-accent"
+                        },
+                        {
+                          "type": "text",
+                          "id": "vXBpX",
+                          "name": "Start label",
+                          "fill": "$text/on-accent",
+                          "content": "Start live session",
+                          "lineHeight": 1.4,
+                          "fontFamily": "$font/ui",
+                          "fontSize": 14,
+                          "fontWeight": "$weight/medium"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "frame",
+                      "id": "kZZsy",
+                      "name": "Invite link row",
+                      "width": "fill_container",
+                      "fill": "$bg/input",
+                      "cornerRadius": "$radius/md",
+                      "stroke": "$border/subtle",
+                      "gap": 8,
+                      "padding": [
+                        8,
+                        12
+                      ],
+                      "alignItems": "center",
+                      "children": [
+                        {
+                          "type": "icon",
+                          "id": "rwSwB",
+                          "name": "Link icon",
+                          "width": 16,
+                          "height": 16,
+                          "icon": "link",
+                          "library": "phosphor",
+                          "fill": "$icon/secondary"
+                        },
+                        {
+                          "type": "text",
+                          "id": "Zo5Wm",
+                          "name": "Link text",
+                          "fill": "$text/secondary",
+                          "content": "https://rough-owl.trycloudflare.com/join/7f3a · can edit",
+                          "lineHeight": 1.4,
+                          "fontFamily": "$font/ui",
+                          "fontSize": 13,
+                          "fontWeight": "$weight/regular"
+                        }
+                      ]
                     }
                   ]
                 }

@@ -91,7 +91,7 @@ const RESTORE_PILL_PADDING: i8 = 4;
 
 /// The right-panel toggle: Phosphor `sidebar-simple` mirrored, so the panel it shows is on the right like the one
 /// it toggles. Phosphor has no right-hand sidebar icon.
-const SIDEBAR_RIGHT_SVG: &[u8] = concat!(
+pub(crate) const SIDEBAR_RIGHT_SVG: &[u8] = concat!(
     r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor">"#,
     r#"<g transform="matrix(-1 0 0 1 256 0)"><path d="M216,40H40A16,16,0,0,0,24,56V200a16,16,0,0,0,16,16H216"#,
     r#"a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40ZM40,56H80V200H40ZM216,200H96V56H216V200Z"/></g></svg>"#,
@@ -136,7 +136,7 @@ struct ModeInfo {
 const MODES: [ModeInfo; 3] = [
     ModeInfo { mode: Mode::Draft, icon: Icon::NotePencil, label: "Draft", unavailable: None },
     // Design is available where there is a design space to open; `mode_switcher` says so per board.
-    ModeInfo { mode: Mode::Design, icon: Icon::PenNib, label: "Design", unavailable: None },
+    ModeInfo { mode: Mode::Design, icon: Icon::BoundingBox, label: "Design", unavailable: None },
     ModeInfo { mode: Mode::Motion, icon: Icon::FilmStrip, label: "Motion", unavailable: None },
 ];
 
@@ -446,7 +446,12 @@ fn mode_switcher(app: &FrankApp, ui: &mut Ui, is_compact: bool) -> Option<Mode> 
             } else {
                 SegmentContent::IconText(info.icon, info.label)
             };
-            let segment = Segment::new(info.mode, content);
+            let mode_color = match info.mode {
+                Mode::Draft => theme::mode_draft(),
+                Mode::Design => theme::mode_design(),
+                Mode::Motion => theme::mode_motion(),
+            };
+            let segment = Segment::new(info.mode, content).chosen_icon(mode_color);
             match info.unavailable {
                 Some(reason) => segment.unavailable(reason),
                 None => segment,

@@ -502,7 +502,7 @@ fn export_project_with_dialog(app: &mut FrankApp) {
     let extension = fc_core::project_archive::EXTENSION;
     let dialog = rfd::FileDialog::new()
         .set_title("Export project")
-        .add_filter("Frankencanvas project", &[extension])
+        .add_filter("Modde project", &[extension])
         .set_file_name(format!("{name}.{extension}"));
     let Some(path) = dialog.save_file() else { return };
     let assets_dir = fc_core::project::assets_dir(&app.root);
@@ -515,7 +515,7 @@ fn export_project_with_dialog(app: &mut FrankApp) {
 
 fn import_project_with_dialog(app: &mut FrankApp) {
     let extension = fc_core::project_archive::EXTENSION;
-    let dialog = rfd::FileDialog::new().set_title("Import project").add_filter("Frankencanvas project", &[extension]);
+    let dialog = rfd::FileDialog::new().set_title("Import project").add_filter("Modde project", &[extension]);
     let Some(path) = dialog.pick_file() else { return };
     let assets_dir = fc_core::project::assets_dir(&app.root);
     let command = match fc_core::project_archive::read(&path, &assets_dir) {

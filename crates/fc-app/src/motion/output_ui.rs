@@ -33,8 +33,9 @@ enum SizePick {
     Fixed,
 }
 
-/// The resolution field: a factor, or "Fixed size" with its width, height and Fit or Crop under it. `frame` is the
-/// frame's size, which a fixed size starts from (the size the current factor gives).
+/// The resolution field: a factor, or "Fixed size" with its width, height and Fit or Crop beside it. `frame` is the
+/// frame's size, which a fixed size starts from (the size the current factor gives). The properties panel has no
+/// room beside the select, so it calls [`resolution_select`] and [`fixed_size_row`] on two lines.
 pub fn resolution(
     ui: &mut Ui,
     id_salt: impl std::hash::Hash + std::fmt::Debug,
@@ -44,6 +45,24 @@ pub fn resolution(
     frame: fc_core::V2,
 ) -> Option<SizeChoice> {
     let id = ui.make_persistent_id(id_salt);
+    let mut choice = resolution_select(ui, id, width, scale, fixed, frame);
+    if let Some(current) = fixed
+        && let Some(edited) = fixed_size_row(ui, id, current)
+    {
+        choice = Some(SizeChoice::Fixed(edited));
+    }
+    choice
+}
+
+/// Just the select of [`resolution`]: the factors and "Fixed size".
+pub fn resolution_select(
+    ui: &mut Ui,
+    id: egui::Id,
+    width: f32,
+    scale: f32,
+    fixed: Option<FixedSize>,
+    frame: fc_core::V2,
+) -> Option<SizeChoice> {
     let mut pick = match fixed {
         Some(_) => SizePick::Fixed,
         None => SizePick::Factor(scale),
@@ -55,19 +74,13 @@ pub fn resolution(
         options.push(SelectOption { value: SizePick::Factor(scale), label: &custom_label });
     }
     options.push(SelectOption { value: SizePick::Fixed, label: "Fixed size" });
-    let mut choice = None;
-    if widgets::select(ui, id.with("select"), &mut pick, &options, width).changed() {
-        choice = match pick {
-            SizePick::Factor(factor) => Some(SizeChoice::Scale(factor)),
-            SizePick::Fixed => Some(SizeChoice::Fixed(starting_size(frame, scale))),
-        };
+    if !widgets::select(ui, id.with("select"), &mut pick, &options, width).changed() {
+        return None;
     }
-    if let Some(current) = fixed
-        && let Some(edited) = fixed_size_row(ui, id, current)
-    {
-        choice = Some(SizeChoice::Fixed(edited));
+    match pick {
+        SizePick::Factor(factor) => Some(SizeChoice::Scale(factor)),
+        SizePick::Fixed => Some(SizeChoice::Fixed(starting_size(frame, scale))),
     }
-    choice
 }
 
 /// The fixed size a switch to "Fixed size" starts from: what the current factor renders, so nothing jumps.
@@ -76,8 +89,8 @@ fn starting_size(frame: fc_core::V2, scale: f32) -> FixedSize {
     FixedSize { width: side(frame.x), height: side(frame.y), mode: FitMode::Fit }
 }
 
-/// Width × height and Fit or Crop of a fixed size.
-fn fixed_size_row(ui: &mut Ui, id: egui::Id, current: FixedSize) -> Option<FixedSize> {
+/// Width × height and Fit or Crop of a fixed size, on one line (212 points wide); `id` is the resolution field's.
+pub fn fixed_size_row(ui: &mut Ui, id: egui::Id, current: FixedSize) -> Option<FixedSize> {
     let mut edited = current;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;

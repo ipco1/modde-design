@@ -14,16 +14,16 @@ use crate::app::FrankApp;
 use crate::icons::{self, Icon};
 use crate::theme;
 use crate::widgets::{self, SelectOption};
-use eframe::egui::{self, CornerRadius, Rect, Sense, Ui, Vec2, vec2};
+use eframe::egui::{self, CornerRadius, Rect, Sense, Ui, Vec2};
 use fc_core::Id;
 use fc_core::design_tree::NodeRef;
 use fc_core::motion::apply::MatteInput;
 use fc_core::motion::composition::{Composition, Matte, MatteMode};
 
-/// A row's label column, as the panel's other sections (points).
-const LABEL_WIDTH: f32 = 64.0;
-/// The parent row's value: the source and mode selects together, the whip and the parent's dropdown together.
-const ROW_WIDTH: f32 = 152.0;
+/// A row's label column, as the panel's other sections: the fields start 80 points in, and are 136 wide (points).
+const LABEL_WIDTH: f32 = 76.0;
+/// The value column: the source and mode selects together, the whip and the parent's dropdown together.
+const ROW_WIDTH: f32 = 136.0;
 const GAP: f32 = 4.0;
 /// The pick whip's square and its icon (points, pen `Pick whip`).
 const WHIP_SIZE: f32 = 24.0;
@@ -90,9 +90,9 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui, composition: &Composition, node: Id
 /// A row with its label on the left, as the panel's other rows.
 fn labelled_row(ui: &mut Ui, label: &str, add_contents: impl FnOnce(&mut Ui)) {
     ui.horizontal(|ui| {
+        ui.set_min_height(widgets::PROPERTY_ROW_HEIGHT);
         ui.spacing_mut().item_spacing.x = GAP;
-        let text = egui::RichText::new(label).color(theme::text_secondary());
-        ui.add_sized(vec2(LABEL_WIDTH, theme::FIELD_HEIGHT), egui::Label::new(text));
+        super::properties::row_label(ui, label, LABEL_WIDTH);
         add_contents(ui);
     });
 }
