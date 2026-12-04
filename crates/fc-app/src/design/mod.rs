@@ -12,6 +12,7 @@
 
 pub mod actions;
 pub mod assets;
+pub mod component_actions;
 pub mod components;
 pub mod check_panel;
 pub mod code_export;
