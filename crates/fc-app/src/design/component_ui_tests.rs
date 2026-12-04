@@ -644,6 +644,24 @@ fn combine_as_variants_in_the_menu_makes_a_set() {
 }
 
 #[test]
+fn add_variant_on_a_lone_main_makes_a_set_with_the_copy_beside_it() {
+    let mut scene = button_scene("ui-lone-variant");
+    let main = scene.names["button"];
+    scene.app().sel.set(main);
+    scene.click_text("Add variant", &mut menu);
+    let doc = &scene.harness.app.doc;
+    let set = doc.item(main).unwrap().frame.expect("the main went into a set");
+    assert!(matches!(doc.item(set).unwrap().component, Some(ComponentRole::Set(_))));
+    let copy = doc
+        .items
+        .iter()
+        .find(|item| item.id != main && item.frame == Some(set) && components::is_main(item))
+        .expect("a second variant in the set");
+    let (left, right) = (doc.item(main).unwrap().transform.aabb(), copy.transform.aabb());
+    assert!(right.min.x >= left.max.x, "the new variant is beside the main: {left:?} {right:?}");
+}
+
+#[test]
 fn the_menu_for_a_main_component_adds_a_variant_selects_instances_and_copies_as_an_instance() {
     let mut scene = Scene::new("ui-menu-main", variants_ops());
     let v1 = scene.names["v1"];

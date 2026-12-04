@@ -15,7 +15,7 @@ use crate::model::{Document, Id, ItemKind};
 use std::collections::{BTreeMap, HashSet};
 
 /// Gap and padding of a new component set's frame (world units), Figma's.
-const SET_GAP: f32 = 16.0;
+pub(super) const SET_GAP: f32 = 16.0;
 const SET_PADDING: f32 = 16.0;
 
 impl Run<'_> {

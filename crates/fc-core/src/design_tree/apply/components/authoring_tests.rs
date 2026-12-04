@@ -485,3 +485,58 @@ fn exporters_skip_the_hidden_linked_copy_and_what_is_inside_it() {
     let code = crate::export::code::export(doc, &palette, &[], used["screen"]).unwrap();
     assert!(code.html.contains("Paused") && !code.html.contains("Active"), "{}", code.html);
 }
+
+/// The world box of an item on the board.
+fn world_box(ws: &Workspace, board: BoardId, id: Id) -> crate::math::Aabb {
+    ws.board(board).unwrap().doc.item(id).unwrap().transform.aabb()
+}
+
+#[test]
+fn adding_a_variant_to_a_lone_main_makes_a_set_of_two_side_by_side() {
+    let mut ws = Workspace::default();
+    let board = ws.add_project("Design");
+    let names = apply_ops(
+        &mut ws,
+        board,
+        json!([
+            button("main", "Buy"),
+            { "op": "component_create", "node": "@main" },
+            { "op": "variant_add", "node": "@main", "key": "copy" }
+        ]),
+    )
+    .unwrap()
+    .names;
+    let doc = &ws.board(board).unwrap().doc;
+    let set = doc.item(names["main"]).unwrap().frame.expect("the main went into a set");
+    assert!(matches!(doc.item(set).unwrap().component, Some(ComponentRole::Set(_))));
+    assert_eq!(doc.item(names["copy"]).unwrap().frame, Some(set), "the copy joins the same set");
+    assert_eq!(variant_of(&ws, board, names["main"])["Property 1"], "Default");
+    assert_ne!(variant_of(&ws, board, names["copy"]), variant_of(&ws, board, names["main"]));
+    let (main, copy) = (world_box(&ws, board, names["main"]), world_box(&ws, board, names["copy"]));
+    assert!(copy.min.x >= main.max.x, "the copy sits beside the main, not on it: {main:?} {copy:?}");
+}
+
+#[test]
+fn in_a_set_without_auto_layout_the_new_variant_goes_right_of_the_one_it_copies() {
+    let mut ws = Workspace::default();
+    let board = ws.add_project("Design");
+    let names = apply_ops(
+        &mut ws,
+        board,
+        json!([
+            button("one", "One"), button("two", "Two"),
+            { "op": "component_combine", "nodes": ["@one", "@two"], "key": "set" }
+        ]),
+    )
+    .unwrap()
+    .names;
+    let doc = &mut ws.board_mut(board).unwrap().doc;
+    let crate::model::ItemKind::Frame(data) = &mut doc.item_mut(names["set"]).unwrap().kind else { panic!("a frame") };
+    data.layout = None;
+    let added = apply_ops(&mut ws, board, json!([{ "op": "variant_add", "node": names["one"], "key": "added" }]))
+        .unwrap()
+        .names["added"];
+    let (one, copy) = (world_box(&ws, board, names["one"]), world_box(&ws, board, added));
+    assert!((copy.min.x - (one.max.x + 16.0)).abs() < 0.01, "right of the variant, one gap away: {one:?} {copy:?}");
+    assert!((copy.min.y - one.min.y).abs() < 0.01, "on the same row: {one:?} {copy:?}");
+}

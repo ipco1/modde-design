@@ -2,6 +2,19 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-04 · Add variant puts the new variant beside the component
+- Owner: "cuando hago una variante, ¿no debería crear al lado esa variante del mismo componente?" Two causes:
+  "Add variant" was refused on a main in no set (menu greyed, panel row hidden, no "+"), and in a set whose auto
+  layout was taken off the copy landed on the variant it came from.
+- Core `design_tree/apply/components/variants.rs`: `variant_add` on a lone main wraps it in a set first
+  (`component_combine`), as Figma's; in a set without auto layout the copy moves right of its source, one `SET_GAP`
+  away. App: "Add variant" in the canvas menu, the main's panel and the canvas "+" for every main
+  (`canvas/component_menu.rs`, `inspector/design/component/main_panel.rs`, `design/component_set.rs`).
+- Verified on the remote builder: tests `adding_a_variant_to_a_lone_main_makes_a_set_of_two_side_by_side`,
+  `in_a_set_without_auto_layout_the_new_variant_goes_right_of_the_one_it_copies`,
+  `add_variant_on_a_lone_main_makes_a_set_with_the_copy_beside_it`; `clippy --workspace --all-targets` clean in these
+  files (one warning in `fc-server`, already on main), `test --workspace` 4 525 passed. Not verified: by hand.
+
 
 ## 2026-12-04 · Collaboration joins main
 - Owner: "pásalo a main y no conflicts, revisa bien". `main` (the components UI and comments work) merged into
