@@ -19,7 +19,7 @@
 mod bench;
 mod board;
 mod design;
-mod design_paint;
+pub(crate) mod design_paint;
 mod item;
 mod organise;
 mod selection;

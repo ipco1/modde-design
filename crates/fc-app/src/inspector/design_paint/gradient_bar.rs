@@ -21,7 +21,7 @@ const BAR_STRIPS: usize = 48;
 const GRAB_REACH: f32 = 8.0;
 
 /// Draws the bar and edits `stops` and the `selected` stop. Returns whether the stops changed.
-pub(super) fn gradient_bar(
+pub(crate) fn gradient_bar(
     ui: &mut egui::Ui,
     id: impl std::hash::Hash + std::fmt::Debug,
     stops: &mut Vec<GradientStop>,

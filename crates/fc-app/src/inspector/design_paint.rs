@@ -25,12 +25,14 @@ use fc_core::kinds::group::GroupUngroup;
 use fc_core::kinds::polygon::{MAX_CORNERS, MAX_STAR_RATIO, MIN_CORNERS, MIN_STAR_RATIO, PolygonUpdate};
 use fc_core::kinds::{GroupCommand, PolygonCommand};
 use fc_core::paint::{
-    BlendMode, Effect, EffectKind, Paint, PaintCommand, PaintUpdate, Shadow, StrokeAlign, StrokeCap, StrokeJoin,
+    BlendMode, Effect, EffectKind, Paint, PaintCommand, PaintUpdate, StrokeAlign, StrokeCap, StrokeJoin,
     StrokeStyle, takes_effects, takes_fills,
 };
 use fc_core::vector::{BooleanOp, VectorCommand, VectorFlatten, VectorOutline};
 use fc_core::{BoardId, Command, Item, ItemKind};
 
+mod effect_menu;
+mod fill_picker;
 mod fills;
 mod gradient_bar;
 mod projection;
@@ -38,6 +40,9 @@ pub(super) mod strokes;
 mod variable_color;
 
 pub(super) use fills::{extra_fills, fill_list, new_fill_choices};
+/// What the colour picker's popover shares with the Fill section (`design/color/fill_types.rs`).
+pub(crate) use fills::{FillType, convert};
+pub(crate) use gradient_bar::gradient_bar;
 pub(super) use variable_color::PaintVariables;
 use variable_color::color_or_variable_row;
 
@@ -385,22 +390,11 @@ fn effects_section(
     section_with_action(ui, "Effects", (Icon::Plus, "Add an effect"), |ui, add| {
         let mut effects = paint.effects.clone();
         let mut is_changed = false;
-        menu_popup(add, |ui| {
-            let choices = [
-                ("Drop shadow", EffectKind::DropShadow(Shadow::new_drop())),
-                ("Inner shadow", EffectKind::InnerShadow(Shadow::new_drop())),
-                ("Layer blur", EffectKind::LayerBlur { radius: NEW_BLUR }),
-                ("Background blur", EffectKind::BackgroundBlur { radius: NEW_BLUR }),
-            ];
-            for (label, kind) in choices {
-                if takes_effects(&item.kind) && widgets::menu_row(ui, MenuRowKind::Default, None, label, "").clicked() {
-                    effects.push(Effect { kind, is_visible: true });
-                    is_changed = true;
-                    ui.close();
-                }
-            }
-            projection::add_choices(ui, item, board, owns_depth, commands);
-        });
+        let menu = (board, owns_depth, takes_effects(&item.kind));
+        if let Some(choice) = effect_menu::show(add, item, menu, commands) {
+            effects.push(choice.new_effect());
+            is_changed = true;
+        }
         if effects.is_empty() {
             hint(ui, "Shadows and blurs.");
         }
@@ -431,12 +425,8 @@ pub(super) fn effect_rows(
     context: &PaintVariables<'_>,
 ) -> bool {
     let mut is_changed = false;
-    let (icon, title) = match effect.kind {
-        EffectKind::DropShadow(_) => (Icon::Copy, "Drop shadow"),
-        EffectKind::InnerShadow(_) => (Icon::Square, "Inner shadow"),
-        EffectKind::LayerBlur { .. } => (Icon::DropHalf, "Layer blur"),
-        EffectKind::BackgroundBlur { .. } => (Icon::DotsNine, "Background blur"),
-    };
+    let choice = effect_menu::EffectChoice::of(&effect.kind);
+    let (icon, title) = (choice.icon(), choice.label());
     let buttons = PaintButtons { eye: Some(effect.is_visible), can_remove: true };
     let row = rows::field_row(ui, buttons, |ui, width| rows::label_field(ui, icon, title, width));
     if row.is_eye_clicked {

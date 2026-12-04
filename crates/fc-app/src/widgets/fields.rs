@@ -307,14 +307,9 @@ pub fn select_menu(
     width: f32,
     add_contents: impl FnOnce(&mut Ui),
 ) -> Response {
-    let label = tr(label);
-    let (rect, response) = ui.allocate_exact_size(vec2(width, theme::FIELD_HEIGHT), Sense::click());
     let popup_id = ui.make_persistent_id(id_salt).with("fc-select");
     let is_open = egui::Popup::is_id_open(ui.ctx(), popup_id);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, ui.is_enabled(), label));
-    if ui.is_rect_visible(rect) {
-        paint_select(ui, rect, &response, label, is_open);
-    }
+    let response = select_field(ui, label, width, is_open);
     egui::Popup::menu(&response)
         .id(popup_id)
         .frame(menu_frame())
@@ -324,6 +319,19 @@ pub fn select_menu(
             ui.set_min_width(width - 8.0);
             add_contents(ui);
         });
+    response
+}
+
+/// The closed select field alone (`Select`: label, caret, accent edge while `is_open`), for a select whose list the
+/// caller draws itself. Inside a popover that has to stay open the list can't be a popup: egui keeps one popup
+/// open at a time, so a menu opened from the popover would close it.
+pub fn select_field(ui: &mut Ui, label: &str, width: f32, is_open: bool) -> Response {
+    let label = tr(label);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, theme::FIELD_HEIGHT), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, ui.is_enabled(), label));
+    if ui.is_rect_visible(rect) {
+        paint_select(ui, rect, &response, label, is_open);
+    }
     response
 }
 
