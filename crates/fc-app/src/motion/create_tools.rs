@@ -5,7 +5,7 @@
 //! playhead on (`viewer::start_at_playhead`).
 //!
 //! A pen path ends with a double-click, Enter, a click on its first point (closes it) or picking another tool (a
-//! path with two points or more is kept, as in Design). Escape drops the points that are waiting. The points live in
+//! path with two points or more is kept, as in Design). Escape ends it too, as in Design and Figma. The points live in
 //! the viewer's own [`PenDraft`], so Draft's and Design's pen never meets them.
 //!
 //! `Q` goes through the shapes (Rectangle, Ellipse, Polygon, Star, Line); the Pen has its own key.
@@ -150,12 +150,10 @@ pub fn finish_pen_on_enter(app: &mut FrankApp) -> bool {
     true
 }
 
-/// Escape: drops the points waiting for the path to end. Returns whether there were any, so Escape does nothing
-/// else then (a second Escape leaves the tool).
-pub fn cancel_pen(app: &mut FrankApp) -> bool {
-    let is_started = app.motion_ui.viewer.pen_draft.is_started();
-    app.motion_ui.viewer.pen_draft = PenDraft::default();
-    is_started
+/// Escape: ends the pen path in progress and keeps it, as Design's Escape and Figma's. Returns whether there was
+/// one, so Escape does nothing else then (the next one deselects).
+pub fn finish_pen_on_escape(app: &mut FrankApp) -> bool {
+    finish_pen_on_enter(app)
 }
 
 /// Makes the pen path as a layer of the composition's frame (open, or closed back to its first point), selects it

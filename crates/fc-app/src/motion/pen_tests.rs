@@ -1,5 +1,5 @@
 //! Headless tests of the Pen tool in the viewer (G: clicks add points, a path ends with a double-click, Enter, a
-//! click on its first point or another tool; Escape drops the points).
+//! click on its first point or another tool; Escape ends it too, as in Design).
 
 use super::tests::Harness;
 use super::timeline::rows::Row;
@@ -156,16 +156,15 @@ fn a_single_point_makes_nothing_when_the_tool_changes() {
 }
 
 #[test]
-fn escape_drops_the_points_and_a_second_escape_leaves_the_tool() {
+fn escape_ends_the_path_as_in_design_and_a_second_escape_deselects() {
     let mut harness = Harness::new("pen-escape");
     start_pen(&mut harness, &triangle());
     tap(&mut harness, Key::Escape);
     harness.frame(vec![]);
-    assert!(paths(&harness).is_empty(), "Escape makes no path");
+    assert_eq!(paths(&harness).len(), 1, "Escape keeps the path, as Design's pen does");
     assert!(!harness.app.motion_ui.viewer.pen_draft.is_started());
-    assert_eq!(harness.app.motion_ui.viewer.create_tool, CreateTool::Pen, "the first Escape keeps the tool");
     tap(&mut harness, Key::Escape);
-    assert_eq!(harness.app.motion_ui.viewer.create_tool, CreateTool::None);
+    assert!(harness.app.sel.items.is_empty(), "the second Escape deselects");
 }
 
 #[test]

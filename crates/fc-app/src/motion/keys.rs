@@ -773,8 +773,8 @@ fn rename_or_finish_pen(app: &mut FrankApp) {
 }
 
 fn deselect_all(app: &mut FrankApp) {
-    // Escape first drops the pen points that wait for an end; the next one deselects.
-    if super::create_tools::cancel_pen(app) {
+    // Escape first ends the pen path in progress (as Design's); the next one deselects.
+    if super::create_tools::finish_pen_on_escape(app) {
         return;
     }
     // Escape closes an open marker popover first, without a change (as Figma's popovers).
