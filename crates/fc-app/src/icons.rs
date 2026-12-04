@@ -271,6 +271,17 @@ pub enum Icon {
     PaintBrush,
     VectorTwo,
     VectorThree,
+    // Design popovers: the effect menu and the colour picker's fill types (kit `icon/effect/*`, `icon/fill/*`)
+    CircleDashed,
+    Selection,
+    Confetti,
+    Waves,
+    Sparkle,
+    Cube,
+    Perspective,
+    Gradient,
+    Target,
+    ChartPieSlice,
 }
 
 macro_rules! icon_table {
@@ -537,6 +548,16 @@ icon_table! {
     PaintBrush => "paint-brush",
     VectorTwo => "vector-two",
     VectorThree => "vector-three",
+    CircleDashed => "circle-dashed",
+    Selection => "selection",
+    Confetti => "confetti",
+    Waves => "waves",
+    Sparkle => "sparkle",
+    Cube => "cube",
+    Perspective => "perspective",
+    Gradient => "gradient",
+    Target => "target",
+    ChartPieSlice => "chart-pie-slice",
 }
 
 /// Largest raster we cache; bigger requests are drawn from this size (icons are chrome, not content).

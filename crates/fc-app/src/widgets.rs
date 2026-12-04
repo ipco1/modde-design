@@ -827,7 +827,7 @@ pub fn menu_row_verbatim(
     shortcut: &str,
 ) -> Response {
     if overlay::is_dark_menu(ui) {
-        return overlay::menu_row(ui, &overlay::Row { kind, label, shortcut });
+        return overlay::menu_row(ui, &overlay::Row { kind, label, shortcut, icon: None, badge: None });
     }
     let width = ui.available_width().max(160.0);
     let (rect, response) = ui.allocate_exact_size(vec2(width, MENU_ROW_HEIGHT), Sense::click());
