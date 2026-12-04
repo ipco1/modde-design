@@ -89,7 +89,7 @@ const PILL_TEXT: &str = "Draw mode · Esc to exit";
 /// yellow, purple and white the bar had before the kit.
 // ponytail: yellow, purple and white are not in the kit's bar; yellow is the highlighter's default ink, and purple
 // and white were offered before, so drawings made with them can still be continued in the same ink.
-const INKS: [Rgba; 8] = [
+pub(crate) const INKS: [Rgba; 8] = [
     Rgba::rgb(0x18, 0x18, 0x1B),
     Rgba::rgb(0xDC, 0x26, 0x26),
     Rgba::rgb(0x25, 0x63, 0xEB),
@@ -178,6 +178,8 @@ pub struct DrawState {
     eraser_last: Option<V2>,
     /// The finger or pen whose force sets the width while a stroke is drawn; the other touches are ignored.
     pen_touch: Option<egui::TouchId>,
+    /// What Design's draw bar has picked (brush or pencil, which brush); Draft's bar doesn't read it.
+    pub(crate) design: crate::design::draw_bar::DesignDraw,
 }
 
 impl Default for DrawState {
@@ -192,6 +194,7 @@ impl Default for DrawState {
             stroke: None,
             eraser_last: None,
             pen_touch: None,
+            design: crate::design::draw_bar::DesignDraw::default(),
         }
     }
 }
@@ -205,6 +208,44 @@ impl DrawState {
     /// Picks the pointer's tool in draw mode (the bar's buttons).
     pub fn set_tool(&mut self, tool: DrawTool) {
         self.tool = tool;
+    }
+
+    /// The pointer's tool in draw mode.
+    pub(crate) fn tool(&self) -> DrawTool {
+        self.tool
+    }
+
+    /// The current pen's colour and width, when the tool draws.
+    pub(crate) fn pen_look(&self) -> Option<(Rgba, f32)> {
+        self.pen().map(|(_, pen)| (pen.color, pen.width))
+    }
+
+    /// Sets the current pen's colour; an eraser or select has no pen and ignores it.
+    pub(crate) fn set_pen_color(&mut self, color: Rgba) {
+        if let Some(pen) = self.pen_mut() {
+            pen.color = color;
+        }
+    }
+
+    /// Sets the current pen's width (world units), kept inside what a drawing accepts.
+    pub(crate) fn set_pen_width(&mut self, width: f32) {
+        if let Some(pen) = self.pen_mut() {
+            pen.width = width.clamp(fc_core::kinds::drawing::MIN_STROKE_WIDTH, fc_core::kinds::drawing::MAX_STROKE_WIDTH);
+        }
+    }
+
+    /// Whether the pencil thins as the pointer speeds up.
+    pub(crate) fn set_ink_effect(&mut self, has_ink_effect: bool) {
+        self.has_ink_effect = has_ink_effect;
+    }
+
+    /// Whether a new drawing sticks to the card under it.
+    pub(crate) fn has_magnet(&self) -> bool {
+        self.has_magnet
+    }
+
+    pub(crate) fn toggle_magnet(&mut self) {
+        self.has_magnet = !self.has_magnet;
     }
 
     /// The pen the current tool draws with, if it draws.
@@ -252,6 +293,9 @@ pub fn handle(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect
     sync_session(app);
     if app.tool != Tool::Draw {
         return open_on_double_click(app, response, rect);
+    }
+    if crate::design::is_design_board(app) {
+        crate::design::draw_bar::sync_pen(app);
     }
     if app.canvas.draw.tool == DrawTool::Select {
         return false;
@@ -323,7 +367,7 @@ fn end_session(app: &mut FrankApp) {
 }
 
 /// Leaves draw mode and undoes everything drawn in the session.
-pub(super) fn discard(app: &mut FrankApp) {
+pub(crate) fn discard(app: &mut FrankApp) {
     app.canvas.draw.stroke = None;
     let has_changes = app.canvas.draw.session.as_ref().is_some_and(|session| session.has_changes);
     if has_changes {
@@ -438,15 +482,21 @@ fn finish_stroke(app: &mut FrankApp, is_straight: bool) {
     }
 }
 
+/// Switches the pointer's tool from a bar's button: the stroke being drawn is kept first.
+pub(crate) fn pick_tool(app: &mut FrankApp, tool: DrawTool) {
+    finish_stroke(app, false);
+    app.canvas.draw.set_tool(tool);
+}
+
 /// The bar's undo: takes back the newest stroke of the session. A drawing left without strokes goes with it.
-fn undo_stroke(app: &mut FrankApp) {
+pub(crate) fn undo_stroke(app: &mut FrankApp) {
     let Some(session) = &mut app.canvas.draw.session else { return };
     let Some((item, index)) = session.added_strokes.pop() else { return };
     let erase = DrawingStrokesErase { board: app.current, item, strokes: vec![index] };
     dispatch(app, Command::Drawing(DrawingCommand::StrokesErase(erase)));
 }
 
-fn can_undo_stroke(app: &FrankApp) -> bool {
+pub(crate) fn can_undo_stroke(app: &FrankApp) -> bool {
     app.canvas.draw.session.as_ref().is_some_and(|session| !session.added_strokes.is_empty())
 }
 
@@ -527,7 +577,7 @@ fn erase_at(app: &mut FrankApp, screen: Pos2, rect: Rect) {
 }
 
 /// Hides every drawing on the board, or shows them all when they are all hidden (DR5.17.7).
-fn toggle_drawings_hidden(app: &mut FrankApp) {
+pub(crate) fn toggle_drawings_hidden(app: &mut FrankApp) {
     let drawings: Vec<(Id, bool)> = app
         .doc
         .items
@@ -546,7 +596,7 @@ fn toggle_drawings_hidden(app: &mut FrankApp) {
 }
 
 /// Whether some drawing on the board is hidden and none is shown.
-fn are_drawings_hidden(app: &FrankApp) -> bool {
+pub(crate) fn are_drawings_hidden(app: &FrankApp) -> bool {
     let mut drawings = app.doc.items.iter().filter(|item| matches!(item.kind, ItemKind::Drawing(_))).peekable();
     drawings.peek().is_some() && drawings.all(|item| item.is_hidden)
 }
@@ -676,6 +726,10 @@ pub fn bar(app: &mut FrankApp, ui: &egui::Ui) {
     }
     let rect = app.canvas.rect;
     mode_pill(ui.ctx(), rect);
+    if crate::design::is_design_board(app) {
+        crate::design::draw_bar::show(app, ui);
+        return;
+    }
     let frame = theme::island_frame().inner_margin(Margin::same(BAR_PADDING)).outer_margin(Margin::ZERO);
     let rows = bar_rows(rect.width());
     egui::Area::new(egui::Id::unique("fc-draw-bar"))
@@ -815,7 +869,7 @@ fn ink_swatches(app: &mut FrankApp, ui: &mut egui::Ui) {
     }
 }
 
-fn paint_swatch(ui: &mut egui::Ui, ink: Rgba, is_current: bool) -> egui::Response {
+pub(crate) fn paint_swatch(ui: &mut egui::Ui, ink: Rgba, is_current: bool) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(vec2(SWATCH_SLOT, theme::TOOL_BUTTON_SIZE), Sense::click());
     let opacity = if ui.is_enabled() { 1.0 } else { 0.4 };
     let radius = SWATCH_DIAMETER * 0.5;

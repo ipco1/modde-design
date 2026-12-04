@@ -46,6 +46,8 @@ pub mod text_tool;
 pub mod tree;
 pub mod variables;
 pub mod typefaces;
+pub mod draw_bar;
+pub mod vector_bar;
 pub mod vector_edit;
 #[cfg(test)]
 mod canvas_tests;
