@@ -116,7 +116,7 @@ fn row(app: &FrankApp, ui: &mut Ui, view: &RowView) -> Option<FrameAction> {
     if response.double_clicked() {
         action = Some(FrameAction::BeginRename(view.id, view.name.clone()));
     } else if response.clicked() {
-        action = Some(FrameAction::OpenComposition(view.id));
+        action = Some(FrameAction::PreviewComposition(view.id));
     }
     response.context_menu(|ui| {
         ui.set_min_width(MENU_WIDTH);
@@ -132,13 +132,13 @@ fn row(app: &FrankApp, ui: &mut Ui, view: &RowView) -> Option<FrameAction> {
 fn menu(ui: &mut Ui, view: &RowView) -> Option<FrameAction> {
     ui.spacing_mut().item_spacing = Vec2::ZERO;
     let mut action = None;
-    if widgets::menu_row(ui, MenuRowKind::Default, None, "Open", "Enter").clicked() {
+    if widgets::menu_row(ui, MenuRowKind::Default, None, "Open", "").clicked() {
         action = Some(FrameAction::OpenComposition(view.id));
     }
-    if widgets::menu_row(ui, MenuRowKind::Default, None, "Rename", "F2").clicked() {
+    if widgets::menu_row(ui, MenuRowKind::Default, None, "Rename", "").clicked() {
         action = Some(FrameAction::BeginRename(view.id, view.name.clone()));
     }
-    if widgets::menu_row(ui, MenuRowKind::Default, None, "Duplicate", "Ctrl+D").clicked() {
+    if widgets::menu_row(ui, MenuRowKind::Default, None, "Duplicate", &hint("motion.duplicate_composition")).clicked() {
         action = Some(FrameAction::DuplicateComposition(view.id));
     }
     if view.is_default {
@@ -153,7 +153,7 @@ fn menu(ui: &mut Ui, view: &RowView) -> Option<FrameAction> {
         action = Some(FrameAction::QueueComposition(view.id));
     }
     widgets::menu_separator(ui);
-    if widgets::menu_row(ui, MenuRowKind::Danger, None, "Delete", "Del").clicked() {
+    if widgets::menu_row(ui, MenuRowKind::Danger, None, "Delete", "").clicked() {
         action = Some(FrameAction::DeleteComposition(view.id));
     }
     action

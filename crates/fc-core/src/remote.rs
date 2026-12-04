@@ -386,6 +386,11 @@ pub struct ViewSet {
     /// Shortcuts of a panel only fire while it has focus. `none` lets every panel's shortcuts fire.
     #[serde(default)]
     pub motion_focus: Option<MotionFocus>,
+    /// Motion: the viewer's view aids (MO4.3.1, MO4.4, MO4.5, MO2.5): preview resolution, safe areas, grid, rulers,
+    /// guides, snapping, the transparency grid, drawing outside the frame, motion paths and the onion skin. What
+    /// is left out stays; `app_status` reports the result as `motion_viewer`.
+    #[serde(default)]
+    pub motion_viewer: Option<crate::motion::viewer_view::MotionViewerSet>,
     /// Shows this earlier version (`version_list`) of the open board on the canvas, read only, like View in the
     /// History window's Versions tab. The board isn't touched; `leave_version` or any edit ends it, and
     /// `version_restore` with `board` restores it. `app_status` reports `viewing_version`.
@@ -567,9 +572,14 @@ pub struct PrefsSet {
     /// use goes back to the default set. The default set can't be deleted.
     #[serde(default)]
     pub deletes_shortcut_set: Option<String>,
-    /// Interpret app shortcuts using the system labels or the physical US key positions.
+    /// Interpret app shortcuts using the system labels or the physical key positions of the US layout (MO27.1.10).
+    /// The Spanish and Latin American choices match like the US one and only draw each key's own character.
     #[serde(default)]
     pub keyboard_layout: Option<KeyboardLayout>,
+    /// The longest gap, in milliseconds, between the two presses of a double press ("U U", UU and SS in Motion)
+    /// (MO27.1.8). 150–1000; 400 by default.
+    #[serde(default)]
+    pub double_press_ms: Option<u32>,
 
     // -- Canvas, Media, Storage --
     /// The minimap shows in the board's corner (Settings › Canvas › Show the minimap). On by default. The toolbar's,
@@ -684,6 +694,10 @@ pub struct PrefsSet {
     /// mentions). On by default.
     #[serde(default)]
     pub notifies_comments: Option<bool>,
+    /// A notice when a render of the queue ends, done or failed (Settings › Notifications › Render finished, MO23.5.1).
+    /// On by default.
+    #[serde(default)]
+    pub notifies_render_finished: Option<bool>,
     /// A short chime with every notice (Settings › Notifications › Play a sound). Off by default.
     #[serde(default)]
     pub plays_notification_sound: Option<bool>,
@@ -1018,6 +1032,9 @@ pub struct Status {
     /// The earlier version of the open board that is on the canvas instead of it, if any.
     #[serde(default)]
     pub viewing_version: Option<crate::ids::VersionId>,
+    /// While Motion is open: the viewer's view aids as they are now (`view_set`'s `motion_viewer`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion_viewer: Option<crate::motion::viewer_view::ViewerAids>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1092,6 +1109,17 @@ pub enum KeyboardLayout {
     #[default]
     System,
     PhysicalUs,
+    /// The keys of the US layout by position, drawn with the characters of a Spanish (ISO) keyboard.
+    PhysicalSpanish,
+    /// The keys of the US layout by position, drawn with the characters of a Latin American keyboard.
+    PhysicalLatam,
+}
+
+impl KeyboardLayout {
+    /// Whether shortcuts name keys by where they sit (the US layout's positions) and not by what they type.
+    pub fn is_physical(self) -> bool {
+        self != KeyboardLayout::System
+    }
 }
 
 /// A set of keyboard shortcuts.

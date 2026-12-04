@@ -12,6 +12,7 @@ use crate::motion::composition::{Key, KeyValue, MAX_KEYS_PER_TRACK, Property, Pr
 use crate::motion::easing::{Easing, Interpolation};
 use crate::motion::styles::{self, AnimationStyle, Reach};
 use crate::motion::target;
+use crate::motion::velocity::{self, SideEdit};
 use crate::variables::Palette;
 
 impl Run<'_> {
@@ -103,6 +104,10 @@ impl Run<'_> {
         let (index, nodes) = self.nodes(&paste.composition, &paste.nodes)?;
         let at_ms = check_time(paste.at_ms, "at_ms")?;
         let stagger_ms = check_time(paste.stagger_ms.unwrap_or(0.0), "stagger_ms")?;
+        if paste.reversed {
+            let tracks = self.reversed_tracks(index, &paste.tracks)?;
+            return self.write_keys(index, &nodes, at_ms, stagger_ms, &tracks);
+        }
         self.write_keys(index, &nodes, at_ms, stagger_ms, &paste.tracks)
     }
 
@@ -134,6 +139,9 @@ impl Run<'_> {
         for (position, node) in nodes.iter().enumerate() {
             let layer = composition.layer_mut(*node);
             let shift = start_ms + stagger_ms * position as f32 - layer.offset_ms;
+            if let Some((property, _)) = parsed.iter().find(|(property, _)| layer.is_linked(*property)) {
+                return Err(format!("{} follows another property (link_remove first); a linked property takes no keys", property.name()));
+            }
             for (property, keys) in &parsed {
                 let track = layer.track_mut(*property);
                 let mut easings = Vec::new();
@@ -216,8 +224,9 @@ impl Run<'_> {
     }
 
     pub(super) fn keys_interpolation_set(&mut self, set: &KeysInterpolationSet) -> Result<()> {
-        if set.easing.is_none() && set.ease_in.is_none() && set.ease_out.is_none() {
-            return Err("give `easing`, `ease_in` or `ease_out`".into());
+        let has_velocity = set.velocity_in.is_some() || set.velocity_out.is_some() || set.handles.is_some();
+        if set.easing.is_none() && set.ease_in.is_none() && set.ease_out.is_none() && !has_velocity {
+            return Err("give `easing`, `ease_in`, `ease_out`, `velocity_in`, `velocity_out` or `handles`".into());
         }
         let index = self.composition(&set.pick.composition)?;
         let chain = crate::variables::mode_chain(&self.doc, self.palette, self.compositions[index].frame);
@@ -247,6 +256,14 @@ impl Run<'_> {
                     track.keys[index].ease_out = ease_out;
                     track.keys[index].easing_variable = None;
                 }
+                let edit = SideEdit {
+                    velocity_in: set.velocity_in,
+                    velocity_out: set.velocity_out,
+                    handles: set.handles,
+                    set_in: set.ease_in.is_some(),
+                    set_out: set.ease_out.is_some(),
+                };
+                velocity::apply_to_key(track, index, &edit)?;
             }
             Ok(())
         })?;
@@ -553,6 +570,10 @@ pub(super) fn take(track: &mut PropertyTrack, picked: Vec<usize>) -> Vec<Key> {
 /// A layer with nothing of its own: no keys and the default timing.
 fn is_plain(layer: &TimeLayer) -> bool {
     layer.tracks.is_empty()
+        && layer.shape_keys.is_empty()
+        && layer.stop_keys.is_empty()
+        && layer.links.is_empty()
+        && layer.style_links.is_empty()
         && layer.offset_ms == 0.0
         && layer.in_ms.is_none()
         && layer.out_ms.is_none()

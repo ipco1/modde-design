@@ -24,7 +24,9 @@ pub mod blur_section;
 pub mod component;
 pub mod create_tools;
 pub mod browser;
+pub mod comments;
 pub mod curve_editor;
+pub mod velocity_dialog;
 pub mod edit;
 pub mod handles;
 pub mod held_tool;
@@ -35,28 +37,36 @@ pub mod layer_edit;
 pub mod layer_section;
 pub mod lightbox;
 pub mod matte_preview;
+pub mod motion_pen;
 pub mod output_ui;
 pub mod new_composition;
+pub mod onion;
 pub mod path;
 pub mod playhead;
 pub mod precompose;
 pub mod properties;
 pub mod render;
+pub mod saved_style_ui;
 pub mod style_menu;
 pub mod switch_chips;
 pub mod timeline;
 pub mod timing;
 pub mod transition;
 pub mod viewer;
+pub mod view_aids;
 pub mod view_set;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod looks_tests;
 #[cfg(test)]
 mod anchor_viewer_tests;
 #[cfg(test)]
 mod component_tests;
 #[cfg(test)]
 mod path_tests;
+#[cfg(test)]
+mod viewer_aids_tests;
 #[cfg(test)]
 mod layer_columns_tests;
 #[cfg(test)]
@@ -75,6 +85,10 @@ mod timing_tests;
 mod timeline_tests;
 #[cfg(test)]
 mod keys_layers_tests;
+#[cfg(test)]
+mod curves_tests;
+#[cfg(test)]
+mod timeline_p1_tests;
 #[cfg(test)]
 mod keys_tests;
 #[cfg(test)]
@@ -147,6 +161,9 @@ pub struct MotionState {
     /// Open composition tabs, in order, and the one shown: composition ids (`Composition::id`; a frame's default
     /// made first has its frame's id).
     pub tabs: Vec<Id>,
+    /// The tab a single click in the browser opened (MO7.1.1): drawn in italics, and replaced by the next single
+    /// click. A double-click, an edit of its composition or opening it again with `open_tab` keeps it.
+    pub provisional_tab: Option<Id>,
     pub active: Option<Id>,
     pub bottom_tab: BottomTab,
     /// Composition time shown, in milliseconds.
@@ -192,6 +209,10 @@ pub struct MotionState {
     pub time_entry: bars::TimeEntry,
     /// The browser's frames view, sort and page counts (MO3.1, MO3.2).
     pub browser: browser::BrowserState,
+    /// Comments at an instant: the open popover, its draft and the pins (MO24).
+    pub comments: comments::CommentUi,
+    /// Saved animation styles and the property link form (MO15.3, MO15.4, MO19.1).
+    pub looks_ui: saved_style_ui::LooksUi,
 }
 
 /// Whether Motion is on: the open board is the design space Motion was opened on.
@@ -297,6 +318,35 @@ pub fn open_tab(app: &mut FrankApp, composition: Id) {
     if !motion.tabs.contains(&composition) {
         motion.tabs.push(composition);
     }
+    // Opening a tab for real keeps it, even when a single click opened it first (MO7.1.1).
+    if motion.provisional_tab == Some(composition) {
+        motion.provisional_tab = None;
+    }
+    show_tab(app, composition);
+}
+
+/// A single click on a composition in the browser (MO7.1.1): shows it in the provisional tab, which the next single
+/// click replaces where it is. A composition that already has a tab of its own just shows it; the provisional tab
+/// stays provisional until it is opened for real.
+pub fn preview_tab(app: &mut FrankApp, composition: Id) {
+    if app.doc.timeline.composition_by_id(composition).is_none() {
+        return;
+    }
+    let motion = &mut app.motion_ui;
+    if !motion.tabs.contains(&composition) {
+        let replaced = motion.provisional_tab.and_then(|old| motion.tabs.iter().position(|tab| *tab == old));
+        match replaced {
+            Some(position) => motion.tabs[position] = composition,
+            None => motion.tabs.push(composition),
+        }
+        motion.provisional_tab = Some(composition);
+    }
+    show_tab(app, composition);
+}
+
+/// Makes `composition` (it has a tab) the one the viewer and the timeline show.
+fn show_tab(app: &mut FrankApp, composition: Id) {
+    let motion = &mut app.motion_ui;
     if motion.active != Some(composition) {
         motion.active = Some(composition);
         motion.playhead_ms = 0.0;
@@ -311,6 +361,9 @@ pub fn open_tab(app: &mut FrankApp, composition: Id) {
 pub fn close_tab(app: &mut FrankApp, composition: Id) {
     let motion = &mut app.motion_ui;
     motion.tabs.retain(|tab| *tab != composition);
+    if motion.provisional_tab == Some(composition) {
+        motion.provisional_tab = None;
+    }
     if motion.active == Some(composition) {
         motion.active = motion.tabs.last().copied();
         motion.playback = None;
@@ -451,6 +504,7 @@ pub fn shell(app: &mut FrankApp, ui: &mut egui::Ui) -> egui::Rect {
     let viewer_panel = egui::Rect::from_min_max(viewer_rect.min, viewer_rect.max + egui::vec2(0.0, viewer::TRANSPORT_HEIGHT));
     app.motion_ui.focus.note_rect(focus::MotionPanel::Viewer, viewer_panel);
     edit::show_custom_easing(app, &ctx);
+    velocity_dialog::show(app, &ctx);
     precompose::show(app, &ctx);
     style_menu::show(app, &ctx);
     viewer_rect

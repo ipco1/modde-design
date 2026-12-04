@@ -249,9 +249,10 @@ fn note(topic: NoteTopic, items: &[Id], has_gif: bool) -> CompatibilityNote {
         | NoteTopic::LeftOut
         | NoteTopic::PlaysOnce
         | NoteTopic::MatteLeftOut
-        | NoteTopic::MotionBlurLeftOut => {
-            String::new()
-        }
+        | NoteTopic::MotionBlurLeftOut
+        | NoteTopic::ColourNotTagged
+        | NoteTopic::EncoderMissing
+        | NoteTopic::PreserveTransparencyLeftOut => String::new(),
     };
     CompatibilityNote::about(topic, text, items)
 }
@@ -263,9 +264,22 @@ fn keys_on_pictures(tree: &Tree<'_>, composition: &Composition) -> Vec<Id> {
         .layers
         .iter()
         .map(|layer| {
-            let has_paint_keys = layer.tracks.iter().any(|track| {
-                matches!(track.property, Property::Fill | Property::Radius) && !track.keys.is_empty()
-            });
+            // Trim, gradient and image keys and shape and stop keys change the picture too (MO17).
+            let has_paint_keys = !layer.shape_keys.is_empty()
+                || !layer.stop_keys.is_empty()
+                || layer.tracks.iter().any(|track| {
+                    let is_paint = matches!(
+                        track.property,
+                        Property::Fill
+                            | Property::Radius
+                            | Property::TrimStart
+                            | Property::TrimEnd
+                            | Property::TrimOffset
+                            | Property::GradientAngle
+                            | Property::ImageScale
+                    );
+                    is_paint && !track.keys.is_empty()
+                });
             (layer.node, has_paint_keys)
         })
         .collect();

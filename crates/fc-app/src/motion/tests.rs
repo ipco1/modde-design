@@ -179,7 +179,7 @@ fn draft_and_design_keys_do_not_fire_in_motion_and_p_s_r_t_reveal_properties() {
     let composition = harness.composition().clone();
     let rows = super::timeline::rows::current_rows(&mut harness.app, &composition);
     let property_rows = rows.iter().filter(|row| matches!(row, super::timeline::rows::Row::Property { node, .. } if *node == badge));
-    assert_eq!(property_rows.count(), 3, "the revealed properties are rows under the layer");
+    assert_eq!(property_rows.count(), 2, "Rotation and the one Position row (X and Y are unified) are rows under the layer");
 }
 
 // ------------------------------------------------------------------ step 2: keys with the diamond and auto-key

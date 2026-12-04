@@ -49,6 +49,7 @@ fn prefs_set_exposes_the_design_view_controls_and_keyboard_layout() {
         "highlights_design_layers",
         "opens_context_menu_on_ctrl_click",
         "keyboard_layout",
+        "double_press_ms",
     ] {
         assert!(properties.get(field).is_some(), "{field} missing from prefs_set");
     }

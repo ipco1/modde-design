@@ -66,7 +66,7 @@ pub(super) fn tools() -> Vec<Tool> {
         Tool {
             name: "workspace_tree",
             desc: Desc::Hand(
-                "Lists the projects and the boards and folders inside them, with their ids, like the sidebar. \
+                "Lists the projects and the boards inside them, with their ids, like the sidebar. \
                  Projects show their status and every board its last change.",
             ),
             schema: || schemars::schema_for!(TreeArgs),

@@ -62,7 +62,6 @@ const NEW_ENTRIES: &[(AddEntry, &str)] = &[
     (AddEntry { label: "New text", icon: Icon::TextT, add: |app, point| create_text_item(app, TextItem::Label, point) }, "T"),
     (AddEntry { label: "New wall", icon: Icon::Columns, add: add_wall }, "W"),
     (AddEntry { label: "New board", icon: Icon::SquaresFour, add: |app, point| add_board(app, point, BoardKind::Board) }, "B"),
-    (AddEntry { label: "New folder", icon: Icon::FolderSimple, add: |app, point| add_board(app, point, BoardKind::Folder) }, ""),
 ];
 
 /// The scene, a tool item that the kit files under More cards ›.
@@ -747,6 +746,17 @@ mod tests {
         let more: Vec<&str> = labels.iter().copied().filter(|label| is_more_card(label)).collect();
         assert!(more.contains(&"New sketch") && more.contains(&"Free wall"), "{more:?}");
         assert!(!more.contains(&"New page"), "pages have their own group");
+    }
+
+    #[test]
+    fn add_offers_no_folder() {
+        let labels = NEW_ENTRIES
+            .iter()
+            .map(|(add_entry, _)| add_entry.label)
+            .chain(cards::ADD_ENTRIES.iter().flat_map(|entries| entries.iter()).map(|add_entry| add_entry.label));
+        for label in labels {
+            assert!(!label.to_lowercase().contains("folder"), "{label}: folders are not created any more");
+        }
     }
 
     #[test]

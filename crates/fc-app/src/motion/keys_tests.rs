@@ -5,6 +5,7 @@
 use super::focus::MotionPanel;
 use super::tests::Harness;
 use eframe::egui::{self, Key, Modifiers, PointerButton, Pos2, pos2};
+use fc_core::motion::composition::Property;
 use fc_core::remote::{MotionFocus, PlayheadSet, ViewSet};
 
 fn click(harness: &mut Harness, at: Pos2) {
@@ -310,4 +311,180 @@ fn the_repeat_mode_shortcut_goes_loop_ping_pong_once() {
     assert_eq!(harness.composition().repeat, Repeat::Once);
     super::bars::cycle_repeat(&mut harness.app);
     assert_eq!(harness.composition().repeat, Repeat::Loop);
+}
+
+// ------------------------------------------------------------------ the rest of Appendix A (MO27.1.1, MO27.1.2)
+
+#[test]
+fn ctrl_alt_shift_arrows_go_to_the_previous_and_next_in_or_out_point_of_any_layer() {
+    use fc_core::motion::MotionOp;
+    use fc_core::motion::apply::LayerTimingUpdate;
+    let mut harness = Harness::new("layer-edges");
+    let (badge, title) = (harness.id("badge"), harness.id("title"));
+    for (node, in_ms, out_ms) in [(badge, 300.0, 1_200.0), (title, 600.0, 1_800.0)] {
+        let update = LayerTimingUpdate {
+            composition: harness.app.motion_ui.active.map(fc_core::design_tree::NodeRef::Id),
+            nodes: vec![fc_core::design_tree::NodeRef::Id(node)],
+            in_ms: Some(Some(in_ms)),
+            out_ms: Some(Some(out_ms)),
+            ..Default::default()
+        };
+        assert!(super::edit::run(&mut harness.app, vec![MotionOp::LayerTimingUpdate(update)]));
+    }
+    harness.app.commit_history();
+    harness.frame(vec![]);
+    let all = Modifiers::COMMAND | Modifiers::ALT | Modifiers::SHIFT;
+    let mut visited = Vec::new();
+    for _ in 0..4 {
+        harness.press(Key::ArrowRight, all);
+        visited.push(harness.app.motion_ui.playhead_ms.round());
+    }
+    assert_eq!(visited[..4], [300.0, 600.0, 1_200.0, 1_800.0], "every start and end, in time order");
+    harness.press(Key::ArrowLeft, all);
+    assert_eq!(harness.app.motion_ui.playhead_ms.round(), 1_200.0);
+}
+
+#[test]
+fn ctrl_f_focuses_the_layer_search_and_shift_f4_hides_the_parent_column() {
+    use super::timeline::columns::Column;
+    let mut harness = Harness::new("search-parent");
+    assert!(harness.app.motion_ui.timeline.columns.is_shown(Column::Parent));
+    harness.press(Key::F4, Modifiers::SHIFT);
+    assert!(!harness.app.motion_ui.timeline.columns.is_shown(Column::Parent));
+    harness.press(Key::F4, Modifiers::SHIFT);
+    assert!(harness.app.motion_ui.timeline.columns.is_shown(Column::Parent));
+    // Last: the search field then has the keyboard, which stops every other key.
+    assert!(!harness.app.motion_ui.timeline.focus_search);
+    harness.press(Key::F, Modifiers::COMMAND);
+    harness.frame(vec![]);
+    assert!(!harness.app.motion_ui.timeline.focus_search, "the header took the request");
+    assert!(harness.ctx.egui_wants_keyboard_input(), "the search field has the keyboard");
+}
+
+#[test]
+fn alt_home_and_alt_end_move_the_layer_to_the_start_or_the_end_of_the_composition() {
+    use fc_core::motion::MotionOp;
+    use fc_core::motion::apply::LayerTimingUpdate;
+    let mut harness = Harness::new("layer-edge-move");
+    let badge = harness.id("badge");
+    let update = LayerTimingUpdate {
+        composition: harness.app.motion_ui.active.map(fc_core::design_tree::NodeRef::Id),
+        nodes: vec![fc_core::design_tree::NodeRef::Id(badge)],
+        in_ms: Some(Some(300.0)),
+        out_ms: Some(Some(1_300.0)),
+        ..Default::default()
+    };
+    assert!(super::edit::run(&mut harness.app, vec![MotionOp::LayerTimingUpdate(update)]));
+    harness.app.commit_history();
+    harness.app.sel.set(badge);
+    harness.frame(vec![]);
+    let duration_ms = harness.composition().duration_ms;
+    harness.app.motion_ui.playhead_ms = 500.0;
+    harness.press(Key::Home, Modifiers::ALT);
+    let (start, end) = harness.composition().layer(badge).unwrap().span(duration_ms);
+    assert!(start.abs() < 1.0, "the layer starts at 0, not at the playhead: {start}");
+    assert!((end - start - 1_000.0).abs() < 1.0, "it moved whole: {start}..{end}");
+    harness.press(Key::End, Modifiers::ALT);
+    let (_, end) = harness.composition().layer(badge).unwrap().span(duration_ms);
+    assert!((end - duration_ms).abs() < 1.0, "the layer ends with the composition: {end}");
+}
+
+#[test]
+fn the_commands_with_no_key_run_once_assigned_the_speed_cycles_and_the_composition_duplicates() {
+    let mut harness = Harness::new("free-commands");
+    assert_eq!(harness.composition().speed, 1.0);
+    super::keys::cycle_playback_speed_for_tests(&mut harness.app);
+    assert_eq!(harness.composition().speed, 2.0);
+    for _ in 0..5 {
+        super::keys::cycle_playback_speed_for_tests(&mut harness.app);
+    }
+    assert_eq!(harness.composition().speed, 1.0, "six steps go round once");
+
+    let before = harness.app.doc.timeline.compositions.len();
+    super::keys::duplicate_composition_for_tests(&mut harness.app);
+    assert_eq!(harness.app.doc.timeline.compositions.len(), before + 1);
+
+    let (badge, title) = (harness.id("badge"), harness.id("title"));
+    // Two layers with a length of their own, 0–1 s each, so there is something to chain.
+    for node in [badge, title] {
+        let update = fc_core::motion::apply::LayerTimingUpdate {
+            composition: harness.app.motion_ui.active.map(fc_core::design_tree::NodeRef::Id),
+            nodes: vec![fc_core::design_tree::NodeRef::Id(node)],
+            in_ms: Some(Some(0.0)),
+            out_ms: Some(Some(1_000.0)),
+            ..Default::default()
+        };
+        assert!(super::edit::run(&mut harness.app, vec![fc_core::motion::MotionOp::LayerTimingUpdate(update)]));
+    }
+    harness.app.sel.items = vec![badge, title];
+    assert!(super::edit::styles::sequence_selected(&mut harness.app));
+    let duration_ms = harness.composition().duration_ms;
+    let badge_end = harness.composition().layer(badge).unwrap().span(duration_ms).1;
+    let title_start = harness.composition().layer(title).unwrap().span(duration_ms).0;
+    assert!((title_start - badge_end).abs() < 1.0, "the second layer starts where the first ends: {title_start} {badge_end}");
+}
+
+#[test]
+fn rotate_bounce_and_blur_are_quick_animations_with_their_own_shortcut_rows() {
+    use super::bars::QuickAnimation;
+    use super::edit::styles::StyleKind;
+    for (animation, kind, id) in [
+        (QuickAnimation::RotateIn, StyleKind::Rotate, "motion.style_rotate_in"),
+        (QuickAnimation::BounceIn, StyleKind::Bounce, "motion.style_bounce_in"),
+        (QuickAnimation::BlurIn, StyleKind::Blur, "motion.style_blur_in"),
+    ] {
+        assert_eq!(animation.shortcut_id(), id);
+        assert!(crate::shortcuts::catalog::entry(id).is_some());
+        let style = super::edit::styles::QuickStyle { kind, ..Default::default() };
+        assert_eq!(QuickAnimation::of(&style), Some(animation), "the wand menu finds its key");
+    }
+    let mut harness = Harness::new("rotate-style");
+    let badge = harness.id("badge");
+    harness.app.sel.set(badge);
+    super::bars::quick_animation(&mut harness.app, QuickAnimation::RotateIn);
+    let layer = harness.composition().layer(badge).unwrap();
+    assert!(layer.track(Property::Rotation).is_some_and(|track| !track.keys.is_empty()), "rotate in animates rotation");
+}
+
+#[test]
+fn reversing_the_selected_keys_plays_them_backwards() {
+    let mut harness = Harness::new("reverse-keys");
+    let badge = harness.id("badge");
+    harness.app.sel.set(badge);
+    let set = fc_core::motion::apply::KeysSet {
+        composition: harness.app.motion_ui.active.map(fc_core::design_tree::NodeRef::Id),
+        nodes: vec![fc_core::design_tree::NodeRef::Id(badge)],
+        property: Property::Opacity,
+        keys: [(0.0, 0.0), (1_000.0, 1.0)]
+            .iter()
+            .map(|(time_ms, value)| fc_core::motion::apply::KeyInput {
+                time_ms: *time_ms,
+                value: fc_core::motion::apply::ValueInput::Number(*value),
+                easing: None,
+                length_ms: None,
+                path_in: None,
+                path_out: None,
+            })
+            .collect(),
+        stagger_ms: None,
+    };
+    assert!(super::edit::run(&mut harness.app, vec![fc_core::motion::MotionOp::KeysSet(set)]));
+    harness.app.commit_history();
+    harness.app.motion_ui.timeline.selected_keys = vec![
+        super::edit::KeyRef { node: badge, property: Property::Opacity, time_ms: 0.0 },
+        super::edit::KeyRef { node: badge, property: Property::Opacity, time_ms: 1_000.0 },
+    ];
+    super::keys::reverse_selected_keys_for_tests(&mut harness.app);
+    let layer = harness.composition().layer(badge).unwrap();
+    let values: Vec<f32> = layer
+        .track(Property::Opacity)
+        .unwrap()
+        .keys
+        .iter()
+        .map(|key| match key.value {
+            fc_core::motion::composition::KeyValue::Number(number) => number,
+            fc_core::motion::composition::KeyValue::Color(_) => f32::NAN,
+        })
+        .collect();
+    assert_eq!(values, [1.0, 0.0], "the first key now holds the last value");
 }

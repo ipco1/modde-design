@@ -278,9 +278,9 @@ fn add_child(app: &mut FrankApp, parent: BoardId, kind: BoardKind) {
     // ponytail: default names are mine.
     let name = match kind {
         BoardKind::Board => "Untitled board",
-        BoardKind::Folder => "Untitled folder",
+        // Folders are not created any more (a board does the same).
+        BoardKind::Folder | BoardKind::Pages => return,
         BoardKind::Design => "Untitled design space",
-        BoardKind::Pages => return,
     };
     let create = command::BoardCreate { parent, name: name.into(), kind, at: Some(at), wall: None, index: None };
     if let Some(id) = app.dispatch(Command::BoardCreate(create)).ok().and_then(|o| o.boards.first().copied()) {
@@ -943,6 +943,17 @@ mod tests {
         h.key(Key::F2);
         assert_eq!(h.app.projects_ui.tab, PanelTab::Boards);
         assert_eq!(h.app.projects_ui.renaming, Some(h.app.current));
+    }
+
+    #[test]
+    fn the_tree_makes_no_folder() {
+        let mut h = Harness::new();
+        let project = h.app.current;
+        let before = h.app.ws.boards.len();
+        add_child(&mut h.app, project, BoardKind::Folder);
+        assert_eq!(h.app.ws.boards.len(), before, "no folder was made");
+        add_child(&mut h.app, project, BoardKind::Board);
+        assert_eq!(h.app.ws.boards.len(), before + 1, "a board is");
     }
 
     #[test]

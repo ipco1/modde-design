@@ -9,7 +9,7 @@ use fc_core::command::{Command, ItemsDelete};
 use fc_core::items::{ItemsCommand, ItemsLock};
 use fc_core::layers::{LayerCommand, LayerMove, LayerSlot};
 use fc_core::motion::MotionOp;
-use fc_core::motion::apply::LayersDuplicate;
+use fc_core::motion::apply::{LayerTimingUpdate, LayersDuplicate, LayersSplit};
 
 /// Where a stacking-order key sends layers (Ctrl+Alt+Up and Down, with Shift all the way).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -151,4 +151,52 @@ pub fn paste_layers_at_playhead(app: &mut FrankApp) {
     }
     let at_ms = app.motion_ui.playhead_ms;
     duplicate_layers(app, &nodes, Some(at_ms));
+}
+
+/// Ctrl+Shift+D (and the row menu's "Split layer"): cuts `nodes` at the playhead (`layers_split`): each shows until
+/// the playhead and its copy from there on. Selects the copies, which are returned. A playhead outside a layer's bar
+/// is refused with the core's message in the status line.
+pub fn split_layers(app: &mut FrankApp, nodes: &[Id]) -> Vec<Id> {
+    if nodes.is_empty() {
+        return Vec::new();
+    }
+    let split = LayersSplit {
+        composition: active(app),
+        nodes: nodes.iter().copied().map(node).collect(),
+        at_ms: app.motion_ui.playhead_ms,
+    };
+    let command = Command::Motion(fc_core::motion::MotionCommand::Apply(fc_core::motion::MotionApply {
+        board: app.current,
+        ops: vec![MotionOp::LayersSplit(split)],
+    }));
+    let Ok(outcome) = app.dispatch(command) else { return Vec::new() };
+    if !outcome.items.is_empty() {
+        app.sel.items.clone_from(&outcome.items);
+    }
+    outcome.items
+}
+
+/// Ctrl+Shift+D: splits the selected layers at the playhead.
+pub fn split_selected(app: &mut FrankApp) {
+    let nodes = selected_nodes(app);
+    if nodes.is_empty() {
+        app.status = "Select a layer to split at the playhead".into();
+        return;
+    }
+    split_layers(app, &nodes);
+}
+
+/// Alt+drag on the bar of a layer with a time of its own (a nested composition): slips its content `by_ms` later
+/// inside the bar, which stays where it is (`layer_timing_update` `slip_ms`, MO8.4.4).
+pub fn slip_layers(app: &mut FrankApp, nodes: &[Id], by_ms: f32) -> bool {
+    if nodes.is_empty() || by_ms == 0.0 {
+        return false;
+    }
+    let update = LayerTimingUpdate {
+        composition: active(app),
+        nodes: nodes.iter().copied().map(node).collect(),
+        slip_ms: Some(by_ms),
+        ..Default::default()
+    };
+    super::run(app, vec![MotionOp::LayerTimingUpdate(update)])
 }

@@ -17,11 +17,21 @@ pub enum PropertyGroup {
     Size,
     Appearance,
     Fill,
+    /// Trim path (MO17.2).
+    Path,
+    /// Gradient angle and image fill scale (MO17.4).
+    Gradient,
 }
 
 impl PropertyGroup {
-    pub const ALL: [PropertyGroup; 4] =
-        [PropertyGroup::Transform, PropertyGroup::Size, PropertyGroup::Appearance, PropertyGroup::Fill];
+    pub const ALL: [PropertyGroup; 6] = [
+        PropertyGroup::Transform,
+        PropertyGroup::Size,
+        PropertyGroup::Appearance,
+        PropertyGroup::Fill,
+        PropertyGroup::Path,
+        PropertyGroup::Gradient,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -29,6 +39,8 @@ impl PropertyGroup {
             PropertyGroup::Size => "Size",
             PropertyGroup::Appearance => "Appearance",
             PropertyGroup::Fill => "Fill",
+            PropertyGroup::Path => "Trim path",
+            PropertyGroup::Gradient => "Gradient",
         }
     }
 
@@ -48,8 +60,10 @@ impl PropertyGroup {
                 Property::ScaleY,
             ],
             PropertyGroup::Size => &[Property::Width, Property::Height],
-            PropertyGroup::Appearance => &[Property::Opacity, Property::Radius, Property::Blur],
+            PropertyGroup::Appearance => &[Property::Opacity, Property::Visibility, Property::Radius, Property::Blur],
             PropertyGroup::Fill => &[Property::Fill],
+            PropertyGroup::Path => &[Property::TrimStart, Property::TrimEnd, Property::TrimOffset],
+            PropertyGroup::Gradient => &[Property::GradientAngle, Property::ImageScale],
         }
     }
 
@@ -67,4 +81,31 @@ pub type GroupChoices = HashMap<(Id, PropertyGroup), bool>;
 /// Whether `group` of `node` shows its properties.
 pub fn is_open(choices: &GroupChoices, node: Id, group: PropertyGroup, layer: Option<&TimeLayer>) -> bool {
     choices.get(&(node, group)).copied().unwrap_or_else(|| group.is_animated(layer))
+}
+
+/// Ctrl+` (MO9.2.3): opens every property group of `nodes` (each layer opens too, and a reveal such as P or U gives
+/// way to the groups), or closes them all when they are all open already.
+pub fn toggle_expand_all(timeline: &mut super::TimelineState, nodes: &[Id]) {
+    let is_open = |node: &Id| {
+        timeline.expanded.contains(node)
+            && !timeline.revealed.contains_key(node)
+            && PropertyGroup::ALL.iter().all(|group| timeline.groups.get(&(*node, *group)) == Some(&true))
+    };
+    let is_all_open = !nodes.is_empty() && nodes.iter().all(is_open);
+    for node in nodes {
+        timeline.revealed.remove(node);
+        for group in PropertyGroup::ALL {
+            if is_all_open {
+                // Back to the default: open only when the group holds animation.
+                timeline.groups.remove(&(*node, group));
+            } else {
+                timeline.groups.insert((*node, group), true);
+            }
+        }
+        if is_all_open {
+            timeline.expanded.remove(node);
+        } else {
+            timeline.expanded.insert(*node);
+        }
+    }
 }

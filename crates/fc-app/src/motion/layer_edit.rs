@@ -9,7 +9,7 @@ use crate::app::FrankApp;
 use crate::widgets::{self, MenuRowKind};
 use eframe::egui::Ui;
 use fc_core::Id;
-use fc_core::motion::composition::Property;
+use fc_core::motion::composition::{DimensionPair, Property};
 
 /// Layer management view state.
 #[derive(Default)]
@@ -23,12 +23,19 @@ pub struct LayerUi {
 pub enum RowAction {
     BeginRename(Id),
     Duplicate(Id),
+    /// Cut the layer at the playhead (MO8.4.6).
+    Split(Id),
     ToggleLock(Id),
     Stack(Id, Stack),
     Delete(Id),
     /// "Remove animation" on a layer (`None`) or on one of its properties.
     RemoveAnimation { node: Id, property: Option<Property> },
-    ReverseKeys { node: Id, property: Property },
+    /// "Remove animation" on a unified row: the keys of both its properties.
+    RemoveAnimations { node: Id, properties: Vec<Property> },
+    ReverseKeys { node: Id, properties: Vec<Property> },
+    /// "Separate dimensions" on a Position, Scale or Anchor row: split it into X and Y rows, or (`is_separated`
+    /// false) join them again (MO9.4).
+    SeparateDimensions { node: Id, pair: DimensionPair, is_separated: bool },
 }
 
 /// The layers a row action works on: the selection when the row is part of it, else the row alone (After Effects).
@@ -44,6 +51,10 @@ pub fn run(app: &mut FrankApp, action: RowAction) {
         RowAction::Duplicate(node) => {
             let nodes = targets(app, node);
             layers::duplicate_layers(app, &nodes, None);
+        }
+        RowAction::Split(node) => {
+            let nodes = targets(app, node);
+            layers::split_layers(app, &nodes);
         }
         RowAction::ToggleLock(node) => {
             let nodes = targets(app, node);
@@ -62,22 +73,43 @@ pub fn run(app: &mut FrankApp, action: RowAction) {
             let nodes = if property.is_some() { vec![node] } else { targets(app, node) };
             keys::remove_animation(app, &nodes, property);
         }
-        RowAction::ReverseKeys { node, property } => {
+        RowAction::RemoveAnimations { node, properties } => {
+            keys::remove_animations(app, node, &properties);
+        }
+        RowAction::ReverseKeys { node, properties } => {
             let selected = app.motion_ui.timeline.selected_keys.clone();
-            let is_picked = |key: &&super::edit::KeyRef| key.node == node && key.property == property;
+            let is_picked = |key: &&super::edit::KeyRef| key.node == node && properties.contains(&key.property);
             let picked: Vec<_> = selected.iter().filter(is_picked).copied().collect();
-            let track = if picked.is_empty() { all_keys(app, node, property) } else { picked };
+            let track = if picked.is_empty() { all_keys(app, node, &properties) } else { picked };
             let reversed = keys::reverse_keys(app, &track);
             app.motion_ui.timeline.selected_keys = reversed;
+        }
+        RowAction::SeparateDimensions { node, pair, is_separated } => {
+            let mut pairs = super::composition(app)
+                .and_then(|composition| composition.layer(node))
+                .map(|layer| layer.separated.clone())
+                .unwrap_or_default();
+            pairs.retain(|other| *other != pair);
+            if is_separated {
+                pairs.push(pair);
+            }
+            super::edit::update_layers(app, &[node], super::edit::LayerSwitch::SeparatedDimensions(pairs));
         }
     }
 }
 
-/// Every key of one property of a layer, in composition time.
-fn all_keys(app: &FrankApp, node: Id, property: Property) -> Vec<super::edit::KeyRef> {
+/// Every key of `properties` of a layer, in composition time.
+fn all_keys(app: &FrankApp, node: Id, properties: &[Property]) -> Vec<super::edit::KeyRef> {
     let Some(layer) = super::composition(app).and_then(|composition| composition.layer(node)) else { return Vec::new() };
-    let Some(track) = layer.track(property) else { return Vec::new() };
-    track.keys.iter().map(|key| super::edit::KeyRef { node, property, time_ms: key.time_ms + layer.offset_ms }).collect()
+    layer
+        .tracks
+        .iter()
+        .filter(|track| properties.contains(&track.property))
+        .flat_map(|track| {
+            let property = track.property;
+            track.keys.iter().map(move |key| super::edit::KeyRef { node, property, time_ms: key.time_ms + layer.offset_ms })
+        })
+        .collect()
 }
 
 // ponytail: the pen's layer row menu (X-series) has no rename, lock, stacking or delete rows; they follow After
@@ -94,6 +126,7 @@ pub fn menu_rows(ui: &mut Ui, node: Id, is_locked: bool, actions: &mut Vec<RowAc
     };
     row(ui, MenuRowKind::Default, "Rename", "motion.rename_layer", RowAction::BeginRename(node));
     row(ui, MenuRowKind::Default, "Duplicate", "motion.duplicate_layers", RowAction::Duplicate(node));
+    row(ui, MenuRowKind::Default, "Split layer", "motion.split_layers", RowAction::Split(node));
     let lock_label = if is_locked { "Unlock" } else { "Lock" };
     row(ui, MenuRowKind::Default, lock_label, "motion.lock_layers", RowAction::ToggleLock(node));
     widgets::menu_separator(ui);
@@ -105,14 +138,32 @@ pub fn menu_rows(ui: &mut Ui, node: Id, is_locked: bool, actions: &mut Vec<RowAc
     row(ui, MenuRowKind::Danger, "Delete layer", "motion.delete_keys", RowAction::Delete(node));
 }
 
-/// The menu of a property row: remove its animation, reverse its keys.
-pub fn property_menu_rows(ui: &mut Ui, node: Id, property: Property, actions: &mut Vec<RowAction>) {
+/// The menu of a property row, or of a unified row (`properties` holds both its properties): reverse its keys, remove
+/// its animation, and for a Position, Scale or Anchor row the "Separate dimensions" check (MO9.4). `separation` is
+/// the row's pair and whether it is separated now.
+pub fn property_menu_rows(
+    ui: &mut Ui,
+    node: Id,
+    properties: &[Property],
+    separation: Option<(DimensionPair, bool)>,
+    actions: &mut Vec<RowAction>,
+) {
     if widgets::menu_row(ui, MenuRowKind::Default, None, "Reverse keys", "").clicked() {
-        actions.push(RowAction::ReverseKeys { node, property });
+        actions.push(RowAction::ReverseKeys { node, properties: properties.to_vec() });
         ui.close();
     }
+    if let Some((pair, is_separated)) = separation {
+        let kind = if is_separated { MenuRowKind::Checked } else { MenuRowKind::Unchecked };
+        if widgets::menu_row(ui, kind, None, "Separate dimensions", "").clicked() {
+            actions.push(RowAction::SeparateDimensions { node, pair, is_separated: !is_separated });
+            ui.close();
+        }
+    }
     if widgets::menu_row(ui, MenuRowKind::Danger, None, "Remove animation", "").clicked() {
-        actions.push(RowAction::RemoveAnimation { node, property: Some(property) });
+        actions.push(match properties {
+            [property] => RowAction::RemoveAnimation { node, property: Some(*property) },
+            _ => RowAction::RemoveAnimations { node, properties: properties.to_vec() },
+        });
         ui.close();
     }
 }

@@ -10,6 +10,7 @@
 
 pub mod keys;
 pub mod layers;
+pub mod looks;
 pub mod markers;
 pub mod styles;
 
@@ -24,7 +25,7 @@ use fc_core::motion::apply::{
     LayerTimingUpdate, MAX_SCALE_FACTOR, MotionPathSet, PathPointInput, RenderQueueAdd, ScaleAnchor, TimeGridSet,
     ValueInput,
 };
-use fc_core::motion::composition::{Composition, KeyValue, Property, SAME_INSTANT_MS};
+use fc_core::motion::composition::{Composition, DimensionPair, KeyValue, Property, SAME_INSTANT_MS};
 use fc_core::motion::easing::{Easing, EasingPreset, Interpolation};
 use fc_core::motion::read::KeysCopy;
 use fc_core::motion::{MotionApply, MotionCommand, MotionOp};
@@ -83,7 +84,12 @@ pub fn run(app: &mut FrankApp, ops: Vec<MotionOp>) -> bool {
         return false;
     }
     let command = Command::Motion(MotionCommand::Apply(MotionApply { board: app.current, ops }));
-    app.dispatch(command).is_ok()
+    let is_done = app.dispatch(command).is_ok();
+    // An edit keeps the composition's provisional tab (MO7.1.1).
+    if is_done && app.motion_ui.provisional_tab == app.motion_ui.active {
+        app.motion_ui.provisional_tab = None;
+    }
+    is_done
 }
 
 /// The active composition as a reference (its id).
@@ -106,6 +112,10 @@ pub fn update_composition(app: &mut FrankApp, mut update: CompositionUpdate) {
 /// The value `property` of `node` shows at composition time `time_ms`, relative to the design: its track's value,
 /// else the identity (the design fill for `fill`).
 pub fn current_value(app: &FrankApp, composition: &Composition, node: Id, property: Property, time_ms: f32) -> KeyValue {
+    // A linked property shows what it follows (MO19.1).
+    if composition.layer(node).is_some_and(|layer| layer.is_linked(property)) {
+        return KeyValue::Number(fc_core::motion::links::value_at(composition, node, property, time_ms));
+    }
     let sampled = composition.layer(node).and_then(|layer| {
         let track = layer.track(property)?;
         track.sample(time_ms - layer.offset_ms)
@@ -175,26 +185,33 @@ struct CompositionRef(Id);
 
 /// The ◆ of a property (MO6.3): a key at the playhead goes, else one is set with the value shown now.
 pub fn toggle_key(app: &mut FrankApp, node_id: Id, property: Property) {
+    toggle_keys(app, node_id, &[property]);
+}
+
+/// The ◆ of a unified pair or of one property, as one command: when every one of `properties` has a key at the
+/// playhead they all go, else each one that lacks a key gets one with the value it shows now (MO9.4).
+pub fn toggle_keys(app: &mut FrankApp, node_id: Id, properties: &[Property]) {
     let Some(composition) = super::composition(app) else { return };
     let time_ms = app.motion_ui.playhead_ms;
-    if has_key_at(composition, node_id, property, time_ms) {
-        let frame = CompositionRef(composition.id());
-        let remove = KeysRemove { pick: pick(&frame, &KeyRef { node: node_id, property, time_ms }), ..Default::default() };
-        run(app, vec![MotionOp::KeysRemove(remove)]);
-        return;
+    let is_keyed_everywhere = properties.iter().all(|property| has_key_at(composition, node_id, *property, time_ms));
+    let frame = CompositionRef(composition.id());
+    let mut ops = Vec::with_capacity(properties.len());
+    for &property in properties {
+        if is_keyed_everywhere {
+            let remove = KeysRemove { pick: pick(&frame, &KeyRef { node: node_id, property, time_ms }), ..Default::default() };
+            ops.push(MotionOp::KeysRemove(remove));
+        } else if !has_key_at(composition, node_id, property, time_ms) {
+            let value = current_value(app, composition, node_id, property, time_ms);
+            ops.push(keys_set(app, vec![node_id], property, snap(composition, time_ms), value));
+        }
     }
-    let value = current_value(app, composition, node_id, property, time_ms);
-    let op = keys_set(app, vec![node_id], property, snap(composition, time_ms), value);
-    run(app, vec![op]);
+    run(app, ops);
 }
 
 /// Alt+Shift+P / S / R / T (MO2.3.2): toggles the key of `properties` at the playhead on every selected node.
 pub fn toggle_selected_keys(app: &mut FrankApp, properties: &[Property]) {
-    let nodes = selected_nodes(app);
-    for node_id in nodes {
-        for &property in properties {
-            toggle_key(app, node_id, property);
-        }
+    for node_id in selected_nodes(app) {
+        toggle_keys(app, node_id, properties);
     }
 }
 
@@ -230,6 +247,27 @@ pub fn set_value(app: &mut FrankApp, node_id: Id, property: Property, change: Ch
     }
 }
 
+/// [`set_value`] for one axis of a unified pair (Position, Scale X/Y, Anchor Point; MO9.4): while the pair is
+/// animated (or recording) the other axis gets a key at the same instant, with the value it shows, so the pair keeps
+/// one key at an instant. A pair at rest takes the design edit or a key on the one axis, as `set_value`.
+pub fn set_pair_value(app: &mut FrankApp, node_id: Id, edited: Property, change: Change) {
+    let Some(composition) = super::composition(app) else { return };
+    let Some(pair) = DimensionPair::of(edited) else { return set_value(app, node_id, edited, change) };
+    let [horizontal, vertical] = pair.properties();
+    let other = if edited == horizontal { vertical } else { horizontal };
+    let time_ms = snap(composition, app.motion_ui.playhead_ms);
+    let is_pair_keyed = is_animated(composition, node_id, edited) || is_animated(composition, node_id, other);
+    if change.design_step.is_some() && !app.motion_ui.is_recording && !is_pair_keyed {
+        return set_value(app, node_id, edited, change);
+    }
+    let mut ops = vec![keys_set(app, vec![node_id], edited, time_ms, change.key)];
+    if !has_key_at(composition, node_id, other, time_ms) {
+        let value = current_value(app, composition, node_id, other, time_ms);
+        ops.push(keys_set(app, vec![node_id], other, time_ms, value));
+    }
+    run(app, ops);
+}
+
 /// The design edit for a change at rest, when the property has one. Returns whether it was one.
 fn edit_design(app: &mut FrankApp, node_id: Id, property: Property, number: f32) -> bool {
     let Some(item) = app.doc.item(node_id) else { return false };
@@ -262,7 +300,13 @@ fn edit_design(app: &mut FrankApp, node_id: Id, property: Property, number: f32)
         | Property::AnchorX
         | Property::AnchorY
         | Property::ScaleX
-        | Property::ScaleY => false,
+        | Property::ScaleY
+        | Property::TrimStart
+        | Property::TrimEnd
+        | Property::TrimOffset
+        | Property::GradientAngle
+        | Property::ImageScale
+        | Property::Visibility => false,
     }
 }
 
@@ -438,6 +482,18 @@ fn run_path(app: &mut FrankApp, node_id: Id, points: Vec<PathPointInput>) -> boo
     run(app, vec![MotionOp::MotionPathSet(path)])
 }
 
+/// `motion_path_draw`: the Motion pen's points (world, with their composition times and handles) as `node`'s
+/// position keys, replacing its old ones (MO2.3.4).
+pub fn draw_path(app: &mut FrankApp, node_id: Id, points: Vec<fc_core::motion::apply::DrawnPoint>) -> bool {
+    let draw = fc_core::motion::apply::MotionPathDraw {
+        composition: active(app),
+        nodes: vec![node(node_id)],
+        points,
+        ..Default::default()
+    };
+    run(app, vec![MotionOp::MotionPathDraw(draw)])
+}
+
 /// Ctrl+Alt+H: hold, or back to linear when every picked key already holds.
 pub fn toggle_hold(app: &mut FrankApp, keys: &[KeyRef]) {
     let Some(composition) = super::composition(app) else { return };
@@ -484,6 +540,15 @@ pub fn copy_keys(app: &mut FrankApp) {
 
 /// Ctrl+V: pastes the copied keys at the playhead on the selected nodes (`keys_paste`).
 pub fn paste_keys(app: &mut FrankApp) {
+    paste_keys_in_order(app, false);
+}
+
+/// Ctrl+Shift+V: the same, with the keys played backwards in time (`keys_paste` `reversed`, MO10.6.3).
+pub fn paste_keys_reversed(app: &mut FrankApp) {
+    paste_keys_in_order(app, true);
+}
+
+fn paste_keys_in_order(app: &mut FrankApp, reversed: bool) {
     let Some(copied) = app.motion_ui.key_clipboard.clone() else { return };
     let nodes = selected_nodes(app);
     if nodes.is_empty() {
@@ -496,6 +561,7 @@ pub fn paste_keys(app: &mut FrankApp) {
         at_ms: app.motion_ui.playhead_ms,
         tracks: copied.tracks,
         stagger_ms: None,
+        reversed,
     };
     run(app, vec![MotionOp::KeysPaste(paste)]);
 }
@@ -542,8 +608,20 @@ pub fn trim_layers(app: &mut FrankApp, nodes: &[Id], end: LayerEnd, time_ms: Opt
 
 /// `[` and `]` (MO8.4.5): moves each selected layer so it starts (or ends) at the playhead.
 pub fn layers_to_playhead(app: &mut FrankApp, end: LayerEnd) {
-    let Some(composition) = super::composition(app) else { return };
     let playhead_ms = app.motion_ui.playhead_ms;
+    layers_to_time(app, end, playhead_ms);
+}
+
+/// Alt+Home and Alt+End: moves each selected layer so it starts at the composition's start, or ends at its end.
+pub fn layers_to_composition_edge(app: &mut FrankApp, end: LayerEnd) {
+    let Some(composition) = super::composition(app) else { return };
+    let time_ms = if end == LayerEnd::In { 0.0 } else { composition.duration_ms };
+    layers_to_time(app, end, time_ms);
+}
+
+/// Moves each selected layer so its in point (or out point) is at `playhead_ms`.
+fn layers_to_time(app: &mut FrankApp, end: LayerEnd, playhead_ms: f32) {
+    let Some(composition) = super::composition(app) else { return };
     let duration_ms = composition.duration_ms;
     let shifts: Vec<(Id, f32)> = selected_nodes(app)
         .into_iter()
@@ -702,7 +780,7 @@ pub fn make_default(app: &mut FrankApp, composition: Id) {
         return;
     };
     let motion = &mut app.motion_ui;
-    for tab in motion.tabs.iter_mut().chain(motion.active.iter_mut()) {
+    for tab in motion.tabs.iter_mut().chain(motion.active.iter_mut()).chain(motion.provisional_tab.iter_mut()) {
         if *tab == frame && moved != frame {
             *tab = moved;
         }
@@ -734,11 +812,22 @@ pub fn show_custom_easing(app: &mut FrankApp, ctx: &egui::Context) {
                 }
             });
             crate::motion::curve_editor::show(ui, &mut custom.curve);
-            if crate::widgets::button(ui, crate::widgets::ButtonKind::Primary, crate::widgets::ButtonSize::Medium, None, "Apply")
-                .clicked()
-            {
-                apply = true;
-            }
+            ui.horizontal(|ui| {
+                if crate::widgets::button(ui, crate::widgets::ButtonKind::Primary, crate::widgets::ButtonSize::Medium, None, "Apply")
+                    .clicked()
+                {
+                    apply = true;
+                }
+                // MO11.3.1: the curve as CSS, for a stylesheet.
+                if crate::widgets::button(ui, crate::widgets::ButtonKind::Secondary, crate::widgets::ButtonSize::Medium, None, "Copy CSS")
+                    .clicked()
+                {
+                    let [x1, y1, x2, y2] = custom.curve;
+                    let css = format!("cubic-bezier({x1:.2}, {y1:.2}, {x2:.2}, {y2:.2})");
+                    ctx.copy_text(css.clone());
+                    crate::toast::push(ctx, crate::toast::Toast::success(format!("Copied {css}")));
+                }
+            });
         });
     if apply {
         let keys = custom.keys.clone();
@@ -761,6 +850,10 @@ pub enum LayerSwitch {
     Matte(Option<fc_core::motion::apply::MatteInput>),
     /// `None` unlinks.
     Parent(Option<Id>),
+    /// The pairs the layer shows as an X row and a Y row (MO9.4); the others are one row.
+    SeparatedDimensions(Vec<DimensionPair>),
+    /// Preserve transparency (MO8.8): the layer is drawn only where the layers below it are.
+    PreserveTransparency(bool),
 }
 
 /// `layer_update` of `switch` on `nodes` in the open composition; `false` if it was refused (a loop: the reason goes
@@ -780,6 +873,8 @@ pub fn update_layers(app: &mut FrankApp, nodes: &[Id], switch: LayerSwitch) -> b
         LayerSwitch::MotionBlur(is_on) => update.has_motion_blur = Some(is_on),
         LayerSwitch::Matte(matte) => update.matte = Some(matte),
         LayerSwitch::Parent(parent) => update.parent = Some(parent.map(node)),
+        LayerSwitch::SeparatedDimensions(pairs) => update.separated_dimensions = Some(pairs),
+        LayerSwitch::PreserveTransparency(is_on) => update.preserve_transparency = Some(is_on),
     }
     app.motion_ui.timeline.whip_refusal = None;
     run(app, vec![MotionOp::LayerUpdate(update)])

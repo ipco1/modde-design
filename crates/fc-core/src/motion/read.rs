@@ -71,6 +71,15 @@ pub struct TimelineView {
     /// The board's render queue, in order, each item with the stretch it renders (only in `timeline_read`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub render_queue: Vec<QueueItemView>,
+    /// The board's saved output templates (MO22.7), only in `timeline_read`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub output_templates: Vec<super::output::OutputTemplate>,
+    /// The template "Add to queue" starts from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_template: Option<String>,
+    /// The board's saved animation styles (`saved_style_save`, MO15.4), in `timeline_read` and `composition_list`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub saved_styles: Vec<super::saved_styles::SavedStyle>,
 }
 
 /// A render queue item as the render queue tab shows it.
@@ -115,6 +124,10 @@ pub struct QueueItemView {
     /// Its own motion blur choice; absent: it follows the composition's switch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub has_motion_blur: Option<bool>,
+    /// Codec, colour and alpha settings (MO22.4.2, MO22.5, MO22.6).
+    pub settings: super::output::EncodeSettings,
+    /// What happens when it renders well (MO23.3.2).
+    pub after: super::output::AfterRender,
 }
 
 /// A marker in composition time, as the ruler and the layer bars show it.
@@ -268,6 +281,9 @@ pub struct LayerView {
     /// Its motion blur switch (`layer_update`).
     #[serde(default, skip_serializing_if = "is_false")]
     pub has_motion_blur: bool,
+    /// Preserve transparency (`layer_update`): drawn only where the layers below are.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub preserve_transparency: bool,
     /// Its track matte (`layer_update`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub matte: Option<MatteView>,
@@ -279,6 +295,31 @@ pub struct LayerView {
     pub anchor_x: f32,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub anchor_y: f32,
+    /// The pairs shown as two rows, X and Y (`layer_update`'s `separated_dimensions`); the others are one row.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub separated_dimensions: Vec<super::composition::DimensionPair>,
+    /// Composition times of its shape keys (`shape_key_set`, MO17.1).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shape_key_times: Vec<f32>,
+    /// Composition times of its gradient stop keys (`stops_key_set`, MO17.4).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stop_key_times: Vec<f32>,
+    /// The properties that follow another layer's (`link_set`, MO19.1).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<LinkView>,
+    /// The saved styles it follows (`saved_style_apply` with `linked`, MO15.3).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub style_links: Vec<super::saved_styles::StyleLink>,
+}
+
+/// A property that follows another: `property = source_property of source × multiplier + offset`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LinkView {
+    pub property: Property,
+    pub source: NodeView,
+    pub source_property: Property,
+    pub multiplier: f32,
+    pub offset: f32,
 }
 
 /// A layer's track matte, its source named as tools take it.
@@ -341,7 +382,13 @@ pub fn timeline(doc: &Document, read: &TimelineRead) -> Result<TimelineView, Str
         }
         views.push(view);
     }
-    Ok(TimelineView { compositions: views, render_queue: queue_views(doc) })
+    Ok(TimelineView {
+        compositions: views,
+        render_queue: queue_views(doc),
+        output_templates: doc.timeline.output_templates.clone(),
+        default_template: doc.timeline.default_template.clone(),
+        saved_styles: doc.timeline.saved_styles.clone(),
+    })
 }
 
 /// The board's render queue with what each item renders.
@@ -383,6 +430,8 @@ pub fn queue_views(doc: &Document) -> Vec<QueueItemView> {
                 frames,
                 error,
                 has_motion_blur: item.has_motion_blur,
+                settings: item.settings,
+                after: item.after,
             }
         })
         .collect()
@@ -409,6 +458,9 @@ pub fn list(doc: &Document) -> TimelineView {
             })
             .collect(),
         render_queue: Vec::new(),
+        output_templates: Vec::new(),
+        default_template: None,
+        saved_styles: doc.timeline.saved_styles.clone(),
     }
 }
 
@@ -511,6 +563,7 @@ fn layer_view(doc: &Document, composition: &Composition, layer: &TimeLayer, read
         },
         orient_along_path: layer.orient_along_path,
         has_motion_blur: layer.has_motion_blur,
+        preserve_transparency: layer.preserve_transparency,
         matte: layer.matte.map(|matte| MatteView {
             source: node_view(doc, matte.source),
             mode: matte.mode,
@@ -519,11 +572,26 @@ fn layer_view(doc: &Document, composition: &Composition, layer: &TimeLayer, read
         parent: layer.parent.map(|parent| node_view(doc, parent)),
         anchor_x: layer.anchor_x,
         anchor_y: layer.anchor_y,
+        shape_key_times: layer.shape_keys.iter().map(|key| round(key.time_ms + layer.offset_ms)).collect(),
+        stop_key_times: layer.stop_keys.iter().map(|key| round(key.time_ms + layer.offset_ms)).collect(),
+        links: layer
+            .links
+            .iter()
+            .map(|link| LinkView {
+                property: link.property,
+                source: node_view(doc, link.source),
+                source_property: link.source_property,
+                multiplier: link.multiplier,
+                offset: link.offset,
+            })
+            .collect(),
+        style_links: layer.style_links.clone(),
+        separated_dimensions: layer.separated.clone(),
     }
 }
 
 /// Keys as agents write them, `offset_ms` later; the last key has no easing.
-fn key_views(keys: &[Key], offset_ms: f32) -> Vec<KeyInput> {
+pub(crate) fn key_views(keys: &[Key], offset_ms: f32) -> Vec<KeyInput> {
     keys.iter()
         .enumerate()
         .map(|(index, key)| KeyInput {

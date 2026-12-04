@@ -209,7 +209,7 @@ from their documentation, and the script checks what they depend on.
 
 ## Ids and coordinates
 
-- The workspace is a tree of boards. Top-level boards are projects. A child board or folder appears as a card
+- The workspace is a tree of boards. Top-level boards are projects. A child board appears as a card
   (`BoardRef`) on its parent's canvas.
 - Boards have a board id. Items and links have ids that are unique **per board**, so tools take both `board` and `item`.
 - Positions are item **centers** in world units. Sizes are width and height in world units.
@@ -244,7 +244,7 @@ from their documentation, and the script checks what they depend on.
 | Tool | What the user does in the app |
 |:--|:--|
 | `project_create` | Sidebar "+" next to Projects |
-| `board_create` | Toolbar Board tool, canvas context menu, sidebar "New board inside" (board or folder, optionally into a wall) |
+| `board_create` | Toolbar Board tool, canvas context menu, sidebar "New board inside" (a board or a design space, optionally into a wall; folders are not created any more, a board does the same, and `kind: "Folder"` is refused. Folders already in a project still open, rename, move and delete) |
 | `board_rename` | Rename a board |
 | `board_delete` | Delete a board and everything inside it |
 | `board_move` | Drag a board into another board or to the top level |
@@ -345,7 +345,7 @@ from their documentation, and the script checks what they depend on.
 | `bookmark_preview_fetch`, `map_preview_fetch` | Refresh preview / Refresh map: fetch a link card's or map's preview again |
 | `board_open` | Double-click a board card, breadcrumb, sidebar (live only) |
 | `selection_set` | Click, Shift+click, marquee (live only) |
-| `view_set` | Zoom, fit, center, toggle sidebar/inspector (live only) |
+| `view_set` | Zoom, fit, center, toggle sidebar/inspector (live only). Motion: `motion_viewer` sets the viewer's view aids (`preview_resolution`, `safe_areas`, `grid`, `rulers`, `guides`, snapping, `show_outside_frame`, `show_paths`, onion skin `onion_*`); `app_status` reads them back |
 | `app_status` | See which board is open, what is selected, the zoom (live only) |
 | `design_guide` | How to design with these tools; read it once (also summed up in `initialize`'s `instructions`) |
 | `design_apply` | Build and edit a design in one call: insert subtrees, update, move, delete, copy, replace (one undo step, all or nothing) |
@@ -401,12 +401,14 @@ are composition milliseconds. The workflow (`motion_guide` has the full text):
 | `animation_style_apply` | The quick animation menu: fade, slide, scale in and out, with a stagger |
 | `keys_set`, `keys_move`, `keys_remove`, `keys_paste`, `keys_quantize` | The ◆ button and edits at the playhead, dragging keys, Delete, Ctrl+V, snap to frames |
 | `keys_scale` | Alt+drag a selection's end key (MO10.5.1): stretch keys in time by a `factor` or to a `duration_ms`, around the first key, each layer's own or a time |
-| `keys_interpolation_set` | The easing menu, F9: a preset, a CSS curve, a spring (`spring`, `spring_bouncy`, `{"spring": {"bounce": 0.4}}`), or one side (linear, hold, bezier, spring) |
+| `keys_interpolation_set` | The easing menu, F9: a preset, a CSS curve, a spring (`spring`, `spring_bouncy`, `{"spring": {"bounce": 0.4}}`), or one side (linear, hold, bezier, spring) · steps (`{"steps": {"count": 4}}`, MO11.5) · `velocity_in` / `velocity_out` `{speed, influence}` (Keyframe Velocity, the speed graph's handles, MO12.2–12.3) · `handles` `joined` / `broken` (MO12.1.2) |
 | `motion_path_set` | Drag the handles of a key's point on the motion path in the viewer (MO14.2): `path_in` / `path_out` `[dx, dy]` per point, `null` straight |
+| `motion_path_draw` | The Motion pen (MO2.3.4): click points in the viewer, a position key pair per click; `points` are world `x`, `y` (`time_ms`, `path_in`, `path_out` optional), `start_ms` and `step_ms` space the ones without a time; replaces the node's `x` and `y` keys |
 | `keys_length_set` | A key's menu "Length ▸" (MO16.3): the segment to the next key lasts a duration variable (`"$fast"`), `null` detaches |
 | `variant_transition` | "Transition to variant" on a main component's composition (MO16.2): keys from a variant to the next ones, computed from the variants' own values; what can't animate comes back in `notes` |
 | `layer_timing_update`, `layers_stagger`, `layers_sequence` | Dragging a layer's bar and ends, staggering and sequencing layers |
 | `layer_update` | A layer row's switches: Orient along path (MO14.3), the Matte column (MO8.9: source and alpha / alpha inverted / luma / luma inverted) and the Parent & Link column (MO8.10); the properties panel's Layer section |
+| `keys_velocity_read` | The graph editor's speed view and Keyframe Velocity: each key's `velocity_in` / `velocity_out` (units per second, influence %), `is_broken`, and `css_to_next` (`cubic-bezier(…)` / `steps(…)`, "Copy as CSS", MO11.3.1) (read) |
 | `timeline_read`, `composition_list`, `keys_copy` | The timeline and the frames browser; Ctrl+C on keys (read) |
 | `composition_pose_read` | The viewer at the playhead: each node's centre, rotation, scale and opacity at instants (read) |
 | `composition_frame_render` | The viewer at the playhead: PNGs of instants (read) |

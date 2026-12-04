@@ -21,6 +21,7 @@
 //! `scale`.
 
 use super::composition::{Composition, KeyValue, Property, TimeLayer};
+use super::looks::{self, Look};
 use crate::command::CommandError;
 use crate::design_tree;
 use crate::kinds::frame;
@@ -46,7 +47,14 @@ pub struct NodePose {
     /// Pixels added to the node's layer blur.
     pub blur_change: f32,
     pub fill: Option<Rgba>,
-    /// Outside its layer's in and out points.
+    /// Trim path (MO17.2): per cent of the outline's length; 0, 100 and 0 draw it whole.
+    pub trim_start: f32,
+    pub trim_end: f32,
+    pub trim_offset: f32,
+    /// Degrees added to the first angled gradient, and the factor on the first image fill's scale (MO17.4).
+    pub gradient_angle: f32,
+    pub image_scale: f32,
+    /// Outside its layer's in and out points, or keyed hidden (`Property::Visibility`).
     pub is_hidden: bool,
 }
 
@@ -64,6 +72,11 @@ impl NodePose {
             radius_change: 0.0,
             blur_change: 0.0,
             fill: None,
+            trim_start: 0.0,
+            trim_end: 100.0,
+            trim_offset: 0.0,
+            gradient_angle: 0.0,
+            image_scale: 1.0,
             is_hidden: false,
         }
     }
@@ -108,6 +121,13 @@ impl NodePose {
             Property::AnchorY => self.anchor.y += number,
             Property::ScaleX => self.axis_scale.x = number.max(0.0),
             Property::ScaleY => self.axis_scale.y = number.max(0.0),
+            Property::TrimStart => self.trim_start = number.clamp(0.0, 100.0),
+            Property::TrimEnd => self.trim_end = number.clamp(0.0, 100.0),
+            Property::TrimOffset => self.trim_offset = number,
+            Property::GradientAngle => self.gradient_angle = number,
+            Property::ImageScale => self.image_scale = number.max(0.0),
+            // Below half is hidden: a key holds 0 or 1, so the middle never shows.
+            Property::Visibility => self.is_hidden = number < 0.5,
             Property::Fill => {}
         }
     }
@@ -117,12 +137,19 @@ impl NodePose {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Pose {
     pub nodes: Vec<NodePose>,
+    /// The shapes and gradient stops that animate (MO17.1, MO17.4), by node; a node without such keys has none.
+    pub looks: Vec<Look>,
 }
 
 impl Pose {
     /// Whether every node looks as designed: the frame is the static design.
     pub fn is_at_rest(&self) -> bool {
-        self.nodes.iter().all(NodePose::is_at_rest)
+        self.nodes.iter().all(NodePose::is_at_rest) && self.looks.is_empty()
+    }
+
+    /// The look of `node`, when its shape or stops animate.
+    pub fn look_of(&self, node: Id) -> Option<&Look> {
+        self.looks.iter().find(|look| look.node == node)
     }
 }
 
@@ -135,15 +162,44 @@ pub fn pose_at(doc: &Document, composition: &Composition, time_ms: f32) -> Pose 
     let mut nodes: Vec<(usize, NodePose)> = composition
         .layers
         .iter()
-        .filter_map(|layer| Some((*depth_of.get(&layer.node)?, layer_pose(layer, time_ms))))
+        .filter_map(|layer| Some((*depth_of.get(&layer.node)?, layer_pose_in(&composition.layers, layer, time_ms, time_ms))))
         .collect();
     // Stable, so siblings keep the layers' order.
     nodes.sort_by_key(|(depth, _)| *depth);
-    Pose { nodes: nodes.into_iter().map(|(_, pose)| pose).collect() }
+    let looks = composition
+        .layers
+        .iter()
+        .filter(|layer| depth_of.contains_key(&layer.node))
+        .filter_map(|layer| layer_look_at(layer, time_ms, time_ms))
+        .collect();
+    Pose { nodes: nodes.into_iter().map(|(_, pose)| pose).collect(), looks }
 }
 
 pub(super) fn layer_pose(layer: &TimeLayer, time_ms: f32) -> NodePose {
     layer_pose_sampled(layer, time_ms, time_ms)
+}
+
+/// [`layer_pose_sampled`] with the properties that follow another layer's (MO19.1) read from `layers`.
+pub(super) fn layer_pose_in(layers: &[TimeLayer], layer: &TimeLayer, frame_ms: f32, sample_ms: f32) -> NodePose {
+    let mut pose = layer_pose_sampled(layer, frame_ms, sample_ms);
+    if pose.is_hidden {
+        return pose;
+    }
+    for link in &layer.links {
+        if let Some(value) = super::links::linked_value(layers, layer, link.property, sample_ms, 0) {
+            pose.set(link.property, KeyValue::Number(value));
+        }
+    }
+    pose
+}
+
+/// The layer's shape and gradient stops at `sample_ms` (MO17.1, MO17.4); `None` without such keys or outside the
+/// layer's bar.
+pub(super) fn layer_look_at(layer: &TimeLayer, frame_ms: f32, sample_ms: f32) -> Option<Look> {
+    if !layer.is_shown_at(frame_ms) {
+        return None;
+    }
+    looks::layer_look(layer, sample_ms - layer.offset_ms)
 }
 
 /// The layer's pose for the frame at `frame_ms` with its values read at `sample_ms`: a blurred frame draws a layer
@@ -243,6 +299,9 @@ pub fn apply_pose(doc: &mut Document, pose: &Pose, tree: &MotionTree) {
             continue;
         }
         let carry = Carry::of(&doc.items[index], node);
+        if let Some(look) = pose.look_of(node.node) {
+            looks::apply_look(&mut doc.items[index], look);
+        }
         restyle(&mut doc.items[index], node);
         for id in std::iter::once(node.node).chain(inside) {
             let Some(&index) = index_of.get(&id) else { continue };
@@ -343,6 +402,14 @@ pub(super) fn restyle(item: &mut crate::model::Item, node: &NodePose) {
     if let Some(fill) = node.fill {
         item.style.fill = fill;
     }
+    if node.gradient_angle != 0.0 {
+        looks::turn_gradient(item, node.gradient_angle);
+    }
+    if node.image_scale != 1.0 {
+        looks::scale_image(item, node.image_scale);
+    }
+    // Last: the trim cuts the outline the morph and the radius left.
+    looks::apply_trim(item, node.trim_start, node.trim_end, node.trim_offset);
 }
 
 /// Makes the item `extra` pixels blurrier: its layer blur grows by it (the effect is added when the design has
@@ -403,4 +470,11 @@ pub fn posed_board(doc: &Document, composition: &Composition, time_ms: f32) -> D
 /// The track mattes the composition shows, with those of the animated components inside it, by matted node.
 pub fn mattes(doc: &Document, composition: &Composition) -> std::collections::BTreeMap<Id, super::composition::Matte> {
     super::instances::with_instances(doc, composition).mattes()
+}
+
+/// The nodes whose layers keep the transparency below them (MO8.8, `TimeLayer::preserve_transparency`), with those
+/// of the animated components inside the composition.
+pub fn keeps_transparency(doc: &Document, composition: &Composition) -> std::collections::BTreeSet<Id> {
+    let expanded = super::instances::with_instances(doc, composition);
+    expanded.layers.iter().filter(|layer| layer.preserve_transparency).map(|layer| layer.node).collect()
 }

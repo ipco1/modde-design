@@ -64,9 +64,22 @@ impl PosePlan {
             .layers
             .iter()
             .filter_map(|planned| composition.layers.get(planned.layer))
-            .map(|layer| evaluate::layer_pose(layer, time_ms))
+            .map(|layer| evaluate::layer_pose_in(&composition.layers, layer, time_ms, time_ms))
             .collect();
-        Pose { nodes }
+        Pose { nodes, looks: self.looks(composition, time_ms, 0.0, false) }
+    }
+
+    /// The shapes and stops of the planned layers at `time_ms` (read `offset_ms` later on layers with motion blur
+    /// when `is_blurred`).
+    fn looks(&self, composition: &Composition, time_ms: f32, offset_ms: f32, is_blurred: bool) -> Vec<super::looks::Look> {
+        self.layers
+            .iter()
+            .filter_map(|planned| composition.layers.get(planned.layer))
+            .filter_map(|layer| {
+                let sample_ms = if is_blurred && layer.has_motion_blur { time_ms + offset_ms } else { time_ms };
+                evaluate::layer_look_at(layer, time_ms, sample_ms)
+            })
+            .collect()
     }
 
     /// The pose of the frame at `time_ms` with the layers that have their motion blur switch on read at
@@ -79,10 +92,10 @@ impl PosePlan {
             .filter_map(|planned| composition.layers.get(planned.layer))
             .map(|layer| {
                 let sample_ms = if layer.has_motion_blur { time_ms + offset_ms } else { time_ms };
-                evaluate::layer_pose_sampled(layer, time_ms, sample_ms)
+                evaluate::layer_pose_in(&composition.layers, layer, time_ms, sample_ms)
             })
             .collect();
-        Pose { nodes }
+        Pose { nodes, looks: self.looks(composition, time_ms, offset_ms, true) }
     }
 
     /// The items a pose of this plan can change (indexes in `doc.items`).
@@ -98,7 +111,7 @@ impl PosePlan {
             if planned.node != node.node {
                 continue;
             }
-            if let Some(anchor) = apply_node(doc, planned, node) {
+            if let Some(anchor) = apply_node(doc, planned, node, pose.look_of(planned.node)) {
                 anchors.push((planned.node, anchor));
             }
         }
@@ -106,7 +119,7 @@ impl PosePlan {
 }
 
 /// Poses one planned layer; returns where its anchor shows (`None` for a node that is hidden).
-fn apply_node(doc: &mut Document, planned: &PlannedLayer, node: &NodePose) -> Option<V2> {
+fn apply_node(doc: &mut Document, planned: &PlannedLayer, node: &NodePose, look: Option<&super::looks::Look>) -> Option<V2> {
     // Outside its bar a node hides with what is inside it, as `evaluate::apply_pose`.
     if node.is_hidden {
         for &index in std::iter::once(&planned.node_index).chain(&planned.inside) {
@@ -118,6 +131,9 @@ fn apply_node(doc: &mut Document, planned: &PlannedLayer, node: &NodePose) -> Op
     }
     let item = doc.items.get_mut(planned.node_index)?;
     let carry = evaluate::Carry::of(item, node);
+    if let Some(look) = look {
+        super::looks::apply_look(item, look);
+    }
     evaluate::restyle(item, node);
     for &index in std::iter::once(&planned.node_index).chain(&planned.inside) {
         let Some(item) = doc.items.get_mut(index) else { continue };

@@ -102,13 +102,21 @@ pub struct NoticeSwitches {
     pub task_reminders: bool,
     pub agent_finished: bool,
     pub comments: bool,
+    pub render_finished: bool,
     pub plays_sound: bool,
     pub desktop: bool,
 }
 
 impl Default for NoticeSwitches {
     fn default() -> Self {
-        NoticeSwitches { task_reminders: true, agent_finished: true, comments: true, plays_sound: false, desktop: true }
+        NoticeSwitches {
+            task_reminders: true,
+            agent_finished: true,
+            comments: true,
+            render_finished: true,
+            plays_sound: false,
+            desktop: true,
+        }
     }
 }
 
@@ -123,6 +131,7 @@ impl NoticeSwitches {
             task_reminders: prefs.notifies_task_reminders,
             agent_finished: prefs.notifies_agent_finished,
             comments: prefs.notifies_comments,
+            render_finished: prefs.notifies_render_finished,
             plays_sound: prefs.plays_notification_sound,
             desktop: prefs.shows_desktop_notifications,
         }
@@ -158,6 +167,8 @@ pub enum NoticeKind {
     Assigned { by: String },
     /// An agent ended a turn that changed something ("12 changes on Moodboard").
     AgentFinished { detail: String },
+    /// A render of Motion's queue ended: the file's name, or why it failed.
+    RenderFinished { detail: String },
     /// An agent started a comment thread on a board.
     Commented { by: String },
     /// An agent replied in a comment thread.
@@ -410,7 +421,7 @@ fn desktop_text(notice: &Notice) -> (String, String) {
             (format!("Reminder: {}", notice.title), body)
         }
         NoticeKind::Assigned { by } => (format!("Assigned to you: {}", notice.title), format!("By {by}")),
-        NoticeKind::AgentFinished { detail } => (notice.title.clone(), detail.clone()),
+        NoticeKind::AgentFinished { detail } | NoticeKind::RenderFinished { detail } => (notice.title.clone(), detail.clone()),
         NoticeKind::Commented { by } => (format!("{by} commented"), notice.title.clone()),
         NoticeKind::Replied { by } => (format!("{by} replied"), notice.title.clone()),
         NoticeKind::Resolved { by } => (format!("{by} resolved a thread"), notice.title.clone()),
@@ -433,6 +444,21 @@ pub fn agent_finished(app: &mut FrankApp, agent: &str, changes: usize, board: Op
     };
     let target = NoticeTarget::Board(board.unwrap_or(app.current));
     let notice = Notice { kind: NoticeKind::AgentFinished { detail }, target, title: format!("{agent} finished") };
+    push_notice(&mut app.reminders_ui, notice, switches);
+}
+
+/// "Render finished" / "Render failed": the notice of a render of Motion's queue that ended (MO23.5.1; Settings ›
+/// Notifications › Render finished). `detail` is the file's name or the reason it failed; Open goes to the board.
+pub fn render_finished(app: &mut FrankApp, title: &str, detail: String) {
+    let switches = NoticeSwitches::now();
+    if !switches.render_finished {
+        return;
+    }
+    let notice = Notice {
+        kind: NoticeKind::RenderFinished { detail },
+        target: NoticeTarget::Board(app.current),
+        title: title.to_owned(),
+    };
     push_notice(&mut app.reminders_ui, notice, switches);
 }
 
@@ -630,6 +656,7 @@ fn describe(notice: &Notice) -> (&'static str, Option<String>, Icon) {
         NoticeKind::Reminder { due } => ("Reminder", due.as_ref().map(|due| format!("Due {due}")), Icon::Clock),
         NoticeKind::Assigned { by } => ("Assigned to you", Some(format!("By {by}")), Icon::User),
         NoticeKind::AgentFinished { detail } => ("Agent finished", Some(detail.clone()), Icon::Robot),
+        NoticeKind::RenderFinished { detail } => ("Render", Some(detail.clone()), Icon::FilmSlate),
         NoticeKind::Commented { by } => ("Comment", Some(format!("By {by}")), Icon::ChatCircle),
         NoticeKind::Replied { by } => ("Reply", Some(format!("By {by}")), Icon::ChatCircle),
         NoticeKind::Resolved { by } => ("Resolved", Some(format!("By {by}")), Icon::CheckCircle),

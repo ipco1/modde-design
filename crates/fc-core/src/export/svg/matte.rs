@@ -19,7 +19,7 @@ use crate::math::Aabb;
 use crate::model::{Id, Rgba};
 use crate::motion::composition::Matte;
 use std::cell::Cell;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt::Write;
 
 /// Most mattes inside mattes one drawing follows (a matte's source matted by another, and so on). `layer_update`
@@ -31,6 +31,8 @@ const WHITE_MATRIX: &str = "0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1 0";
 /// The mattes of one drawing.
 pub(super) struct Mattes<'s> {
     by_target: &'s BTreeMap<Id, Matte>,
+    /// Nodes with Preserve transparency (MO8.8).
+    keeps_transparency: &'s BTreeSet<Id>,
     hidden_sources: HashSet<Id>,
     area: Aabb,
     /// How many masks the writer is inside now.
@@ -38,12 +40,12 @@ pub(super) struct Mattes<'s> {
 }
 
 impl<'s> Mattes<'s> {
-    pub(super) fn new(by_target: &'s BTreeMap<Id, Matte>, area: Aabb) -> Self {
+    pub(super) fn new(by_target: &'s BTreeMap<Id, Matte>, keeps_transparency: &'s BTreeSet<Id>, area: Aabb) -> Self {
         let shown: HashSet<Id> =
             by_target.values().filter(|matte| matte.is_source_shown).map(|matte| matte.source).collect();
         let hidden_sources =
             by_target.values().map(|matte| matte.source).filter(|source| !shown.contains(source)).collect();
-        Mattes { by_target, hidden_sources, area, depth: Cell::new(0) }
+        Mattes { by_target, keeps_transparency, hidden_sources, area, depth: Cell::new(0) }
     }
 
     pub(super) fn is_hidden_source(&self, id: Id) -> bool {
@@ -53,9 +55,58 @@ impl<'s> Mattes<'s> {
     pub(super) fn of(&self, id: Id) -> Option<Matte> {
         self.by_target.get(&id).copied()
     }
+
+    fn keeps_transparency(&self, id: Id) -> bool {
+        self.keeps_transparency.contains(&id)
+    }
 }
 
 impl Tree<'_, '_> {
+    /// Writes `siblings` in draw order; one with Preserve transparency (MO8.8) is drawn only where the siblings
+    /// before it are, so the first sibling with it draws nothing (After Effects' bottom layer too).
+    pub(super) fn write_siblings(&self, out: &mut String, siblings: &[Id]) {
+        for (index, id) in siblings.iter().enumerate() {
+            if self.mattes.keeps_transparency(*id) && !self.mattes.is_hidden_source(*id) {
+                self.write_over(out, *id, &siblings[..index]);
+            } else {
+                self.write(out, *id);
+            }
+        }
+    }
+
+    /// Writes `id` inside a mask of `below`'s picture: opaque where something below is, clear elsewhere.
+    fn write_over(&self, out: &mut String, id: Id, below: &[Id]) {
+        let depth = self.mattes.depth.get();
+        if depth >= MAX_MATTE_DEPTH {
+            self.write(out, id);
+            return;
+        }
+        let area = self.mattes.area;
+        let size = area.max - area.min;
+        let (x, y, width, height) = (num(area.min.x), num(area.min.y), num(size.x), num(size.y));
+        let _ = write!(
+            out,
+            concat!(
+                r#"<defs><filter id="fc-keep-white-{id}" color-interpolation-filters="sRGB">"#,
+                r#"<feColorMatrix type="matrix" values="{matrix}"/></filter>"#,
+                r#"<mask id="fc-keep-{id}" maskUnits="userSpaceOnUse" x="{x}" y="{y}" width="{width}" height="{height}">"#,
+                r#"<g filter="url(#fc-keep-white-{id})">"#
+            ),
+            id = id,
+            matrix = WHITE_MATRIX,
+            x = x,
+            y = y,
+            width = width,
+            height = height,
+        );
+        self.mattes.depth.set(depth + 1);
+        self.write_siblings(out, below);
+        self.mattes.depth.set(depth);
+        let _ = write!(out, r#"</g></mask></defs><g mask="url(#fc-keep-{id})">"#);
+        self.write(out, id);
+        out.push_str("</g>");
+    }
+
     /// Writes `id` masked by `matte`'s source.
     pub(super) fn write_with_matte(&self, out: &mut String, id: Id, matte: Matte) {
         let depth = self.mattes.depth.get();
@@ -129,6 +180,17 @@ mod tests {
         let mattes = BTreeMap::from([(word, Matte { source: wipe, mode, is_source_shown })]);
         let framing = Framing { mattes, ..Framing::default() };
         export_framed(&doc, &[word, wipe], &|_| None, framing).unwrap().svg
+    }
+
+    #[test]
+    fn a_node_that_keeps_transparency_is_drawn_inside_a_mask_of_what_is_behind_it() {
+        let (doc, word, wipe) = board();
+        let framing = Framing { keeps_transparency: BTreeSet::from([wipe]), ..Framing::default() };
+        let svg = export_framed(&doc, &[word, wipe], &|_| None, framing).unwrap().svg;
+        assert_eq!(svg.matches("<rect").count(), 3, "the word in the mask, the word, the wipe");
+        assert!(svg.contains("fc-keep-white-") && svg.contains(r#"mask="url(#fc-keep-"#));
+        let plain = export_framed(&doc, &[word, wipe], &|_| None, Framing::default()).unwrap().svg;
+        assert!(!plain.contains("fc-keep-") && plain.matches("<rect").count() == 2);
     }
 
     #[test]

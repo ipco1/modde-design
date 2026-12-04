@@ -108,11 +108,14 @@ fn search_field(app: &mut FrankApp, ui: &mut Ui, row: Rect, left: f32, snap_left
     let width = (snap_left - 8.0 - left).clamp(SEARCH_MIN_WIDTH, SEARCH_WIDTH);
     let field = Rect::from_min_size(pos2(left, row.center().y - theme::FIELD_HEIGHT * 0.5), vec2(width, theme::FIELD_HEIGHT));
     let mut field_ui = ui.new_child(egui::UiBuilder::new().max_rect(field));
-    widgets::Input::search(&mut app.motion_ui.timeline.search)
+    let response = widgets::Input::search(&mut app.motion_ui.timeline.search)
         .hint("Search")
         .width(width)
         .id_salt("motion-layer-search")
         .show(&mut field_ui);
+    if std::mem::take(&mut app.motion_ui.timeline.focus_search) {
+        response.request_focus();
+    }
 }
 
 /// The column titles (kit `Timeline/ColumnHeader`): the three switches' icons, `#`, Source name, then each shown
@@ -136,7 +139,7 @@ fn column_titles(app: &mut FrankApp, ui: &mut Ui, row: Rect, layout: &Layout) {
             title(text, x + 4.0);
         }
     }
-    for (column, icon) in [(Column::Shy, Icon::EyeClosed), (Column::Orient, Icon::Compass), (Column::MotionBlur, Icon::Wind)] {
+    for (column, icon) in [(Column::Shy, Icon::EyeClosed), (Column::Orient, Icon::Compass), (Column::MotionBlur, Icon::Wind), (Column::Preserve, Icon::Intersect)] {
         if let Some(x) = layout.center(column) {
             icons::paint(painter, Rect::from_center_size(pos2(row.left() + x, row.center().y), icon_size), icon, theme::icon_secondary());
         }

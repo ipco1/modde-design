@@ -92,6 +92,10 @@ pub struct ThreadSummary {
     /// The place on the item it points at, if it points at one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spot: Option<super::Spot>,
+    /// The moment of the frame's composition it is about (MO24), if it is a timed comment: its composition, instant
+    /// (or stretch) and layer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub time: Option<super::TimeAnchor>,
     pub is_resolved: bool,
     /// Has a message by someone else that the local person hasn't read.
     pub is_unread: bool,
@@ -236,6 +240,7 @@ fn summarize(doc: &Document, board: BoardId, card: Id, thread: &CommentThread, u
         quote: thread.anchored_quote().map(|(_, quote)| quote.clone()),
         is_quote_in_text: thread.anchored_quote().map(|(target, quote)| super::is_quote_in_text(doc, target, quote)),
         spot: thread.anchored_spot().map(|(_, spot)| spot),
+        time: thread.anchored_time().map(|(_, time)| time),
         is_resolved: thread.is_resolved,
         is_unread: unread > 0,
         unread_count: unread,

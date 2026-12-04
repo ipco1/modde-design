@@ -163,6 +163,8 @@ fn inset_column_at<R>(
     let inner = add_contents(&mut child);
     #[cfg(test)]
     overflow::note(ui.ctx(), name, child.min_rect().right() - right);
+    #[cfg(test)]
+    overflow::note_clip(ui.ctx(), name, child.min_rect(), child.clip_rect());
     #[cfg(not(test))]
     let _ = name;
     let height = child.min_rect().height();
@@ -229,9 +231,28 @@ pub(crate) mod overflow {
         ctx.data_mut(|data| data.get_temp_mut_or_default::<Vec<(String, f32)>>(id()).push((section.to_owned(), over)));
     }
 
+    fn clip_id() -> egui::Id {
+        egui::Id::unique("fc-panel-section-clips")
+    }
+
+    /// Called by `inset_column_at` while testing: where a section's content ended and what it is clipped to.
+    pub fn note_clip(ctx: &egui::Context, section: &str, content: egui::Rect, clip: egui::Rect) {
+        ctx.data_mut(|data| {
+            data.get_temp_mut_or_default::<Vec<(String, egui::Rect, egui::Rect)>>(clip_id()).push((section.to_owned(), content, clip))
+        });
+    }
+
+    /// The sections drawn since `clear`, in order: name, content rect and clip rect.
+    pub fn clips(ctx: &egui::Context) -> Vec<(String, egui::Rect, egui::Rect)> {
+        ctx.data(|data| data.get_temp(clip_id())).unwrap_or_default()
+    }
+
     /// Forgets what was noted, before a frame whose sections are checked.
     pub fn clear(ctx: &egui::Context) {
-        ctx.data_mut(|data| data.remove::<Vec<(String, f32)>>(id()));
+        ctx.data_mut(|data| {
+            data.remove::<Vec<(String, f32)>>(id());
+            data.remove::<Vec<(String, egui::Rect, egui::Rect)>>(clip_id());
+        });
     }
 
     /// The sections that went past their column in the frames since `clear`.

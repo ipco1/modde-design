@@ -259,6 +259,14 @@ impl Run<'_> {
                 "node {node} is not an instance of an animated component; component_duration_ms is for those"
             ));
         }
+        let slip_ms = update.slip_ms.map(|slip| check_time(slip, "slip_ms")).transpose()?;
+        if slip_ms.is_some()
+            && let Some(node) = nodes.iter().find(|node| !self.doc.item(**node).is_some_and(is_animated_instance(self)))
+        {
+            return Err(format!(
+                "node {node} is not an instance of an animated component; slip_ms is for layers with a time of their own"
+            ));
+        }
         let picks = match &update.main_composition {
             Some(pick) => Some(self.main_composition_picks(&nodes, pick.as_deref())?),
             None => None,
@@ -283,6 +291,14 @@ impl Run<'_> {
             }
             if let Some(shift_ms) = shift_ms {
                 layer.shift(shift_ms);
+            }
+            if let Some(slip_ms) = slip_ms {
+                // The inherited animation starts later inside the same bar; the layer's own keys stay at their
+                // instants, so the offset's change comes off their layer time.
+                layer.offset_ms += slip_ms;
+                for key in layer.tracks.iter_mut().flat_map(|track| track.keys.iter_mut()) {
+                    key.time_ms -= slip_ms;
+                }
             }
             if let Some(in_ms) = in_ms {
                 layer.in_ms = in_ms;
@@ -457,7 +473,7 @@ pub(super) fn color(value: &ColorValue) -> Result<Rgba> {
 /// The two sides of the curve a stagger spreads starts along; a hold or a spring doesn't spread anything.
 fn spread_curve(easing: Easing) -> Result<(Interpolation, Interpolation)> {
     let (out, into) = easing.sides()?;
-    let is_stepped = |side: Interpolation| matches!(side, Interpolation::Hold | Interpolation::Spring(_));
+    let is_stepped = |side: Interpolation| matches!(side, Interpolation::Hold | Interpolation::Spring(_) | Interpolation::Steps(_));
     if is_stepped(out) || is_stepped(into) {
         return Err("a stagger's easing is a curve: use linear, ease_in, ease_out, ease_in_out or [x1, y1, x2, y2]".into());
     }

@@ -4,6 +4,7 @@
 use super::{DiamondState, Row, ROWS, line_state, output_open_id, seconds_label};
 use crate::motion::edit;
 use crate::motion::tests::Harness;
+use eframe::egui;
 use fc_core::motion::apply::CompositionUpdate;
 use fc_core::motion::composition::Property;
 use fc_core::motion::output::{FitMode, FixedSize};
@@ -123,4 +124,97 @@ fn the_summary_says_the_length_in_seconds() {
     assert_eq!(seconds_label(2_000.0), "2 s");
     assert_eq!(seconds_label(3_400.0), "3.4 s");
     assert_eq!(seconds_label(500.0), "0.5 s");
+}
+
+/// What `show` reports while testing: the panel's bottom edge, the scroll area's visible rect, how far it is
+/// scrolled and how tall its content is.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct ScrollNote {
+    panel_bottom: f32,
+    visible: egui::Rect,
+    offset_y: f32,
+    content_height: f32,
+}
+
+pub(super) fn note_scroll(ctx: &egui::Context, panel_bottom: f32, scrolled: &egui::scroll_area::ScrollAreaOutput<()>) {
+    let note = ScrollNote {
+        panel_bottom,
+        visible: scrolled.inner_rect,
+        offset_y: scrolled.state.clamped_offset().y,
+        content_height: scrolled.content_size.y,
+    };
+    ctx.data_mut(|data| data.insert_temp(scroll_note_id(), note));
+}
+
+type SectionNote = (String, egui::Rect, egui::Rect);
+
+/// One frame of the whole Motion screen at `screen_height`, with `events`; returns what `show` and
+/// `inset_column_at` noted that frame.
+fn frame_at(harness: &mut Harness, screen_height: f32, frame: u32, events: Vec<egui::Event>) -> (Option<ScrollNote>, Vec<SectionNote>) {
+    crate::widgets::panel::overflow::clear(&harness.ctx);
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(SCREEN_WIDTH, screen_height))),
+        time: Some(10.0 + f64::from(frame) / 60.0),
+        events,
+        ..Default::default()
+    };
+    let app = &mut harness.app;
+    let mut output = harness.ctx.run_ui(input, |ui| {
+        crate::motion::shell(app, ui);
+    });
+    output.textures_delta.clear();
+    let note = harness.ctx.data(|data| data.get_temp(scroll_note_id()));
+    (note, crate::widgets::panel::overflow::clips(&harness.ctx))
+}
+
+/// Scrolled to the bottom, the last section is whole and has its padding under it: the panel's scroll area used to
+/// clip each section to a rect that shrank with the scroll offset, so the bottom was cut off mid-row.
+#[test]
+fn scrolled_to_the_bottom_the_last_section_is_whole() {
+    for (screen_height, is_maximized) in [(900.0, false), (600.0, false), (1200.0, false), (900.0, true)] {
+        let mut harness = Harness::new("props-scroll");
+        harness.app.sel.items = vec![harness.id("badge")];
+        harness.app.motion_ui.timeline.is_maximized = is_maximized;
+        open_output(&mut harness, true);
+        let mut frame = 0;
+        let mut run = |harness: &mut Harness, events: Vec<egui::Event>| {
+            frame += 1;
+            frame_at(harness, screen_height, frame, events)
+        };
+        for _ in 0..4 {
+            run(&mut harness, vec![]);
+        }
+        run(&mut harness, vec![egui::Event::PointerMoved(egui::pos2(1300.0, 150.0))]);
+        let wheel = || egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -4000.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: egui::Modifiers::NONE,
+        };
+        for _ in 0..3 {
+            run(&mut harness, vec![wheel()]);
+        }
+        let (note, sections) = run(&mut harness, vec![]);
+        let note = note.expect("the panel's scroll area ran");
+        let case = format!("screen {screen_height}, maximized {is_maximized}: {note:?}");
+        assert!(note.content_height > note.visible.height(), "the panel has to scroll for this test: {case}");
+        assert!(note.offset_y > 0.0, "scrolled: {case}");
+        assert!(note.visible.bottom() <= note.panel_bottom + 0.5, "{case}");
+        let shown: Vec<&SectionNote> = sections.iter().filter(|(_, content, _)| content.height() > 0.0).collect();
+        for (name, content, clip) in &shown {
+            assert!(content.bottom() <= clip.bottom() + 0.5, "section {name} is cut off at {}: {case}", clip.bottom());
+        }
+        let last = shown.last().expect("sections are drawn");
+        assert!(
+            last.1.bottom() + super::SECTION_PADDING_BOTTOM <= note.visible.bottom() + 0.5,
+            "the last section {} ends at {}, past the panel's bottom: {case}",
+            last.0,
+            last.1.bottom()
+        );
+    }
+}
+
+fn scroll_note_id() -> egui::Id {
+    egui::Id::unique("motion-props-scroll")
 }

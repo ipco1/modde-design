@@ -392,3 +392,96 @@ fn the_output_section_takes_a_custom_range_a_fixed_size_4x_and_a_free_fps_and_qu
     harness.app.motion_ui.bottom_tab = BottomTab::Timeline;
     harness.frame(vec![]);
 }
+
+// ------------------------------------------------------------------ P1: codec, templates, log, after render
+
+#[test]
+fn codec_colour_blur_and_after_settings_from_a_row_reach_the_model_and_the_row_draws() {
+    use fc_core::motion::output::{AfterRender, ColourSpace, EncodeUpdate, GifDither};
+    let mut harness = short("queue-codec");
+    super::add_to_queue(&mut harness.app);
+    let settings = EncodeUpdate {
+        bitrate_kbps: Some(Some(2_500)),
+        gif_colors: Some(Some(32)),
+        gif_dither: Some(GifDither::None),
+        colour: Some(ColourSpace::Rec709),
+        alpha: Some(false),
+        ..Default::default()
+    };
+    update(&mut harness, 1, RenderQueueUpdate {
+        format: Some(ExportFormat::Mov),
+        has_motion_blur: Some(Some(true)),
+        after: Some(AfterRender::OpenFolder),
+        settings: Some(settings),
+        ..Default::default()
+    });
+    harness.frame(vec![]);
+    let item = harness.app.doc.timeline.render_queue[0].clone();
+    assert_eq!((item.format, item.has_motion_blur, item.after), (ExportFormat::Mov, Some(true), AfterRender::OpenFolder));
+    assert_eq!((item.settings.bitrate_kbps, item.settings.gif_colors, item.settings.colour, item.settings.alpha),
+        (Some(2_500), Some(32), ColourSpace::Rec709, false));
+    // A second change keeps the first ones: the row sends only what it changed.
+    update(&mut harness, 1, RenderQueueUpdate {
+        settings: Some(EncodeUpdate { bitrate_kbps: Some(None), ..Default::default() }),
+        ..Default::default()
+    });
+    let item = &harness.app.doc.timeline.render_queue[0];
+    assert_eq!((item.settings.bitrate_kbps, item.settings.gif_colors), (None, Some(32)));
+}
+
+#[test]
+fn templates_are_saved_from_a_row_applied_to_another_and_chosen_as_the_default() {
+    use fc_core::motion::apply::RenderTemplateDefault;
+    use fc_core::motion::{MotionOp};
+    let mut harness = short("queue-templates");
+    super::add_to_queue(&mut harness.app);
+    super::add_to_queue(&mut harness.app);
+    update(&mut harness, 1, RenderQueueUpdate { format: Some(ExportFormat::Gif), fps: Some(Some(24.0)), ..Default::default() });
+    apply_action(&mut harness.app, 1, RowAction::SaveTemplate("Web loop".into()));
+    assert_eq!(harness.app.doc.timeline.output_templates.len(), 1);
+    update(&mut harness, 2, RenderQueueUpdate { template: Some("Web loop".into()), ..Default::default() });
+    let second = &harness.app.doc.timeline.render_queue[1];
+    assert_eq!((second.format, second.fps), (ExportFormat::Gif, Some(24.0)));
+    super::dispatch(&mut harness.app, vec![MotionOp::RenderTemplateDefault(RenderTemplateDefault { name: Some("Web loop".into()) })]);
+    super::add_to_queue(&mut harness.app);
+    assert_eq!(harness.app.doc.timeline.render_queue[2].format, ExportFormat::Gif, "Add to queue starts from the default");
+    harness.frame(vec![]);
+}
+
+#[test]
+fn a_finished_render_writes_the_items_log_and_view_log_shows_it_and_clear_empties_it() {
+    let mut harness = short("queue-log");
+    super::add_to_queue(&mut harness.app);
+    update(&mut harness, 1, RenderQueueUpdate { format: Some(ExportFormat::PngSequence), ..Default::default() });
+    super::render_all(&mut harness.app);
+    finish(&mut harness);
+    let log = fc_render::video::log::read(&harness.app.root, 1);
+    assert!(log.contains("Render started") && log.contains("Settings: PNG") && log.contains("Done in"), "{log}");
+    apply_action(&mut harness.app, 1, RowAction::ViewLog);
+    harness.frame(vec![]);
+    assert!(harness.app.motion_ui.queue.log_view.as_ref().is_some_and(|view| view.text == log), "the window shows the file");
+    fc_render::video::log::clear(&harness.app.root, 1).unwrap();
+    assert!(fc_render::video::log::read(&harness.app.root, 1).is_empty());
+}
+
+#[test]
+fn import_into_draft_puts_the_rendered_gif_on_the_draft_board_as_a_media_card() {
+    use fc_core::motion::output::AfterRender;
+    if !has_ffmpeg() {
+        eprintln!("skipped: no ffmpeg");
+        return;
+    }
+    let mut harness = short("queue-import");
+    super::add_to_queue(&mut harness.app);
+    update(&mut harness, 1, RenderQueueUpdate {
+        format: Some(ExportFormat::Gif),
+        after: Some(AfterRender::ImportToDraft),
+        overwrite: Some(Overwrite::Replace),
+        ..Default::default()
+    });
+    super::render_all(&mut harness.app);
+    finish(&mut harness);
+    let draft = &harness.app.ws.board(harness.project).unwrap().doc;
+    let card = draft.items.iter().find(|item| matches!(&item.kind, fc_core::ItemKind::Media { .. }));
+    assert!(card.is_some_and(|card| card.name == "Card"), "a media card named after the file on the Draft board");
+}

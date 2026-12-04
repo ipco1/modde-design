@@ -16,30 +16,43 @@ mod hold;
 mod anchor;
 mod frame_size;
 mod keys;
+mod links;
+mod looks;
+mod saved_styles;
 mod grid;
 mod layers;
 mod markers;
 mod nest;
+mod path_draw;
 mod precompose;
 mod queue;
 mod reverse;
+mod split;
 mod switches;
 mod transition;
 
 pub use grid::TimeGridSet;
 pub use anchor::LayerAnchorSet;
 pub use keys::MAX_SCALE_FACTOR;
+pub use path_draw::{DEFAULT_PEN_STEP_MS, DrawnPoint, MotionPathDraw};
+pub use links::{LinkRemove, LinkSet};
+pub use looks::{ShapeKeySet, ShapeKeysRemove, ShapePointInput, StopInput, StopsKeySet, StopsKeysRemove};
+pub use saved_styles::{SavedStyleApply, SavedStyleDelete, SavedStyleDetach, SavedStyleSave};
 pub use markers::{MarkerAdd, MarkerDelete, MarkerUpdate, WorkAreaSet};
 pub use precompose::precompose_refusal;
-pub use queue::{RenderQueueDuplicate, RenderQueueMove, RenderQueueUpdate};
+pub use queue::{
+    RenderQueueDuplicate, RenderQueueMove, RenderQueueUpdate, RenderTemplateDefault, RenderTemplateDelete,
+    RenderTemplateSave,
+};
 pub use switches::{refuse_matte, refuse_parent};
 
-use super::composition::{Composition, Property, Repeat};
+use super::composition::{Composition, DimensionPair, Property, Repeat};
 use super::easing::{Easing, Interpolation};
 use super::timing::{DurationValue, EasingValue};
 use super::output::{self, ExportFormat, RenderItem};
 use super::styles::{AnimationStyle, Side};
 use super::target;
+use super::velocity::{HandleMode, Velocity};
 use crate::command::{CommandError, Outcome};
 use crate::design_tree::NodeRef;
 use crate::design_tree::spec::ColorValue;
@@ -76,7 +89,10 @@ impl MotionCommand {
     pub fn edits_design(&self) -> bool {
         let MotionCommand::Apply(apply) = self;
         apply.ops.iter().any(|op| match op {
-            MotionOp::CompositionNest(_) | MotionOp::LayersPrecompose(_) | MotionOp::LayersDuplicate(_) => true,
+            MotionOp::CompositionNest(_)
+            | MotionOp::LayersPrecompose(_)
+            | MotionOp::LayersDuplicate(_)
+            | MotionOp::LayersSplit(_) => true,
             MotionOp::CompositionUpdate(update) => update.width.is_some() || update.height.is_some(),
             _ => false,
         })
@@ -119,6 +135,7 @@ pub enum MotionOp {
     KeysLengthSet(KeysLengthSet),
     KeysQuantize(KeysQuantize),
     MotionPathSet(MotionPathSet),
+    MotionPathDraw(MotionPathDraw),
     VariantTransition(VariantTransition),
     LayerTimingUpdate(LayerTimingUpdate),
     LayerUpdate(LayerUpdate),
@@ -126,17 +143,31 @@ pub enum MotionOp {
     LayersStagger(LayersStagger),
     LayersSequence(LayersSequence),
     LayersDuplicate(LayersDuplicate),
+    LayersSplit(LayersSplit),
     LayersPrecompose(LayersPrecompose),
     RenderQueueAdd(RenderQueueAdd),
     RenderQueueRemove(RenderQueueRemove),
     RenderQueueUpdate(RenderQueueUpdate),
     RenderQueueMove(RenderQueueMove),
     RenderQueueDuplicate(RenderQueueDuplicate),
+    RenderTemplateSave(RenderTemplateSave),
+    RenderTemplateDelete(RenderTemplateDelete),
+    RenderTemplateDefault(RenderTemplateDefault),
     MarkerAdd(MarkerAdd),
     MarkerUpdate(MarkerUpdate),
     MarkerDelete(MarkerDelete),
     WorkAreaSet(WorkAreaSet),
     TimeGridSet(TimeGridSet),
+    ShapeKeySet(ShapeKeySet),
+    ShapeKeysRemove(ShapeKeysRemove),
+    StopsKeySet(StopsKeySet),
+    StopsKeysRemove(StopsKeysRemove),
+    LinkSet(LinkSet),
+    LinkRemove(LinkRemove),
+    SavedStyleSave(SavedStyleSave),
+    SavedStyleApply(SavedStyleApply),
+    SavedStyleDelete(SavedStyleDelete),
+    SavedStyleDetach(SavedStyleDetach),
 }
 
 impl MotionOp {
@@ -159,6 +190,7 @@ impl MotionOp {
             MotionOp::KeysLengthSet(_) => "keys_length_set",
             MotionOp::KeysQuantize(_) => "keys_quantize",
             MotionOp::MotionPathSet(_) => "motion_path_set",
+            MotionOp::MotionPathDraw(_) => "motion_path_draw",
             MotionOp::VariantTransition(_) => "variant_transition",
             MotionOp::LayerTimingUpdate(_) => "layer_timing_update",
             MotionOp::LayerUpdate(_) => "layer_update",
@@ -166,17 +198,31 @@ impl MotionOp {
             MotionOp::LayersStagger(_) => "layers_stagger",
             MotionOp::LayersSequence(_) => "layers_sequence",
             MotionOp::LayersDuplicate(_) => "layers_duplicate",
+            MotionOp::LayersSplit(_) => "layers_split",
             MotionOp::LayersPrecompose(_) => "layers_precompose",
             MotionOp::RenderQueueAdd(_) => "render_queue_add",
             MotionOp::RenderQueueRemove(_) => "render_queue_remove",
             MotionOp::RenderQueueUpdate(_) => "render_queue_update",
             MotionOp::RenderQueueMove(_) => "render_queue_move",
             MotionOp::RenderQueueDuplicate(_) => "render_queue_duplicate",
+            MotionOp::RenderTemplateSave(_) => "render_template_save",
+            MotionOp::RenderTemplateDelete(_) => "render_template_delete",
+            MotionOp::RenderTemplateDefault(_) => "render_template_default",
             MotionOp::MarkerAdd(_) => "marker_add",
             MotionOp::MarkerUpdate(_) => "marker_update",
             MotionOp::MarkerDelete(_) => "marker_delete",
             MotionOp::WorkAreaSet(_) => "work_area_set",
             MotionOp::TimeGridSet(_) => "time_grid_set",
+            MotionOp::ShapeKeySet(_) => "shape_key_set",
+            MotionOp::ShapeKeysRemove(_) => "shape_keys_remove",
+            MotionOp::StopsKeySet(_) => "stops_key_set",
+            MotionOp::StopsKeysRemove(_) => "stops_keys_remove",
+            MotionOp::LinkSet(_) => "link_set",
+            MotionOp::LinkRemove(_) => "link_remove",
+            MotionOp::SavedStyleSave(_) => "saved_style_save",
+            MotionOp::SavedStyleApply(_) => "saved_style_apply",
+            MotionOp::SavedStyleDelete(_) => "saved_style_delete",
+            MotionOp::SavedStyleDetach(_) => "saved_style_detach",
         }
     }
 }
@@ -581,6 +627,11 @@ pub struct KeysPaste {
     pub tracks: Vec<CopiedTrack>,
     #[serde(default)]
     pub stagger_ms: Option<f32>,
+    /// Paste the keys reversed in time (MO10.6.3, Motion's Ctrl+Shift+V): the copied span is mirrored, so the last
+    /// copied key lands at `at_ms` and the motion plays backwards, each easing mirrored with it. The first copied
+    /// key lands at `at_ms` plus the copied span.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reversed: bool,
 }
 
 /// One property's keys as `keys_copy` gives them: times from the first copied key.
@@ -605,6 +656,18 @@ pub struct KeysInterpolationSet {
     pub ease_in: Option<Interpolation>,
     #[serde(default)]
     pub ease_out: Option<Interpolation>,
+    /// The speed (units per second) and influence (percent) arriving at each picked key (MO12.3, After Effects'
+    /// Keyframe Velocity): it shapes the segment from the key before. A first key has no in side and is skipped.
+    #[serde(default)]
+    pub velocity_in: Option<Velocity>,
+    /// The same leaving each picked key towards the next one; a last key is skipped.
+    #[serde(default)]
+    pub velocity_out: Option<Velocity>,
+    /// `joined`: the other side of each picked key takes the speed of the side set here (the curve stays
+    /// continuous) and the key stays joined; `broken`: each side moves alone (MO12.1.2). Without `ease_*` or
+    /// `velocity_*` it only changes the mode (joined also makes the key continuous now: the out speed leads).
+    #[serde(default)]
+    pub handles: Option<HandleMode>,
 }
 
 /// Binds how long the segments from the picked keys to their next keys last to a duration variable (Motion: a
@@ -743,6 +806,12 @@ pub struct LayerTimingUpdate {
     /// by name (`"Hover"`; the properties panel's *Component animation* · Plays); `null`: the main's default.
     #[serde(default, deserialize_with = "crate::patch::clearable", skip_serializing_if = "Option::is_none")]
     pub main_composition: Option<Option<String>>,
+    /// Slips the content inside the bar (MO8.4.4, After Effects' slip edit): the animation an instance of a
+    /// component plays (a nested composition) starts this much later (negative: earlier) while the bar, its in and
+    /// out points, stays where it is, and the keys the layer holds itself stay at their instants. Only for
+    /// instances of an animated component, the layers with a time of their own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slip_ms: Option<f32>,
 }
 
 /// Changes layers' switches (Motion: the layer row's Orient switch, Matte and Parent & Link columns, the
@@ -759,6 +828,11 @@ pub struct LayerTimingUpdate {
 /// - `has_motion_blur: true` turns the layer's motion blur switch on (MO8.3.2): while the composition's switch is
 ///   on too (`composition_update` `has_motion_blur`), the layer is drawn as the average of several instants inside
 ///   the shutter, so what moves fast smears along its path. Layers with the switch off stay sharp.
+/// - `separated_dimensions: ["position"]` shows each node's Position as two rows, X and Y, each with its own keys
+///   (After Effects' *Separate Dimensions*; also `scale` for scale X and Y and `anchor` for the anchor point).
+///   The pairs left out show as one row with a key for both axes. `[]` unifies them all. It changes how rows and
+///   the keys of a row group, never the tracks: the keys of both axes stay as they are, and unifying merges them
+///   (an instant with a key on one axis only still shows).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LayerUpdate {
@@ -769,10 +843,17 @@ pub struct LayerUpdate {
     pub orient_along_path: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub has_motion_blur: Option<bool>,
+    /// Preserve transparency (MO8.8, After Effects' T): `true` draws each node only where the layers below it (the
+    /// nodes drawn behind it, in the same frame or group) have something drawn, as a clip with what is under it.
+    /// Renders and exports apply it; it has no effect in Design.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preserve_transparency: Option<bool>,
     #[serde(default, deserialize_with = "crate::patch::clearable", skip_serializing_if = "Option::is_none")]
     pub matte: Option<Option<MatteInput>>,
     #[serde(default, deserialize_with = "crate::patch::clearable", skip_serializing_if = "Option::is_none")]
     pub parent: Option<Option<NodeRef>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub separated_dimensions: Option<Vec<DimensionPair>>,
 }
 
 /// A track matte as agents write it.
@@ -843,6 +924,19 @@ pub struct LayersDuplicate {
     /// Composition time where each copy starts. Default: where the original does.
     #[serde(default)]
     pub at_ms: Option<f32>,
+}
+
+/// Splits layers at a time (Motion: Ctrl+Shift+D at the playhead, MO8.4.6; After Effects' Split Layer). Each node
+/// is duplicated in Design, like `layers_duplicate`, and the bar is shared between the two: the original shows until
+/// `at_ms`, the copy from there on. Both keep every key where it is, so the animation goes on across the cut. The
+/// copies' ids are in the answer's `items`, one per node, in order. `at_ms` must fall inside the layer's bar.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LayersSplit {
+    #[serde(default)]
+    pub composition: Option<NodeRef>,
+    pub nodes: Vec<NodeRef>,
+    /// Composition time of the cut.
+    pub at_ms: f32,
 }
 
 /// Plays nodes one after another (MO8.5.1): each starts when the one before ends, less `overlap_ms`.
@@ -919,8 +1013,8 @@ pub struct RenderQueueAdd {
     /// A folder inside the project (`renders/ads`). Default: `renders`.
     #[serde(default)]
     pub folder: Option<String>,
-    /// The file name without extension, with `{composition}`, `{format}`, `{width}`, `{height}`, `{size}`, `{fps}`,
-    /// `{scale}` and `{date}`. Default: the composition's name.
+    /// The file name without extension, with `{composition}`, `{frame}`, `{format}`, `{width}`, `{height}`, `{size}`,
+    /// `{fps}`, `{scale}` and `{date}`. Default: the composition's name.
     #[serde(default)]
     pub name: Option<String>,
     /// `ask` (default), `replace`, `rename` or `skip`: what to do when a file exists.
@@ -929,6 +1023,15 @@ pub struct RenderQueueAdd {
     /// The render checkbox. Default: checked.
     #[serde(default)]
     pub enabled: Option<bool>,
+    /// Output template to start from. Default: the board's default template.
+    #[serde(default)]
+    pub template: Option<String>,
+    /// Codec, colour and alpha.
+    #[serde(default)]
+    pub settings: Option<output::EncodeUpdate>,
+    /// After a good render: `nothing`, `open_folder` or `import_to_draft`.
+    #[serde(default)]
+    pub after: Option<output::AfterRender>,
 }
 
 /// Takes items out of the render queue (Motion: Delete on a render queue row).
@@ -962,6 +1065,9 @@ pub fn apply(
         palette,
         compositions: view.timeline.compositions.clone(),
         render_queue: view.timeline.render_queue.clone(),
+        output_templates: view.timeline.output_templates.clone(),
+        default_template: view.timeline.default_template.clone(),
+        saved_styles: view.timeline.saved_styles.clone(),
         current: None,
         queued: Vec::new(),
         parts: Vec::new(),
@@ -972,13 +1078,19 @@ pub fn apply(
     for (index, op) in apply.ops.iter().enumerate() {
         run.op(op).map_err(|error| CommandError(format!("op {} ({}): {error}", index + 1, op.name())))?;
     }
-    let Run { doc: edited, compositions, render_queue, queued, parts, names, notes, deleted, .. } = run;
+    let Run {
+        doc: edited, compositions, render_queue, output_templates, default_template, saved_styles, queued, parts, names,
+        notes, deleted, ..
+    } = run;
     // `composition_nest` placed instances on a copy of the board; it replaces the board, then the timeline.
     if let Cow::Owned(edited) = edited {
         *doc = edited;
     }
     doc.timeline.compositions = compositions;
     doc.timeline.render_queue = render_queue;
+    doc.timeline.output_templates = output_templates;
+    doc.timeline.default_template = default_template;
+    doc.timeline.saved_styles = saved_styles;
     // New bound keys need the colours a main's instances in other modes play.
     crate::motion::variables::resolve_keys(doc, palette);
     Ok((Outcome { items: queued, parts, names, notes, ..Default::default() }, deleted))
@@ -992,6 +1104,10 @@ struct Run<'a> {
     palette: &'a Palette,
     compositions: Vec<Composition>,
     render_queue: Vec<RenderItem>,
+    output_templates: Vec<output::OutputTemplate>,
+    default_template: Option<String>,
+    /// The board's saved animation styles (MO15.4).
+    saved_styles: Vec<super::saved_styles::SavedStyle>,
     /// The composition the last operation used.
     current: Option<usize>,
     /// What the answer's `items` lists: render queue items this call added and the copies `layers_duplicate` made.
@@ -1025,6 +1141,7 @@ impl Run<'_> {
             MotionOp::KeysLengthSet(set) => self.keys_length_set(set),
             MotionOp::KeysQuantize(quantize) => self.keys_quantize(quantize),
             MotionOp::MotionPathSet(path) => self.motion_path_set(path),
+            MotionOp::MotionPathDraw(draw) => self.motion_path_draw(draw),
             MotionOp::VariantTransition(transition) => self.variant_transition(transition),
             MotionOp::LayerTimingUpdate(update) => self.layer_timing_update(update),
             MotionOp::LayerUpdate(update) => self.layer_update(update),
@@ -1032,17 +1149,31 @@ impl Run<'_> {
             MotionOp::LayersStagger(stagger) => self.layers_stagger(stagger),
             MotionOp::LayersSequence(sequence) => self.layers_sequence(sequence),
             MotionOp::LayersDuplicate(duplicate) => self.layers_duplicate(duplicate),
+            MotionOp::LayersSplit(split) => self.layers_split(split),
             MotionOp::LayersPrecompose(precompose) => self.layers_precompose(precompose),
             MotionOp::RenderQueueAdd(add) => self.render_queue_add(add),
             MotionOp::RenderQueueRemove(remove) => self.render_queue_remove(remove),
             MotionOp::RenderQueueUpdate(update) => self.render_queue_update(update),
             MotionOp::RenderQueueMove(moved) => self.render_queue_move(moved),
             MotionOp::RenderQueueDuplicate(duplicate) => self.render_queue_duplicate(duplicate),
+            MotionOp::RenderTemplateSave(save) => self.render_template_save(save),
+            MotionOp::RenderTemplateDelete(delete) => self.render_template_delete(delete),
+            MotionOp::RenderTemplateDefault(default) => self.render_template_default(default),
             MotionOp::MarkerAdd(add) => self.marker_add(add),
             MotionOp::MarkerUpdate(update) => self.marker_update(update),
             MotionOp::MarkerDelete(delete) => self.marker_delete(delete),
             MotionOp::WorkAreaSet(set) => self.work_area_set(set),
             MotionOp::TimeGridSet(set) => self.time_grid_set(set),
+            MotionOp::ShapeKeySet(set) => self.shape_key_set(set),
+            MotionOp::ShapeKeysRemove(remove) => self.shape_keys_remove(remove),
+            MotionOp::StopsKeySet(set) => self.stops_key_set(set),
+            MotionOp::StopsKeysRemove(remove) => self.stops_keys_remove(remove),
+            MotionOp::LinkSet(set) => self.link_set(set),
+            MotionOp::LinkRemove(remove) => self.link_remove(remove),
+            MotionOp::SavedStyleSave(save) => self.saved_style_save(save),
+            MotionOp::SavedStyleApply(apply) => self.saved_style_apply(apply),
+            MotionOp::SavedStyleDelete(delete) => self.saved_style_delete(delete),
+            MotionOp::SavedStyleDetach(detach) => self.saved_style_detach(detach),
         }
     }
 
@@ -1082,6 +1213,18 @@ impl Run<'_> {
         };
         let mut item = RenderItem::new(id, composition.id(), format, scale, range);
         item.fixed_size = composition.output.fixed_size;
+        // The named template, else the board's default, over the composition's output; what the call names over both.
+        let template_name = add.template.as_ref().or(self.default_template.as_ref());
+        if let Some(name) = template_name {
+            let template = self.template(name)?.clone();
+            template.apply_to(&mut item);
+            if let Some(format) = add.format {
+                item.format = format;
+            }
+            if add.scale.is_some() {
+                item.scale = scale;
+            }
+        }
         self.render_queue.push(item);
         self.queued.push(id);
         // The settings the call names are an update of the new item, so both check them the same way.
@@ -1095,6 +1238,8 @@ impl Run<'_> {
             name: add.name.clone().map(Some),
             overwrite: add.overwrite,
             enabled: add.enabled,
+            settings: add.settings,
+            after: add.after,
             ..Default::default()
         };
         self.render_queue_update(&settings)

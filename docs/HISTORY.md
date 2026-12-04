@@ -2,6 +2,65 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-04 · Motion P1 (seven areas) and three owner bugs, ten Sonnet agents, merged into `main` (not committed)
+Owner: "spawnea agentes sonnet 5.5 high" for the bug list, then "1 agente para cada uno" for the Motion P1 list.
+Ten Sonnet 5.5 (high) agents on provider Isaac, one worktree each, remote builds; the lead applied the ten diffs
+onto `main` (`e3d0588`) with a 3-way merge and resolved 23 conflicts.
+- **Draft bugs** (`t3/draft-design-folder-fixes`). "Open in Design" on a design space card: the card counted as
+  hovered only while the canvas response was hovered, false over the card's own button, so the button vanished
+  before the click (`canvas/mod.rs`, `pointer::is_over_canvas`). Home's "Open in Design" works
+  (`Action::OpenProjectInDesign`). No new folders: Add › New folder and the tree's New folder inside are gone,
+  `BoardCreate` refuses `BoardKind::Folder` (UI, MCP, socket), `board_create`'s schema hides it, the demo has a
+  board; old folders still load. Tests `canvas/space_card_tests.rs`, `a_folder_is_not_created_any_more_but_a_board_is`,
+  `board_create_refuses_a_folder_and_does_not_offer_one`, `add_offers_no_folder`, `the_tree_makes_no_folder`.
+- **Properties panel cut off** (`t3/fix-motion-properties-scroll`): the cause (clip to `outer`, whose bottom moves up
+  with the scroll offset) was fixed in `widgets/panel.rs` by 0.1.6; this merge brings the test
+  `scrolled_to_the_bottom_the_last_section_is_whole`, now fed by `widgets::panel::overflow::note_clip`.
+- **Unified X/Y rows, Separate dimensions (MO9.4)**: Position, Scale X/Y and Anchor are one row each with two
+  values and one diamond; right-click › Separate dimensions splits and joins. `DimensionPair`, `TimeLayer.separated`
+  (serde default unified), `layer_update.separated_dimensions`, `timeline/dimensions.rs`. The proportional Scale row
+  stays beside Scale X/Y (owner to decide).
+- **Curves** (MO12.2 speed graph, MO12.3 Keyframe velocity Ctrl+Shift+K, MO12.1.2 joined/broken handles,
+  MO12.4.1 reference graph, MO11.3.1 copy as CSS, MO11.5 steps): `fc-core/src/motion/velocity.rs`, `Key.is_broken`,
+  `Interpolation::Steps`, `keys_interpolation_set` `velocity_in/out` + `handles`, tool `keys_velocity_read`,
+  `motion/velocity_dialog.rs`, graph toolbar.
+- **Viewer** (MO4.3.1 preview resolution, MO4.4 safe areas/grid/rulers/guides/snap, MO4.5 onion skin, MO2.3.4 motion
+  pen, MO2.5 View menu): `motion/{view_aids,onion,motion_pen}.rs`, `ViewerAids` via `view_set.motion_viewer`,
+  op/tool `motion_path_draw`. Aids are not persisted across restarts.
+- **Timeline and layers** (MO8.4.6 split Ctrl+Shift+D `layers_split`, MO8.4.4 slip on nested compositions, MO8.8
+  preserve transparency (renders/exports only, hidden `Column::Preserve`), MO9.2.3 expand all Ctrl+`, MO9.1.1
+  `Property::Visibility` with hold, MO10.6.3 paste reversed Ctrl+Shift+V, MO7.1.1 provisional tab). Fixed: Ctrl+C/V
+  never copied keys in the real window (egui-winit sends `Event::Copy`/`Paste`); `motion::keys::take_clipboard_events`.
+- **What can be animated** (MO17.1 morph `shape_key_set`, MO17.2 trim path properties, MO17.4 gradient stops/angle and
+  image scale (no image position/rotation), MO19.1 property links `link_set` (pick whip in the panel only), MO15.3/15.4
+  saved styles linked or detached): `motion/{looks,links,saved_styles}.rs`, `properties/looks_rows.rs`,
+  `saved_style_ui.rs`. P2 rows skipped.
+- **Output** (MOV ProRes 4444, APNG, animated WebP; per-item codec, colour profile, alpha; output templates; `{frame}`;
+  after-render action; "Render finished" notice; render log `.render-logs/` + `render_queue_log`; per-item motion blur;
+  missing ffmpeg encoders are a note): `output/{encode,template,after}.rs`, `fc-render/src/video/{colour,encoders,log}.rs`.
+  Codec/colour are per item, not per output module.
+- **Shortcuts** (MO27.1.6 visual keyboard in Settings, MO27.1.8 double presses `U U` + `double_press_ms`, MO27.1.10
+  Spanish/LatAm layouts, MO27.1.11 macOS labels; P0: panel keys win while focused, labels from bindings, missing
+  commands in the editor, 6 more After Effects bindings).
+- **Timed comments (MO24)**: `CommentThread.time` (composition, instant or stretch, layer), ruler and viewer pins,
+  popover, `comment_start`/`comment_anchor` `time`; `motion/comments.rs`. No default key for "Comment at playhead".
+- Lead, merge: resolved conflicts in `motion/{mod,keys,edit,properties}.rs`, `timeline/rows.rs`,
+  `edit/keys.rs`, `graph_curves.rs`, core `motion/{mod,apply,read,composition,instances,evaluate,output}.rs`,
+  `apply/switches.rs`, `export/lottie.rs`, `fc-mcp/src/tools/motion.rs`, tests `motion_tools.rs`, `host_schemas.rs`;
+  fixed a `Visibility` arm the merge put in `DimensionPair::name`, missing `#[cfg(test)]` on three test modules,
+  registered four new fc-mcp test files in `tests/main.rs`, adjusted two tests that predate the unified rows and the
+  Visibility row, tools/list budget 880 KB → 980 KB (972 KB now; `// ponytail:` to shrink).
+- Builders: `modde-builder-2` filled its 290 GB disk mid-run; slot caches cleared and `slot-run.sh` now clears idle
+  caches under 40 GB free (`scripts/builder/README.md`).
+- Verified on the remote builder: `test --workspace --no-fail-fast` 4 047 passed, 3 failed (the two predating tests
+  and the budget), then the fixed ones pass (`test -p fc-app motion::` 277, `host_schemas` 8); clippy
+  `--workspace --all-targets` clean (final run after the test fixes below). Not verified: nobody has used any of it in
+  the running app. Invented UI without kit frames (all `// ponytail:`): graph toolbar controls, velocity window, View
+  menu, pen button, resolution select, onion colours, Path/Gradient/Links sections, saved-style dialog, codec popover,
+  templates menu, log window, visual keyboard, timed comment pins. Owner decisions pending: the T column (track matte
+  or preserve transparency), one or two Scale rows, a key for "Comment at playhead", pick whip on property rows,
+  timeline rows for shape/stop keys, duplicating an old folder.
+
 ## 2026-12-04 · Release v0.1.6 for testing
 - Owner: "hazlo que sea 0.1.6 entonces para que testeen". Version 0.1.5 → 0.1.6 (`Cargo.toml`, `Cargo.lock`); tag
   `v0.1.6` on main. `v0.1.5` stays on its commit (before the Draft A–L and `design/web-8` merges).

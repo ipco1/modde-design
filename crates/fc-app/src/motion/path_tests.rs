@@ -11,7 +11,7 @@ use fc_core::{Command, Id, V2, v2};
 use serde_json::json;
 
 /// The badge flies in from 200 px left and 120 px below, 0 to 1000 ms, selected.
-fn flying_badge(name: &str) -> (Harness, Id) {
+pub(super) fn flying_badge(name: &str) -> (Harness, Id) {
     let mut harness = Harness::new(name);
     let badge = harness.id("badge");
     let ops = json!([
@@ -33,7 +33,7 @@ fn key(harness: &Harness, node: Id, property: Property, index: usize) -> Key {
 }
 
 /// Where a world point is on screen in the viewer.
-fn screen(harness: &Harness, world: V2) -> Pos2 {
+pub(super) fn screen(harness: &Harness, world: V2) -> Pos2 {
     harness.app.motion_ui.viewer.cam.to_screen(harness.app.motion_ui.viewer.rect.0, world)
 }
 

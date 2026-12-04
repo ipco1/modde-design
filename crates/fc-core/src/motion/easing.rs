@@ -32,6 +32,8 @@ const SPRING_SETTLE_LN: f32 = 4.605_17;
 /// The presets' bounces: `spring` lands with one small overshoot, `spring_bouncy` swings about twice.
 pub const SPRING_BOUNCE: f32 = 0.3;
 pub const SPRING_BOUNCY_BOUNCE: f32 = 0.5;
+/// Most steps a `steps()` easing takes (a staircase finer than this is a curve).
+pub const MAX_STEPS: u32 = 64;
 
 /// One side of a segment.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -45,6 +47,47 @@ pub enum Interpolation {
     Bezier([f32; 2]),
     /// A spring over the whole segment (on the out side of its first key): `{"spring": {"bounce": 0.5}}`.
     Spring(Spring),
+    /// A staircase over the whole segment (on the out side of its first key), CSS's `steps(n, start|end)`:
+    /// `{"steps": {"count": 4}}` (MO11.5).
+    Steps(Steps),
+}
+
+/// CSS `steps(count, start|end)`: the value jumps `count` times across the segment. The segment's length is the
+/// staircase's; like a hold or a spring it shapes the whole segment.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Steps {
+    /// 1 to 64 jumps.
+    pub count: u32,
+    /// `true`: the first jump happens at the start of the segment (`steps(n, start)`); default `false`: the last
+    /// jump happens at its end (`steps(n, end)`).
+    #[serde(default)]
+    pub start: bool,
+}
+
+impl Steps {
+    /// The staircase, or why its count is refused.
+    pub fn check(self) -> Result<Steps, String> {
+        if !(1..=MAX_STEPS).contains(&self.count) {
+            return Err(format!("steps take 1 to {MAX_STEPS} jumps, not {}", self.count));
+        }
+        Ok(self)
+    }
+
+    /// CSS's `steps(4, end)`.
+    pub fn css(self) -> String {
+        format!("steps({}, {})", self.count, if self.start { "start" } else { "end" })
+    }
+
+    /// How far (0 to 1) the staircase is at `fraction` of its time.
+    fn progress(self, fraction: f32) -> f32 {
+        if fraction >= 1.0 {
+            return 1.0;
+        }
+        let count = self.count as f32;
+        let jumped = if self.start { (fraction * count).ceil() } else { (fraction * count).floor() };
+        (jumped / count).clamp(0.0, 1.0)
+    }
 }
 
 /// A time-based spring: the segment's length is its length, `bounce` its shape.
@@ -92,6 +135,9 @@ impl Interpolation {
                     ));
                 }
             }
+            Interpolation::Steps(steps) => {
+                steps.check()?;
+            }
             Interpolation::Linear | Interpolation::Hold => {}
         }
         Ok(self)
@@ -106,6 +152,14 @@ pub enum Easing {
     Preset(EasingPreset),
     Curve([f32; 4]),
     Spring(SpringEasing),
+    Steps(StepsEasing),
+}
+
+/// `{"steps": {"count": 4}}`.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StepsEasing {
+    pub steps: Steps,
 }
 
 /// `{"spring": {"bounce": 0.5}}`.
@@ -118,7 +172,7 @@ pub struct SpringEasing {
 /// What an easing may be, said when one doesn't parse (serde's own message for an untagged enum names no option).
 const EASING_FORMS: &str = "an easing is a name (linear, ease, ease_in, ease_out, ease_in_out, ease_out_back, \
                             spring, spring_bouncy, hold), a CSS curve [x1, y1, x2, y2], or a spring \
-                            {\"spring\": {\"bounce\": 0.5}}";
+                            {\"spring\": {\"bounce\": 0.5}}, or a staircase {\"steps\": {\"count\": 4}}";
 
 impl<'de> Deserialize<'de> for Easing {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -128,12 +182,14 @@ impl<'de> Deserialize<'de> for Easing {
             Preset(EasingPreset),
             Curve([f32; 4]),
             Spring(SpringEasing),
+            Steps(StepsEasing),
         }
         let value = serde_json::Value::deserialize(deserializer)?;
         match Form::deserialize(value) {
             Ok(Form::Preset(preset)) => Ok(Easing::Preset(preset)),
             Ok(Form::Curve(curve)) => Ok(Easing::Curve(curve)),
             Ok(Form::Spring(spring)) => Ok(Easing::Spring(spring)),
+            Ok(Form::Steps(steps)) => Ok(Easing::Steps(steps)),
             Err(_) => Err(serde::de::Error::custom(EASING_FORMS)),
         }
     }
@@ -220,6 +276,9 @@ impl Easing {
             Easing::Spring(SpringEasing { spring }) => {
                 return Ok((Interpolation::Spring(spring.check()?), Interpolation::Linear));
             }
+            Easing::Steps(StepsEasing { steps }) => {
+                return Ok((Interpolation::Steps(steps.check()?), Interpolation::Linear));
+            }
         };
         let [x1, y1, x2, y2] = curve;
         if !curve.iter().all(|value| value.is_finite()) {
@@ -240,6 +299,9 @@ impl Easing {
     pub fn of_sides(out: Interpolation, into: Interpolation) -> Easing {
         if out == Interpolation::Hold || into == Interpolation::Hold {
             return Easing::Preset(EasingPreset::Hold);
+        }
+        if let Some(steps) = steps_of(out, into) {
+            return Easing::Steps(StepsEasing { steps });
         }
         if let Some(spring) = spring_of(out, into) {
             let preset = EasingPreset::ALL.into_iter().find(|preset| preset.spring() == Some(spring));
@@ -262,8 +324,34 @@ impl Easing {
 fn handle(side: Interpolation, linear: [f32; 2]) -> [f32; 2] {
     match side {
         Interpolation::Bezier(point) => point,
-        Interpolation::Linear | Interpolation::Hold | Interpolation::Spring(_) => linear,
+        Interpolation::Linear | Interpolation::Hold | Interpolation::Spring(_) | Interpolation::Steps(_) => linear,
     }
+}
+
+/// The staircase that shapes a segment: its out side's, else its in side's.
+fn steps_of(out: Interpolation, into: Interpolation) -> Option<Steps> {
+    match (out, into) {
+        (Interpolation::Steps(steps), _) | (_, Interpolation::Steps(steps)) => Some(steps),
+        _ => None,
+    }
+}
+
+/// The segment as CSS's `cubic-bezier(x1, y1, x2, y2)` or `steps(n, end)` (Motion: "Copy as CSS", MO11.3.1); `None`
+/// for a hold and a spring, which CSS has no easing function for.
+pub fn css(out: Interpolation, into: Interpolation) -> Option<String> {
+    if out == Interpolation::Hold || into == Interpolation::Hold || spring_of(out, into).is_some() {
+        return None;
+    }
+    if let Some(steps) = steps_of(out, into) {
+        return Some(steps.css());
+    }
+    let [x1, y1] = handle(out, [0.0, 0.0]);
+    let [x2, y2] = handle(into, [1.0, 1.0]);
+    let number = |value: f32| {
+        let text = format!("{:.3}", (value * 1000.0).round() / 1000.0);
+        text.trim_end_matches('0').trim_end_matches('.').to_owned()
+    };
+    Some(format!("cubic-bezier({}, {}, {}, {})", number(x1), number(y1), number(x2), number(y2)))
 }
 
 /// The spring that shapes a segment: its out side's, else its in side's.
@@ -280,6 +368,9 @@ pub fn progress(out: Interpolation, into: Interpolation, fraction: f32) -> f32 {
     let fraction = fraction.clamp(0.0, 1.0);
     if out == Interpolation::Hold || into == Interpolation::Hold {
         return if fraction >= 1.0 { 1.0 } else { 0.0 };
+    }
+    if let Some(steps) = steps_of(out, into) {
+        return steps.progress(fraction);
     }
     if let Some(spring) = spring_of(out, into) {
         return spring_progress(spring.bounce, fraction);

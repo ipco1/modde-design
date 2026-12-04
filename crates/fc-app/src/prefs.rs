@@ -100,6 +100,9 @@ pub struct Prefs {
     pub shortcut_set: ShortcutSet,
     #[serde(default)]
     pub keyboard_layout: KeyboardLayout,
+    /// The longest gap between the two presses of a double press (MO27.1.8), in milliseconds.
+    #[serde(default = "default_double_press_ms")]
+    pub double_press_ms: u32,
     /// The custom set's keys, by shortcut id: every chord that fires it ("Ctrl+J"); an empty list means no keys.
     /// Shortcuts not named keep their defaults.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -212,6 +215,9 @@ pub struct Prefs {
     /// A notice when an agent comments on a board.
     #[serde(default = "is_on")]
     pub notifies_comments: bool,
+    /// A notice when a render of the Motion queue ends (MO23.5.1).
+    #[serde(default = "is_on")]
+    pub notifies_render_finished: bool,
     /// A short chime with every notice.
     #[serde(default)]
     pub plays_notification_sound: bool,
@@ -288,6 +294,7 @@ impl Default for Prefs {
             // -- Keyboard shortcuts --
             shortcut_set: ShortcutSet::default(),
             keyboard_layout: KeyboardLayout::default(),
+            double_press_ms: default_double_press_ms(),
             custom_shortcuts: BTreeMap::new(),
             shortcuts_off: BTreeSet::new(),
             shortcuts: Vec::new(),
@@ -328,6 +335,7 @@ impl Default for Prefs {
             notifies_task_reminders: true,
             notifies_agent_finished: true,
             notifies_comments: true,
+            notifies_render_finished: true,
             plays_notification_sound: false,
             shows_desktop_notifications: true,
             language: Language::default(),
@@ -357,6 +365,15 @@ fn is_on() -> bool {
 
 fn default_interface_scale() -> f32 {
     1.0
+}
+
+/// After Effects' own gap for UU and SS.
+pub const DEFAULT_DOUBLE_PRESS_MS: u32 = 400;
+/// The range `double_press_ms` may take.
+pub const DOUBLE_PRESS_MS_RANGE: std::ops::RangeInclusive<u32> = 150..=1000;
+
+fn default_double_press_ms() -> u32 {
+    DEFAULT_DOUBLE_PRESS_MS
 }
 
 /// Three capital ASCII letters: how ISO 4217 writes a currency (`EUR`, `COP`).
@@ -569,6 +586,15 @@ pub(crate) fn check(set: &fc_core::remote::PrefsSet) -> Result<(), String> {
 
     // -- Keyboard shortcuts --
     crate::shortcuts::user_set::check(&get(), set)?;
+    if let Some(ms) = set.double_press_ms
+        && !DOUBLE_PRESS_MS_RANGE.contains(&ms)
+    {
+        return Err(format!(
+            "double_press_ms must be {}–{}",
+            DOUBLE_PRESS_MS_RANGE.start(),
+            DOUBLE_PRESS_MS_RANGE.end()
+        ));
+    }
 
     // -- Canvas, Media, Storage --
     for (name, step) in [("nudge_small_px", set.nudge_small_px), ("nudge_big_px", set.nudge_big_px)] {
@@ -634,6 +660,7 @@ pub(crate) fn patch(prefs: &mut Prefs, set: &fc_core::remote::PrefsSet) {
     // -- Keyboard shortcuts --
     crate::shortcuts::user_set::patch(prefs, set);
     fc_core::patch::set(&mut prefs.keyboard_layout, &set.keyboard_layout);
+    fc_core::patch::set(&mut prefs.double_press_ms, &set.double_press_ms);
 
     // -- Canvas, Media, Storage --
     fc_core::patch::set(&mut prefs.shows_minimap, &set.shows_minimap);
@@ -666,6 +693,7 @@ pub(crate) fn patch(prefs: &mut Prefs, set: &fc_core::remote::PrefsSet) {
     fc_core::patch::set(&mut prefs.notifies_task_reminders, &set.notifies_task_reminders);
     fc_core::patch::set(&mut prefs.notifies_agent_finished, &set.notifies_agent_finished);
     fc_core::patch::set(&mut prefs.notifies_comments, &set.notifies_comments);
+    fc_core::patch::set(&mut prefs.notifies_render_finished, &set.notifies_render_finished);
     fc_core::patch::set(&mut prefs.plays_notification_sound, &set.plays_notification_sound);
     fc_core::patch::set(&mut prefs.shows_desktop_notifications, &set.shows_desktop_notifications);
     fc_core::patch::set(&mut prefs.language, &set.language);

@@ -266,13 +266,13 @@ pub fn add_wall(app: &mut FrankApp, point: V2) {
     app.canvas.start_editing(id, Field::Title);
 }
 
-/// Adds a board or folder inside the current board, with its card at `point` (stacked in a wall when over one),
-/// and starts editing its name.
+/// Adds a board or design space inside the current board, with its card at `point` (stacked in a wall when over
+/// one), and starts editing its name. Folders are not created any more (a board does the same).
 pub fn add_board(app: &mut FrankApp, point: V2, kind: BoardKind) {
     let parent = app.current;
     let name = match kind {
         BoardKind::Board => "New board",
-        BoardKind::Folder => "New folder",
+        BoardKind::Folder => return,
         BoardKind::Design => "New design space",
         // Documents are made in the project tree (`project_page_create`); they have no card to place.
         BoardKind::Pages => return,

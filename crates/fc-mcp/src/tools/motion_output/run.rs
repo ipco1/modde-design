@@ -3,8 +3,9 @@
 //! and `render_queue_stop` steer it. One run at a time (one worker, like the app's queue).
 
 use super::{ExportedFile, exported_file};
-use fc_core::motion::output::{self, Overwrite, RenderItem};
-use fc_core::{Document, Id};
+use crate::Server;
+use fc_core::motion::output::{self, AfterRender, Overwrite, RenderItem};
+use fc_core::{BoardId, Document, Id};
 use fc_render::video::{self, Flow, Job};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -59,12 +60,26 @@ pub(super) struct ItemProgress {
     pub existing: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// What the item does when it renders well (MO23.3.2), when not nothing.
+    #[serde(skip_serializing_if = "AfterRender::is_nothing")]
+    pub after: AfterRender,
+    /// The Draft card `import_to_draft` made.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub draft_item: Option<Id>,
+    /// What the after-render action did or couldn't do.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub after_note: Option<String>,
+    /// The file `import_to_draft` still has to import (needs the server, so a tool call settles it).
+    #[serde(skip)]
+    pending_import: Option<PathBuf>,
     #[serde(skip)]
     started: Option<Instant>,
 }
 
 /// One run: its flags and the progress its worker writes.
 pub(super) struct Run {
+    /// The design space the items are on.
+    board: BoardId,
     stop: AtomicBool,
     paused: AtomicBool,
     finished: AtomicBool,
@@ -127,6 +142,33 @@ impl Run {
     }
 }
 
+/// Does what the finished items asked for that needs the server: `import_to_draft` adds the file to the project's
+/// assets and puts a card on the Draft board above the design space. Called when a tool reports the run.
+pub(super) fn settle(server: &mut Server, run: &Run) {
+    let pending: Vec<(u64, PathBuf)> =
+        run.items().iter().filter_map(|item| item.pending_import.clone().map(|path| (item.id, path))).collect();
+    for (id, path) in pending {
+        let outcome = import_card(server, run.board, &path);
+        run.update(id, |progress| {
+            progress.pending_import = None;
+            match outcome {
+                Ok(card) => progress.draft_item = Some(card),
+                Err(error) => progress.after_note = Some(error),
+            }
+        });
+    }
+}
+
+fn import_card(server: &mut Server, board: BoardId, path: &Path) -> Result<Id, String> {
+    let draft = super::draft_board_above(server, board)?;
+    let assets = fc_core::project::assets_dir(server.root());
+    let asset = fc_core::assets::import_file(&assets, path).map_err(|error| format!("can't import {}: {error}", path.display()))?;
+    let (doc, _) = server.board_doc(draft)?;
+    let name = path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+    let outcome = server.apply(output::media_card(&doc, draft, &asset, &name))?;
+    outcome.items.first().copied().ok_or_else(|| "the card was not created".to_owned())
+}
+
 /// The run in progress or the last one of the project at `root`.
 pub(super) fn current(root: &Path) -> Option<Arc<Run>> {
     runs().get(root).cloned()
@@ -137,6 +179,7 @@ pub(super) type OnExists = Option<Overwrite>;
 
 /// Everything the worker needs: a copy of the board, where the project is, and the items.
 pub(super) struct Start {
+    pub board: BoardId,
     pub doc: Document,
     pub root: PathBuf,
     pub assets: PathBuf,
@@ -152,6 +195,7 @@ pub(super) fn start(start: Start) -> Result<Arc<Run>, String> {
     }
     let items = start.items.iter().map(queued_progress).collect();
     let run = Arc::new(Run {
+        board: start.board,
         stop: AtomicBool::new(false),
         paused: AtomicBool::new(false),
         finished: AtomicBool::new(false),
@@ -185,6 +229,10 @@ fn queued_progress(item: &RenderItem) -> ItemProgress {
         files: Vec::new(),
         existing: Vec::new(),
         error: None,
+        after: item.after,
+        draft_item: None,
+        after_note: None,
+        pending_import: None,
         started: None,
     }
 }
@@ -232,8 +280,20 @@ fn render_item(run: &Run, start: &Start, item: &RenderItem) {
         progress.eta_ms = None;
         match &result {
             Ok(written) => {
-                progress.files = written.iter().map(exported_file).collect();
-                progress.file = written.iter().find(|file| !file.is_skipped).map(exported_file);
+                progress.files = written.iter().map(|file| exported_file(file, &item.settings)).collect();
+                progress.file = written.iter().find(|file| !file.is_skipped).map(|file| exported_file(file, &item.settings));
+                match item.after {
+                    AfterRender::Nothing => {}
+                    AfterRender::OpenFolder => {
+                        progress.after_note = Some("open_folder is for the app: nothing was opened from here".into());
+                    }
+                    AfterRender::ImportToDraft => match video::first_card_file(written) {
+                        Some(file) => progress.pending_import = Some(file.path.clone()),
+                        None => {
+                            progress.after_note = Some("no file of this render can be a card (video, GIF, APNG or WebP)".into());
+                        }
+                    },
+                }
                 let all_kept = !written.is_empty() && written.iter().all(|file| file.is_skipped);
                 progress.state = if all_kept { ItemState::Skipped } else { ItemState::Done };
             }

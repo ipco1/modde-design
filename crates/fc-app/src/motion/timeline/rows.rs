@@ -15,6 +15,7 @@
 
 use super::super::edit::{self, KeyRef, LayerEnd};
 use super::columns::{Column, Layout};
+use super::dimensions;
 use super::groups::{self, PropertyGroup};
 use super::switches;
 use super::summary::{self, is_key_selected, shown_time};
@@ -23,7 +24,7 @@ use crate::app::FrankApp;
 use crate::icons::{self, Icon};
 use crate::theme;
 use eframe::egui::{self, Align2, Color32, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
-use fc_core::motion::composition::{Composition, KeyValue, Property, TimeLayer};
+use fc_core::motion::composition::{Composition, DimensionPair, KeyValue, Property, TimeLayer};
 use fc_core::motion::easing::Interpolation;
 use fc_core::{Document, Id, ItemKind};
 use std::collections::{HashMap, HashSet};
@@ -115,6 +116,8 @@ pub enum BarPart {
     Move,
     In,
     Out,
+    /// Alt+drag on a layer with a time of its own: its content slides inside the bar, which stays (MO8.4.4).
+    Slip,
 }
 
 /// What a click on a layer's name or bar does to the layer selection (MO8.6).
@@ -170,6 +173,7 @@ fn row_key(app: &FrankApp, composition: &Composition) -> u64 {
     groups.hash(&mut hasher);
     for layer in &composition.layers {
         layer.node.hash(&mut hasher);
+        layer.separated.hash(&mut hasher);
         for track in &layer.tracks {
             track.property.hash(&mut hasher);
         }
@@ -260,7 +264,8 @@ fn push_layer(rows: &mut Vec<Row>, scene: &Scene<'_>, node: Id, depth: usize, nu
     let is_open = timeline.expanded.contains(&node);
     match timeline.revealed.get(&node) {
         Some(revealed) => {
-            rows.extend(revealed.iter().map(|property| Row::Property { node, depth, property: *property }));
+            let shown = dimensions::shown_properties(composition.layer(node), revealed);
+            rows.extend(shown.into_iter().map(|property| Row::Property { node, depth, property }));
         }
         None if is_open => push_groups(rows, composition, timeline, node, depth),
         None => {}
@@ -279,11 +284,8 @@ fn push_groups(rows: &mut Vec<Row>, composition: &Composition, timeline: &Timeli
         rows.push(Row::Group { node, depth, group });
         if groups::is_open(&timeline.groups, node, group, layer) {
             let property_depth = depth + 1;
-            rows.extend(group.properties().iter().map(|property| Row::Property {
-                node,
-                depth: property_depth,
-                property: *property,
-            }));
+            let shown = dimensions::shown_properties(layer, group.properties());
+            rows.extend(shown.into_iter().map(|property| Row::Property { node, depth: property_depth, property }));
         }
     }
 }
@@ -429,7 +431,12 @@ pub(super) enum RowEvent {
     /// Renaming from the Name column (MO8.2): the text typed so far, and the end (`None`: cancelled).
     TypeRename { node: Id, text: String },
     EndRename { node: Id, text: Option<String> },
-    ToggleKey { node: Id, property: Property },
+    /// The ◆ of a row: the key of each of `properties` (both axes of a unified row) at the playhead.
+    ToggleKey { node: Id, properties: Vec<Property> },
+    /// A value of a row scrubbed or typed.
+    SetValue { node: Id, property: Property, change: edit::Change },
+    /// A click on a Visibility row's value: key the layer shown or hidden at the playhead (MO9.1.1).
+    SetVisibility { node: Id, is_shown: bool },
     SelectKey { key: KeyRef, is_adding: bool },
     /// Select `keys` (a property's, a group's, a layer's, or the keys of one instant); Shift or Ctrl toggles them.
     SelectKeys { keys: Vec<KeyRef>, is_adding: bool },
@@ -444,7 +451,8 @@ pub(super) enum RowEvent {
     BeginRowDrag(Id),
     /// The dragged row is over layer `node`'s row, in `drop`.
     RowDropOver { node: Id, drop: edit::LayerDrop },
-    AddKeyAt { node: Id, property: Property, time_ms: f32 },
+    /// A double-click on a row's blank time: a key of each of `properties` at `time_ms`.
+    AddKeyAt { node: Id, properties: Vec<Property>, time_ms: f32 },
     /// A drag starts on the key at `grab`; `wants_scale` when Alt was held (stretch instead of move).
     BeginKeyDrag { grab: KeyRef, wants_scale: bool },
     BeginBarDrag { node: Id, part: BarPart },
@@ -481,7 +489,8 @@ fn paint_row(app: &FrankApp, ui: &mut Ui, row: &Row, rect: Rect, composition: &C
     }
     // A property with a selected key is tinted across the list and the keys (M-03).
     if let Row::Property { property, .. } = row
-        && app.motion_ui.timeline.selected_keys.iter().any(|key| key.node == node && key.property == *property)
+        && let properties = dimensions::row_properties(composition.layer(node), *property)
+        && app.motion_ui.timeline.selected_keys.iter().any(|key| key.node == node && properties.contains(&key.property))
     {
         painter.rect_filled(rect, 0.0, theme::accent_subtle());
     }
@@ -601,6 +610,9 @@ fn layer_list(app: &FrankApp, ui: &mut Ui, list: Rect, layout: &Layout, node: Id
         if let Some(x) = layout.center(Column::MotionBlur) {
             cells.push(switches::blur_switch(ui, composition, node, pos2(list.left() + x, center_y)).into_iter().collect());
         }
+        if let Some(x) = layout.center(Column::Preserve) {
+            cells.push(switches::preserve_switch(ui, composition, node, pos2(list.left() + x, center_y)).into_iter().collect());
+        }
         events.extend(cells.into_iter().flatten().map(RowEvent::Cell));
         paint_whip_target(app, ui, list, node, events);
     }
@@ -716,6 +728,8 @@ fn dragged_span(drag: Option<&TimeDrag>, node: Id, span: (f32, f32), shown_ms: f
         }
         BarPart::In => start = (start + delta).min(end),
         BarPart::Out => end = (end + delta).max(start),
+        // The bar stays; what plays inside it moves.
+        BarPart::Slip => {}
     }
     (start, end)
 }
@@ -783,9 +797,19 @@ fn layer_time(app: &FrankApp, ui: &mut Ui, time: Rect, composition: &Composition
             None if (modifiers.alt || timeline.is_stretch_mode) && matches!(edge, Some(BarPart::In | BarPart::Out)) => {
                 events.push(RowEvent::BeginStretch { node, part: edge.unwrap_or(BarPart::Move) });
             }
+            // Alt+drag on the middle of a nested composition's bar slips its content (MO8.4.4).
+            None if modifiers.alt && has_own_time(app, composition, node) => {
+                events.push(RowEvent::BeginBarDrag { node, part: BarPart::Slip });
+            }
             None => events.push(RowEvent::BeginBarDrag { node, part: edge.unwrap_or(BarPart::Move) }),
         }
     }
+}
+
+/// Whether `node` is an instance of an animated component (a nested composition): a layer with a time of its own,
+/// the only kind whose content can slip inside its bar.
+fn has_own_time(app: &FrankApp, composition: &Composition, node: Id) -> bool {
+    fc_core::motion::instances::plays(&app.doc, composition).iter().any(|play| play.instance == node)
 }
 
 /// A click or drag on blank space in the time area: a click clears the key selection, a drag starts a rectangle
@@ -819,35 +843,59 @@ fn marquee_rect(app: &FrankApp, ui: &Ui) -> Option<Rect> {
 fn property_list(app: &FrankApp, ui: &mut Ui, list: Rect, composition: &Composition, node: Id, depth: usize, property: Property, events: &mut Vec<RowEvent>) {
     let center_y = list.center().y;
     let time_ms = app.motion_ui.playhead_ms;
-    let state = super::super::properties::diamond_state(composition, node, property, time_ms);
+    // A unified row stands for both axes of its pair (MO9.4): one diamond, one name, two values.
+    let layer = composition.layer(node);
+    let properties = dimensions::row_properties(layer, property);
+    let pair = DimensionPair::of(property);
+    let state = dimensions::diamond_state(composition, node, &properties, time_ms);
     let diamond_rect = Rect::from_center_size(pos2(list.left() + SOLO_X + 6.0, center_y), Vec2::splat(18.0));
     let response = ui.interact(diamond_rect, ui.scope_id().with(("row-diamond", node, property)), Sense::click());
     super::super::properties::paint_diamond(ui.painter(), diamond_rect.shrink(4.0), state, response.hovered());
     if response.on_hover_text("Add or remove the key at the playhead").clicked() {
-        events.push(RowEvent::ToggleKey { node, property });
+        events.push(RowEvent::ToggleKey { node, properties: properties.clone() });
     }
     let x = list.left() + NAME_X + depth as f32 * INDENT + 20.0;
-    // The name selects the property's keys (MO10.3); its menu removes the animation or reverses the keys (MO8.11).
+    // The name selects the property's keys (MO10.3); its menu removes the animation or reverses the keys (MO8.11)
+    // and separates or joins the dimensions of a Position, Scale or Anchor row (MO9.4).
     let name_rect = Rect::from_min_max(pos2(x - 2.0, list.top()), pos2(x + PROPERTY_NAME_WIDTH, list.bottom()));
     let name = ui.interact(name_rect, ui.scope_id().with(("property-name", node, property)), Sense::click());
     if name.clicked() {
-        let keys = select::keys_of(composition, node, &[property]);
+        let keys = select::keys_of(composition, node, &properties);
         events.push(RowEvent::SelectKeys { keys, is_adding: is_adding(ui) });
     }
+    let separation = pair.map(|pair| (pair, layer.is_some_and(|layer| layer.is_separated(pair))));
     name.context_menu(|ui| {
         ui.spacing_mut().item_spacing = Vec2::ZERO;
         let mut actions = Vec::new();
-        super::super::layer_edit::property_menu_rows(ui, node, property, &mut actions);
+        super::super::layer_edit::property_menu_rows(ui, node, &properties, separation, &mut actions);
         events.extend(actions.into_iter().map(RowEvent::Action));
     });
-    let painter = ui.painter();
-    painter.text(pos2(x, center_y), Align2::LEFT_CENTER, label_of(property), theme::regular(theme::UI_SM), theme::text_primary());
-    let value = edit::current_value(app, composition, node, property, time_ms);
-    let text = match value {
-        KeyValue::Number(number) => value_text(property, number),
-        KeyValue::Color(color) => fc_core::design_tree::hex(color),
+    let label = match dimensions::unified_pair(layer, property) {
+        Some(pair) => dimensions::pair_label(pair),
+        None => label_of(property),
     };
-    painter.text(pos2(x + 72.0, center_y), Align2::LEFT_CENTER, text, theme::regular(theme::UI_SM), theme::accent_text());
+    let painter = ui.painter();
+    painter.text(pos2(x, center_y), Align2::LEFT_CENTER, label, theme::regular(theme::UI_SM), theme::text_primary());
+    if property == Property::Fill {
+        if let KeyValue::Color(color) = edit::current_value(app, composition, node, property, time_ms) {
+            let text = fc_core::design_tree::hex(color);
+            painter.text(pos2(x + 72.0, center_y), Align2::LEFT_CENTER, text, theme::regular(theme::UI_SM), theme::accent_text());
+        }
+        return;
+    }
+    if property == Property::Visibility {
+        // A discrete property: its value is a switch, and a click keys the other value at the playhead (MO9.1.1).
+        let is_shown = matches!(edit::current_value(app, composition, node, property, time_ms), KeyValue::Number(number) if number >= 0.5);
+        let text = if is_shown { "Shown" } else { "Hidden" };
+        painter.text(pos2(x + 72.0, center_y), Align2::LEFT_CENTER, text, theme::regular(theme::UI_SM), theme::accent_text());
+        let value_rect = Rect::from_min_size(pos2(x + 68.0, list.top()), vec2(64.0, list.height()));
+        let switch = ui.interact(value_rect, ui.scope_id().with(("visibility-value", node)), Sense::click());
+        if switch.on_hover_text("Key the layer shown or hidden here; the value holds until the next key").clicked() {
+            events.push(RowEvent::SetVisibility { node, is_shown: !is_shown });
+        }
+        return;
+    }
+    dimensions::value_cells(app, ui, x + 72.0, center_y, composition, node, &properties, events);
 }
 
 /// A property's name in the rows (After Effects' words).
@@ -867,23 +915,12 @@ pub fn label_of(property: Property) -> &'static str {
         Property::AnchorY => "Anchor Y",
         Property::ScaleX => "Scale X",
         Property::ScaleY => "Scale Y",
-    }
-}
-
-/// A key's relative value as the rows show it: an offset in pixels or degrees, scale and opacity in per cent.
-fn value_text(property: Property, number: f32) -> String {
-    match property {
-        Property::Scale | Property::Opacity | Property::ScaleX | Property::ScaleY => format!("{:.0} %", number * 100.0),
-        Property::Rotation => format!("{number:+.1}°"),
-        Property::X
-        | Property::Y
-        | Property::Width
-        | Property::Height
-        | Property::Radius
-        | Property::Blur
-        | Property::AnchorX
-        | Property::AnchorY => format!("{number:+.1}"),
-        Property::Fill => String::new(),
+        Property::TrimStart => "Trim start",
+        Property::TrimEnd => "Trim end",
+        Property::TrimOffset => "Trim offset",
+        Property::GradientAngle => "Gradient angle",
+        Property::ImageScale => "Image scale",
+        Property::Visibility => "Visibility",
     }
 }
 
@@ -899,7 +936,7 @@ pub(super) fn key_shape(key: &fc_core::motion::composition::Key) -> KeyShape {
     if key.ease_out == Interpolation::Hold {
         return KeyShape::Hold;
     }
-    let is_curve = |side: Interpolation| matches!(side, Interpolation::Bezier(_) | Interpolation::Spring(_));
+    let is_curve = |side: Interpolation| matches!(side, Interpolation::Bezier(_) | Interpolation::Spring(_) | Interpolation::Steps(_));
     let is_eased = is_curve(key.ease_in) || is_curve(key.ease_out);
     if is_eased { KeyShape::Eased } else { KeyShape::Linear }
 }
@@ -921,41 +958,55 @@ pub(super) fn paint_key_shape(painter: &egui::Painter, center: egui::Pos2, half:
 
 fn property_time(app: &FrankApp, ui: &mut Ui, time: Rect, composition: &Composition, node: Id, property: Property, events: &mut Vec<RowEvent>) {
     let timeline = &app.motion_ui.timeline;
+    // A unified row draws the keys of both axes: one diamond per instant, and a click, a drag, a menu or a double-click
+    // takes the keys of that instant on both (MO9.4).
+    let properties = dimensions::row_properties(composition.layer(node), property);
+    let is_unified = properties.len() > 1;
     let background = ui.interact(time, ui.scope_id().with(("track", node, property)), Sense::click_and_drag());
     if background.double_clicked()
         && let Some(pointer) = background.interact_pointer_pos()
     {
-        events.push(RowEvent::AddKeyAt { node, property, time_ms: composition.grid_snap(timeline.time_at(pointer.x)) });
+        let time_ms = composition.grid_snap(timeline.time_at(pointer.x));
+        events.push(RowEvent::AddKeyAt { node, properties: properties.clone(), time_ms });
     } else {
         blank_gesture(ui, &background, events);
     }
     let Some(layer) = composition.layer(node) else { return };
-    let Some(track) = layer.track(property) else { return };
     let painter = ui.painter().with_clip_rect(time);
-    for key in &track.keys {
-        let key_ref = KeyRef { node, property, time_ms: key.time_ms + layer.offset_ms };
-        let is_selected = is_key_selected(timeline, &key_ref);
-        let shown_ms = shown_time(timeline, composition, &key_ref, is_selected);
-        let center = pos2(timeline.x_of(shown_ms), time.center().y);
-        if timeline.marquee_rect.is_some_and(|rect| rect.contains(pos2(timeline.x_of(key_ref.time_ms), center.y))) {
-            events.push(RowEvent::MarqueeHit(key_ref));
-        }
-        let color = if is_selected { theme::accent() } else { theme::text_primary() };
-        paint_key_shape(&painter, center, KEY_HALF, key_shape(key), color);
-        let hit = Rect::from_center_size(center, Vec2::splat(KEY_HALF * 2.8));
-        let salt = ("key", node, property, (key.time_ms * 100.0).round() as i64);
-        let response = ui.interact(hit.intersect(time), ui.scope_id().with(salt), Sense::click_and_drag());
-        if response.clicked() || (response.drag_started() && !is_selected) {
-            events.push(RowEvent::SelectKey { key: key_ref, is_adding: is_adding(ui) });
-        }
-        if response.drag_started() {
-            let wants_scale = ui.input(|input| input.modifiers.alt);
-            events.push(RowEvent::BeginKeyDrag { grab: key_ref, wants_scale });
-        }
-        if response.secondary_clicked() {
-            let keys = if is_selected { timeline.selected_keys.clone() } else { vec![key_ref] };
-            let at = response.interact_pointer_pos().unwrap_or(center);
-            events.push(RowEvent::EasingMenu { keys, at });
+    for &property in &properties {
+        let Some(track) = layer.track(property) else { continue };
+        for key in &track.keys {
+            let key_ref = KeyRef { node, property, time_ms: key.time_ms + layer.offset_ms };
+            let is_selected = is_key_selected(timeline, &key_ref);
+            let shown_ms = shown_time(timeline, composition, &key_ref, is_selected);
+            let center = pos2(timeline.x_of(shown_ms), time.center().y);
+            if timeline.marquee_rect.is_some_and(|rect| rect.contains(pos2(timeline.x_of(key_ref.time_ms), center.y))) {
+                events.push(RowEvent::MarqueeHit(key_ref));
+            }
+            let color = if is_selected { theme::accent() } else { theme::text_primary() };
+            paint_key_shape(&painter, center, KEY_HALF, key_shape(key), color);
+            let hit = Rect::from_center_size(center, Vec2::splat(KEY_HALF * 2.8));
+            let salt = ("key", node, property, (key.time_ms * 100.0).round() as i64);
+            let response = ui.interact(hit.intersect(time), ui.scope_id().with(salt), Sense::click_and_drag());
+            // The keys this diamond stands for: this one, or both axes' keys at its instant.
+            let instant = if is_unified { select::keys_at(composition, node, &properties, key_ref.time_ms) } else { vec![key_ref] };
+            let is_instant_selected = instant.iter().all(|other| is_key_selected(timeline, other));
+            if response.clicked() || (response.drag_started() && !is_instant_selected) {
+                if is_unified {
+                    events.push(RowEvent::SelectKeys { keys: instant.clone(), is_adding: is_adding(ui) });
+                } else {
+                    events.push(RowEvent::SelectKey { key: key_ref, is_adding: is_adding(ui) });
+                }
+            }
+            if response.drag_started() {
+                let wants_scale = ui.input(|input| input.modifiers.alt);
+                events.push(RowEvent::BeginKeyDrag { grab: key_ref, wants_scale });
+            }
+            if response.secondary_clicked() {
+                let keys = if is_instant_selected { timeline.selected_keys.clone() } else { instant };
+                let at = response.interact_pointer_pos().unwrap_or(center);
+                events.push(RowEvent::EasingMenu { keys, at });
+            }
         }
     }
 }
@@ -1004,6 +1055,9 @@ fn finish_drag(app: &mut FrankApp, ui: &Ui, composition: &Composition, events: &
             }
             match part {
                 BarPart::Move => shift_bars(app, composition, &nodes, delta),
+                BarPart::Slip => {
+                    edit::layers::slip_layers(app, &nodes, delta);
+                }
                 BarPart::In | BarPart::Out => {
                     for node in nodes {
                         let (start, end) = bar_span(composition.layer(node), composition.duration_ms);
@@ -1022,7 +1076,7 @@ fn finish_drag(app: &mut FrankApp, ui: &Ui, composition: &Composition, events: &
             match part {
                 BarPart::In => edit::stretch_layer_end(app, node, LayerEnd::In, start + delta),
                 BarPart::Out => edit::stretch_layer_end(app, node, LayerEnd::Out, end + delta),
-                BarPart::Move => false,
+                BarPart::Move | BarPart::Slip => false,
             };
         }
         TimeDrag::Row { node } => {
@@ -1041,7 +1095,10 @@ fn finish_drag(app: &mut FrankApp, ui: &Ui, composition: &Composition, events: &
                 _ => None,
             });
             if let Some(parent) = target {
-                edit::update_layers(app, &[child], edit::LayerSwitch::Parent(Some(parent)));
+                // The Links form's pick whip chooses the followed layer, not a parent (MO19.1).
+                if !super::super::saved_style_ui::take_whip(app, child, parent) {
+                    edit::update_layers(app, &[child], edit::LayerSwitch::Parent(Some(parent)));
+                }
                 return;
             }
             // A drop on a refused row sends nothing; the properties panel says why.
@@ -1180,7 +1237,15 @@ fn apply(app: &mut FrankApp, ui: &Ui, composition: &Composition, event: RowEvent
             let lock = fc_core::items::ItemsLock { board, items: vec![node], is_locked };
             crate::canvas::emit(app, fc_core::Command::Items(fc_core::items::ItemsCommand::Lock(lock)));
         }
-        RowEvent::ToggleKey { node, property } => edit::toggle_key(app, node, property),
+        RowEvent::ToggleKey { node, properties } => edit::toggle_keys(app, node, &properties),
+        RowEvent::SetValue { node, property, change } => {
+            let is_unified = dimensions::unified_pair(composition.layer(node), property).is_some();
+            if is_unified {
+                edit::set_pair_value(app, node, property, change);
+            } else {
+                edit::set_value(app, node, property, change);
+            }
+        }
         RowEvent::SelectKey { key, is_adding } => {
             let selected = &mut app.motion_ui.timeline.selected_keys;
             if is_adding {
@@ -1219,10 +1284,13 @@ fn apply(app: &mut FrankApp, ui: &Ui, composition: &Composition, event: RowEvent
             app.motion_ui.timeline.drag = Some(TimeDrag::Row { node });
         }
         RowEvent::MarqueeHit(_) | RowEvent::RowDropOver { .. } => {}
-        RowEvent::AddKeyAt { node, property, time_ms } => {
+        RowEvent::AddKeyAt { node, properties, time_ms } => {
             super::super::seek(app, time_ms);
-            if !edit::has_key_at(composition, node, property, time_ms) {
-                edit::toggle_key(app, node, property);
+            // Only the axes without a key there get one; a pair with both keyed already is left alone.
+            let missing: Vec<Property> =
+                properties.into_iter().filter(|property| !edit::has_key_at(composition, node, *property, time_ms)).collect();
+            if !missing.is_empty() {
+                edit::toggle_keys(app, node, &missing);
             }
         }
         RowEvent::BeginKeyDrag { grab, wants_scale } => {
@@ -1242,6 +1310,9 @@ fn apply(app: &mut FrankApp, ui: &Ui, composition: &Composition, event: RowEvent
             let nodes = if nodes.is_empty() { vec![node] } else { nodes };
             snap::begin_bars(app, composition, &nodes);
             app.motion_ui.timeline.drag = Some(TimeDrag::Bar { nodes, part, delta_ms: 0.0 });
+        }
+        RowEvent::SetVisibility { node, is_shown } => {
+            edit::keys::set_visibility_key(app, node, is_shown);
         }
         RowEvent::OpenComposition(composition) => super::super::open_tab(app, composition),
         RowEvent::Action(action) => super::super::layer_edit::run(app, action),

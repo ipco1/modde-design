@@ -7,7 +7,8 @@ use fc_core::Id;
 use fc_core::motion::MotionOp;
 use fc_core::motion::apply::{KeyPick, KeysInterpolationSet, KeysMove, KeysRemove, KeysReverse};
 use fc_core::motion::composition::{Composition, KeyValue, Property};
-use fc_core::motion::easing::Interpolation;
+use fc_core::motion::easing::{self, Interpolation};
+use fc_core::motion::velocity::{HandleMode, Span, Velocity, in_velocity, out_velocity};
 
 /// "Remove animation" on a layer (`property` empty) or on one property row (MO9.5): all the keys go and each
 /// property keeps the value it shows at the playhead, written into the design.
@@ -24,6 +25,25 @@ pub fn remove_animation(app: &mut FrankApp, nodes: &[Id], property: Option<Prope
     };
     let keep_value_at_ms = Some(app.motion_ui.playhead_ms);
     run(app, vec![MotionOp::KeysRemove(KeysRemove { pick, keep_value_at_ms })])
+}
+
+/// "Remove animation" on the row of a unified pair (MO9.4): the keys of every one of `properties` go, as one command.
+pub fn remove_animations(app: &mut FrankApp, node_id: Id, properties: &[Property]) -> bool {
+    let keep_value_at_ms = Some(app.motion_ui.playhead_ms);
+    let ops = properties
+        .iter()
+        .map(|&property| {
+            let pick = KeyPick {
+                composition: active(app),
+                nodes: vec![node(node_id)],
+                property: Some(property),
+                start_ms: None,
+                end_ms: None,
+            };
+            MotionOp::KeysRemove(KeysRemove { pick, keep_value_at_ms })
+        })
+        .collect();
+    run(app, ops)
 }
 
 /// Plays the keys backwards in time around the middle of the selection (`keys_reverse`): one operation for each
@@ -116,7 +136,9 @@ pub enum Handle {
 /// Puts a bezier handle of the segment from the key at `start_ms` to the one at `end_ms` where the pointer left it
 /// (`keys_interpolation_set` `ease_out` on the first key, `ease_in` on the second). A handle on its corner of the
 /// unit square (`0, 0` out, `1, 1` in) is a straight side.
-pub fn set_handle(app: &mut FrankApp, segment: (Id, Property, f32, f32), side: Handle, handle: [f32; 2]) -> bool {
+pub fn set_handle(
+    app: &mut FrankApp, segment: (Id, Property, f32, f32), side: Handle, handle: [f32; 2], mode: HandleMode,
+) -> bool {
     let Some(frame) = app.motion_ui.active else { return false };
     let (node_id, property, start_ms, end_ms) = segment;
     let corner = match side {
@@ -125,10 +147,99 @@ pub fn set_handle(app: &mut FrankApp, segment: (Id, Property, f32, f32), side: H
     };
     let interpolation = if handle == corner { Interpolation::Linear } else { Interpolation::Bezier(handle) };
     let key = KeyRef { node: node_id, property, time_ms: if side == Handle::Out { start_ms } else { end_ms } };
-    let mut set = KeysInterpolationSet { pick: key_pick(frame, &key), ..Default::default() };
+    // A joined key's other side takes the dragged side's speed (the core does it); a broken one moves alone.
+    let mut set = KeysInterpolationSet { pick: key_pick(frame, &key), handles: Some(mode), ..Default::default() };
     match side {
         Handle::Out => set.ease_out = Some(interpolation),
         Handle::In => set.ease_in = Some(interpolation),
     }
     run(app, vec![MotionOp::KeysInterpolationSet(set)])
+}
+
+// ------------------------------------------------------------------ velocity (MO12.2, MO12.3), joined handles, CSS
+
+/// A key's speeds and mode as the Keyframe Velocity dialog and the speed graph show them (`motion::velocity`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct KeyVelocity {
+    /// `None`: the first key, or a hold, spring or steps side.
+    pub velocity_in: Option<Velocity>,
+    pub velocity_out: Option<Velocity>,
+    pub is_broken: bool,
+}
+
+/// The speeds and mode of the key `key` names; `None` for a colour key or a key that isn't there.
+pub fn velocity_of(composition: &Composition, key: &KeyRef) -> Option<KeyVelocity> {
+    let layer = composition.layer(key.node)?;
+    let track = layer.track(key.property)?;
+    let index = track.key_at(key.time_ms - layer.offset_ms)?;
+    let this = track.keys.get(index)?;
+    let KeyValue::Number(_) = this.value else { return None };
+    let after = Span::after(&track.keys, index);
+    let before = index.checked_sub(1).and_then(|before| Span::after(&track.keys, before));
+    Some(KeyVelocity {
+        velocity_in: before.and_then(|span| in_velocity(this.ease_in, span)),
+        velocity_out: after.and_then(|span| out_velocity(this.ease_out, span)),
+        is_broken: this.is_broken,
+    })
+}
+
+/// Keyframe Velocity (Ctrl+Shift+K) and the speed graph's handles: gives each of `keys` the speed and influence of
+/// its sides (`keys_interpolation_set` `velocity_in` / `velocity_out`) and, when `mode` is given, joins or breaks
+/// them. One undo step. `false` if it was refused (a flat segment can't take a speed; the reason goes to the toast).
+pub fn set_velocity(
+    app: &mut FrankApp, keys: &[KeyRef], velocity_in: Option<Velocity>, velocity_out: Option<Velocity>,
+    mode: Option<HandleMode>,
+) -> bool {
+    let Some(frame) = app.motion_ui.active else { return false };
+    let ops = keys
+        .iter()
+        .map(|key| {
+            let pick = key_pick(frame, key);
+            MotionOp::KeysInterpolationSet(KeysInterpolationSet {
+                pick,
+                velocity_in,
+                velocity_out,
+                handles: mode,
+                ..Default::default()
+            })
+        })
+        .collect();
+    run(app, ops)
+}
+
+/// The key menu's "Join handles" / "Break handles": the keys' mode only (joining also makes each key continuous).
+pub fn set_handle_mode(app: &mut FrankApp, keys: &[KeyRef], mode: HandleMode) -> bool {
+    set_velocity(app, keys, None, None, Some(mode))
+}
+
+/// The segment from `key` to the next key as CSS (`cubic-bezier(x1, y1, x2, y2)`, `steps(n, end)`), what "Copy as
+/// CSS" copies (MO11.3.1); `None` for the last key, a hold and a spring.
+pub fn segment_css(composition: &Composition, key: &KeyRef) -> Option<String> {
+    let layer = composition.layer(key.node)?;
+    let track = layer.track(key.property)?;
+    let index = track.key_at(key.time_ms - layer.offset_ms)?;
+    let (this, next) = (track.keys.get(index)?, track.keys.get(index + 1)?);
+    easing::css(this.ease_out, next.ease_in)
+}
+
+/// "Copy as CSS" on the first of `keys` that has a segment CSS can say: puts it on the clipboard and says so.
+pub fn copy_css(app: &mut FrankApp, ctx: &eframe::egui::Context, keys: &[KeyRef]) -> bool {
+    let css = super::super::composition(app).and_then(|composition| keys.iter().find_map(|key| segment_css(composition, key)));
+    let Some(css) = css else {
+        crate::toast::push(ctx, crate::toast::Toast::error("Select a key whose segment is a curve: a hold or a spring has no CSS"));
+        return false;
+    };
+    ctx.copy_text(css.clone());
+    crate::toast::push(ctx, crate::toast::Toast::success(format!("Copied {css}")));
+    true
+}
+
+/// A click on a Visibility row's value (MO9.1.1): a key at the playhead showing (`is_shown`) or hiding the layer.
+/// It holds until the next key, so this is the whole edit.
+pub fn set_visibility_key(app: &mut FrankApp, node_id: Id, is_shown: bool) -> bool {
+    let Some(composition) = super::super::composition(app) else { return false };
+    let time_ms = super::snap(composition, app.motion_ui.playhead_ms);
+    let value = KeyValue::Number(if is_shown { 1.0 } else { 0.0 });
+    let op = keys_set(app, vec![node_id], Property::Visibility, time_ms, value);
+    run(app, vec![op])
 }

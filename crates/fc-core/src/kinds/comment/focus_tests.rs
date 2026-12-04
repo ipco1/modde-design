@@ -18,11 +18,11 @@ fn note(doc: &mut Document, text: &str) -> Id {
 }
 
 fn start(item: Id, quote: Option<TextQuote>, spot: Option<Spot>) -> CommentCommand {
-    CommentCommand::Start(CommentStart { board: 1, item, text: "Hm".to_owned(), quote, spot })
+    CommentCommand::Start(CommentStart { board: 1, item, text: "Hm".to_owned(), quote, spot, time: None })
 }
 
 fn anchor(item: Id, target: Option<Id>, quote: Option<TextQuote>, spot: Option<Spot>) -> CommentCommand {
-    CommentCommand::Anchor(CommentAnchor { board: 1, item, target, quote, spot })
+    CommentCommand::Anchor(CommentAnchor { board: 1, item, target, quote, spot, time: None })
 }
 
 fn thread_of(doc: &Document, card: Id) -> CommentThread {

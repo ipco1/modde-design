@@ -128,6 +128,8 @@ impl HomeOrder {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Action {
     OpenProject(BoardId),
+    /// Opens the project, then its design space, as the mode switcher's Design does (`design::open_or_create_design_space`).
+    OpenProjectInDesign(BoardId),
     SetStatus(BoardId, ProjectStatus),
     SetDraft(BoardId, bool),
     Details(BoardId),
@@ -202,6 +204,11 @@ pub(crate) fn apply(app: &mut FrankApp, action: Action) {
         Action::OpenProject(project) => {
             app.dashboard_ui.is_open = false;
             resume::open_project(app, project);
+        }
+        Action::OpenProjectInDesign(project) => {
+            app.dashboard_ui.is_open = false;
+            resume::open_project(app, project);
+            crate::design::open_or_create_design_space(app);
         }
         Action::SetStatus(project, status) => set_status(app, project, status),
         Action::SetDraft(project, is_draft) => {

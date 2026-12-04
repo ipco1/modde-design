@@ -1,5 +1,5 @@
-//! A composition rendered to files (spec MO22, MO23.5): MP4 (H.264), GIF, WebM (VP9 with an alpha channel) and
-//! PNG sequence, from the same frames the viewer draws (`fc_core::motion::pose_cache`) through the SVG export and
+//! A composition rendered to files (spec MO22, MO23.5): MP4 (H.264), GIF, WebM (VP9 with an alpha channel), MOV
+//! (ProRes 4444 with alpha), APNG, animated WebP and PNG sequence, from the same frames the viewer draws (`fc_core::motion::pose_cache`) through the SVG export and
 //! [`crate::raster`]; and Lottie, which [`crate::lottie`] writes from the same poses.
 //!
 //! [`render`] draws every frame once and hands it to each output: one `ffmpeg` process per video format (the copy
@@ -8,18 +8,31 @@
 //! blocks: callers run it on a worker thread. `on_frame` reports progress and may stop the render; a stopped or
 //! failed render deletes what it had written.
 //!
-//! **Transparency (MO22.6).** Where the composition has no background and nothing is drawn, PNG, WebM and Lottie
-//! stay transparent; MP4 and GIF show white there. Each written file carries the compatibility notes of its format
-//! (`fc_core::motion::output::compatibility`, MO22.4.1).
+//! **Transparency (MO22.6).** Where the composition has no background and nothing is drawn, PNG, WebM, MOV, APNG,
+//! WebP and Lottie stay transparent (unless the item turns alpha off); MP4 and GIF show white there. Each written
+//! file carries the compatibility notes of its format (`fc_core::motion::output::compatibility`, MO22.4.1).
+//!
+//! **Encoding (MO22.4.2, MO22.5).** An item's [`EncodeSettings`] set the bitrate, key frames, GIF palette and
+//! loops, and the colour space and range of the video formats (`colour.rs`). A format whose ffmpeg encoder this
+//! computer lacks is not written and says so in a note (`encoders.rs`); the render goes on with the others.
+//! **Log (MO23.6.1).** A render that belongs to a queue item appends its block to the item's log (`log.rs`).
 
+mod colour;
+mod encoders;
+pub mod log;
 mod plan;
+
+pub use encoders::{encoder_name, missing as missing_encoder};
 
 use crate::blur::Accumulator;
 use crate::raster;
 use fc_core::motion::blur::BlurSample;
 use fc_core::motion::composition::{Composition, Repeat};
 use fc_core::motion::markers::{self, TimeSpan};
-use fc_core::motion::output::{self, CompatibilityNote, ExportFormat, FixedSize, Overwrite, Quality, RenderItem};
+use fc_core::motion::output::{
+    self, ColourSpace, CompatibilityNote, EncodeSettings, ExportFormat, FixedSize, GifDither, Overwrite, Quality,
+    RenderItem,
+};
 use fc_core::motion::pose_cache::PosedBoard;
 use fc_core::{Document, Id, Rgba};
 use resvg::tiny_skia;
@@ -72,11 +85,22 @@ pub struct Options {
     pub name: Option<String>,
     /// What to do when a file exists.
     pub overwrite: Overwrite,
+    /// Codec, colour and alpha (MO22.4.2, MO22.5, MO22.6).
+    pub settings: EncodeSettings,
+    /// Where to log this render (a queue item's); `None`: no log (an export without the queue).
+    pub log: Option<log::RenderLog>,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { quality: Quality::Best, fixed_size: None, name: None, overwrite: Overwrite::Replace }
+        Options {
+            quality: Quality::Best,
+            fixed_size: None,
+            name: None,
+            overwrite: Overwrite::Replace,
+            settings: EncodeSettings::default(),
+            log: None,
+        }
     }
 }
 
@@ -89,6 +113,11 @@ impl Job {
         item.apply_motion_blur_choice(&mut doc);
         let composition = doc.timeline.composition_by_id(item.composition).ok_or("the composition is missing")?;
         let span = item.range.span(composition)?;
+        let log = log::RenderLog {
+            root: project_root.to_owned(),
+            item: item.id,
+            settings: log::settings_line(item, composition, &item.range.label(Some(composition))),
+        };
         if let Some(fps) = item.fps {
             let compositions = &mut doc.timeline.compositions;
             let found = compositions.iter().position(|each| each.id == Some(item.composition));
@@ -110,6 +139,8 @@ impl Job {
                 fixed_size: item.fixed_size,
                 name: item.name.clone(),
                 overwrite: item.overwrite,
+                settings: item.settings,
+                log: Some(log),
             },
         })
     }
@@ -137,13 +168,36 @@ pub enum Flow {
     Stop,
 }
 
+/// The first file `written` holds that can become a card in Draft (MO23.3.2): a video, GIF, APNG or WebP this render
+/// wrote. A PNG sequence is a folder and a Lottie file isn't media.
+pub fn first_card_file(written: &[Written]) -> Option<&Written> {
+    let is_card = |format: ExportFormat| {
+        matches!(format, ExportFormat::Mp4 | ExportFormat::Gif | ExportFormat::WebM | ExportFormat::Mov | ExportFormat::Apng | ExportFormat::WebP)
+    };
+    written.iter().find(|file| !file.is_skipped && is_card(file.format))
+}
+
 /// The composition times a render of the whole composition draws at `fps` (see `markers::frame_times`).
 pub fn frame_times(composition: &Composition, fps: f32) -> Vec<f32> {
     markers::frame_times(composition, TimeSpan { start_ms: 0.0, end_ms: composition.duration_ms }, fps)
 }
 
-/// Renders `job`, calling `on_frame(done, total)` after each frame. Returns the files written.
-pub fn render(job: &Job, mut on_frame: impl FnMut(u32, u32) -> Flow) -> Result<Vec<Written>, String> {
+/// Renders `job`, calling `on_frame(done, total)` after each frame. Returns the files written. A job with a log
+/// (a queue item's) adds what happened to the item's log, however the render ended.
+pub fn render(job: &Job, on_frame: impl FnMut(u32, u32) -> Flow) -> Result<Vec<Written>, String> {
+    let started = unix_now();
+    let result = render_files(job, on_frame);
+    if let Some(log) = &job.options.log {
+        log::append(log, &log::entry(log, started, unix_now(), &result));
+    }
+    result
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|elapsed| elapsed.as_secs()).unwrap_or_default()
+}
+
+fn render_files(job: &Job, mut on_frame: impl FnMut(u32, u32) -> Flow) -> Result<Vec<Written>, String> {
     let composition = job.doc.timeline.composition_by_id(job.composition).ok_or("the composition is missing")?.clone();
     let frame = job.doc.item(composition.frame).ok_or("the composition's frame is gone")?;
     output::check_scale(job.scale)?;
@@ -162,14 +216,22 @@ pub fn render(job: &Job, mut on_frame: impl FnMut(u32, u32) -> Flow) -> Result<V
     let modules = planned_modules(job, &composition, size)?;
     // A file the rule keeps is reported, not drawn.
     let mut written: Vec<Written> = modules.iter().filter(|module| module.is_skipped).map(skipped).collect();
+    // A format this computer's ffmpeg can't encode is a warning on that file, not a crash (and not a half render).
+    let (modules, unavailable) = without_missing_encoders(modules);
+    if !unavailable.is_empty() && modules.iter().all(|module| module.is_skipped) {
+        let said: Vec<&str> = unavailable.iter().flat_map(|file| file.notes.iter().map(|note| note.note.as_str())).collect();
+        return Err(said.join(" "));
+    }
+    written.extend(unavailable);
     let mut lottie = None;
     if let Some(module) = modules.iter().find(|module| !module.is_skipped && module.format == ExportFormat::Lottie) {
         lottie = Some(write_lottie(job, &composition, size, module)?);
     }
     let mut outputs = Vec::new();
+    let settings = job.options.settings;
     let drawn = modules.iter().filter(|module| !module.is_skipped && module.format != ExportFormat::Lottie);
     for module in drawn {
-        match Output::start(module, &composition, job.options.quality) {
+        match Output::start(module, &composition, job.options.quality, settings) {
             Ok(started) => outputs.push(started),
             Err(error) => {
                 outputs.into_iter().for_each(Output::discard);
@@ -211,11 +273,26 @@ pub fn render(job: &Job, mut on_frame: impl FnMut(u32, u32) -> Flow) -> Result<V
     written.extend(drawn_files);
     for file in written.iter_mut().filter(|file| !file.is_skipped && file.format != ExportFormat::Lottie) {
         file.notes = output::compatibility(&job.doc, &composition, file.format);
+        file.notes.extend(settings.compatibility(file.format));
     }
     // In the order the formats were asked for.
     written.extend(lottie);
     written.sort_by_key(|file| job.formats.iter().position(|format| *format == file.format));
     Ok(written)
+}
+
+/// `modules` without the ones whose encoder is missing, which come back as files that were not written, each with
+/// its warning.
+fn without_missing_encoders(modules: Vec<plan::Planned>) -> (Vec<plan::Planned>, Vec<Written>) {
+    let mut kept = Vec::new();
+    let mut unavailable = Vec::new();
+    for module in modules {
+        match encoders::missing(module.format).filter(|_| !module.is_skipped) {
+            Some(note) => unavailable.push(Written { notes: vec![note], ..skipped(&module) }),
+            None => kept.push(module),
+        }
+    }
+    (kept, unavailable)
 }
 
 /// The modules `job` writes, named and with the overwrite rule applied (`Ask` refuses when a file exists).
@@ -260,6 +337,7 @@ fn write_lottie(job: &Job, composition: &Composition, size: fc_core::V2, module:
     let export = crate::lottie::write_range(&job.doc, job.composition, job.span, job.scale, &job.assets, &path)?;
     let (width, height) = output::pixel_size(size.x, size.y, job.scale, ExportFormat::Lottie);
     let mut notes = output::compatibility(&job.doc, composition, ExportFormat::Lottie);
+    notes.extend(job.options.settings.compatibility(ExportFormat::Lottie));
     // The export knows of pictures that couldn't be drawn; the check before it can't.
     for note in export.notes {
         if !notes.contains(&note) {
@@ -281,6 +359,7 @@ fn draw_frames(
         area: job.doc.item(composition.frame).map(|frame| frame.transform.aabb()),
         background: composition.background,
         mattes: fc_core::motion::evaluate::mattes(&job.doc, composition),
+        keeps_transparency: fc_core::motion::evaluate::keeps_transparency(&job.doc, composition),
     };
     // The same images show in every frame; each file is read once per render.
     let asset_cache: RefCell<HashMap<String, Option<Vec<u8>>>> = RefCell::new(HashMap::new());
@@ -385,6 +464,7 @@ struct Output {
     written: Written,
     sink: Sink,
     backdrop: Rgba,
+    settings: EncodeSettings,
 }
 
 enum Sink {
@@ -395,7 +475,12 @@ enum Sink {
 }
 
 impl Output {
-    fn start(module: &plan::Planned, composition: &Composition, quality: Quality) -> Result<Output, String> {
+    fn start(
+        module: &plan::Planned,
+        composition: &Composition,
+        quality: Quality,
+        settings: EncodeSettings,
+    ) -> Result<Output, String> {
         let written = Written {
             format: module.format,
             path: module.path.clone(),
@@ -416,14 +501,17 @@ impl Output {
                     .map_err(|error| format!("can't create {}: {error}", written.path.display()))?;
                 Sink::Pngs
             }
-            ExportFormat::Mp4 | ExportFormat::Gif | ExportFormat::WebM => {
-                start_ffmpeg(module.format, composition, &written, quality)?
-            }
+            ExportFormat::Mp4
+            | ExportFormat::Gif
+            | ExportFormat::WebM
+            | ExportFormat::Mov
+            | ExportFormat::Apng
+            | ExportFormat::WebP => start_ffmpeg(module.format, composition, &written, quality, &settings)?,
             ExportFormat::Lottie => {
                 return Err("a Lottie file is written by fc_render::lottie, not frame by frame".into());
             }
         };
-        Ok(Output { written, sink, backdrop })
+        Ok(Output { written, sink, backdrop, settings })
     }
 
     fn write(&mut self, pixmap: &tiny_skia::Pixmap, index: usize) -> Result<(), String> {
@@ -435,8 +523,12 @@ impl Output {
             }
             Sink::Ffmpeg { stdin, .. } => {
                 let Some(stdin) = stdin.as_mut() else { return Err("ffmpeg stopped".into()) };
-                let has_alpha = self.written.format.has_alpha();
-                let frame = if has_alpha { straight(pixmap) } else { flatten(pixmap, self.backdrop) };
+                let has_alpha = self.settings.keeps_alpha(self.written.format);
+                let mut frame = if has_alpha { straight(pixmap) } else { flatten(pixmap, self.backdrop) };
+                // Only a video file says its colour space, so only there the pixels are re-expressed in it.
+                if self.settings.colour == ColourSpace::DisplayP3 && EncodeSettings::tags_colour(self.written.format) {
+                    colour::srgb_to_display_p3(&mut frame);
+                }
                 stdin.write_all(&frame).map_err(|error| format!("ffmpeg stopped taking frames: {error}"))
             }
         }
@@ -481,49 +573,14 @@ fn start_ffmpeg(
     composition: &Composition,
     written: &Written,
     quality: Quality,
+    settings: &EncodeSettings,
 ) -> Result<Sink, String> {
     let size = format!("{}x{}", written.width, written.height);
     let fps = format!("{}", composition.fps);
     let mut command = fc_core::bundled::command("ffmpeg");
     command.args(["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", &size, "-framerate", &fps]);
     command.args(["-i", "-"]);
-    match format {
-        ExportFormat::Mp4 => {
-            let (crf, preset) = match quality {
-                Quality::Best => ("18", "medium"),
-                Quality::Good => ("23", "medium"),
-                Quality::Draft => ("30", "veryfast"),
-            };
-            command.args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", crf, "-preset", preset]);
-            command.args(["-movflags", "+faststart"]);
-        }
-        ExportFormat::Gif => {
-            let gif_fps = composition.fps.min(GIF_MAX_FPS);
-            let (palette, dither) = match quality {
-                Quality::Best => ("stats_mode=diff", "dither=bayer:bayer_scale=4"),
-                Quality::Good => ("stats_mode=diff:max_colors=192", "dither=bayer:bayer_scale=5"),
-                Quality::Draft => ("stats_mode=single:max_colors=64", "dither=none"),
-            };
-            let filter = format!(
-                "fps={gif_fps},split[frames][again];[again]palettegen={palette}[palette];\
-                 [frames][palette]paletteuse={dither}"
-            );
-            let repeat = if composition.repeat == Repeat::Once { "-1" } else { "0" };
-            command.args(["-vf", &filter, "-loop", repeat]);
-        }
-        ExportFormat::WebM => {
-            // yuva420p keeps the alpha channel (the WebM's `alpha_mode` tag); row-mt and cpu-used 4 keep a dev
-            // build's render near the MP4's time.
-            let (crf, speed) = match quality {
-                Quality::Best => (WEBM_QUALITY, "4"),
-                Quality::Good => ("36", "4"),
-                Quality::Draft => ("45", "8"),
-            };
-            command.args(["-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-b:v", "0", "-crf", crf]);
-            command.args(["-deadline", "good", "-cpu-used", speed, "-row-mt", "1"]);
-        }
-        ExportFormat::PngSequence | ExportFormat::Lottie => return Err(format!("{} needs no ffmpeg", format.label())),
-    }
+    command.args(encode_args(format, composition, quality, settings)?);
     command.arg(&written.path);
     command.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped());
     let mut child = command.spawn().map_err(|error| format!("can't start ffmpeg ({error}); is it installed?"))?;
@@ -538,6 +595,113 @@ fn start_ffmpeg(
         said
     });
     Ok(Sink::Ffmpeg { child, stdin, errors })
+}
+
+fn push(args: &mut Vec<String>, items: &[&str]) {
+    args.extend(items.iter().map(|item| (*item).to_owned()));
+}
+
+/// The ffmpeg arguments that encode `format` (after the input, before the output path).
+fn encode_args(
+    format: ExportFormat,
+    composition: &Composition,
+    quality: Quality,
+    settings: &EncodeSettings,
+) -> Result<Vec<String>, String> {
+    let mut args: Vec<String> = Vec::new();
+    let has_alpha = settings.keeps_alpha(format);
+    // Times the file plays, 0 forever: the item's choice, else once for a composition that plays once.
+    let plays = settings.loops.unwrap_or(u32::from(composition.repeat == Repeat::Once));
+    match format {
+        ExportFormat::Mp4 => {
+            let (crf, preset) = match quality {
+                Quality::Best => ("18", "medium"),
+                Quality::Good => ("23", "medium"),
+                Quality::Draft => ("30", "veryfast"),
+            };
+            push(&mut args, &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", preset]);
+            match settings.bitrate_kbps {
+                Some(kbps) => push(&mut args, &["-b:v", &format!("{kbps}k"), "-maxrate", &format!("{kbps}k"), "-bufsize", &format!("{}k", kbps * 2)]),
+                None => push(&mut args, &["-crf", crf]),
+            }
+            if let Some(every) = settings.keyframe_every {
+                push(&mut args, &["-g", &every.to_string()]);
+            }
+            push(&mut args, &["-vf", &colour::convert_filter(settings, "yuv420p")]);
+            args.extend(colour::tag_args(settings));
+            args.extend(["-movflags".to_owned(), "+faststart".to_owned()]);
+        }
+        ExportFormat::Gif => {
+            let gif_fps = composition.fps.min(GIF_MAX_FPS);
+            let (colors, bayer_scale) = match quality {
+                Quality::Best => (None, 4),
+                Quality::Good => (Some(192), 5),
+                Quality::Draft => (Some(64), 5),
+            };
+            let stats = if quality == Quality::Draft { "single" } else { "diff" };
+            let colors = settings.gif_colors.map(u32::from).or(colors);
+            let max_colors = colors.map(|colors| format!(":max_colors={colors}")).unwrap_or_default();
+            // A draft is rough: no dithering unless the item asks for one.
+            let dither = match (settings.gif_dither, quality) {
+                (GifDither::Bayer, Quality::Draft) | (GifDither::None, _) => "dither=none".to_owned(),
+                (GifDither::Bayer, _) => format!("dither=bayer:bayer_scale={bayer_scale}"),
+                (GifDither::FloydSteinberg, _) => "dither=floyd_steinberg".to_owned(),
+            };
+            let filter = format!(
+                "fps={gif_fps},split[frames][again];[again]palettegen=stats_mode={stats}{max_colors}[palette];\
+                 [frames][palette]paletteuse={dither}"
+            );
+            // The muxer counts repeats after the first play: -1 plays once, 0 forever.
+            let repeats = match plays {
+                0 => 0,
+                times => i64::from(times) - 1 - i64::from(times == 1),
+            };
+            push(&mut args, &["-vf", &filter, "-loop", &repeats.to_string()]);
+        }
+        ExportFormat::WebM => {
+            // yuva420p keeps the alpha channel (the WebM's `alpha_mode` tag); row-mt and cpu-used 4 keep a dev
+            // build's render near the MP4's time.
+            let (crf, speed) = match quality {
+                Quality::Best => (WEBM_QUALITY, "4"),
+                Quality::Good => ("36", "4"),
+                Quality::Draft => ("45", "8"),
+            };
+            let pix_fmt = if has_alpha { "yuva420p" } else { "yuv420p" };
+            push(&mut args, &["-c:v", "libvpx-vp9", "-pix_fmt", pix_fmt]);
+            match settings.bitrate_kbps {
+                Some(kbps) => push(&mut args, &["-b:v", &format!("{kbps}k")]),
+                None => push(&mut args, &["-b:v", "0", "-crf", crf]),
+            }
+            if let Some(every) = settings.keyframe_every {
+                push(&mut args, &["-g", &every.to_string()]);
+            }
+            push(&mut args, &["-deadline", "good", "-cpu-used", speed, "-row-mt", "1"]);
+            push(&mut args, &["-vf", &colour::convert_filter(settings, pix_fmt)]);
+            args.extend(colour::tag_args(settings));
+        }
+        ExportFormat::Mov => {
+            // ProRes 4444 is intra-only (every frame is a key frame) and fixed in quality: Draft is no smaller.
+            let pix_fmt = if has_alpha { "yuva444p10le" } else { "yuv444p10le" };
+            push(&mut args, &["-c:v", "prores_ks", "-profile:v", "4444", "-vendor", "apl0", "-pix_fmt", pix_fmt]);
+            push(&mut args, &["-vf", &colour::convert_filter(settings, pix_fmt)]);
+            args.extend(colour::tag_args(settings));
+        }
+        ExportFormat::Apng => {
+            push(&mut args, &["-c:v", "apng", "-f", "apng", "-plays", &plays.to_string()]);
+        }
+        ExportFormat::WebP => {
+            let (webp_quality, effort) = match quality {
+                Quality::Best => ("92", "6"),
+                Quality::Good => ("75", "4"),
+                Quality::Draft => ("50", "2"),
+            };
+            let pix_fmt = if has_alpha { "yuva420p" } else { "yuv420p" };
+            push(&mut args, &["-c:v", "libwebp_anim", "-pix_fmt", pix_fmt, "-lossless", "0", "-quality", webp_quality]);
+            push(&mut args, &["-compression_level", effort, "-f", "webp", "-loop", &plays.to_string()]);
+        }
+        ExportFormat::PngSequence | ExportFormat::Lottie => return Err(format!("{} needs no ffmpeg", format.label())),
+    }
+    Ok(args)
 }
 
 /// The frame as straight (not premultiplied) RGBA, as ffmpeg reads `rgba`: for formats that keep transparency.
@@ -581,6 +745,64 @@ mod tests {
         composition.repeat = Repeat::PingPong;
         let ping_pong = frame_times(&composition, 30.0);
         assert_eq!(ping_pong.len(), 30 + 1 + 28, "there and back without repeating either end");
+    }
+
+    #[test]
+    fn only_written_video_and_animated_picture_files_can_become_draft_cards() {
+        let file = |format, is_skipped| Written {
+            format,
+            path: "x".into(),
+            frames: 1,
+            width: 1,
+            height: 1,
+            notes: Vec::new(),
+            is_skipped,
+        };
+        let written = [file(ExportFormat::PngSequence, false), file(ExportFormat::Mp4, true), file(ExportFormat::Gif, false)];
+        assert_eq!(first_card_file(&written).map(|file| file.format), Some(ExportFormat::Gif));
+        assert!(first_card_file(&[file(ExportFormat::Lottie, false)]).is_none());
+    }
+
+    #[test]
+    fn the_encoder_arguments_follow_the_format_and_the_settings() {
+        let composition = Composition::new(1, "Card".into());
+        let args = |format, quality, settings: EncodeSettings| encode_args(format, &composition, quality, &settings).unwrap().join(" ");
+        let default = EncodeSettings::default();
+        assert!(args(ExportFormat::Mp4, Quality::Best, default).contains("-crf 18"));
+        let rate = EncodeSettings { bitrate_kbps: Some(4000), keyframe_every: Some(12), ..default };
+        let mp4 = args(ExportFormat::Mp4, Quality::Best, rate);
+        assert!(mp4.contains("-b:v 4000k -maxrate 4000k -bufsize 8000k") && mp4.contains("-g 12") && !mp4.contains("-crf"), "{mp4}");
+        assert!(args(ExportFormat::WebM, Quality::Best, rate).contains("-b:v 4000k"));
+        assert!(args(ExportFormat::WebM, Quality::Best, default).contains("-b:v 0 -crf 30 ") || args(ExportFormat::WebM, Quality::Best, default).contains("-crf 30"));
+        let mov = args(ExportFormat::Mov, Quality::Best, default);
+        assert!(mov.contains("prores_ks -profile:v 4444") && mov.contains("yuva444p10le"), "{mov}");
+        let opaque = EncodeSettings { alpha: false, ..default };
+        assert!(args(ExportFormat::Mov, Quality::Best, opaque).contains("-pix_fmt yuv444p10le"));
+        assert!(args(ExportFormat::WebM, Quality::Best, opaque).contains("-pix_fmt yuv420p"));
+        assert!(!args(ExportFormat::Apng, Quality::Best, default).contains("-plays 1"), "a loop plays forever");
+        assert!(args(ExportFormat::Apng, Quality::Best, default).contains("-plays 0"));
+        let twice = EncodeSettings { loops: Some(2), ..default };
+        assert!(args(ExportFormat::Apng, Quality::Best, twice).contains("-plays 2"));
+        assert!(args(ExportFormat::WebP, Quality::Best, twice).contains("-loop 2") && args(ExportFormat::WebP, Quality::Best, twice).contains("libwebp_anim"));
+        assert!(args(ExportFormat::Gif, Quality::Best, default).contains("-loop 0"));
+        assert!(args(ExportFormat::Gif, Quality::Best, twice).ends_with("-loop 1"));
+        let once = EncodeSettings { loops: Some(1), ..default };
+        assert!(args(ExportFormat::Gif, Quality::Best, once).ends_with("-loop -1"));
+        let palette = EncodeSettings { gif_colors: Some(32), gif_dither: GifDither::FloydSteinberg, ..default };
+        let gif = args(ExportFormat::Gif, Quality::Draft, palette);
+        assert!(gif.contains("max_colors=32") && gif.contains("dither=floyd_steinberg") && gif.contains("stats_mode=single"), "{gif}");
+        assert!(encode_args(ExportFormat::Lottie, &composition, Quality::Best, &default).is_err());
+    }
+
+    #[test]
+    fn a_composition_that_plays_once_makes_a_gif_and_an_apng_that_play_once() {
+        let mut composition = Composition::new(1, "Card".into());
+        composition.repeat = Repeat::Once;
+        let settings = EncodeSettings::default();
+        let apng = encode_args(ExportFormat::Apng, &composition, Quality::Best, &settings).unwrap().join(" ");
+        assert!(apng.contains("-plays 1"), "{apng}");
+        let gif = encode_args(ExportFormat::Gif, &composition, Quality::Best, &settings).unwrap().join(" ");
+        assert!(gif.ends_with("-loop -1"), "{gif}");
     }
 
     #[test]

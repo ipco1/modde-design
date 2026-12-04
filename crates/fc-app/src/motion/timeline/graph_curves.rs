@@ -7,7 +7,7 @@ use crate::motion::edit::{self, KeyRef};
 use crate::motion::timeline::rows;
 use eframe::egui::Color32;
 use fc_core::Id;
-use fc_core::motion::composition::{Composition, KeyValue, Property};
+use fc_core::motion::composition::{Composition, KeyValue, Property, PropertyTrack};
 
 /// Most curves the graph draws at once: 24 curves × 160 samples is under 4 000 track samples a frame, and more
 /// would be a tangle nobody can read.
@@ -88,6 +88,10 @@ pub fn color(property: Property) -> Color32 {
         Property::ScaleX => Color32::from_rgb(0x5B, 0x5B, 0xD6),
         Property::ScaleY => Color32::from_rgb(0x00, 0x77, 0xFF),
         Property::Fill => Color32::from_rgb(0x7D, 0x8B, 0x99),
+        // ponytail: trim, gradient and image curves reuse hues of their neighbours until the lead picks their own.
+        Property::TrimStart | Property::TrimEnd | Property::TrimOffset => Color32::from_rgb(0x12, 0xA5, 0x94),
+        Property::GradientAngle | Property::ImageScale => Color32::from_rgb(0x7D, 0x8B, 0x99),
+        Property::Visibility => Color32::from_rgb(0xC2, 0x9A, 0x00),
     }
 }
 
@@ -161,4 +165,52 @@ pub fn time_span(composition: &Composition, curves: &[CurveId]) -> Option<(f32, 
     });
     let first = times.next()?;
     Some(times.fold(first, |(low, high), (first, last)| (low.min(first), high.max(last))))
+}
+
+/// Half the span (milliseconds, layer time) a speed is measured across.
+const SPEED_STEP_MS: f32 = 2.0;
+
+/// How fast `track` changes at layer time `time_ms`, in units per second: the slope of the value over a few
+/// milliseconds. A jump (a hold, a step) reads as a spike; [`speed_range`] ignores its height.
+pub fn speed_at(track: &PropertyTrack, time_ms: f32) -> f32 {
+    let value = |at: f32| track.sample(at).and_then(number).unwrap_or(0.0);
+    (value(time_ms + SPEED_STEP_MS) - value(time_ms - SPEED_STEP_MS)) / (2.0 * SPEED_STEP_MS) * 1_000.0
+}
+
+/// The lowest and highest speed of `curves` between two composition times, always taking in 0, with a margin.
+// ponytail: a hold or steps jumps in a few milliseconds, which is a speed of thousands; each curve is capped at ten
+// times its fastest segment's average speed so the graph stays readable. A closed-form speed per segment would
+// not need the cap.
+pub fn speed_range(composition: &Composition, curves: &[CurveId], from_ms: f32, to_ms: f32) -> (f32, f32) {
+    const SAMPLES: usize = 96;
+    const MARGIN: f32 = 0.1;
+    const CAP_FACTOR: f32 = 10.0;
+    let mut low = 0.0_f32;
+    let mut high = 0.0_f32;
+    for curve in curves {
+        let Some(layer) = composition.layer(curve.node) else { continue };
+        let Some(track) = layer.track(curve.property) else { continue };
+        let fastest = track
+            .keys
+            .windows(2)
+            .filter_map(|pair| {
+                let (start, end) = (number(pair[0].value)?, number(pair[1].value)?);
+                let seconds = (pair[1].time_ms - pair[0].time_ms) / 1_000.0;
+                (seconds > 1e-6).then(|| ((end - start) / seconds).abs())
+            })
+            .fold(1.0_f32, f32::max);
+        let cap = fastest * CAP_FACTOR;
+        let mut note = |time_ms: f32| {
+            let speed = speed_at(track, time_ms - layer.offset_ms).clamp(-cap, cap);
+            low = low.min(speed);
+            high = high.max(speed);
+        };
+        for step in 0..=SAMPLES {
+            note(from_ms + (to_ms - from_ms) * step as f32 / SAMPLES as f32);
+        }
+        for key in &track.keys {
+            note(key.time_ms + layer.offset_ms);
+        }
+    }
+    padded(low, high.max(low + 1.0), MARGIN)
 }

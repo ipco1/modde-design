@@ -331,7 +331,11 @@ fn render(job: &Job) -> Result<Rendered, String> {
         .as_ref()
         .map(|composition| fc_core::motion::evaluate::mattes(&job.doc, composition))
         .unwrap_or_default();
-    let framing = fc_core::export::svg::Framing { area: Some(area), background, mattes };
+    let keeps_transparency = composition
+        .as_ref()
+        .map(|composition| fc_core::motion::evaluate::keeps_transparency(&job.doc, composition))
+        .unwrap_or_default();
+    let framing = fc_core::export::svg::Framing { area: Some(area), background, mattes, keeps_transparency };
     let read_asset = |id: &str| std::fs::read(fc_core::assets::asset_path(&job.assets, id)).ok();
     let draw = |doc: &fc_core::Document| -> Result<egui::ColorImage, String> {
         let export = fc_core::export::svg::export_framed(doc, &[job.key.frame], &read_asset, framing.clone())

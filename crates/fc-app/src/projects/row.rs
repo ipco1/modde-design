@@ -214,7 +214,7 @@ fn hover_actions(ui: &mut Ui, rect: Rect, row: &Row, actions: &mut Vec<Action>) 
     widgets::icon_button(&mut child, Icon::DotsThree, IconButtonSize::Small, false, "More")
 }
 
-/// The row's menu: new board or folder inside, project entries on a project, rename, move, the board and favourite
+/// The row's menu: new board inside, project entries on a project, rename, move, the board and favourite
 /// entries, and delete with a confirmation step.
 fn row_menu(ui: &mut Ui, st: &mut ProjectsState, view: View<'_>, row: &Row, actions: &mut Vec<Action>) {
     ui.set_min_width(MENU_MIN_WIDTH);
@@ -224,10 +224,6 @@ fn row_menu(ui: &mut Ui, st: &mut ProjectsState, view: View<'_>, row: &Row, acti
     }
     if widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::SquaresFour), "New board inside", "").clicked() {
         actions.push(Action::NewChild(row.id, BoardKind::Board));
-        ui.close();
-    }
-    if widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::FolderSimple), "New folder inside", "").clicked() {
-        actions.push(Action::NewChild(row.id, BoardKind::Folder));
         ui.close();
     }
     if widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::FileText), "New document", "").clicked() {

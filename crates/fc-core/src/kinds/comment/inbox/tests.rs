@@ -25,6 +25,7 @@ fn board() -> (Document, Id, Id, Id) {
         text: "Too dark?".into(),
         quote: None,
         spot: None,
+        time: None,
     });
     let agent_thread = apply_ok(&mut doc, &start, &agent(10)).items[0];
     let free = doc.add_item(

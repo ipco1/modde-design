@@ -28,8 +28,10 @@ pub(super) fn plan(job: &Job, composition: &Composition, frame_size: fc_core::V2
         .map(|format| {
             let (width, height) =
                 output::render_size(frame_size.x, frame_size.y, job.scale, job.options.fixed_size, *format);
+            let frame_name = job.doc.item(composition.frame).map_or("", |frame| frame.name.as_str());
             let facts = NameFacts {
                 composition: &composition.name,
+                frame: frame_name,
                 format: *format,
                 width,
                 height,

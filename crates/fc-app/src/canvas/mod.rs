@@ -54,6 +54,8 @@ mod rich_card;
 #[cfg(test)]
 mod rich_tests;
 mod smart_reflow;
+#[cfg(test)]
+mod space_card_tests;
 mod scrollbars;
 mod select;
 mod selection_bar;
@@ -357,9 +359,14 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     crate::design::begin_frame(app);
     projection::refresh(app, ui.ctx());
 
-    let hovered = response
-        .hover_pos()
-        .filter(|_| response.hovered())
+    // `response.hovered()` alone is false while the pointer is over a control a card put on the canvas (the space
+    // card's "Open in Design"): the card would lose its hover, and with it the control, the moment the pointer
+    // reached it. So a pointer over the canvas itself, with nothing dragged, counts too.
+    let hovered = ui
+        .input(|input| input.pointer.hover_pos())
+        .filter(|&pos| {
+            response.hovered() || (pointer::is_over_canvas(ui.ctx(), rect, pos) && ui.ctx().dragged_id().is_none())
+        })
         .and_then(|pos| hit::hit_at(app, app.canvas.cam.to_world(rect, pos)));
 
     links::draw(app, &painter, rect);

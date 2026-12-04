@@ -8,7 +8,8 @@ use super::tests::Harness;
 use super::timeline::rows::{self, BarPart, ROW_HEIGHT, Row, TimeDrag};
 use super::timeline::{self, groups::PropertyGroup, snap};
 use eframe::egui::{self, Key, Modifiers, PointerButton, Pos2, Vec2, pos2, vec2};
-use fc_core::motion::composition::Property;
+use super::layer_edit::RowAction;
+use fc_core::motion::composition::{DimensionPair, Property};
 use fc_core::motion::snap::TimeGrid;
 use fc_core::motion::{MotionApply, MotionCommand};
 use fc_core::{Command, Id};
@@ -614,7 +615,7 @@ fn an_open_layer_lists_its_groups_and_a_group_opens_to_every_property_animated_o
             })
             .collect()
     };
-    assert_eq!(shown(&rows), vec![Property::Opacity, Property::Radius, Property::Blur], "only the animated group is open");
+    assert_eq!(shown(&rows), vec![Property::Opacity, Property::Visibility, Property::Radius, Property::Blur], "only the animated group is open");
     let transform = rows
         .iter()
         .position(|row| matches!(row, Row::Group { node, group: PropertyGroup::Transform, .. } if *node == badge))
@@ -627,6 +628,69 @@ fn an_open_layer_lists_its_groups_and_a_group_opens_to_every_property_animated_o
         shown(&rows),
         vec![
             Property::X,
+            Property::Scale,
+            Property::Rotation,
+            Property::AnchorX,
+            Property::ScaleX,
+            Property::Opacity,
+            Property::Visibility,
+            Property::Radius,
+            Property::Blur,
+        ],
+        "the transform properties show, with no keys; Position, Scale X/Y and Anchor are one row each (MO9.4)"
+    );
+}
+
+// ------------------------------------------------------------------ MO9.4: unified and separated dimensions
+
+/// The badge open with its Transform group, which is shown with no keys.
+fn open_transform(harness: &mut Harness) -> Id {
+    let badge = open_badge(harness);
+    harness.app.motion_ui.timeline.groups.insert((badge, PropertyGroup::Transform), true);
+    harness.frame(vec![]);
+    harness.frame(vec![]);
+    badge
+}
+
+fn property_rows_of(harness: &mut Harness, node: Id) -> Vec<Property> {
+    rows_of(harness)
+        .iter()
+        .filter_map(|row| match row {
+            Row::Property { node: n, property, .. } if *n == node => Some(*property),
+            _ => None,
+        })
+        .collect()
+}
+
+fn separate(harness: &mut Harness, node: Id, pair: DimensionPair, is_separated: bool) {
+    super::layer_edit::run(&mut harness.app, RowAction::SeparateDimensions { node, pair, is_separated });
+    harness.app.commit_history();
+    harness.frame(vec![]);
+    harness.frame(vec![]);
+}
+
+#[test]
+fn separate_dimensions_splits_a_row_into_x_and_y_rows_and_unifying_joins_them_again() {
+    let mut harness = animated("separate");
+    let badge = open_transform(&mut harness);
+    let transform = |rows: Vec<Property>| rows.into_iter().filter(|p| !matches!(p, Property::Opacity | Property::Radius | Property::Blur | Property::Visibility)).collect::<Vec<_>>();
+    assert_eq!(
+        transform(property_rows_of(&mut harness, badge)),
+        vec![Property::X, Property::Scale, Property::Rotation, Property::AnchorX, Property::ScaleX]
+    );
+    separate(&mut harness, badge, DimensionPair::Position, true);
+    assert!(harness.composition().layer(badge).unwrap().is_separated(DimensionPair::Position));
+    assert_eq!(
+        transform(property_rows_of(&mut harness, badge)),
+        vec![Property::X, Property::Y, Property::Scale, Property::Rotation, Property::AnchorX, Property::ScaleX],
+        "only Position split"
+    );
+    separate(&mut harness, badge, DimensionPair::Scale, true);
+    separate(&mut harness, badge, DimensionPair::Anchor, true);
+    assert_eq!(
+        transform(property_rows_of(&mut harness, badge)),
+        vec![
+            Property::X,
             Property::Y,
             Property::Scale,
             Property::Rotation,
@@ -634,12 +698,159 @@ fn an_open_layer_lists_its_groups_and_a_group_opens_to_every_property_animated_o
             Property::AnchorY,
             Property::ScaleX,
             Property::ScaleY,
-            Property::Opacity,
-            Property::Radius,
-            Property::Blur,
-        ],
-        "the transform properties show, with no keys"
+        ]
     );
+    separate(&mut harness, badge, DimensionPair::Position, false);
+    let layer = harness.composition().layer(badge).unwrap();
+    assert_eq!(layer.separated, vec![DimensionPair::Scale, DimensionPair::Anchor], "the others stay split");
+    assert!(!property_rows_of(&mut harness, badge).contains(&Property::Y));
+}
+
+#[test]
+fn separating_is_one_undo_step_and_undo_unifies_again() {
+    let mut harness = animated("separate-undo");
+    let badge = open_transform(&mut harness);
+    separate(&mut harness, badge, DimensionPair::Anchor, true);
+    harness.app.undo();
+    harness.frame(vec![]);
+    assert!(harness.composition().layer(badge).unwrap().separated.is_empty());
+}
+
+#[test]
+fn a_separated_row_stays_separated_for_the_p_s_and_a_shortcuts() {
+    let mut harness = animated("separate-reveal");
+    let badge = harness.id("badge");
+    harness.app.sel.set(badge);
+    harness.press(Key::A, Modifiers::NONE);
+    assert_eq!(harness.app.motion_ui.timeline.revealed[&badge], vec![Property::AnchorX, Property::AnchorY]);
+    assert_eq!(property_rows_of(&mut harness, badge), vec![Property::AnchorX], "A shows the one Anchor Point row");
+    separate(&mut harness, badge, DimensionPair::Anchor, true);
+    assert_eq!(property_rows_of(&mut harness, badge), vec![Property::AnchorX, Property::AnchorY], "split: two rows");
+}
+
+#[test]
+fn the_diamond_of_a_unified_row_keys_both_axes_in_one_step_and_a_second_click_removes_both() {
+    let mut harness = animated("unified-diamond");
+    let badge = open_transform(&mut harness);
+    super::seek(&mut harness.app, 500.0);
+    let row = property_row(&mut harness, badge, Property::X);
+    // The diamond sits 48 points right of the list's left edge (the solo column).
+    let at = pos2(list_x(&harness, 48.0), row_y(&harness, row));
+    click(&mut harness, at, Modifiers::NONE);
+    harness.app.commit_history();
+    assert_eq!(times(&harness, badge, Property::X), vec![500.0]);
+    assert_eq!(times(&harness, badge, Property::Y), vec![500.0], "Y got its key with X");
+    harness.app.undo();
+    harness.frame(vec![]);
+    assert!(times(&harness, badge, Property::X).is_empty() && times(&harness, badge, Property::Y).is_empty(), "one undo step");
+    harness.app.redo();
+    harness.frame(vec![]);
+    click(&mut harness, at, Modifiers::NONE);
+    assert!(times(&harness, badge, Property::X).is_empty() && times(&harness, badge, Property::Y).is_empty());
+}
+
+#[test]
+fn a_key_of_a_unified_row_selects_and_drags_the_keys_of_both_axes_together() {
+    let mut harness = animated("unified-drag");
+    motion(&mut harness, json!([
+        { "op": "keys_set", "nodes": ["Badge"], "property": "x", "keys": [{ "time_ms": 500, "value": 10 }] },
+        { "op": "keys_set", "nodes": ["Badge"], "property": "y", "keys": [{ "time_ms": 500, "value": 20 }, { "time_ms": 900, "value": 5 }] }]));
+    let badge = open_transform(&mut harness);
+    let row = property_row(&mut harness, badge, Property::X);
+    let y = row_y(&harness, row);
+    let (x_500, x_700, x_900) = (x_of(&harness, 500.0), x_of(&harness, 700.0), x_of(&harness, 900.0));
+    click(&mut harness, pos2(x_500, y), Modifiers::NONE);
+    let mut selected = harness.app.motion_ui.timeline.selected_keys.clone();
+    selected.sort_by_key(|key| key.property);
+    assert_eq!(selected, vec![key(badge, Property::X, 500.0), key(badge, Property::Y, 500.0)]);
+    // The row also shows the key only the vertical axis has: the union of both tracks' instants.
+    click(&mut harness, pos2(x_900, y), Modifiers::NONE);
+    assert_eq!(harness.app.motion_ui.timeline.selected_keys, vec![key(badge, Property::Y, 900.0)]);
+    click(&mut harness, pos2(x_500, y), Modifiers::NONE);
+    drag_with(&mut harness, pos2(x_500, y), pos2(x_700, y), Modifiers::NONE);
+    // The drag's own threshold decides how far it got; what matters is that both axes' keys went the same way.
+    let (moved_x, moved_y) = (times(&harness, badge, Property::X)[0], times(&harness, badge, Property::Y)[0]);
+    assert!(moved_x > 550.0 && near(moved_x, moved_y), "x {moved_x}, y {moved_y}");
+    harness.app.undo();
+    harness.frame(vec![]);
+    assert_eq!(times(&harness, badge, Property::X), vec![500.0], "one undo step for the pair");
+    assert_eq!(times(&harness, badge, Property::Y), vec![500.0, 900.0]);
+}
+
+#[test]
+fn a_value_edited_on_a_unified_row_that_has_keys_keys_the_other_axis_too() {
+    let mut harness = animated("unified-value");
+    motion(&mut harness, json!([
+        { "op": "keys_set", "nodes": ["Badge"], "property": "x", "keys": [
+            { "time_ms": 0, "value": 0 }, { "time_ms": 1000, "value": 100 }] }]));
+    let badge = harness.id("badge");
+    super::seek(&mut harness.app, 500.0);
+    let change = edit::Change { key: fc_core::motion::composition::KeyValue::Number(30.0), design_step: Some(0.0) };
+    edit::set_pair_value(&mut harness.app, badge, Property::X, change);
+    assert_eq!(times(&harness, badge, Property::X), vec![0.0, 500.0, 1000.0]);
+    assert_eq!(times(&harness, badge, Property::Y), vec![500.0], "Y has the key it shows (as designed)");
+}
+
+#[test]
+fn a_value_edited_on_a_unified_row_at_rest_moves_the_design_and_writes_no_key() {
+    let mut harness = animated("unified-rest");
+    let badge = harness.id("badge");
+    let before = harness.app.doc.item(badge).unwrap().transform.pos;
+    let change = edit::Change { key: fc_core::motion::composition::KeyValue::Number(12.0), design_step: Some(12.0) };
+    edit::set_pair_value(&mut harness.app, badge, Property::Y, change);
+    assert_eq!(harness.app.doc.item(badge).unwrap().transform.pos, before + fc_core::v2(0.0, 12.0));
+    assert!(times(&harness, badge, Property::Y).is_empty() && times(&harness, badge, Property::X).is_empty());
+}
+
+#[test]
+fn the_menu_of_a_unified_row_offers_separate_dimensions_unchecked_and_a_separated_one_checked() {
+    let click_row = |separation: Option<(DimensionPair, bool)>, index: usize| -> Vec<RowAction> {
+        let ctx = egui::Context::default();
+        let badge: Id = 7;
+        let at = pos2(40.0, (index as f32 + 0.5) * crate::widgets::MENU_ROW_HEIGHT);
+        let mut actions = Vec::new();
+        let events = [
+            vec![egui::Event::PointerMoved(at)],
+            vec![button(at, PointerButton::Primary, true, Modifiers::NONE)],
+            vec![button(at, PointerButton::Primary, false, Modifiers::NONE)],
+            vec![],
+        ];
+        for (frame, events) in events.into_iter().enumerate() {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(400.0, 400.0))),
+                time: Some(frame as f64 / 60.0),
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                egui::Frame::NONE.show(ui, |ui| {
+                    ui.spacing_mut().item_spacing = Vec2::ZERO;
+                    let properties: &[Property] =
+                        if separation.is_some() { &[Property::X, Property::Y] } else { &[Property::Rotation] };
+                    super::layer_edit::property_menu_rows(ui, badge, properties, separation, &mut actions);
+                });
+            });
+            output.textures_delta.clear();
+        }
+        actions
+    };
+    let pair = DimensionPair::Position;
+    // Rows: Reverse keys, Separate dimensions, Remove animation.
+    assert_eq!(
+        click_row(Some((pair, false)), 1),
+        vec![RowAction::SeparateDimensions { node: 7, pair, is_separated: true }]
+    );
+    assert_eq!(
+        click_row(Some((pair, true)), 1),
+        vec![RowAction::SeparateDimensions { node: 7, pair, is_separated: false }],
+        "checked: a click unifies"
+    );
+    assert_eq!(
+        click_row(Some((pair, false)), 2),
+        vec![RowAction::RemoveAnimations { node: 7, properties: vec![Property::X, Property::Y] }]
+    );
+    // A row without a pair (Rotation) has no such row: the second row is Remove animation.
+    assert!(matches!(click_row(None, 1).as_slice(), [RowAction::RemoveAnimation { .. }]));
 }
 
 #[test]

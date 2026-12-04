@@ -283,7 +283,7 @@ mod tests {
     }
 
     #[test]
-    fn the_boards_list_has_the_boards_and_folders_with_their_path_and_depth_but_not_design_spaces() {
+    fn the_boards_list_has_the_boards_with_their_path_and_depth_but_not_design_spaces() {
         let (mut server, _dir) = offline_server();
         let create = |server: &mut Server, name: &str, parent: Option<u64>, kind: &str| -> u64 {
             let mut arguments = json!({ "name": name, "kind": kind });
@@ -297,7 +297,7 @@ mod tests {
             .as_u64()
             .unwrap();
         let cellar = create(&mut server, "Cellar", Some(project), "Board");
-        create(&mut server, "Stairs", Some(cellar), "Folder");
+        create(&mut server, "Stairs", Some(cellar), "Board");
         create(&mut server, "Layouts", Some(project), "Design");
         let reply = answer(&mut server, br#"{"op":"boards"}"#);
         let boards = reply["boards"].as_array().unwrap();

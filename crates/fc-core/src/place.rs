@@ -236,12 +236,13 @@ fn next(ws: &mut Workspace, next: &PlaceNext, stamp: &Stamp) -> Result<Outcome, 
     Ok(outcome)
 }
 
-/// A new board of the same kind as `source_board`, with its card centred at `center` on `parent`.
+/// A new board of the same kind as `source_board` (a folder's neighbour is a board: folders are not created any
+/// more), with its card centred at `center` on `parent`.
 fn next_board(ws: &mut Workspace, parent: BoardId, source_board: BoardId, center: V2) -> Result<Outcome, CommandError> {
     let kind = ws.board(source_board).map_or(BoardKind::Board, |board| board.kind);
+    let kind = if kind == BoardKind::Folder { BoardKind::Board } else { kind };
     let name = match kind {
-        BoardKind::Board => "New board",
-        BoardKind::Folder => "New folder",
+        BoardKind::Board | BoardKind::Folder => "New board",
         BoardKind::Design => "New design space",
         BoardKind::Pages => return Err(CommandError("documents have no canvas to place boards on".to_owned())),
     };

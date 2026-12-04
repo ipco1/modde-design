@@ -4,8 +4,11 @@
 //! each item names, inside the project's; Export adds the composition and renders it at once (MO6.1.2). Pause holds
 //! the worker between frames, Stop ends it. The progress and each item's state (queued, rendering, done, failed,
 //! stopped, waiting for a decision) are this window's own state, not the board's; everything an item *is* (its
-//! checkbox, range, fps, size, quality, modules, folder, name, overwrite rule, order) is a `render_queue_*`
-//! operation sent by `row.rs`.
+//! checkbox, range, fps, size, quality, motion blur, modules, codec and colour, folder, name, overwrite rule,
+//! after-render action, order) is a `render_queue_*` operation sent by `row.rs`; the header's Templates menu and the
+//! row menu's template rows are `render_template_*` operations. When a render ends it raises the notice of Settings ›
+//! Notifications › Render finished (MO23.5.1), does the item's after-render action (MO23.3.2) and the item's log
+//! (MO23.6.1, written by `fc_render::video`) opens from the row menu's "View log".
 //!
 //! Budget: one render at a time, on one thread; it works on a copy of the board taken when the item starts, so
 //! editing goes on meanwhile (MO23.5). While it runs the app repaints every [`POLL`] to move the progress bar. The
@@ -23,8 +26,11 @@ use eframe::egui::{self, Align2, Rect, Ui, pos2, vec2};
 use fc_core::Id;
 use fc_core::command::Command;
 use fc_core::design_tree::NodeRef;
-use fc_core::motion::apply::{RenderQueueAdd, RenderQueueDuplicate, RenderQueueMove, RenderQueueRemove, RenderQueueUpdate};
-use fc_core::motion::output::{self, CompatibilityNote, Overwrite, RenderItem};
+use fc_core::motion::apply::{
+    RenderQueueAdd, RenderQueueDuplicate, RenderQueueMove, RenderQueueRemove, RenderQueueUpdate, RenderTemplateDefault,
+    RenderTemplateDelete, RenderTemplateSave,
+};
+use fc_core::motion::output::{self, AfterRender, CompatibilityNote, Overwrite, RenderItem};
 use fc_core::motion::{MotionApply, MotionCommand, MotionOp};
 use fc_render::video::{self, Flow, Job, Written};
 use row::RowAction;
@@ -88,6 +94,14 @@ pub struct QueueState {
     started_at: HashMap<u64, String>,
     /// Where the Render queue tab was drawn last frame (the target of a drag).
     pub tab: super::LastRect,
+    /// The item whose log is open ("View log") and its text.
+    log_view: Option<LogView>,
+}
+
+/// The open render log window.
+struct LogView {
+    item: u64,
+    text: String,
 }
 
 struct Running {
@@ -384,14 +398,27 @@ pub fn poll(app: &mut FrankApp, ctx: &egui::Context) {
     let render_ms = running.elapsed().as_millis();
     let result = running.handle.join().unwrap_or_else(|_| Err("the render stopped unexpectedly".into()));
     let status = match result {
-        Ok(written) => finished(app, ctx, &written, render_ms),
+        Ok(written) => {
+            let status = finished(app, ctx, &written, render_ms);
+            if let ItemStatus::Done { path, .. } = &status {
+                let name = std::path::Path::new(path).file_name().map(|name| name.to_string_lossy().into_owned());
+                crate::reminders::render_finished(app, "Render finished", name.unwrap_or_default());
+            }
+            after_render(app, ctx, item, &written);
+            status
+        }
         Err(error) if error == "stopped" => ItemStatus::Stopped,
         Err(error) => {
             crate::toast::push(ctx, crate::toast::Toast::error(format!("The render failed: {error}")));
+            crate::reminders::render_finished(app, "Render failed", error.clone());
             ItemStatus::Failed(error)
         }
     };
     app.motion_ui.queue.statuses.insert(item, status);
+    // The finished render added its block to the log: a log window that is open shows it.
+    if let Some(view) = app.motion_ui.queue.log_view.as_mut().filter(|view| view.item == item) {
+        view.text = video::log::read(&app.root, item);
+    }
     start_next(app);
     ctx.request_repaint();
 }
@@ -399,6 +426,8 @@ pub fn poll(app: &mut FrankApp, ctx: &egui::Context) {
 /// The status of an item whose render ended well, with its toast.
 fn finished(app: &mut FrankApp, ctx: &egui::Context, written: &[Written], render_ms: u128) -> ItemStatus {
     let drawn: Vec<&Written> = written.iter().filter(|file| !file.is_skipped).collect();
+    // A file that wasn't written (its encoder is missing) still says why.
+    let warned: Vec<&Written> = written.iter().filter(|file| file.is_skipped && !file.notes.is_empty()).collect();
     let Some(first) = drawn.first().copied().or(written.first()) else {
         return ItemStatus::Failed("the render wrote no file".into());
     };
@@ -414,8 +443,48 @@ fn finished(app: &mut FrankApp, ctx: &egui::Context, written: &[Written], render
     };
     crate::toast::push(ctx, crate::toast::Toast::success(message).with_action("Show file", SHOW_FILE));
     let files = drawn.iter().map(|file| file.path.display().to_string()).collect();
-    let notes = drawn.iter().flat_map(|file| file.notes.iter().cloned()).collect();
+    let notes = drawn.iter().chain(&warned).flat_map(|file| file.notes.iter().cloned()).collect();
     ItemStatus::Done { path, files, render_ms, notes }
+}
+
+/// What the item asked for when it renders well (MO23.3.2).
+fn after_render(app: &mut FrankApp, ctx: &egui::Context, id: u64, written: &[Written]) {
+    let after = app.doc.timeline.render_queue.iter().find(|item| item.id == id).map(|item| item.after);
+    match after.unwrap_or_default() {
+        AfterRender::Nothing => {}
+        AfterRender::OpenFolder => show_folder(app),
+        AfterRender::ImportToDraft => import_to_draft(app, ctx, written),
+    }
+}
+
+/// "Import into Draft": the first file that can be a card goes into the project's assets and onto the Draft board
+/// above the design space.
+// ponytail: the copy into assets runs on the UI thread once, when the render ends; a render over 100 MB would hitch
+// for a moment. Move it to the worker when a scenario renders ProRes at length.
+fn import_to_draft(app: &mut FrankApp, ctx: &egui::Context, written: &[Written]) {
+    let say_no = |message: String| crate::toast::push(ctx, crate::toast::Toast::error(message));
+    let Some(file) = video::first_card_file(written) else {
+        return say_no("Nothing to import: a video, GIF, APNG or WebP is needed to make a Draft card".into());
+    };
+    let space = app.current;
+    let target = match app.read_workspace(|ws| fc_core::kinds::frame_preview::draft_board_above(ws, space)) {
+        Ok(target) => target,
+        Err(error) => return say_no(format!("Can't import into Draft: {}", error.0)),
+    };
+    let assets = fc_core::project::assets_dir(&app.root);
+    let asset = match fc_core::assets::import_file(&assets, &file.path) {
+        Ok(asset) => asset,
+        Err(error) => return say_no(format!("Can't import {}: {error}", file.path.display())),
+    };
+    let name = file.path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+    let command = app.read_workspace(|ws| ws.board(target).map(|board| output::media_card(&board.doc, target, &asset, &name)));
+    if let Some(command) = command
+        && app.dispatch(command).is_ok()
+    {
+        app.motion_ui.lightbox.sent_to = Some(target);
+        let message = format!("“{name}” was added to Draft");
+        crate::toast::push(ctx, crate::toast::Toast::success(message).with_action("Open in Draft", super::lightbox::OPEN_DRAFT));
+    }
 }
 
 fn toast_clicked(ctx: &egui::Context) -> bool {
@@ -470,6 +539,7 @@ pub fn queue_tab(app: &mut FrankApp, ui: &mut Ui) {
     if stop_button.inner.clicked() {
         stop(app);
     }
+    let templates_menu = templates_button(app, &mut buttons);
     let is_paused = app.motion_ui.queue.is_paused();
     let (icon, label) = if is_paused { (Icon::Play, "Resume") } else { (Icon::Pause, "Pause") };
     let pause_button = buttons.add_enabled_ui(is_rendering, |ui| widgets::button(ui, ButtonKind::Secondary, ButtonSize::Small, Some(icon), label));
@@ -482,6 +552,86 @@ pub fn queue_tab(app: &mut FrankApp, ui: &mut Ui) {
     let actions = row::list(app, &mut body_ui, count);
     for (id, action) in actions {
         apply_action(app, id, action);
+    }
+    if let Some(op) = templates_menu {
+        dispatch(app, vec![op]);
+    }
+    log_window(app, ui.ctx());
+}
+
+/// The header's Templates menu (MO22.7): which template new items start from, and deleting one. Returns the
+/// operation the pick is. Saving and applying a template are on each row's menu.
+fn templates_button(app: &FrankApp, ui: &mut Ui) -> Option<MotionOp> {
+    let templates = &app.doc.timeline.output_templates;
+    let default = app.doc.timeline.default_template.as_deref();
+    let mut op = None;
+    let label = match default {
+        Some(name) => format!("Templates · {name}"),
+        None => "Templates".to_owned(),
+    };
+    widgets::select_menu(ui, "queue-templates", &label, 200.0, |ui| {
+        ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
+        widgets::menu_header(ui, "New items start from");
+        let kind = |is_current: bool| if is_current { widgets::MenuRowKind::Checked } else { widgets::MenuRowKind::Default };
+        if widgets::menu_row(ui, kind(default.is_none()), None, "The composition's output", "").clicked() {
+            op = Some(MotionOp::RenderTemplateDefault(RenderTemplateDefault { name: None }));
+            ui.close();
+        }
+        for template in templates {
+            let is_default = default.is_some_and(|name| name == template.name);
+            if widgets::menu_row(ui, kind(is_default), None, &template.name, template.format.short_label()).clicked() {
+                op = Some(MotionOp::RenderTemplateDefault(RenderTemplateDefault { name: Some(template.name.clone()) }));
+                ui.close();
+            }
+        }
+        if templates.is_empty() {
+            ui.add_enabled_ui(false, |ui| {
+                widgets::menu_row(ui, widgets::MenuRowKind::Default, None, "No templates yet", "Row menu: Save as template")
+            });
+            return;
+        }
+        widgets::menu_separator(ui);
+        widgets::menu_header(ui, "Delete a template");
+        for template in templates {
+            let label = format!("Delete {}", template.name);
+            if widgets::menu_row(ui, widgets::MenuRowKind::Danger, Some(Icon::Trash), &label, "").clicked() {
+                op = Some(MotionOp::RenderTemplateDelete(RenderTemplateDelete { name: template.name.clone() }));
+                ui.close();
+            }
+        }
+    })
+    .on_hover_text("Output templates: saved settings that new items can start from");
+    op
+}
+
+/// The render log window ("View log" on a row, MO23.6.1): the item's text file, with Clear.
+fn log_window(app: &mut FrankApp, ctx: &egui::Context) {
+    let Some(view) = &app.motion_ui.queue.log_view else { return };
+    let (item, text) = (view.item, view.text.clone());
+    let (mut is_open, mut should_clear) = (true, false);
+    egui::Window::new(format!("Render log · item {item}")).open(&mut is_open).default_size([560.0, 320.0]).show(ctx, |ui| {
+        if widgets::button(ui, ButtonKind::Secondary, ButtonSize::Small, Some(Icon::Trash), "Clear log").clicked() {
+            should_clear = true;
+        }
+        ui.add_space(4.0);
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            if text.is_empty() {
+                ui.label(egui::RichText::new("This item has not rendered yet.").color(theme::text_secondary()));
+            } else {
+                ui.label(egui::RichText::new(&text).monospace().size(theme::UI_XS).color(theme::text_primary()));
+            }
+        });
+    });
+    if should_clear {
+        if let Err(error) = video::log::clear(&app.root, item) {
+            app.status = error;
+        }
+        if let Some(view) = app.motion_ui.queue.log_view.as_mut() {
+            view.text.clear();
+        }
+    }
+    if !is_open {
+        app.motion_ui.queue.log_view = None;
     }
 }
 
@@ -504,6 +654,14 @@ fn apply_action(app: &mut FrankApp, id: u64, action: RowAction) {
         RowAction::RenderAgain => render_again(app, id),
         RowAction::MoveBefore(before) => {
             dispatch(app, vec![MotionOp::RenderQueueMove(RenderQueueMove { id, before })]);
+        }
+        RowAction::ViewLog => {
+            let text = video::log::read(&app.root, id);
+            app.motion_ui.queue.log_view = Some(LogView { item: id, text });
+        }
+        RowAction::SaveTemplate(name) => {
+            let save = RenderTemplateSave { name, item: id, is_default: None };
+            dispatch(app, vec![MotionOp::RenderTemplateSave(save)]);
         }
         RowAction::Decide(rule) => {
             let state = &mut app.motion_ui.queue;

@@ -30,7 +30,7 @@ pub fn kind_of(tool: CreateTool) -> Option<ItemKind> {
         CreateTool::Polygon => Some(ItemKind::Polygon(Polygon::regular(DEFAULT_POLYGON_CORNERS))),
         CreateTool::Star => Some(ItemKind::Polygon(Polygon::star())),
         CreateTool::Text => Some(ItemKind::Text { text: "Text".into(), font_size: 24.0 }),
-        CreateTool::Line | CreateTool::Pen | CreateTool::None => None,
+        CreateTool::Line | CreateTool::Pen | CreateTool::MotionPath | CreateTool::None => None,
     }
 }
 
@@ -41,7 +41,9 @@ pub fn next_shape(current: CreateTool) -> CreateTool {
         CreateTool::Ellipse => CreateTool::Polygon,
         CreateTool::Polygon => CreateTool::Star,
         CreateTool::Star => CreateTool::Line,
-        CreateTool::Line | CreateTool::Pen | CreateTool::Text | CreateTool::None => CreateTool::Rectangle,
+        CreateTool::Line | CreateTool::Pen | CreateTool::MotionPath | CreateTool::Text | CreateTool::None => {
+            CreateTool::Rectangle
+        }
     }
 }
 

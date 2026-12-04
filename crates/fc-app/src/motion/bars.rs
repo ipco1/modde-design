@@ -26,6 +26,7 @@ use eframe::egui::{self, Align2, Id, Popup, PopupCloseBehavior, Rect, RectAlign,
 use fc_core::motion::apply::CompositionUpdate;
 use fc_core::motion::composition::{Property, Repeat};
 use fc_core::motion::easing::EasingPreset;
+use fc_core::motion::velocity::HandleMode;
 use fc_core::motion::styles::Side;
 
 /// Gap between the toolbar and the viewer's top edge (points).
@@ -83,6 +84,9 @@ pub enum QuickAnimation {
     ScaleIn,
     FadeOut,
     SlideOutDown,
+    RotateIn,
+    BounceIn,
+    BlurIn,
 }
 
 impl QuickAnimation {
@@ -95,6 +99,9 @@ impl QuickAnimation {
             QuickAnimation::ScaleIn => "motion.style_scale_in",
             QuickAnimation::FadeOut => "motion.style_fade_out",
             QuickAnimation::SlideOutDown => "motion.style_slide_out_down",
+            QuickAnimation::RotateIn => "motion.style_rotate_in",
+            QuickAnimation::BounceIn => "motion.style_bounce_in",
+            QuickAnimation::BlurIn => "motion.style_blur_in",
         }
     }
 
@@ -110,6 +117,9 @@ impl QuickAnimation {
             QuickAnimation::SlideOutDown => {
                 QuickStyle { kind: StyleKind::Slide, direction: Direction::Out, side: Side::Bottom, ..base }
             }
+            QuickAnimation::RotateIn => QuickStyle { kind: StyleKind::Rotate, ..base },
+            QuickAnimation::BounceIn => QuickStyle { kind: StyleKind::Bounce, ..base },
+            QuickAnimation::BlurIn => QuickStyle { kind: StyleKind::Blur, ..base },
         }
     }
 
@@ -122,6 +132,9 @@ impl QuickAnimation {
             QuickAnimation::ScaleIn,
             QuickAnimation::FadeOut,
             QuickAnimation::SlideOutDown,
+            QuickAnimation::RotateIn,
+            QuickAnimation::BounceIn,
+            QuickAnimation::BlurIn,
         ];
         let same = |other: QuickStyle| {
             other.kind == style.kind
@@ -203,6 +216,16 @@ fn tool_buttons(app: &mut FrankApp, ui: &mut Ui) {
     if widgets::tool_button(ui, Icon::Record, is_recording, false).on_hover_text(record_tooltip).clicked() {
         app.motion_ui.is_recording = !is_recording;
     }
+    // ponytail: the kit's keyframe tools (Add keys, Record) have no pen; the Motion pen (MO2.3.4) is a tool button
+    // after them with Phosphor `bezier-curve`.
+    let pen_tooltip = "Motion pen: click points to draw the selected layer's position path, drag to bend, double-click to finish";
+    let is_pen = create == CreateTool::MotionPath;
+    if widgets::tool_button(ui, Icon::BezierCurve, is_pen, false)
+        .on_hover_text(with_hint(pen_tooltip, "motion.tool_motion_pen"))
+        .clicked()
+    {
+        super::motion_pen::start(app);
+    }
     bar_separator(ui);
     let quick = menu_button(ui, Icon::MagicWand, "Quick animation");
     Popup::menu(&quick).frame(widgets::menu_frame()).width(MENU_WIDTH).show(|ui| quick_animation_rows(app, ui));
@@ -211,6 +234,9 @@ fn tool_buttons(app: &mut FrankApp, ui: &mut Ui) {
         let keys = app.motion_ui.timeline.selected_keys.clone();
         easing_rows(app, ui, &keys);
     });
+    // ponytail: the quick view options (MO2.5) are a menu button after the easing menu; the kit has no such menu.
+    let view = menu_button(ui, Icon::Eye, "View options: onion skin, motion paths, snapping, safe areas, grid, rulers");
+    super::view_aids::view_popup(app, &view);
 }
 
 /// The hairline between the toolbar's groups (pen `Separator`: 1 × 20).
@@ -282,7 +308,7 @@ fn tool_tooltip(entry: &GroupTool) -> String {
         CreateTool::Pen => {
             with_hint("Pen: click points, click the first to close, double-click to end", "motion.tool_pen")
         }
-        CreateTool::Text | CreateTool::None => entry.name.to_owned(),
+        CreateTool::Text | CreateTool::MotionPath | CreateTool::None => entry.name.to_owned(),
     }
 }
 
@@ -402,6 +428,24 @@ pub fn easing_rows(app: &mut FrankApp, ui: &mut Ui, keys: &[edit::KeyRef]) -> bo
         ui.close();
         return true;
     }
+    let velocity_keys = hint("motion.key_velocity");
+    if widgets::menu_row(ui, MenuRowKind::Default, None, "Keyframe velocity…", &velocity_keys).clicked() {
+        super::velocity_dialog::open(app, keys);
+        ui.close();
+        return true;
+    }
+    for (label, mode) in [("Join handles", HandleMode::Joined), ("Break handles", HandleMode::Broken)] {
+        if widgets::menu_row(ui, MenuRowKind::Default, None, label, "").clicked() {
+            edit::keys::set_handle_mode(app, keys, mode);
+            ui.close();
+            return true;
+        }
+    }
+    if widgets::menu_row(ui, MenuRowKind::Default, None, "Copy as CSS", "").clicked() {
+        edit::keys::copy_css(app, ui.ctx(), keys);
+        ui.close();
+        return true;
+    }
     if widgets::menu_row(ui, MenuRowKind::Default, None, "Reverse keys", "").clicked() {
         let reversed = edit::keys::reverse_keys(app, keys);
         app.motion_ui.timeline.selected_keys = reversed;
@@ -451,6 +495,7 @@ pub fn transport(app: &mut FrankApp, ui: &mut Ui) {
     let mut right =
         ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::right_to_left(egui::Align::Center)));
     zoom_field(app, &mut right);
+    super::view_aids::resolution_field(app, &mut right);
 }
 
 /// Go to start, previous frame, play or pause, next frame, go to end, then the repeat mode after a hairline (pen

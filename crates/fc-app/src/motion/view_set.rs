@@ -15,6 +15,7 @@ pub fn is_motion_view(view_set: &ViewSet) -> bool {
         || view_set.motion_time_zoom_px_per_second.is_some()
         || view_set.motion_time_fit
         || view_set.motion_focus.is_some()
+        || view_set.motion_viewer.is_some()
 }
 
 /// Applies the Motion fields of `view_set`. A refused value changes nothing.
@@ -34,6 +35,10 @@ pub fn apply(app: &mut FrankApp, view_set: &ViewSet) -> Result<(), String> {
         require_motion(app)?;
         app.motion_ui.focus.set(MotionPanel::from_focus(focus));
     }
+    if let Some(viewer) = &view_set.motion_viewer {
+        require_motion(app)?;
+        app.motion_ui.viewer.aids.apply(viewer)?;
+    }
     Ok(())
 }
 
@@ -42,6 +47,9 @@ fn check(view_set: &ViewSet) -> Result<(), String> {
         && !(zoom.is_finite() && zoom > 0.0)
     {
         return Err("motion_time_zoom_px_per_second must be a positive number".to_owned());
+    }
+    if let Some(viewer) = &view_set.motion_viewer {
+        viewer.check()?;
     }
     Ok(())
 }

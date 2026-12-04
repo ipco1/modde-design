@@ -85,6 +85,10 @@ pub fn paint(app: &FrankApp, painter: &egui::Painter, rect: Rect, drag: Option<&
 
 /// The handle under `pointer` (screen) of a selected layer's path, as a drag that starts there.
 pub fn handle_at(app: &FrankApp, rect: Rect, pointer: Pos2) -> Option<PathDrag> {
+    // Hidden paths (Ctrl+Shift+H) can't be grabbed.
+    if !app.motion_ui.viewer.aids.show_paths {
+        return None;
+    }
     let composition = super::composition(app)?;
     let cam = app.motion_ui.viewer.cam;
     for id in &app.sel.items {
@@ -106,6 +110,9 @@ pub fn handle_at(app: &FrankApp, rect: Rect, pointer: Pos2) -> Option<PathDrag> 
 
 /// The path point under `pointer` (screen) of a selected layer: its layer and composition time.
 pub fn point_at(app: &FrankApp, rect: Rect, pointer: Pos2) -> Option<(Id, f32)> {
+    if !app.motion_ui.viewer.aids.show_paths {
+        return None;
+    }
     let composition = super::composition(app)?;
     let cam = app.motion_ui.viewer.cam;
     for id in &app.sel.items {

@@ -191,7 +191,7 @@ fn spawn() -> Worker {
 }
 
 fn render(job: &Job) -> Result<egui::ColorImage, String> {
-    let framing = fc_core::export::svg::Framing { area: Some(job.area), background: None, mattes: job.mattes.clone() };
+    let framing = fc_core::export::svg::Framing { area: Some(job.area), background: None, mattes: job.mattes.clone(), ..Default::default() };
     let read_asset = |id: &str| std::fs::read(fc_core::assets::asset_path(&job.assets, id)).ok();
     let export = fc_core::export::svg::export_framed(&job.doc, &job.items, &read_asset, framing)
         .map_err(|error| error.to_string())?;

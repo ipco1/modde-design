@@ -902,3 +902,78 @@ fn composition_frame_render_draws_motion_blur_when_the_switches_are_on() {
     session.ok("composition_update", json!({ "board": board, "has_motion_blur": true }));
     assert_ne!(render(&mut session), sharp, "the sliding sidebar is smeared");
 }
+
+#[test]
+fn keys_velocity_read_and_keys_interpolation_set_speak_speed_and_influence_and_css() {
+    let mut session = Session::new();
+    let (board, _) = screen(&mut session);
+    session.ok("composition_create", json!({ "board": board, "frame": "@screen", "duration_ms": 2500 }));
+    session.ok("keys_set", json!({ "board": board, "nodes": ["@sidebar"], "property": "x", "keys": [
+        { "time_ms": 0, "value": 0, "easing": "linear" }, { "time_ms": 1000, "value": 300, "easing": "linear" },
+        { "time_ms": 2000, "value": 100 }] }));
+    let read = session.ok("keys_velocity_read", json!({ "board": board, "nodes": ["@sidebar"], "property": "x" }));
+    let keys = read["keys"].as_array().unwrap();
+    assert_eq!(keys.len(), 3);
+    assert_eq!(keys[0]["velocity_in"], Value::Null, "a first key has no in side");
+    assert_eq!(keys[0]["velocity_out"]["speed"].as_f64().map(|speed| speed.round()), Some(300.0));
+    assert_eq!(keys[0]["css_to_next"], "cubic-bezier(0, 0, 1, 1)");
+    assert_eq!(keys[2]["css_to_next"], Value::Null);
+    // Type a speed and influence on the middle key's out side, joined: its in side follows.
+    session.ok("keys_interpolation_set", json!({ "board": board, "nodes": ["@sidebar"], "property": "x",
+        "start_ms": 1000, "end_ms": 1000, "velocity_out": { "speed": -400, "influence": 25 }, "handles": "joined" }));
+    let read = session.ok("keys_velocity_read", json!({ "board": board, "nodes": ["@sidebar"], "property": "x",
+        "start_ms": 1000, "end_ms": 1000 }));
+    let middle = &read["keys"][0];
+    let near = |value: &Value, wanted: f64| (value.as_f64().unwrap() - wanted).abs() < 2.0;
+    assert!(near(&middle["velocity_out"]["speed"], -400.0) && near(&middle["velocity_out"]["influence"], 25.0), "{middle}");
+    assert!(near(&middle["velocity_in"]["speed"], -400.0), "joined: {middle}");
+    assert_eq!(middle["is_broken"], false);
+    let broken = session.ok("keys_interpolation_set", json!({ "board": board, "nodes": ["@sidebar"], "property": "x",
+        "start_ms": 1000, "end_ms": 1000, "velocity_in": { "speed": 50, "influence": 40 }, "handles": "broken" }));
+    assert!(broken["compositions"].is_array());
+    let read = session.ok("keys_velocity_read", json!({ "board": board, "nodes": ["@sidebar"], "property": "x",
+        "start_ms": 1000, "end_ms": 1000 }));
+    assert!(near(&read["keys"][0]["velocity_in"]["speed"], 50.0) && near(&read["keys"][0]["velocity_out"]["speed"], -400.0));
+    assert_eq!(read["keys"][0]["is_broken"], true);
+    // A staircase, and what a bad influence says.
+    session.ok("keys_interpolation_set", json!({ "board": board, "nodes": ["@sidebar"], "property": "x",
+        "start_ms": 0, "end_ms": 0, "easing": { "steps": { "count": 4 } } }));
+    let read = session.ok("keys_velocity_read", json!({ "board": board, "nodes": ["@sidebar"], "property": "x",
+        "start_ms": 0, "end_ms": 0 }));
+    assert_eq!(read["keys"][0]["css_to_next"], "steps(4, end)");
+    assert_eq!(read["keys"][0]["velocity_out"], Value::Null);
+    let error = session.fail("keys_interpolation_set", json!({ "board": board, "nodes": ["@sidebar"], "property": "x",
+        "start_ms": 1000, "end_ms": 1000, "velocity_out": { "speed": 1, "influence": 500 } }));
+    assert!(error.contains("influence"), "{error}");
+}
+
+#[test]
+fn layer_update_separates_position_and_timeline_read_shows_it_while_the_keys_stay() {
+    let mut session = Session::new();
+    let (board, names) = screen(&mut session);
+    session.ok("motion_apply", json!({ "board": board, "ops": [
+        { "op": "composition_create", "frame": "@screen", "duration_ms": 1000, "fps": 30 },
+        { "op": "keys_set", "nodes": ["@sidebar"], "property": "x", "keys": [
+            { "time_ms": 0, "value": 0 }, { "time_ms": 1000, "value": 200 }] },
+        { "op": "keys_set", "nodes": ["@sidebar"], "property": "y", "keys": [{ "time_ms": 500, "value": 40 }] }] }));
+    let read = |session: &mut Session| {
+        let timeline = session.ok("timeline_read", json!({ "board": board }));
+        timeline["compositions"][0]["layers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|layer| layer["node"] == names["sidebar"])
+            .unwrap()
+            .clone()
+    };
+    let unified = read(&mut session);
+    assert!(unified.get("separated_dimensions").is_none(), "a layer opens unified: {unified}");
+    session.ok("layer_update", json!({ "board": board, "nodes": ["@sidebar"], "separated_dimensions": ["position", "anchor"] }));
+    let separated = read(&mut session);
+    assert_eq!(separated["separated_dimensions"], json!(["position", "anchor"]));
+    assert_eq!(separated["tracks"], unified["tracks"], "separating changes no key");
+    let error = session.fail("layer_update", json!({ "board": board, "nodes": ["@sidebar"], "separated_dimensions": ["rotation"] }));
+    assert!(!error.is_empty());
+    session.ok("layer_update", json!({ "board": board, "nodes": ["@sidebar"], "separated_dimensions": [] }));
+    assert!(read(&mut session).get("separated_dimensions").is_none());
+}

@@ -60,8 +60,12 @@ fn the_paste_tools_describe_a_clip_in_a_few_lines_and_the_whole_list_stays_under
     // were shortened. Lower it when the list shrinks; raise it only with a reason.
     // ponytail: raised from 800 000 on 2026-12-03 when the Draft tracks A–L and the Design/Motion tracks were merged
     // (836 KB together, each under 800 KB alone), then to 880 000 when `design/web-8` added its tools (864 KB).
-    // Shrink the largest schemas and bring it back down.
-    const BUDGET_BYTES: usize = 880_000;
+    // ponytail: raised from 880 000 on 2026-12-04 when Motion P1 landed: output (`mov`/`apng`/`webp` in every schema
+    // that names a format, codec settings, templates, the render log tool) and morph, gradient stops, links and saved
+    // styles (10 tools; the `motion_apply` schema carries every operation), then curves, viewer, timeline and comments
+    // (972 KB together). Shrink the largest schemas and bring it
+    // back down.
+    const BUDGET_BYTES: usize = 980_000;
     assert!(total < BUDGET_BYTES, "tools/list is {total} bytes; its budget is {BUDGET_BYTES}");
 }
 

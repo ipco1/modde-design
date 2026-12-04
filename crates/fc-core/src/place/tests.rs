@@ -88,7 +88,7 @@ fn next_to_a_board_card_creates_a_new_board() {
     let outcome = run(&mut ws, next(board, card, Direction::Right, false)).unwrap();
     let new_board = ws.board(outcome.boards[0]).unwrap();
     assert_eq!(new_board.parent, Some(board));
-    assert_eq!(new_board.kind, BoardKind::Folder, "same kind as its neighbour");
+    assert_eq!(new_board.kind, BoardKind::Board, "a folder's neighbour is a board: folders are not created any more");
     assert_ne!(outcome.boards[0], cellar);
     let doc = &ws.board(board).unwrap().doc;
     assert_eq!(doc.item(outcome.items[0]).unwrap().kind, ItemKind::BoardRef { board: outcome.boards[0] });

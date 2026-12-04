@@ -46,6 +46,9 @@ pub struct SavedShortcutSet {
 #[derive(Clone, Debug, Default)]
 pub struct UserKeys {
     custom: HashMap<&'static str, Vec<KeyboardShortcut>>,
+    /// The keys each shortcut answers when pressed twice in a row (`"U U"`, MO27.1.8), by id. The shortcut's
+    /// single-press keys are in `custom`.
+    doubles: HashMap<&'static str, Vec<KeyboardShortcut>>,
     off: HashSet<&'static str>,
 }
 
@@ -65,8 +68,13 @@ impl UserKeys {
             // An id or a chord that no longer reads (a file from another version) is skipped: that shortcut keeps
             // its default keys.
             let Some(entry) = catalog::entry(id) else { continue };
-            let chords = chords.iter().filter_map(|text| chord::parse(text).ok()).map(chord::normalized_chord);
-            keys.custom.insert(entry.id, chords.collect());
+            let presses: Vec<chord::Press> = chords.iter().filter_map(|text| chord::parse_press(text).ok()).collect();
+            let normalized = |press: &chord::Press| chord::normalized_chord(press.chord);
+            let doubles: Vec<KeyboardShortcut> = presses.iter().filter(|p| p.is_double).map(normalized).collect();
+            keys.custom.insert(entry.id, presses.iter().filter(|p| !p.is_double).map(normalized).collect());
+            if !doubles.is_empty() {
+                keys.doubles.insert(entry.id, doubles);
+            }
         }
         for id in &prefs.shortcuts_off {
             if let Some(entry) = catalog::entry(id) {
@@ -87,11 +95,30 @@ impl UserKeys {
             return Vec::new();
         }
         match prefs.custom_shortcuts.get(id) {
-            Some(texts) => {
-                texts.iter().filter_map(|text| chord::parse(text).ok()).map(chord::normalized_chord).collect()
-            }
+            Some(texts) => Self::presses_of_texts(texts).filter(|press| !press.is_double).map(normalized_press).collect(),
             None => entry.defaults.clone(),
         }
+    }
+
+    /// The presses (single or double) the shortcut `id` has in the set in use: what a menu's hint shows first.
+    pub fn presses_in_use(prefs: &Prefs, id: &str) -> Vec<chord::Press> {
+        let Some(entry) = catalog::entry(id) else { return Vec::new() };
+        let single = |chord: &KeyboardShortcut| chord::Press { chord: *chord, is_double: false };
+        let defaults = || entry.defaults.iter().map(single).collect();
+        if prefs.shortcut_set == ShortcutSet::AfterEffects {
+            return defaults();
+        }
+        if prefs.shortcuts_off.contains(id) {
+            return Vec::new();
+        }
+        match prefs.custom_shortcuts.get(id) {
+            Some(texts) => Self::presses_of_texts(texts).collect(),
+            None => defaults(),
+        }
+    }
+
+    fn presses_of_texts(texts: &[String]) -> impl Iterator<Item = chord::Press> + '_ {
+        texts.iter().filter_map(|text| chord::parse_press(text).ok())
     }
 
     /// Whether the shortcut `id` has its default keys in the set in use.
@@ -111,6 +138,28 @@ impl UserKeys {
     /// The keys `entry` has: the user's, or its defaults.
     pub fn keys_of<'a>(&'a self, entry: &'a Entry) -> &'a [KeyboardShortcut] {
         self.custom(entry.id).unwrap_or(&entry.defaults)
+    }
+
+    /// The keys `entry` answers when pressed twice in a row: the user's, none by default.
+    pub fn doubles_of(&self, id: &str) -> &[KeyboardShortcut] {
+        self.doubles.get(id).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    /// Every way `entry` fires: its single keys, then its double presses.
+    pub fn presses_of(&self, entry: &Entry) -> Vec<chord::Press> {
+        let singles = self.keys_of(entry).iter().map(|chord| chord::Press { chord: *chord, is_double: false });
+        let doubles = self.doubles_of(entry.id).iter().map(|chord| chord::Press { chord: *chord, is_double: true });
+        singles.chain(doubles).collect()
+    }
+
+    /// The other shortcut that is on and already answers `chord` pressed twice where `entry` works, if any.
+    pub fn taken_double_by(&self, entry: &Entry, chord: KeyboardShortcut) -> Option<&'static Entry> {
+        let chord = chord::normalized_chord(chord);
+        catalog::entries().iter().find(|other| {
+            catalog::conflicts(entry, other)
+                && self.is_on(other.id)
+                && self.doubles_of(other.id).iter().any(|keys| chord::normalized_chord(*keys) == chord)
+        })
     }
 
     /// The other shortcut that is on and already answers `chord` where `entry` works, if any (MO27.1.4): one in the
@@ -134,6 +183,10 @@ impl UserKeys {
                 && self.keys_of(other).iter().any(|keys| chord::normalized_chord(*keys) == chord)
         })
     }
+}
+
+fn normalized_press(press: chord::Press) -> KeyboardShortcut {
+    chord::normalized_chord(press.chord)
 }
 
 /// One shortcut in `prefs_set`'s answer when it asks for `lists_shortcuts`.
@@ -163,7 +216,7 @@ pub fn listing(prefs: &Prefs) -> Vec<ShortcutListing> {
             id: entry.id,
             name: entry.name,
             group: entry.group.label(),
-            keys: keys.keys_of(entry).iter().map(chord::label).collect(),
+            keys: keys.presses_of(entry).iter().map(chord::press_label).collect(),
             is_on: keys.is_on(entry.id),
             has_default_keys: keys.custom(entry.id).is_none(),
             can_change: entry.can_change(),
@@ -258,12 +311,19 @@ pub fn check(prefs: &Prefs, set: &PrefsSet) -> Result<(), String> {
             return Err(format!("{} ({id}) can't be changed", entry.name));
         }
     }
-    for chords in set.custom_shortcuts.iter().flat_map(|custom| custom.values()).flatten() {
+    for (id, chords) in set.custom_shortcuts.iter().flatten() {
+        let Some(chords) = chords else { continue };
         if chords.len() > MAX_CHORDS_PER_SHORTCUT {
             return Err(format!("a shortcut has at most {MAX_CHORDS_PER_SHORTCUT} key combinations"));
         }
         for text in chords {
-            check_chord(&chord::parse(text)?)?;
+            let press = chord::parse_press(text)?;
+            check_chord(&press.chord)?;
+            // A held key and a tool's key are read as they go down, so a second quick press can't mean anything.
+            let kind = catalog::entry(id).map(|entry| entry.kind);
+            if press.is_double && matches!(kind, Some(EntryKind::Held | EntryKind::Tool(_))) {
+                return Err(format!("\"{text}\" is a double press, which {id} doesn't answer; give it a single key"));
+            }
         }
     }
     let mut changed = prefs.clone();
@@ -279,6 +339,14 @@ pub fn check(prefs: &Prefs, set: &PrefsSet) -> Result<(), String> {
         let Some(entry) = catalog::entry(id) else { continue };
         if !keys.is_on(entry.id) {
             continue;
+        }
+        for chord in keys.doubles_of(entry.id) {
+            if let Some(other) = keys.taken_double_by(entry, *chord) {
+                let (keys, name, other_id) = (chord::label(chord), other.name, other.id);
+                return Err(format!(
+                    "{keys} {keys} is already used by {name} ({other_id}); give it other keys or turn it off in the same call"
+                ));
+            }
         }
         for chord in keys.keys_of(entry) {
             if let Some(other) = keys.taken_by(entry, *chord) {
@@ -347,13 +415,17 @@ fn patch_keys(prefs: &mut Prefs, set: &PrefsSet) {
             prefs.custom_shortcuts.remove(entry.id);
             continue;
         };
-        let chords: Vec<KeyboardShortcut> =
-            chords.iter().filter_map(|text| chord::parse(text).ok()).map(chord::normalized_chord).collect();
+        let presses: Vec<chord::Press> = chords
+            .iter()
+            .filter_map(|text| chord::parse_press(text).ok())
+            .map(|press| chord::Press { chord: chord::normalized_chord(press.chord), ..press })
+            .collect();
+        let singles: Vec<KeyboardShortcut> = presses.iter().filter(|p| !p.is_double).map(|p| p.chord).collect();
         let defaults: Vec<KeyboardShortcut> = entry.defaults.iter().copied().map(chord::normalized_chord).collect();
-        if chords == defaults {
+        if presses.iter().all(|press| !press.is_double) && singles == defaults {
             prefs.custom_shortcuts.remove(entry.id);
         } else {
-            prefs.custom_shortcuts.insert(entry.id.to_owned(), chords.iter().map(chord::label).collect());
+            prefs.custom_shortcuts.insert(entry.id.to_owned(), presses.iter().map(chord::press_label).collect());
         }
     }
     for (id, is_on) in set.shortcuts_on.iter().flatten() {

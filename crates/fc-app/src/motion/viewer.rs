@@ -17,7 +17,7 @@
 //! dashed line to it (pen `Motion · MOA10 + MOA11`, Viewer); chips at the frame's corner name its switches
 //! (`switch_chips.rs`).
 
-use super::{MotionTool, anchor_tool, bars, create_tools, edit, handles, held_tool, path};
+use super::{MotionTool, anchor_tool, bars, create_tools, edit, handles, held_tool, motion_pen, onion, path, view_aids};
 use crate::app::FrankApp;
 use crate::canvas::camera::Camera;
 use crate::canvas::cards::{self, CardPaint, CardView};
@@ -67,6 +67,14 @@ pub struct ViewerState {
     pub modifiers: egui::Modifiers,
     /// The tool-key rule: a tool picked by a held key lasts while the key is down.
     pub held_tool: held_tool::HeldTool,
+    /// The view aids (MO4.3.1, MO4.4, MO4.5, MO2.5): preview resolution, safe areas, grid, rulers, onion skin...
+    pub aids: fc_core::motion::viewer_view::ViewerAids,
+    /// The posed copies the onion skin draws (`onion.rs`).
+    pub onion: onion::OnionCache,
+    /// The path the Motion pen is drawing (`motion_pen.rs`).
+    pub pen: motion_pen::PenState,
+    /// The share of full resolution the last frame was drawn at (0 before the first one).
+    pub preview_scale: f32,
 }
 
 struct Members {
@@ -107,6 +115,8 @@ pub enum CreateTool {
     /// Clicks add points to a path; a click on the first point closes it and a double-click ends it.
     Pen,
     Text,
+    /// The Motion pen (MO2.3.4): clicks draw the selected layer's position path.
+    MotionPath,
 }
 
 /// Draws the viewer, its toolbar and the transport. Returns the viewer's rect.
@@ -117,33 +127,42 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) -> Rect {
     let transport_rect = Rect::from_min_max(pos2(full.min.x, viewer_rect.max.y), full.max);
     let response = ui.allocate_rect(viewer_rect, Sense::click_and_drag());
     let painter = ui.painter_at(viewer_rect);
-    painter.rect_filled(viewer_rect, 0.0, theme::bg_canvas());
+    painter.rect_filled(viewer_rect, 0.0, view_aids::background(app));
     app.motion_ui.viewer.rect = super::LastRect(viewer_rect);
     let has_composition = super::composition(app).is_some();
     if has_composition {
         super::pose(app);
+        onion::prepare(app);
         fit_if_requested(app, viewer_rect);
         navigate(app, ui, &response, viewer_rect);
         interact(app, ui, &response, viewer_rect);
         preview_drag(app);
+        view_aids::paint_under(app, &painter, viewer_rect);
         paint_frame(app, ui, &painter, viewer_rect);
+        view_aids::paint_over(app, &painter, viewer_rect);
         paint_selection(app, &painter, viewer_rect);
         handles::paint(app, &painter, viewer_rect);
         anchor_tool::paint(app, &painter, viewer_rect);
         create_tools::paint_pending(app, ui, &painter, viewer_rect);
+        motion_pen::paint(app, ui, &painter, viewer_rect);
         paint_links(app, &painter, viewer_rect);
         super::switch_chips::paint(app, &painter, viewer_rect);
+        super::comments::viewer_pins(app, ui, &painter, viewer_rect);
+        super::comments::viewer_menu(app, &response, viewer_rect);
         let path_drag = match &app.motion_ui.viewer.drag {
             Some(ViewerDrag::Path(drag)) => Some(*drag),
             _ => None,
         };
-        path::paint(app, &painter, viewer_rect, path_drag.as_ref());
+        if app.motion_ui.viewer.aids.show_paths {
+            path::paint(app, &painter, viewer_rect, path_drag.as_ref());
+        }
     } else {
         paint_empty(app, &painter, viewer_rect);
     }
     if app.motion_ui.is_recording {
         paint_recording(&painter, viewer_rect);
     }
+    super::comments::popover(app, ui.ctx());
     bars::toolbar(app, ui, viewer_rect);
     let mut transport = ui.new_child(egui::UiBuilder::new().max_rect(transport_rect));
     bars::transport(app, &mut transport);
@@ -240,26 +259,42 @@ pub fn inside_frame(doc: &fc_core::Document, frame: Id) -> HashSet<Id> {
     inside
 }
 
-/// Paints the posed frame and its content, clipped to the frame (MO4.1: nothing outside it shows).
+/// Paints the posed frame and its content, clipped to the frame (MO4.1: nothing outside it shows unless "Show
+/// outside the frame" is on, MO4.4), then the onion skin's faint copies (MO4.5). Media decodes at the preview
+/// resolution's share of the size the cards ask for (MO4.3.1).
 fn paint_frame(app: &mut FrankApp, ui: &egui::Ui, painter: &egui::Painter, rect: Rect) {
     let order = members(app);
     let Some(frame) = super::active_frame(app) else { return };
     let cam = app.motion_ui.viewer.cam;
+    let scale = preview_scale(app, ui, rect);
+    app.motion_ui.viewer.preview_scale = scale;
     let matted = matted(app);
-    let matte_picture = matte_picture(app, ui, &matted, rect);
+    let matte_picture = matte_picture(app, ui, &matted, rect, scale);
     let blurred = blurred(app);
-    let blur_picture = blur_picture(app, ui, &blurred, rect);
+    let blur_picture = blur_picture(app, ui, &blurred, rect, scale);
+    let onion_ids = if app.motion_ui.viewer.aids.onion.is_on { onion::drawn_ids(app) } else { None };
     let FrankApp { motion_ui, media, canvas, ws, sel, web, design_ui, current, doc, doc_revision, .. } = app;
     let posed = &motion_ui.posed.doc;
     let Some(frame_item) = posed.item(frame) else { return };
     let frame_bounds = frame_item.transform.aabb();
     let frame_screen = Rect::from_min_max(cam.to_screen(rect, frame_bounds.min), cam.to_screen(rect, frame_bounds.max));
-    let clipped = painter.with_clip_rect(frame_screen.intersect(rect));
+    let clip_rect = if motion_ui.viewer.aids.show_outside_frame { rect } else { frame_screen.intersect(rect) };
+    let clipped = painter.with_clip_rect(clip_rect);
     let frames = design_ui.frames.refresh(doc, *current, *doc_revision);
     let clip_painters = crate::canvas::items::frame_clip_painters(posed, frames, &cam, &clipped, rect, 0.0);
     let fonts = Fonts::new(painter);
     let wall_counts = HashMap::new();
     let solo = &motion_ui.timeline.solo;
+    let ghosts = motion_ui.viewer.onion.copies(&motion_ui.viewer.aids.onion);
+    let ghost_painters: Vec<egui::Painter> = ghosts
+        .iter()
+        .map(|ghost| {
+            let mut faded = clipped.clone();
+            faded.set_opacity(ghost.opacity);
+            faded
+        })
+        .collect();
+    media.set_preview_scale(scale);
     let mut paint = CardPaint {
         painter: &clipped,
         fonts: &fonts,
@@ -281,7 +316,7 @@ fn paint_frame(app: &mut FrankApp, ui: &egui::Ui, painter: &egui::Painter, rect:
     };
     let mut is_picture_drawn = false;
     let mut is_blur_drawn = false;
-    for index in order {
+    for &index in &order {
         let Some(item) = posed.items.get(index) else { continue };
         if item.is_hidden || frames.is_hidden_by_frame(item.id) || matted.hidden.contains(&item.id) {
             continue;
@@ -308,16 +343,49 @@ fn paint_frame(app: &mut FrankApp, ui: &egui::Ui, painter: &egui::Painter, rect:
         }
         let clip = frames.clipping_frame(item.id).and_then(|clipper| clip_painters.get(&clipper));
         paint.painter = clip.unwrap_or(&clipped);
-        let transform = item.transform;
-        let geo = Geo::new(&cam, rect, &transform);
-        let view = CardView { item, transform: &transform, geo: &geo, editing: None, has_literal_colors: true };
-        let card = cards::card(&item.kind);
-        // Cards measure themselves; the sizes are Design's business, so the viewer drops them.
-        let _ = card.paint(&mut paint, &view);
+        paint_card(&mut paint, item, &cam, rect);
     }
-    if paint.is_loading {
+    // The onion skin: the copies' layers faded over the frame, farthest first, each with an outline.
+    // ponytail: copies ignore a nested frame's clipping, mattes and blur (they are hints, not renders).
+    for (ghost, faded) in ghosts.iter().zip(&ghost_painters) {
+        paint.painter = faded;
+        paint.doc = ghost.doc;
+        for &index in &order {
+            let Some(item) = ghost.doc.items.get(index) else { continue };
+            let is_drawn = onion_ids.as_ref().is_none_or(|ids| ids.contains(&item.id));
+            if item.id == frame || item.is_hidden || frames.is_hidden_by_frame(item.id) || !is_drawn {
+                continue;
+            }
+            paint_card(&mut paint, item, &cam, rect);
+        }
+        let outline = Stroke::new(1.0, ghost.color.gamma_multiply((ghost.opacity * 2.0).min(1.0)));
+        for id in &sel.items {
+            let Some(item) = ghost.doc.item(*id) else { continue };
+            let geo = Geo::new(&cam, rect, &item.transform);
+            let shape = egui::epaint::RectShape::stroke(geo.full(), 0.0, outline, StrokeKind::Outside);
+            clipped.add(shape.with_angle(geo.rotation));
+        }
+    }
+    let is_loading = paint.is_loading;
+    media.set_preview_scale(1.0);
+    if is_loading {
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
     }
+}
+
+/// Paints one item's card in the viewer; the sizes cards measure are Design's business, so they are dropped.
+fn paint_card(paint: &mut CardPaint, item: &fc_core::Item, cam: &Camera, rect: Rect) {
+    let transform = item.transform;
+    let geo = Geo::new(cam, rect, &transform);
+    let view = CardView { item, transform: &transform, geo: &geo, editing: None, has_literal_colors: true };
+    let _ = cards::card(&item.kind).paint(paint, &view);
+}
+
+/// The share of full resolution this frame draws at (MO4.3.1), from the frame's longest side on screen.
+fn preview_scale(app: &FrankApp, ui: &egui::Ui, rect: Rect) -> f32 {
+    let Some(frame) = view_aids::frame_screen(app, rect) else { return 1.0 };
+    let side_px = frame.size().max_elem() * ui.ctx().pixels_per_point();
+    view_aids::preview_scale(app, side_px)
 }
 
 /// The open composition's mattes and the layers they take out of the cards, read again when the board changes.
@@ -342,6 +410,7 @@ fn matte_picture(
     ui: &egui::Ui,
     matted: &super::matte_preview::Matted,
     rect: Rect,
+    scale: f32,
 ) -> Option<egui::TextureId> {
     if matted.is_empty() {
         return None;
@@ -355,7 +424,7 @@ fn matte_picture(
         frame,
         time_ms: app.motion_ui.playhead_ms,
         area,
-        screen_px: screen.size() * ui.ctx().pixels_per_point(),
+        screen_px: screen.size() * ui.ctx().pixels_per_point() * scale,
         assets: fc_core::project::assets_dir(&app.root),
     };
     let super::MotionState { posed, matte_preview, .. } = &mut app.motion_ui;
@@ -383,6 +452,7 @@ fn blur_picture(
     ui: &egui::Ui,
     blurred: &super::blur_preview::Blurred,
     rect: Rect,
+    scale: f32,
 ) -> Option<egui::TextureId> {
     if blurred.is_empty() {
         app.motion_ui.blur_preview.clear();
@@ -402,7 +472,7 @@ fn blur_picture(
         composition,
         time_ms: app.motion_ui.playhead_ms,
         area,
-        screen_px: screen.size() * ui.ctx().pixels_per_point(),
+        screen_px: screen.size() * ui.ctx().pixels_per_point() * scale,
         assets: fc_core::project::assets_dir(&app.root),
         inside_frame: &inside,
     };
@@ -502,6 +572,10 @@ fn interact(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect: 
     let pointer = response.interact_pointer_pos().or(response.hover_pos());
     let Some(pointer) = pointer else { return };
     let world = cam.to_world(rect, pointer);
+    // A comment pin takes the click (and a press on it is no drag).
+    if app.motion_ui.comments.is_over_viewer_pin(pointer) {
+        return;
+    }
     if app.motion_ui.viewer.is_space_panning {
         return;
     }
@@ -515,6 +589,10 @@ fn interact(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect: 
         && let Some((node, time_ms)) = path::point_at(app, rect, pointer)
     {
         edit::straighten_path_point(app, node, time_ms);
+        return;
+    }
+    if create == CreateTool::MotionPath {
+        motion_pen::interact(app, ui, response, rect);
         return;
     }
     if matches!(create, CreateTool::Line | CreateTool::Pen) {
@@ -656,6 +734,7 @@ fn end_drag(app: &mut FrankApp, response: &egui::Response) {
     let zoom = app.motion_ui.viewer.cam.zoom;
     match drag {
         Some(ViewerDrag::Move { nodes, delta, .. }) if delta.length() * zoom >= DRAG_THRESHOLD => {
+            let delta = view_aids::snapped_delta(app, &nodes, delta);
             move_nodes(app, &nodes, delta);
         }
         Some(ViewerDrag::Move { .. }) => {}
@@ -734,8 +813,8 @@ pub(super) fn start_at_playhead(app: &mut FrankApp, created: Id) {
 /// Shows a move in progress on the posed copy, before it becomes a command on release.
 fn preview_drag(app: &mut FrankApp) {
     match &app.motion_ui.viewer.drag {
-        Some(ViewerDrag::Move { moved, delta, .. }) => {
-            let (moved, delta) = (moved.clone(), *delta);
+        Some(ViewerDrag::Move { nodes, moved, delta }) => {
+            let (moved, delta) = (moved.clone(), view_aids::snapped_delta(app, nodes, *delta));
             app.motion_ui.posed.nudge(&moved, delta);
         }
         Some(ViewerDrag::Handle(drag)) => {

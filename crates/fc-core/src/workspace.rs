@@ -44,7 +44,10 @@ pub enum BoardKind {
     /// A canvas you open and arrange (Milanote board).
     #[default]
     Board,
-    /// Same as a board, shown with a folder icon (Storyflow folder).
+    /// Same as a board, shown with a folder icon (Storyflow folder). No longer created (owner, 2026-12-03: it does
+    /// the same as a board): `BoardCreate` and the app refuse it. Kept so project files that hold folders still
+    /// load, open, render and can be renamed, moved and deleted. Hidden from the MCP schema.
+    #[schemars(skip)]
     Folder,
     /// A design space (DR5.21): a board that opens in Design mode, with frames, layers and design properties.
     Design,

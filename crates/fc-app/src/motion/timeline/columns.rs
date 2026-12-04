@@ -38,11 +38,21 @@ pub enum Column {
     Orient,
     /// The motion blur switch.
     MotionBlur,
+    /// The Preserve transparency switch (MO8.8, After Effects' T): the layer draws only where the layers below it do.
+    Preserve,
 }
 
 impl Column {
-    pub const ALL: [Column; 7] =
-        [Column::Mode, Column::Track, Column::Matte, Column::Parent, Column::Shy, Column::Orient, Column::MotionBlur];
+    pub const ALL: [Column; 8] = [
+        Column::Mode,
+        Column::Track,
+        Column::Matte,
+        Column::Parent,
+        Column::Shy,
+        Column::Orient,
+        Column::MotionBlur,
+        Column::Preserve,
+    ];
 
     /// The name the header and the columns menu show.
     pub fn label(self) -> &'static str {
@@ -54,6 +64,7 @@ impl Column {
             Column::Shy => "Shy",
             Column::Orient => "Orient along path",
             Column::MotionBlur => "Motion blur",
+            Column::Preserve => "Preserve transparency",
         }
     }
 
@@ -64,20 +75,20 @@ impl Column {
             Column::Track => 24.0,
             Column::Matte => 92.0,
             Column::Parent => 108.0,
-            Column::Shy | Column::Orient | Column::MotionBlur => 24.0,
+            Column::Shy | Column::Orient | Column::MotionBlur | Column::Preserve => 24.0,
         }
     }
 
     fn is_switch(self) -> bool {
-        matches!(self, Column::Shy | Column::Orient | Column::MotionBlur)
+        matches!(self, Column::Shy | Column::Orient | Column::MotionBlur | Column::Preserve)
     }
 
     fn is_in(self, view: ColumnView) -> bool {
         match (view, self) {
             (ColumnView::All, _) | (_, Column::Parent) => true,
             (ColumnView::Modes, Column::Mode | Column::Track | Column::Matte) => true,
-            (ColumnView::Switches, Column::Shy | Column::Orient | Column::MotionBlur) => true,
-            (ColumnView::Modes, Column::Shy | Column::Orient | Column::MotionBlur) => false,
+            (ColumnView::Switches, Column::Shy | Column::Orient | Column::MotionBlur | Column::Preserve) => true,
+            (ColumnView::Modes, Column::Shy | Column::Orient | Column::MotionBlur | Column::Preserve) => false,
             (ColumnView::Switches, Column::Mode | Column::Track | Column::Matte) => false,
         }
     }
@@ -123,10 +134,12 @@ pub struct Columns {
 }
 
 impl Default for Columns {
-    /// The kit's list: every column but Orient (the compass), which the header's menu brings back. The kit's switches
-    /// are shy and motion blur only.
+    /// The kit's list: every column but Orient (the compass) and Preserve transparency, which the header's menu
+    /// brings back. The kit's switches are shy and motion blur only.
+    // ponytail: the kit's T is the track matte's checkbox (`Column::Track`), so After Effects' T (MO8.2) has a
+    // column of its own, hidden like Orient until the owner decides which one the T slot keeps.
     fn default() -> Self {
-        Columns { hidden: HashSet::from([Column::Orient]), view: ColumnView::default() }
+        Columns { hidden: HashSet::from([Column::Orient, Column::Preserve]), view: ColumnView::default() }
     }
 }
 
@@ -135,7 +148,7 @@ impl Columns {
         !self.hidden.contains(&column) && column.is_in(self.view)
     }
 
-    fn toggle(&mut self, column: Column) {
+    pub fn toggle(&mut self, column: Column) {
         if !self.hidden.remove(&column) {
             self.hidden.insert(column);
         }

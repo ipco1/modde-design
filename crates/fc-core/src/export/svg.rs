@@ -26,7 +26,9 @@
 //! Layer blur and blend modes on the canvas (D7.4, D9.2) take pictures made from this export (`svg/layer.rs`).
 //!
 //! Motion's track mattes (MO8.9) come in through [`Framing::mattes`]: a matted node is drawn inside a `<mask>` made
-//! from its source's picture, and the source isn't drawn itself (`svg/matte.rs`). Design exports pass none.
+//! from its source's picture, and the source isn't drawn itself (`svg/matte.rs`). Design exports pass none. A node
+//! with Preserve transparency (MO8.8, [`Framing::keeps_transparency`]) is drawn inside a mask of the siblings
+//! drawn before it.
 //!
 //! Writing into a `String` can't fail, so the `fmt::Result` of each `write!` is dropped with `let _`.
 
@@ -112,6 +114,9 @@ pub struct Framing {
     pub background: Option<Rgba>,
     /// A composition's track mattes, by matted node (`motion::evaluate::mattes`).
     pub mattes: std::collections::BTreeMap<Id, crate::motion::composition::Matte>,
+    /// The nodes that keep the transparency below them (`motion::evaluate::keeps_transparency`): each is drawn only
+    /// where the siblings behind it are.
+    pub keeps_transparency: std::collections::BTreeSet<Id>,
 }
 
 /// [`export`] on the page `framing` gives (Motion's frame renders: the frame's box, whatever slides out of it).
@@ -217,10 +222,8 @@ fn export_inner(
     } else {
         HashMap::new()
     };
-    let tree = Tree::new(&shapes, &holders, &framing.mattes, bounds, glass);
-    for root in &tree.roots {
-        tree.write(&mut svg, *root);
-    }
+    let tree = Tree::new(&shapes, &holders, (&framing.mattes, &framing.keeps_transparency), bounds, glass);
+    tree.write_siblings(&mut svg, &tree.roots);
     svg.push_str("</svg>");
     if svg.len() > MAX_SVG_BYTES {
         return Err(CommandError(format!("the SVG would be over {} MB", MAX_SVG_BYTES / (1024 * 1024))));
@@ -806,7 +809,7 @@ impl<'s, 'a> Tree<'s, 'a> {
     fn new(
         shapes: &'s [Shape<'a>],
         holders: &HashMap<Id, Id>,
-        mattes: &'s std::collections::BTreeMap<Id, crate::motion::composition::Matte>,
+        mattes: (&'s std::collections::BTreeMap<Id, crate::motion::composition::Matte>, &'s std::collections::BTreeSet<Id>),
         area: Aabb,
         glass: HashMap<Id, String>,
     ) -> Self {
@@ -819,7 +822,7 @@ impl<'s, 'a> Tree<'s, 'a> {
             }
         }
         let shapes = shapes.iter().map(|shape| (shape.item.id, shape)).collect();
-        Tree { shapes, children, roots, mattes: matte::Mattes::new(mattes, area), glass }
+        Tree { shapes, children, roots, mattes: matte::Mattes::new(mattes.0, mattes.1, area), glass }
     }
 
     /// Writes an item and what is inside it; a matte source only inside its mattes' masks.
@@ -891,9 +894,7 @@ impl<'s, 'a> Tree<'s, 'a> {
         } else {
             out.push_str("<g>");
         }
-        for child in children {
-            self.write(out, *child);
-        }
+        self.write_siblings(out, children);
         out.push_str("</g></g>");
     }
 }
@@ -907,18 +908,14 @@ impl Tree<'_, '_> {
         let mask = children.first().and_then(|first| self.shapes.get(first)).filter(|_| is_mask);
         let mask_geometry = mask.and_then(|mask| mask.geometry().map(|geometry| (mask, geometry)));
         let Some((mask, geometry)) = mask_geometry else {
-            for child in children {
-                self.write(out, *child);
-            }
+            self.write_siblings(out, children);
             out.push_str("</g>");
             return;
         };
         out.push_str("<defs>");
         paint::mask_clip(out, id, mask.item, &geometry);
         let _ = write!(out, r#"</defs><g clip-path="url(#fc-mask-{id})">"#);
-        for child in &children[1..] {
-            self.write(out, *child);
-        }
+        self.write_siblings(out, &children[1..]);
         out.push_str("</g></g>");
     }
 }

@@ -128,7 +128,7 @@ pub fn workspace() -> fc_core::Workspace {
         }
     }
     ws.add_child(p, "Act II · The cellar", BoardKind::Board, v2(360.0, 0.0));
-    ws.add_child(p, "References", BoardKind::Folder, v2(360.0, 200.0));
+    ws.add_child(p, "References", BoardKind::Board, v2(360.0, 200.0));
     let old = ws.add_project("Haunted demo (v0.1)");
     if let Some(b) = ws.board_mut(old) {
         b.doc = build();

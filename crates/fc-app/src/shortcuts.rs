@@ -191,7 +191,7 @@ pub(crate) const AREAS: &[&[Binding]] = &[
 /// The bindings while Motion is on: its own map (After Effects' keys), plus save, undo, redo, the top bar's and
 /// the shortcuts list's.
 pub(crate) const MOTION_AREAS: &[&[Binding]] =
-    &[app::BINDINGS, crate::topbar::BINDINGS, crate::prefs_window::BINDINGS, crate::motion::keys::BINDINGS];
+    &[app::BINDINGS, crate::topbar::BINDINGS, crate::prefs_window::BINDINGS, crate::motion::keys::BINDINGS, crate::motion::view_aids::BINDINGS];
 
 /// The shortcut `key` with the platform's command key (Ctrl, or ⌘ on a Mac).
 pub const fn command(key: Key) -> KeyboardShortcut {
@@ -221,6 +221,11 @@ pub fn handle(app: &mut FrankApp, ctx: &egui::Context) {
     let is_motion = crate::motion::is_active(app);
     if is_motion {
         crate::motion::focus::follow_clicks(&mut app.motion_ui, ctx);
+        // Ctrl+C and Ctrl+V aren't key presses in egui (`take_clipboard_events`), so they are read before the
+        // idle-frame return below.
+        if !ctx.egui_wants_keyboard_input() {
+            crate::motion::keys::take_clipboard_events(app, ctx);
+        }
     }
     // Nothing can fire in a frame where no key went down, so idle frames read no preferences and build no lists.
     if !has_key_or_text_press(ctx) {
@@ -231,11 +236,12 @@ pub fn handle(app: &mut FrankApp, ctx: &egui::Context) {
     let layout = prefs.keyboard_layout;
     let is_design = crate::design::is_design_board(app);
     let keyboard = Keyboard { is_typing, is_canvas_covered, is_design, layout, focus: None };
+    let doubled = double_presses(ctx, layout, prefs.double_press_ms);
     // Motion has its own map (After Effects' keys); only save, undo, redo and the top bar's stay.
     if is_motion {
         let focus = app.motion_ui.focus.focused();
         let keyboard = Keyboard { is_typing: ctx.egui_wants_keyboard_input(), layout, focus, ..Default::default() };
-        for binding in fired_bindings(ctx, motion_bindings(), keyboard, &user) {
+        for binding in fired_bindings(ctx, motion_bindings(), keyboard, &user, &doubled) {
             (binding.run)(app);
         }
         return;
@@ -248,7 +254,7 @@ pub fn handle(app: &mut FrankApp, ctx: &egui::Context) {
         }
     }
     let navigation_before = navigation_presses(ctx);
-    let fired = fired_bindings(ctx, bindings(), keyboard, &user);
+    let fired = fired_bindings(ctx, bindings(), keyboard, &user, &doubled);
     // A key a Design shortcut took (Tab picks the next layer) must not also move egui's focus into a widget, which
     // would then own the arrows and every later key. On a Draft board Tab keeps moving through the widgets.
     if is_design && navigation_presses(ctx) < navigation_before {
@@ -304,13 +310,19 @@ pub fn hint(id: &str) -> String {
 
 /// [`hint`] for the set in `prefs`.
 fn hint_in(prefs: &crate::prefs::Prefs, id: &str) -> String {
-    let chords = UserKeys::chords_in_use(prefs, id);
+    let presses = UserKeys::presses_in_use(prefs, id);
     // A typed character reads as itself while it has its default keys (`*`, not Shift+8).
     let has_default_keys = UserKeys::has_default_keys(prefs, id);
-    let typed = catalog::entry(id).and_then(|entry| entry.typed).filter(|_| has_default_keys && !chords.is_empty());
-    match typed {
-        Some(text) => text.to_owned(),
-        None => chords.first().map(chord::label).unwrap_or_default(),
+    let typed = catalog::entry(id).and_then(|entry| entry.typed).filter(|_| has_default_keys && !presses.is_empty());
+    let look = chord::Look::of(prefs);
+    match (typed, presses.first()) {
+        (Some(text), _) => text.to_owned(),
+        // Ctrl and Alt read Cmd and Option on a Mac, and a Spanish keyboard's keys read as it prints them (MO27.1.10, 11).
+        (None, Some(press)) => {
+            let label = chord::display_label(&press.chord, look);
+            if press.is_double { format!("{label} {label}") } else { label }
+        }
+        (None, None) => String::new(),
     }
 }
 
@@ -338,10 +350,7 @@ fn is_exact_press(input: &egui::InputState, chord: &KeyboardShortcut, layout: Ke
 }
 
 pub(crate) fn shortcut_key(key: Key, physical_key: Option<Key>, layout: KeyboardLayout) -> Key {
-    match layout {
-        KeyboardLayout::System => key,
-        KeyboardLayout::PhysicalUs => physical_key.unwrap_or(key),
-    }
+    if layout.is_physical() { physical_key.unwrap_or(key) } else { key }
 }
 
 fn key_pressed(input: &egui::InputState, wanted: Key, layout: KeyboardLayout) -> bool {
@@ -395,14 +404,42 @@ fn motion_bindings() -> &'static [Binding] {
 /// The bindings whose keys fired and whose scope lets them run, in list order. Consuming bindings are checked
 /// first, so a consumed combination (Ctrl+S) can't also fire a plain key (S) further down the list. A binding that
 /// may not run, or that the user turned off, leaves its keys in the input for the widget that has the keyboard.
-fn fired_bindings(ctx: &egui::Context, bindings: &[Binding], keyboard: Keyboard, user: &UserKeys) -> Vec<Binding> {
+///
+/// A Motion panel's bindings are checked before the app's and the mode's while that panel has the focus, so a panel
+/// key the user put on an app or mode key takes it over, as the warning in Settings says (MO27.1.3). A double press
+/// the user gave a binding (`doubled` holds the chords pressed twice this frame) is taken before any single press,
+/// so the second press of "U U" doesn't also fire a plain U.
+fn fired_bindings(
+    ctx: &egui::Context,
+    bindings: &[Binding],
+    keyboard: Keyboard,
+    user: &UserKeys,
+    doubled: &[KeyboardShortcut],
+) -> Vec<Binding> {
     let may_run = |binding: &Binding| {
         binding.scope.may_fire(keyboard) && user.is_on(binding.id) && is_in_focused_panel(binding.id, keyboard.focus)
     };
     let layout = keyboard.layout;
     let mut has_fired = vec![false; bindings.len()];
+    let mut order: Vec<usize> = (0..bindings.len()).collect();
+    if keyboard.focus.is_some() {
+        // Stable: panel bindings first, each group in list order.
+        order.sort_by_key(|&index| !is_panel_binding(bindings[index].id));
+    }
     ctx.input_mut(|input| {
-        for (index, binding) in bindings.iter().enumerate() {
+        if !doubled.is_empty() {
+            for &index in &order {
+                let binding = &bindings[index];
+                let hit = user.doubles_of(binding.id).iter().find(|chord| doubled.contains(chord));
+                let Some(chord) = hit.filter(|_| may_run(binding)) else { continue };
+                if binding.keys.is_consumed() {
+                    consume_exact(input, chord, layout);
+                }
+                has_fired[index] = true;
+            }
+        }
+        for &index in &order {
+            let binding = &bindings[index];
             if !binding.keys.is_consumed() || !may_run(binding) {
                 continue;
             }
@@ -410,7 +447,9 @@ fn fired_bindings(ctx: &egui::Context, bindings: &[Binding], keyboard: Keyboard,
                 Keys::Consume(shortcuts) => shortcuts,
                 _ => &[],
             });
-            has_fired[index] = chords.iter().any(|chord| consume_exact(input, chord, layout));
+            if chords.iter().any(|chord| consume_exact(input, chord, layout)) {
+                has_fired[index] = true;
+            }
         }
     });
     ctx.input(|input| {
@@ -419,10 +458,10 @@ fn fired_bindings(ctx: &egui::Context, bindings: &[Binding], keyboard: Keyboard,
                 continue;
             }
             if let Some(chords) = user.custom(binding.id) {
-                has_fired[index] = chords.iter().any(|chord| is_exact_press(input, chord, layout));
+                has_fired[index] |= chords.iter().any(|chord| is_exact_press(input, chord, layout));
                 continue;
             }
-            has_fired[index] = match binding.keys {
+            has_fired[index] |= match binding.keys {
                 Keys::Consume(_) => false,
                 Keys::Pressed(keys) => keys.iter().any(|key| key_pressed(input, *key, layout)),
                 Keys::Shift(keys) => input.modifiers.shift && keys.iter().any(|key| key_pressed(input, *key, layout)),
@@ -436,6 +475,67 @@ fn fired_bindings(ctx: &egui::Context, bindings: &[Binding], keyboard: Keyboard,
         }
     });
     bindings.iter().zip(has_fired).filter(|(_, fired)| *fired).map(|(binding, _)| *binding).collect()
+}
+
+/// Whether the binding `id` belongs to a Motion panel (MO27.1.3's most specific level).
+fn is_panel_binding(id: &str) -> bool {
+    matches!(catalog::entry(id).map(|entry| entry.level), Some(catalog::Level::Panel(_)))
+}
+
+/// The chords that went down twice in a row within `window_ms` (MO27.1.8): a key pressed, and the same one pressed
+/// again before any other key and before the window ran out. A third press starts over. Key repeats don't count.
+/// The last press is kept between frames in egui's memory, so the check reads the input's own clock.
+fn double_presses(ctx: &egui::Context, layout: KeyboardLayout, window_ms: u32) -> Vec<KeyboardShortcut> {
+    let (now, presses) = ctx.input(|input| {
+        let presses: Vec<KeyboardShortcut> = input
+            .events
+            .iter()
+            .filter_map(|event| match event {
+                egui::Event::Key { key, physical_key, modifiers, pressed: true, repeat: false } => {
+                    Some(KeyboardShortcut::new(chord::normalized(*modifiers), shortcut_key(*key, *physical_key, layout)))
+                }
+                _ => None,
+            })
+            .collect();
+        (input.time, presses)
+    });
+    if presses.is_empty() {
+        return Vec::new();
+    }
+    // egui may run a frame's code twice (a second pass): the same frame must answer the same, not see its own
+    // presses as the second of a double press.
+    let frame = ctx.cumulative_frame_nr();
+    let kept = LAST_PRESS.with(|kept| kept.borrow().clone());
+    if kept.frame == Some(frame) {
+        return kept.doubled;
+    }
+    let mut last = kept.last;
+    let mut doubled = Vec::new();
+    for chord in presses {
+        match last {
+            Some((previous, at)) if previous == chord && (now - at) * 1000.0 <= f64::from(window_ms) => {
+                doubled.push(chord);
+                last = None;
+            }
+            _ => last = Some((chord, now)),
+        }
+    }
+    LAST_PRESS.with(|kept| *kept.borrow_mut() = LastPress { last, frame: Some(frame), doubled: doubled.clone() });
+    doubled
+}
+
+thread_local! {
+    // The app's UI runs on one thread, so the last press lives there (egui's temporary data didn't keep it
+    // between frames in the tests).
+    static LAST_PRESS: std::cell::RefCell<LastPress> = std::cell::RefCell::new(LastPress::default());
+}
+
+/// What [`double_presses`] keeps between frames: the last press, and the answer of the frame it was last asked in.
+#[derive(Clone, Default)]
+struct LastPress {
+    last: Option<(KeyboardShortcut, f64)>,
+    frame: Option<u64>,
+    doubled: Vec<KeyboardShortcut>,
 }
 
 /// Whether the panel with the focus may run the shortcut `id`: a shortcut of the app or of the mode always may; one
@@ -550,7 +650,7 @@ mod tests {
         let none = UserKeys::default();
         let input = key_press(Key::Z, Modifiers::COMMAND | Modifiers::SHIFT);
         let mut output = ctx.run_ui(input, |ui| {
-            fired = fired_bindings(ui.ctx(), &[undo, redo], Keyboard::default(), &none);
+            fired = fired_bindings(ui.ctx(), &[undo, redo], Keyboard::default(), &none, &[]);
         });
         output.textures_delta.clear();
         assert_eq!(fired.len(), 1);
@@ -563,7 +663,7 @@ mod tests {
         let mut ids = Vec::new();
         let keyboard = Keyboard { is_design, ..Default::default() };
         let mut output = ctx.run_ui(key_press(key, modifiers), |ui| {
-            ids = fired_bindings(ui.ctx(), bindings(), keyboard, &UserKeys::default())
+            ids = fired_bindings(ui.ctx(), bindings(), keyboard, &UserKeys::default(), &[])
                 .into_iter()
                 .map(|binding| binding.id)
                 .collect();
@@ -664,7 +764,7 @@ mod tests {
             }
             let keyboard = Keyboard { layout, ..Default::default() };
             let mut output = ctx.run_ui(input, |ui| {
-                fired = fired_bindings(ui.ctx(), bindings(), keyboard, &UserKeys::default())
+                fired = fired_bindings(ui.ctx(), bindings(), keyboard, &UserKeys::default(), &[])
                     .into_iter()
                     .map(|binding| binding.id)
                     .collect();
@@ -685,7 +785,7 @@ mod tests {
         let mut fired = Vec::new();
         let mut is_left_for_widgets = false;
         let mut output = ctx.run_ui(key_press(Key::Z, Modifiers::COMMAND), |ui| {
-            fired = fired_bindings(ui.ctx(), &[undo], typing, &UserKeys::default());
+            fired = fired_bindings(ui.ctx(), &[undo], typing, &UserKeys::default(), &[]);
             is_left_for_widgets = ui.input(|input| input.key_pressed(Key::Z));
         });
         output.textures_delta.clear();
@@ -753,7 +853,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut fired = Vec::new();
         let mut output = ctx.run_ui(shift_enter, |ui| {
-            fired = fired_bindings(ui.ctx(), canvas::BINDINGS, Keyboard::default(), &UserKeys::default());
+            fired = fired_bindings(ui.ctx(), canvas::BINDINGS, Keyboard::default(), &UserKeys::default(), &[]);
         });
         output.textures_delta.clear();
         assert!(fired.is_empty(), "plain Enter (end the pen path) is not Shift+Enter");
@@ -766,7 +866,7 @@ mod tests {
         let keyboard = Keyboard { focus, ..Default::default() };
         let mut ids = Vec::new();
         let mut output = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| {
-            ids = fired_bindings(ui.ctx(), &motion, keyboard, user).into_iter().map(|binding| binding.id).collect();
+            ids = fired_bindings(ui.ctx(), &motion, keyboard, user, &[]).into_iter().map(|binding| binding.id).collect();
         });
         output.textures_delta.clear();
         ids
@@ -914,5 +1014,116 @@ mod tests {
         assert_eq!(hint_in(&custom, "motion.go_to_end"), "", "a shortcut turned off shows no keys");
         assert_eq!(hint_in(&custom, "motion.go_to_start"), "Home");
         assert_eq!(hint_in(&custom, "no.such_id"), "");
+    }
+
+    /// The ids of the Motion bindings that fire for `events` when `doubled` chords were pressed twice.
+    fn motion_fired_doubled(events: Vec<egui::Event>, doubled: &[KeyboardShortcut], user: &UserKeys) -> Vec<&'static str> {
+        let ctx = egui::Context::default();
+        let motion: Vec<Binding> = MOTION_AREAS.iter().flat_map(|area| area.iter().copied()).collect();
+        let mut ids = Vec::new();
+        let mut output = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| {
+            ids = fired_bindings(ui.ctx(), &motion, Keyboard::default(), user, doubled)
+                .into_iter()
+                .map(|binding| binding.id)
+                .collect();
+        });
+        output.textures_delta.clear();
+        ids
+    }
+
+    #[test]
+    fn a_panel_key_put_on_an_app_key_wins_while_its_panel_has_the_focus() {
+        // The Timeline's "Bring the playhead into view" on Ctrl+Z, which is the app's undo (MO27.1.3).
+        let user = user_keys(r#"{"custom_shortcuts": {"motion.show_playhead": ["Ctrl+Z"], "motion.reveal_position": ["Ctrl+Z"]}}"#);
+        let undo = || key_events(Key::Z, Modifiers::COMMAND);
+        let in_timeline = motion_fired(undo(), Some(MotionPanel::Timeline), &user);
+        assert!(in_timeline.contains(&"motion.show_playhead") && !in_timeline.contains(&"edit.undo"), "{in_timeline:?}");
+        // From the browser the panel's key is not in reach, so the app's keeps its keys.
+        assert_eq!(motion_fired(undo(), Some(MotionPanel::Browser), &user), ["edit.undo"]);
+        // The viewer is not the Timeline's panel, but position works there too: the viewer gets that one.
+        let in_viewer = motion_fired(undo(), Some(MotionPanel::Viewer), &user);
+        assert_eq!(in_viewer, ["motion.reveal_position"]);
+    }
+
+    #[test]
+    fn a_double_press_fires_only_the_binding_given_it_and_takes_the_second_press() {
+        let user = user_keys(r#"{"custom_shortcuts": {"motion.auto_key": ["U U"]}}"#);
+        let doubled = [KeyboardShortcut::new(Modifiers::NONE, Key::U)];
+        let second_press = key_events(Key::U, Modifiers::NONE);
+        assert_eq!(motion_fired_doubled(second_press.clone(), &doubled, &user), ["motion.auto_key"]);
+        // A single U (not doubled) never fires the double, and the default U binding is still there.
+        assert_eq!(motion_fired_doubled(second_press, &[], &user), ["motion.reveal_animated"]);
+    }
+
+    #[test]
+    fn two_quick_presses_of_a_key_are_doubled_unless_the_gap_or_another_key_breaks_them() {
+        // The last press is kept for the thread: each run starts later than the one before.
+        let base = std::cell::Cell::new(10.0);
+        let doubled_after = |gap_s: f64, between: Option<Key>, window_ms: u32| {
+            base.set(base.get() + 100.0);
+            let start = base.get();
+            let ctx = egui::Context::default();
+            let frame = |time: f64, key: Key| {
+                // The key goes up in the same frame: egui ignores a press of a key it still holds down.
+                let mut events = key_press(key, Modifiers::NONE).events;
+                let release = egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: false,
+                    repeat: false,
+                    modifiers: Modifiers::NONE,
+                };
+                events.push(release);
+                let input = egui::RawInput { time: Some(time), events, ..Default::default() };
+                let mut doubled = Vec::new();
+                let mut output =
+                    ctx.run_ui(input, |ui| doubled = double_presses(ui.ctx(), KeyboardLayout::System, window_ms));
+                output.textures_delta.clear();
+                doubled
+            };
+            frame(start, Key::U);
+            if let Some(key) = between {
+                frame(start + 0.05, key);
+            }
+            frame(start + gap_s, Key::U)
+        };
+        let u = KeyboardShortcut::new(Modifiers::NONE, Key::U);
+        assert_eq!(doubled_after(0.2, None, 400), [u]);
+        assert!(doubled_after(0.6, None, 400).is_empty(), "past the window");
+        assert_eq!(doubled_after(0.6, None, 800), [u], "the window is a preference");
+        assert!(doubled_after(0.2, Some(Key::S), 400).is_empty(), "another key in between");
+    }
+
+    #[test]
+    fn a_spanish_or_latin_american_layout_matches_by_position_like_the_us_one() {
+        let event = |layout| {
+            let key = Key::Semicolon;
+            // On a Spanish keyboard the key at the US `;` position types `ñ`: egui reports another logical key.
+            let press = egui::Event::Key {
+                key: Key::N,
+                physical_key: Some(key),
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::SHIFT,
+            };
+            let ctx = egui::Context::default();
+            let fit = bindings_for_test("motion.time_fit");
+            let mut fired = 0usize;
+            let input = egui::RawInput { events: vec![press], ..Default::default() };
+            let mut output = ctx.run_ui(input, |ui| {
+                fired = fired_bindings(ui.ctx(), &[fit], Keyboard { layout, ..Default::default() }, &UserKeys::default(), &[])
+                    .len();
+            });
+            output.textures_delta.clear();
+            fired
+        };
+        assert_eq!(event(KeyboardLayout::System), 0, "by what it types, the key is not `;`");
+        for layout in [KeyboardLayout::PhysicalUs, KeyboardLayout::PhysicalSpanish, KeyboardLayout::PhysicalLatam] {
+            assert_eq!(event(layout), 1, "{layout:?}");
+        }
+    }
+
+    fn bindings_for_test(id: &str) -> Binding {
+        *motion_bindings().iter().find(|binding| binding.id == id).expect("binding")
     }
 }

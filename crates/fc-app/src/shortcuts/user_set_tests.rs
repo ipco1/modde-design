@@ -536,3 +536,94 @@ fn a_bad_set_operation_changes_nothing() {
     patch(&mut after, &bad);
     assert_eq!(after, prefs, "patch skips a call whose set operation can't be done");
 }
+
+#[test]
+fn a_double_press_is_a_key_written_twice_and_lists_next_to_the_single_keys() {
+    let prefs = changed(&Prefs::default(), &keys(&[("motion.auto_key", Some(&["U U", "F7"]))]));
+    assert_eq!(prefs.custom_shortcuts["motion.auto_key"], ["U U", "F7"]);
+    let in_use = UserKeys::in_use(&prefs);
+    let auto_key = entry("motion.auto_key");
+    assert_eq!(in_use.doubles_of("motion.auto_key").len(), 1);
+    assert_eq!(in_use.keys_of(auto_key).len(), 1, "F7 is the one single key");
+    let listed = listing(&prefs);
+    let row = listed.iter().find(|row| row.id == "motion.auto_key").unwrap();
+    assert_eq!(row.keys, ["F7", "U U"]);
+    // Only the double press, no single key: the shortcut has no key of its own.
+    let only_double = changed(&Prefs::default(), &keys(&[("motion.auto_key", Some(&["Shift+U Shift+U"]))]));
+    assert!(UserKeys::in_use(&only_double).keys_of(auto_key).is_empty());
+    assert_eq!(UserKeys::chords_in_use(&only_double, "motion.auto_key"), Vec::new());
+    let presses = UserKeys::presses_in_use(&only_double, "motion.auto_key");
+    assert!(presses[0].is_double);
+}
+
+#[test]
+fn a_double_press_taken_by_another_shortcut_is_refused_and_a_tool_takes_none() {
+    let taken = changed(&Prefs::default(), &keys(&[("motion.auto_key", Some(&["U U"]))]));
+    let error = check(&taken, &keys(&[("motion.add_keys", Some(&["U U"]))])).unwrap_err();
+    assert!(error.contains("Auto-keyframe"), "{error}");
+    // The same key as a single press is another key: it is free.
+    check(&taken, &keys(&[("motion.add_keys", Some(&["F8"]))])).expect("a single key is free");
+    // A tool and a held key are read as they go down.
+    let error = check(&Prefs::default(), &keys(&[("tool.note", Some(&["N N"]))])).unwrap_err();
+    assert!(error.contains("double press"), "{error}");
+    assert!(check(&Prefs::default(), &keys(&[("motion.auto_key", Some(&["U S"]))])).is_err(), "two different keys");
+}
+
+#[test]
+fn the_double_press_time_is_a_checked_preference() {
+    let ok = PrefsSet { double_press_ms: Some(600), ..Default::default() };
+    crate::prefs::check(&ok).expect("600 ms is in range");
+    for ms in [0, 100, 1001, 60_000] {
+        let bad = PrefsSet { double_press_ms: Some(ms), ..Default::default() };
+        let error = crate::prefs::check(&bad).unwrap_err();
+        assert!(error.contains("double_press_ms"), "{ms}: {error}");
+    }
+    let mut prefs = Prefs::default();
+    assert_eq!(prefs.double_press_ms, crate::prefs::DEFAULT_DOUBLE_PRESS_MS);
+    crate::prefs::patch(&mut prefs, &ok);
+    assert_eq!(prefs.double_press_ms, 600);
+    // A preferences file from before the setting has the default.
+    let old: Prefs = serde_json::from_str("{}").unwrap();
+    assert_eq!(old.double_press_ms, 400);
+}
+
+#[test]
+fn the_keyboard_layout_takes_the_spanish_and_latin_american_choices() {
+    use fc_core::remote::KeyboardLayout;
+    for layout in [KeyboardLayout::PhysicalSpanish, KeyboardLayout::PhysicalLatam] {
+        let set = PrefsSet { keyboard_layout: Some(layout), ..Default::default() };
+        let mut prefs = Prefs::default();
+        crate::prefs::patch(&mut prefs, &set);
+        assert_eq!(prefs.keyboard_layout, layout);
+        let text = serde_json::to_string(&prefs).unwrap();
+        let back: Prefs = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.keyboard_layout, layout, "it survives the file");
+        assert!(layout.is_physical());
+    }
+    assert!(!KeyboardLayout::System.is_physical());
+}
+
+#[test]
+fn the_commands_the_backend_has_are_all_in_the_list_and_the_new_keys_are_free_in_motions_map() {
+    for id in [
+        "motion.previous_layer_edge",
+        "motion.next_layer_edge",
+        "motion.search_layers",
+        "motion.parent_column",
+        "motion.layer_in_to_start",
+        "motion.layer_out_to_end",
+        "motion.playback_speed",
+        "motion.sequence_layers",
+        "motion.reverse_keys",
+        "motion.duplicate_composition",
+        "motion.style_rotate_in",
+        "motion.style_bounce_in",
+        "motion.style_blur_in",
+    ] {
+        assert!(catalog::entry(id).is_some(), "{id} is not in the shortcut editor");
+    }
+    // The ones with no key in After Effects have none here either.
+    for id in ["motion.playback_speed", "motion.sequence_layers", "motion.reverse_keys", "motion.duplicate_composition"] {
+        assert!(entry(id).defaults.is_empty(), "{id}");
+    }
+}

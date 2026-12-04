@@ -9,6 +9,7 @@
 use super::super::edit::markers::{self as marker_edit, AreaEnd};
 use super::TimelineState;
 use crate::app::FrankApp;
+use crate::icons::Icon;
 use crate::theme;
 use crate::widgets::{self, MenuRowKind};
 use eframe::egui::{self, Align2, Color32, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
@@ -125,6 +126,7 @@ pub fn ruler(app: &mut FrankApp, ui: &mut Ui, ruler: Rect, composition: &Composi
         let flag_top = ruler.top() + AREA_ROW_HEIGHT + 2.0;
         marker_widget(app, ui, ruler, composition, marker, flag_top, FLAG_SIZE, &mut events);
     }
+    super::super::comments::ruler_pins(app, ui, ruler);
     for event in events {
         apply(app, composition, event);
     }
@@ -246,16 +248,16 @@ fn marker_menu(ui: &mut Ui, marker: &Marker, events: &mut Vec<MarkerEvent>) {
         events.push(MarkerEvent::WorkAreaToMarker(marker.id));
         ui.close();
     }
-    if widgets::menu_row(ui, MenuRowKind::Default, None, "Work area from here", "B").clicked() {
+    if widgets::menu_row(ui, MenuRowKind::Default, None, "Work area from here", &crate::shortcuts::hint("motion.work_area_start_here")).clicked() {
         events.push(MarkerEvent::WorkAreaFrom(marker.id));
         ui.close();
     }
-    if widgets::menu_row(ui, MenuRowKind::Default, None, "Work area to here", "N").clicked() {
+    if widgets::menu_row(ui, MenuRowKind::Default, None, "Work area to here", &crate::shortcuts::hint("motion.work_area_end_here")).clicked() {
         events.push(MarkerEvent::WorkAreaTo(marker.id));
         ui.close();
     }
     widgets::menu_separator(ui);
-    if widgets::menu_row(ui, MenuRowKind::Danger, None, "Delete marker", "Del").clicked() {
+    if widgets::menu_row(ui, MenuRowKind::Danger, None, "Delete marker", &crate::shortcuts::hint("motion.delete_keys")).clicked() {
         events.push(MarkerEvent::Delete(marker.id));
         ui.close();
     }
@@ -272,12 +274,16 @@ pub fn ruler_menu(app: &mut FrankApp, response: &egui::Response) {
             choice = Some(RulerChoice::AddMarker);
             ui.close();
         }
+        if widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::ChatCenteredText), "Comment at playhead", "").clicked() {
+            choice = Some(RulerChoice::Comment);
+            ui.close();
+        }
         widgets::menu_separator(ui);
-        if widgets::menu_row(ui, MenuRowKind::Default, None, "Work area start here", "B").clicked() {
+        if widgets::menu_row(ui, MenuRowKind::Default, None, "Work area start here", &crate::shortcuts::hint("motion.work_area_start_here")).clicked() {
             choice = Some(RulerChoice::Start);
             ui.close();
         }
-        if widgets::menu_row(ui, MenuRowKind::Default, None, "Work area end here", "N").clicked() {
+        if widgets::menu_row(ui, MenuRowKind::Default, None, "Work area end here", &crate::shortcuts::hint("motion.work_area_end_here")).clicked() {
             choice = Some(RulerChoice::End);
             ui.close();
         }
@@ -293,6 +299,10 @@ pub fn ruler_menu(app: &mut FrankApp, response: &egui::Response) {
         Some(RulerChoice::AddMarker) => {
             marker_edit::add_at_playhead(app, None);
         }
+        Some(RulerChoice::Comment) => {
+            let at = response.ctx.pointer_latest_pos().unwrap_or(response.rect.center());
+            super::super::comments::start_from_ruler(app, at);
+        }
         Some(RulerChoice::Start) => marker_edit::work_area_at_playhead(app, AreaEnd::Start),
         Some(RulerChoice::End) => marker_edit::work_area_at_playhead(app, AreaEnd::End),
         Some(RulerChoice::Clear) => marker_edit::clear_work_area(app),
@@ -303,6 +313,7 @@ pub fn ruler_menu(app: &mut FrankApp, response: &egui::Response) {
 #[derive(Clone, Copy)]
 enum RulerChoice {
     AddMarker,
+    Comment,
     Start,
     End,
     Clear,

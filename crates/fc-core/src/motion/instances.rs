@@ -254,8 +254,27 @@ fn moved_layer(
         matte: layer.matte.and_then(|matte| Some(Matte { source: map_node(matte.source)?, ..matte })),
         parent: layer.parent.and_then(map_node),
         has_motion_blur: layer.has_motion_blur,
+        preserve_transparency: layer.preserve_transparency,
         anchor_x: layer.anchor_x,
         anchor_y: layer.anchor_y,
+        shape_keys: layer
+            .shape_keys
+            .iter()
+            .map(|key| crate::motion::looks::ShapeKey { time_ms: key.time_ms * moved.factor, ..key.clone() })
+            .collect(),
+        stop_keys: layer
+            .stop_keys
+            .iter()
+            .map(|key| crate::motion::looks::StopsKey { time_ms: key.time_ms * moved.factor, ..key.clone() })
+            .collect(),
+        // A link names nodes of the main: the instance's mirrors of them, else it is left out.
+        links: layer
+            .links
+            .iter()
+            .filter_map(|link| Some(crate::motion::links::PropertyLink { source: map_node(link.source)?, ..link.clone() }))
+            .collect(),
+        style_links: Vec::new(),
+        separated: layer.separated.clone(),
     }
 }
 

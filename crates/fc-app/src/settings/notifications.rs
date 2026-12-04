@@ -46,6 +46,10 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     switch_row(ui, "Play a sound", "", prefs.plays_notification_sound, |is_on| {
         set.plays_notification_sound = Some(is_on);
     });
+    let description = "When a render in Motion's render queue ends, done or failed.";
+    switch_row(ui, "Render finished", description, prefs.notifies_render_finished, |is_on| {
+        set.notifies_render_finished = Some(is_on);
+    });
 
     rows::section_title(ui, "On this computer");
     desktop_row(app, ui, prefs.shows_desktop_notifications, &mut set);

@@ -20,6 +20,7 @@
 
 mod quote;
 mod spot;
+mod time;
 
 use super::{error, kind_command, kind_mut, wrong_kind};
 use crate::author::{Author, Stamp};
@@ -36,6 +37,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 pub use quote::{MAX_QUOTE_CHARS, QuoteMark, TextQuote, open_quote_marks, quotable_text, quote_range};
 pub use spot::{Spot, SpotMark, open_spots};
+pub use time::{TimeAnchor, TimedThread, timed_threads};
 
 pub mod inbox;
 pub use inbox::{ThreadFilter, ThreadQuery, ThreadSummary, list_threads};
@@ -63,6 +65,11 @@ pub struct CommentThread {
     /// nothing without `anchor`, and is never set together with `quote`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spot: Option<Spot>,
+    /// The moment of the anchored Design frame's composition this thread is about (MO24). `None`: not about a
+    /// moment. Means nothing without `anchor`, and is never set together with `quote`; a `spot` is then the point
+    /// of the frame in the viewer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time: Option<TimeAnchor>,
 }
 
 /// Space between an anchored thread and its item (world units).
@@ -125,11 +132,21 @@ impl CommentThread {
     /// copy): it follows the copy of its item. Without its item it is a free comment, and the words or the place it
     /// was about go, since they were about that item.
     pub(crate) fn follow_copy(&mut self, new_ids: &HashMap<Id, Id>) {
+        let old_anchor = self.anchor;
         self.anchor = self.anchor.and_then(|target| new_ids.get(&target).copied());
         if self.anchor.is_none() {
             self.quote = None;
             self.spot = None;
         }
+        // The copy of a frame has copies of its compositions with their own ids (a default one is known by the
+        // frame's id, so it follows the frame); a composition that isn't one of the copied ids is not the copy's.
+        self.time = match (self.anchor, old_anchor, self.time) {
+            (Some(_), Some(old), Some(time)) => {
+                let composition = new_ids.get(&time.composition_id(old)).copied();
+                composition.map(|composition| TimeAnchor { composition: Some(composition), ..time })
+            }
+            _ => None,
+        };
     }
 
     /// Refuses a quote or a spot that can't be right whatever the item is: both at once, one with no item, blank or
@@ -138,8 +155,14 @@ impl CommentThread {
         if self.quote.is_some() && self.spot.is_some() {
             return error("a thread is about some words or about a place, not both");
         }
-        if self.anchor.is_none() && (self.quote.is_some() || self.spot.is_some()) {
-            return error("a quote or a spot is about an item: set `anchor` to the item");
+        if self.anchor.is_none() && (self.quote.is_some() || self.spot.is_some() || self.time.is_some()) {
+            return error("a quote, a spot or a time is about an item: set `anchor` to the item");
+        }
+        if self.quote.is_some() && self.time.is_some() {
+            return error("a thread is about some words or about a moment, not both");
+        }
+        if let Some(time) = &self.time {
+            time.check_shape()?;
         }
         if let Some(quote) = &self.quote {
             quote::check_words(&quote.text)?;
@@ -215,6 +238,12 @@ pub struct CommentStart {
     /// together with `quote`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spot: Option<Spot>,
+    /// A moment of the item's composition the thread is about (right-click the time ruler, "Comment here"; the item
+    /// is a Design frame that is a composition). Shown as a mark on the Motion ruler and a pin in the viewer while
+    /// the playhead is on it; with `spot` the pin is at that point of the frame. Leave out for a plain comment. Not
+    /// together with `quote`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time: Option<TimeAnchor>,
 }
 
 /// Anchors a comment card to an item, so it sits next to it and follows it, or detaches it (`target` left out).
@@ -234,6 +263,11 @@ pub struct CommentAnchor {
     /// A place on the target the thread points at. Needs `target`; not together with `quote`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spot: Option<Spot>,
+    /// A moment of the target's composition, as in `comment_start`: moves a timed thread in time (drag its mark on
+    /// the ruler) or makes the thread timed. Needs `target`; not together with `quote`. Leaving it out makes the
+    /// thread about no moment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time: Option<TimeAnchor>,
 }
 
 /// Posts a message in a comment thread (typing a reply). Returns its id in `parts`.
@@ -438,31 +472,39 @@ fn check_anchor_target(doc: &Document, target: Id) -> Result<(), CommandError> {
 struct Focus {
     quote: Option<TextQuote>,
     spot: Option<Spot>,
+    time: Option<TimeAnchor>,
 }
 
-/// The `quote` or `spot` a command asks for, checked against `target`: refused when both are given, when the words
-/// aren't in the item's text, or when the spot isn't on the item.
+/// The `quote`, `spot` and `time` a command asks for, checked against `target`: refused when words and a place are
+/// both given, when the words aren't in the item's text, when the spot isn't on the item, or when the time isn't a
+/// moment of one of its compositions (or comes with words).
 fn checked_focus(
     doc: &Document,
     target: Id,
     quote: Option<&TextQuote>,
     spot: Option<Spot>,
+    time: Option<&TimeAnchor>,
 ) -> Result<Focus, CommandError> {
+    if time.is_some() && quote.is_some() {
+        return error("a thread is about some words or about a moment, not both: send `quote` or `time`");
+    }
+    let time = time.map(|time| time::checked_time(doc, target, time)).transpose()?;
     match (quote, spot) {
         (Some(_), Some(_)) => error("a thread is about some words or about a place, not both: send `quote` or `spot`"),
-        (Some(quote), None) => Ok(Focus { quote: Some(quote::checked_quote(doc, target, quote)?), spot: None }),
-        (None, Some(spot)) => Ok(Focus { quote: None, spot: Some(spot.check()?) }),
-        (None, None) => Ok(Focus::default()),
+        (Some(quote), None) => Ok(Focus { quote: Some(quote::checked_quote(doc, target, quote)?), ..Focus::default() }),
+        (None, Some(spot)) => Ok(Focus { spot: Some(spot.check()?), time, ..Focus::default() }),
+        (None, None) => Ok(Focus { time, ..Focus::default() }),
     }
 }
 
 fn start_thread(doc: &mut Document, start: &CommentStart, stamp: &Stamp) -> Result<Outcome, CommandError> {
     check_anchor_target(doc, start.item)?;
-    let focus = checked_focus(doc, start.item, start.quote.as_ref(), start.spot)?;
+    let focus = checked_focus(doc, start.item, start.quote.as_ref(), start.spot, start.time.as_ref())?;
     let mut thread = CommentThread {
         anchor: Some(start.item),
         quote: focus.quote,
         spot: focus.spot,
+        time: focus.time,
         ..Default::default()
     };
     let mut parts = Vec::new();
@@ -485,10 +527,10 @@ fn set_anchor(doc: &mut Document, anchor: &CommentAnchor) -> Result<Outcome, Com
                 return error("a comment can't be anchored to itself");
             }
             check_anchor_target(doc, target)?;
-            checked_focus(doc, target, anchor.quote.as_ref(), anchor.spot)?
+            checked_focus(doc, target, anchor.quote.as_ref(), anchor.spot, anchor.time.as_ref())?
         }
-        None if anchor.quote.is_some() || anchor.spot.is_some() => {
-            return error("a quote or a spot is about an item: send `target`, or leave them out to detach");
+        None if anchor.quote.is_some() || anchor.spot.is_some() || anchor.time.is_some() => {
+            return error("a quote, a spot or a time is about an item: send `target`, or leave them out to detach");
         }
         None => Focus::default(),
     };
@@ -497,6 +539,7 @@ fn set_anchor(doc: &mut Document, anchor: &CommentAnchor) -> Result<Outcome, Com
             thread.anchor = anchor.target;
             thread.quote = focus.quote;
             thread.spot = focus.spot;
+            thread.time = focus.time;
         }
         other => return Err(wrong_kind(anchor.item, "comment card", other)),
     }
@@ -596,6 +639,8 @@ pub(super) fn is_quote_in_text(doc: &Document, target: Id, quote: &TextQuote) ->
 
 #[cfg(test)]
 mod focus_tests;
+#[cfg(test)]
+mod time_tests;
 
 #[cfg(test)]
 mod tests {

@@ -179,12 +179,33 @@ pub struct TimeLayer {
     /// the average of several instants inside the shutter (`blur.rs`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub has_motion_blur: bool,
+    /// Preserve transparency (MO8.8, After Effects' T): the layer is drawn only where the layers below it have
+    /// something drawn. Motion only: Design nodes have no such switch.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub preserve_transparency: bool,
     /// The still anchor (MO2.1.4): pixels from the node's centre, along its own axes, that scale and rotation
     /// pivot on while `anchor_x` keys don't move it. 0 = the centre, as designed.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub anchor_x: f32,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub anchor_y: f32,
+    /// The path's shape at instants (MO17.1, morph): between two keys the points and handles are interpolated.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shape_keys: Vec<super::looks::ShapeKey>,
+    /// The first gradient fill's stops at instants (MO17.4): colours and positions are interpolated.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stop_keys: Vec<super::looks::StopsKey>,
+    /// Properties that follow another layer's property instead of having keys (MO19.1, pick whip).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<super::links::PropertyLink>,
+    /// The saved animation styles this layer was given linked, which rewrite their keys when they change
+    /// (MO15.3).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub style_links: Vec<super::saved_styles::StyleLink>,
+    /// The pairs this layer shows as two rows (X and Y) instead of one with two values (MO9.4); the others are
+    /// unified, one key at an instant for both axes. View state of the layer: tracks are per axis either way.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub separated: Vec<DimensionPair>,
 }
 
 /// A track matte (MO8.9): the source node's picture decides where the matted node shows.
@@ -270,10 +291,24 @@ pub enum Property {
     ScaleX,
     /// Times the Design height, around the anchor, on top of `scale` (1 = as designed).
     ScaleY,
+    /// Trim path (MO17.2): where the drawn stretch of a stroked path starts, per cent of its length (0 = its
+    /// start). Works on paths, rectangles, ellipses and polygons.
+    TrimStart,
+    /// Where the drawn stretch ends, per cent of the path's length (100 = its end).
+    TrimEnd,
+    /// Slides the drawn stretch along the path, per cent of its length (it wraps round a closed path).
+    TrimOffset,
+    /// Degrees added to the angle of the first linear or angular gradient fill (0 = as designed; MO17.4).
+    GradientAngle,
+    /// Times the scale of the first image fill (1 = as designed; MO17.4).
+    ImageScale,
+    /// Whether the node shows: 1 shows it as designed, 0 hides it with what is inside it (MO9.1.1, Rive's discrete
+    /// property). Its keys always hold: the value stays until the next key, with nothing in between.
+    Visibility,
 }
 
 impl Property {
-    pub const ALL: [Property; 14] = [
+    pub const ALL: [Property; 20] = [
         Property::X,
         Property::Y,
         Property::Scale,
@@ -288,12 +323,21 @@ impl Property {
         Property::AnchorY,
         Property::ScaleX,
         Property::ScaleY,
+        Property::TrimStart,
+        Property::TrimEnd,
+        Property::TrimOffset,
+        Property::GradientAngle,
+        Property::ImageScale,
+        Property::Visibility,
     ];
 
     /// The number that shows the node as designed; `None` for `fill`, whose keys are colours of their own.
     pub fn identity(self) -> Option<f32> {
         match self {
-            Property::Scale | Property::Opacity | Property::ScaleX | Property::ScaleY => Some(1.0),
+            Property::Scale | Property::Opacity | Property::ScaleX | Property::ScaleY | Property::ImageScale
+            | Property::Visibility => Some(1.0),
+            Property::TrimEnd => Some(100.0),
+            Property::TrimStart | Property::TrimOffset | Property::GradientAngle => Some(0.0),
             Property::X
             | Property::Y
             | Property::Rotation
@@ -332,9 +376,12 @@ impl Property {
     /// The range a key's number may take; `None` for `fill`, whose keys are colours.
     pub fn limits(self) -> Option<(f32, f32)> {
         Some(match self {
-            Property::Opacity => (0.0, 1.0),
+            Property::Opacity | Property::Visibility => (0.0, 1.0),
             Property::Scale | Property::ScaleX | Property::ScaleY => (0.0, MAX_SCALE),
-            Property::Rotation => (-MAX_ROTATION_DEGREES, MAX_ROTATION_DEGREES),
+            Property::ImageScale => (crate::paint::MIN_IMAGE_SCALE, crate::paint::MAX_IMAGE_SCALE),
+            Property::Rotation | Property::GradientAngle => (-MAX_ROTATION_DEGREES, MAX_ROTATION_DEGREES),
+            Property::TrimStart | Property::TrimEnd => (0.0, 100.0),
+            Property::TrimOffset => (-MAX_TRIM_OFFSET, MAX_TRIM_OFFSET),
             Property::X
             | Property::Y
             | Property::Width
@@ -365,6 +412,57 @@ impl Property {
             Property::AnchorY => "anchor_y",
             Property::ScaleX => "scale_x",
             Property::ScaleY => "scale_y",
+            Property::TrimStart => "trim_start",
+            Property::TrimEnd => "trim_end",
+            Property::TrimOffset => "trim_offset",
+            Property::GradientAngle => "gradient_angle",
+            Property::ImageScale => "image_scale",
+            Property::Visibility => "visibility",
+        }
+    }
+}
+
+/// Farthest a trim path offset key reaches, per cent of the path (ten laps).
+pub const MAX_TRIM_OFFSET: f32 = 1_000.0;
+
+/// A pair of properties After Effects shows as one row with two values: they share one key diamond until the layer
+/// separates the pair (MO9.4). The tracks stay one per axis in the model; a pair only decides how rows and key
+/// edits group them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DimensionPair {
+    /// `x` and `y`.
+    Position,
+    /// `scale_x` and `scale_y` (the per-axis scale; the proportional `scale` is its own row).
+    // ponytail: the uniform `scale` stays a single row beside this pair, since `scale_x`/`scale_y` multiply it.
+    Scale,
+    /// `anchor_x` and `anchor_y`.
+    Anchor,
+}
+
+impl DimensionPair {
+    pub const ALL: [DimensionPair; 3] = [DimensionPair::Position, DimensionPair::Scale, DimensionPair::Anchor];
+
+    /// The horizontal and the vertical property.
+    pub fn properties(self) -> [Property; 2] {
+        match self {
+            DimensionPair::Position => [Property::X, Property::Y],
+            DimensionPair::Scale => [Property::ScaleX, Property::ScaleY],
+            DimensionPair::Anchor => [Property::AnchorX, Property::AnchorY],
+        }
+    }
+
+    /// The pair `property` is half of.
+    pub fn of(property: Property) -> Option<DimensionPair> {
+        DimensionPair::ALL.into_iter().find(|pair| pair.properties().contains(&property))
+    }
+
+    /// The name agents use in `separated_dimensions` (`position`).
+    pub fn name(self) -> &'static str {
+        match self {
+            DimensionPair::Position => "position",
+            DimensionPair::Scale => "scale",
+            DimensionPair::Anchor => "anchor",
         }
     }
 }
@@ -415,6 +513,10 @@ pub struct Key {
     /// changes (`motion::timing`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub length_variable: Option<String>,
+    /// The key's handles are broken (MO12.1.2): each side moves alone. Default: joined, editing one side gives the
+    /// other the same speed (`motion::velocity`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_broken: bool,
 }
 
 impl Key {
@@ -430,6 +532,7 @@ impl Key {
             path_out: None,
             easing_variable: None,
             length_variable: None,
+            is_broken: false,
         }
     }
 }
@@ -456,6 +559,10 @@ impl PropertyTrack {
         let (Some(from), Some(to)) = (self.keys.get(after.wrapping_sub(1)), self.keys.get(after)) else {
             return self.keys.last().map(|key| key.value);
         };
+        // A discrete property holds its value until the next key (MO9.1.1): nothing is in between.
+        if self.property == Property::Visibility {
+            return Some(from.value);
+        }
         let span = to.time_ms - from.time_ms;
         let fraction = if span > 0.0 { (time_ms - from.time_ms) / span } else { 1.0 };
         let progress = easing::progress(from.ease_out, to.ease_in, fraction);
@@ -534,9 +641,25 @@ impl TimeLayer {
             matte: None,
             parent: None,
             has_motion_blur: false,
+            preserve_transparency: false,
             anchor_x: 0.0,
             anchor_y: 0.0,
+            shape_keys: Vec::new(),
+            stop_keys: Vec::new(),
+            links: Vec::new(),
+            style_links: Vec::new(),
+            separated: Vec::new(),
         }
+    }
+
+    /// Whether `property` follows another layer's property (so it takes no keys).
+    pub fn is_linked(&self, property: Property) -> bool {
+        self.links.iter().any(|link| link.property == property)
+    }
+
+    /// Whether `pair` shows as two rows on this layer.
+    pub fn is_separated(&self, pair: DimensionPair) -> bool {
+        self.separated.contains(&pair)
     }
 
     pub fn track(&self, property: Property) -> Option<&PropertyTrack> {

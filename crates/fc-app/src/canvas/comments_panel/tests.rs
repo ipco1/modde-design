@@ -34,6 +34,7 @@ fn note_with_agent_thread(app: &mut FrankApp) -> (Id, Id) {
         text: "Too dark?".into(),
         quote: None,
         spot: None,
+        time: None,
     };
     let agent = fc_core::Author::Agent { client: "kiro".into() };
     let command = Command::Comment(CommentCommand::Start(start));
@@ -167,7 +168,7 @@ fn second_board_with_agent_thread(app: &mut FrankApp) -> (BoardId, Id) {
         index: None,
     };
     let note = app.dispatch(Command::ItemCreate(create)).unwrap().items[0];
-    let start = CommentStart { board, item: note, text: "Smaller".into(), quote: None, spot: None };
+    let start = CommentStart { board, item: note, text: "Smaller".into(), quote: None, spot: None, time: None };
     let agent = fc_core::Author::Agent { client: "kiro".into() };
     let command = Command::Comment(CommentCommand::Start(start));
     let thread = app.dispatch_as(command, agent, fc_core::TransactionKey::Gesture).unwrap().items[0];

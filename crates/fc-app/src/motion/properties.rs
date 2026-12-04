@@ -31,6 +31,7 @@ use fc_core::motion::composition::{Composition, KeyValue, Property, Repeat};
 use fc_core::motion::output::{self, CompatibilityNote, ExportFormat};
 use fc_core::{Id, ItemKind};
 
+mod looks_rows;
 mod transform_rows;
 #[cfg(test)]
 mod tests;
@@ -79,7 +80,9 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
         });
         return;
     };
-    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+    #[cfg(test)]
+    let panel_bottom = ui.available_rect_before_wrap().bottom();
+    let _scrolled = egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         let selected = edit::selected_nodes(app);
         let has_selection = !selected.is_empty();
@@ -104,6 +107,8 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
         column.section(ui, "motion-key-time", |ui| super::timeline::key_time::section(app, ui));
         column.section(ui, "motion-keyframe", |ui| super::timing::keyframe_section(app, ui));
     });
+    #[cfg(test)]
+    tests::note_scroll(ui.ctx(), panel_bottom, &_scrolled);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -539,6 +544,7 @@ fn layer_sections(app: &mut FrankApp, ui: &mut Ui, column: &mut Column, composit
         ui.add_space(TITLE_GAP);
         fill_row(app, ui, composition, node);
     });
+    looks_rows::sections(app, ui, column, composition, node, &base);
     column.section(ui, "motion-fixed", |ui| transform_rows::fixed_rows(app, ui, node));
     column.section(ui, "motion-layer", |ui| {
         widgets::section_header(ui, "Layer", None);

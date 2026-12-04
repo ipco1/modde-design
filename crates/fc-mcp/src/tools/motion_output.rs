@@ -1,4 +1,4 @@
-//! Motion's output tools: render a composition to MP4, GIF, WebM, Lottie or a PNG sequence (`composition_export`,
+//! Motion's output tools: render a composition to MP4, GIF, WebM, MOV, APNG, WebP, Lottie or a PNG sequence (`composition_export`,
 //! Export in the output section), render what is in a board's render queue (`render_queue_render`, the queue tab's
 //! Render), and put a frame's playing preview on its Draft board (`frame_send_to_draft`, right-click a frame or a
 //! composition → Send to Draft). Adding to and removing from the queue are `motion_apply` operations
@@ -32,7 +32,7 @@ pub(super) fn tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "composition_export",
-            desc: Desc::Schema("Renders a composition to MP4, GIF, WebM (transparent), Lottie or PNG files."),
+            desc: Desc::Schema("Renders a composition to MP4, GIF, WebM, MOV, APNG, WebP, Lottie or PNG files."),
             schema: || schemars::schema_for!(CompositionExport),
             run: composition_export,
         },
@@ -47,6 +47,12 @@ pub(super) fn tools() -> Vec<Tool> {
             desc: Desc::Schema("Shows how the render queue run is going."),
             schema: || schemars::schema_for!(RenderQueueStatus),
             run: render_queue_status,
+        },
+        Tool {
+            name: "render_queue_log",
+            desc: Desc::Schema("Reads or clears the log of a render queue item."),
+            schema: || schemars::schema_for!(RenderQueueLog),
+            run: render_queue_log,
         },
         Tool {
             name: "render_queue_stop",
@@ -86,8 +92,8 @@ pub struct CompositionExport {
     /// board's only one.
     #[serde(default)]
     pub composition: Option<NodeRef>,
-    /// `mp4`, `gif`, `png_sequence`, `webm`, `lottie`, one or several. Default: the composition's format (MP4
-    /// unless changed).
+    /// `mp4`, `gif`, `png_sequence`, `webm`, `lottie`, `mov` (ProRes 4444 with alpha), `apng`, `webp` (animated, with
+    /// alpha), one or several. Default: the composition's format (MP4 unless changed).
     #[serde(default)]
     pub formats: Option<Vec<ExportFormat>>,
     /// × the frame's size, 0.25–4. Default: the composition's (1).
@@ -102,6 +108,9 @@ pub struct CompositionExport {
     /// once); a Lottie file starts at the range's start and carries the markers inside it.
     #[serde(default)]
     pub range: Option<RangeInput>,
+    /// Codec, colour and alpha.
+    #[serde(default)]
+    pub settings: Option<output::EncodeUpdate>,
 }
 
 #[derive(Serialize)]
@@ -126,7 +135,7 @@ pub(super) struct ExportedFile {
     height: u32,
     /// Bytes on disk (for a PNG sequence, of its folder's frames).
     bytes: u64,
-    /// Whether the file keeps transparency (PNG, WebM, Lottie).
+    /// Whether the file keeps transparency (PNG, WebM, MOV, APNG, WebP, Lottie; not when `alpha` is off).
     has_alpha: bool,
     /// What the format couldn't carry as Motion shows it; empty when nothing.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -152,6 +161,10 @@ fn composition_export(server: &mut Server, args: Value) -> Result<Value, String>
     };
     let span = range.span(composition)?;
     let folder = output_folder(server, export.save_to.as_deref())?;
+    let mut settings = output::EncodeSettings::default();
+    if let Some(update) = &export.settings {
+        settings.patched(update)?;
+    }
     let job = Job {
         doc,
         composition: id,
@@ -160,11 +173,11 @@ fn composition_export(server: &mut Server, args: Value) -> Result<Value, String>
         folder,
         assets: fc_core::project::assets_dir(server.root()),
         span: Some(span),
-        options: Options { fixed_size, ..Options::default() },
+        options: Options { fixed_size, settings, ..Options::default() },
     };
     let started = Instant::now();
     let written = video::render(&job, |_, _| Flow::Continue)?;
-    let files = written.iter().map(exported_file).collect();
+    let files = written.iter().map(|file| exported_file(file, &settings)).collect();
     let render_ms = started.elapsed().as_millis();
     to_json(Exported { composition: id, name, start_ms: span.start_ms, end_ms: span.end_ms, files, render_ms })
 }
@@ -178,7 +191,7 @@ fn output_folder(server: &Server, save_to: Option<&str>) -> Result<PathBuf, Stri
     Ok(path)
 }
 
-pub(super) fn exported_file(written: &Written) -> ExportedFile {
+pub(super) fn exported_file(written: &Written, settings: &output::EncodeSettings) -> ExportedFile {
     ExportedFile {
         format: written.format,
         path: written.path.display().to_string(),
@@ -186,7 +199,7 @@ pub(super) fn exported_file(written: &Written) -> ExportedFile {
         width: written.width,
         height: written.height,
         bytes: size_on_disk(&written.path),
-        has_alpha: written.format.has_alpha(),
+        has_alpha: settings.keeps_alpha(written.format),
         notes: written.notes.clone(),
         skipped: written.is_skipped,
     }
@@ -265,6 +278,7 @@ fn render_queue_render(server: &mut Server, args: Value) -> Result<Value, String
         return Err(format!("the render queue has nothing to render; {hint}"));
     }
     let start = run::Start {
+        board: render.board,
         root: server.root().to_path_buf(),
         assets: fc_core::project::assets_dir(server.root()),
         items: queue,
@@ -274,15 +288,42 @@ fn render_queue_render(server: &mut Server, args: Value) -> Result<Value, String
     let running = run::start(start)?;
     let wait = render.wait_seconds.unwrap_or(DEFAULT_WAIT_SECONDS).clamp(0.0, MAX_WAIT_SECONDS);
     running.wait(Duration::from_secs_f32(wait));
+    run::settle(server, &running);
     to_json(running.status())
 }
 
 fn render_queue_status(server: &mut Server, args: Value) -> Result<Value, String> {
     parse::<RenderQueueStatus>(args)?;
     match run::current(server.root()) {
-        Some(running) => to_json(running.status()),
+        Some(running) => {
+            run::settle(server, &running);
+            to_json(running.status())
+        }
         None => to_json(run::Status { running: false, paused: false, items: Vec::new() }),
     }
+}
+
+/// Reads the log of a render queue item (Motion: the row's "View log"): one block per render, with when it started
+/// and ended, the settings used, each file with its size and frames, every warning (what the format couldn't
+/// carry, a missing encoder) and the error if it failed. `clear: true` empties it (the history of finished
+/// renders), after reading it. The log is a text file in the project's `.render-logs/`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct RenderQueueLog {
+    /// The item's id (`render_queue_add` gave it).
+    pub id: u64,
+    #[serde(default)]
+    pub clear: Option<bool>,
+}
+
+fn render_queue_log(server: &mut Server, args: Value) -> Result<Value, String> {
+    let call = parse::<RenderQueueLog>(args)?;
+    let root = server.root().to_path_buf();
+    let log = video::log::read(&root, call.id);
+    let is_cleared = call.clear == Some(true);
+    if is_cleared {
+        video::log::clear(&root, call.id)?;
+    }
+    Ok(serde_json::json!({ "id": call.id, "log": log, "cleared": is_cleared }))
 }
 
 fn render_queue_stop(server: &mut Server, args: Value) -> Result<Value, String> {

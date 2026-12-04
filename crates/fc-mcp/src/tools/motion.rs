@@ -14,12 +14,17 @@ use fc_core::motion::apply::{
     AnimationStyleApply, CompositionCreate, CompositionDelete, CompositionDuplicate, CompositionNest,
     CompositionUpdate, KeysInterpolationSet, KeysLengthSet, KeysMove, KeysPaste, KeysQuantize, KeysRemove, KeysReverse,
     KeysScale, KeysSet, LayerAnchorSet, LayerTimingUpdate, LayerUpdate, LayersDuplicate, LayersPrecompose,
-    LayersSequence, LayersStagger, MarkerAdd, MarkerDelete, MarkerUpdate, MotionPathSet, RenderQueueAdd,
-    RenderQueueDuplicate, RenderQueueMove, RenderQueueRemove, RenderQueueUpdate, TimeGridSet, VariantTransition,
-    WorkAreaSet,
+    LayersSequence, LayersSplit, LayersStagger, MarkerAdd, MarkerDelete, MarkerUpdate, MotionPathDraw, MotionPathSet, RenderQueueAdd,
+    RenderQueueDuplicate, RenderQueueMove, RenderQueueRemove, RenderQueueUpdate, RenderTemplateDefault,
+    RenderTemplateDelete, RenderTemplateSave, TimeGridSet, VariantTransition, WorkAreaSet,
+};
+use fc_core::motion::apply::{
+    LinkRemove, LinkSet, SavedStyleApply, SavedStyleDelete, SavedStyleDetach, SavedStyleSave, ShapeKeySet,
+    ShapeKeysRemove, StopsKeySet, StopsKeysRemove,
 };
 use fc_core::motion::read::{self, CompositionList, KeysCopy, TimelineRead, TimelineView};
 use fc_core::motion::pose_read::{self, PoseRead};
+use fc_core::motion::velocity::{self, KeysVelocityRead};
 use fc_core::motion::{MotionApply, MotionCommand, MotionOp, evaluate, target};
 use fc_core::{BoardId, Id};
 use schemars::JsonSchema;
@@ -70,6 +75,7 @@ pub(super) fn tools() -> Vec<Tool> {
         op_tool!("keys_length_set", KeysLengthSet),
         op_tool!("keys_quantize", KeysQuantize),
         op_tool!("motion_path_set", MotionPathSet),
+        op_tool!("motion_path_draw", MotionPathDraw),
         op_tool!("variant_transition", VariantTransition),
         op_tool!("layer_timing_update", LayerTimingUpdate),
         op_tool!("layer_update", LayerUpdate),
@@ -77,17 +83,31 @@ pub(super) fn tools() -> Vec<Tool> {
         op_tool!("layers_stagger", LayersStagger),
         op_tool!("layers_sequence", LayersSequence),
         op_tool!("layers_duplicate", LayersDuplicate),
+        op_tool!("layers_split", LayersSplit),
         op_tool!("layers_precompose", LayersPrecompose),
         op_tool!("render_queue_add", RenderQueueAdd),
         op_tool!("render_queue_remove", RenderQueueRemove),
         op_tool!("render_queue_update", RenderQueueUpdate),
         op_tool!("render_queue_move", RenderQueueMove),
         op_tool!("render_queue_duplicate", RenderQueueDuplicate),
+        op_tool!("render_template_save", RenderTemplateSave),
+        op_tool!("render_template_delete", RenderTemplateDelete),
+        op_tool!("render_template_default", RenderTemplateDefault),
         op_tool!("marker_add", MarkerAdd),
         op_tool!("marker_update", MarkerUpdate),
         op_tool!("marker_delete", MarkerDelete),
         op_tool!("work_area_set", WorkAreaSet),
         op_tool!("time_grid_set", TimeGridSet),
+        op_tool!("shape_key_set", ShapeKeySet),
+        op_tool!("shape_keys_remove", ShapeKeysRemove),
+        op_tool!("stops_key_set", StopsKeySet),
+        op_tool!("stops_keys_remove", StopsKeysRemove),
+        op_tool!("link_set", LinkSet),
+        op_tool!("link_remove", LinkRemove),
+        op_tool!("saved_style_save", SavedStyleSave),
+        op_tool!("saved_style_apply", SavedStyleApply),
+        op_tool!("saved_style_delete", SavedStyleDelete),
+        op_tool!("saved_style_detach", SavedStyleDetach),
         Tool {
             name: "timeline_read",
             desc: Desc::Schema("Reads a board's compositions, layers and keys."),
@@ -105,6 +125,12 @@ pub(super) fn tools() -> Vec<Tool> {
             desc: Desc::Schema("Copies a node's keys for keys_paste."),
             schema: || schemars::schema_for!(KeysCopy),
             run: keys_copy,
+        },
+        Tool {
+            name: "keys_velocity_read",
+            desc: Desc::Schema("Reads keys' speed, influence and CSS easing."),
+            schema: || schemars::schema_for!(KeysVelocityRead),
+            run: keys_velocity_read,
         },
         Tool {
             name: "composition_pose_read",
@@ -213,6 +239,12 @@ fn composition_pose_read(server: &mut Server, args: Value) -> Result<Value, Stri
     let read = parse::<PoseRead>(args)?;
     let (doc, _) = server.board_doc(read.board)?;
     to_json(pose_read::poses(&doc, &read)?)
+}
+
+fn keys_velocity_read(server: &mut Server, args: Value) -> Result<Value, String> {
+    let read = parse::<KeysVelocityRead>(args)?;
+    let (doc, _) = server.board_doc(read.board)?;
+    to_json(json!({ "keys": velocity::read(&doc, &read)? }))
 }
 
 fn keys_copy(server: &mut Server, args: Value) -> Result<Value, String> {
@@ -377,6 +409,7 @@ fn render_instants(server: &Server, look: &Look) -> Result<(Rendered, Vec<crate:
         area: Some(frame.transform.aabb()),
         background: composition.background,
         mattes: evaluate::mattes(look.doc, composition),
+        keeps_transparency: evaluate::keeps_transparency(look.doc, composition),
     };
     let assets_dir = fc_core::project::assets_dir(server.root());
     let read_asset = |id: &str| std::fs::read(fc_core::assets::asset_path(&assets_dir, id)).ok();
@@ -505,6 +538,12 @@ node whose design key is `sidebar`. `timeline_read` and `design_read` give paths
 - Easing: `linear`, `ease`, `ease_in`, `ease_out`, `ease_in_out`, `ease_out_back` (overshoot), `hold`, a CSS
   curve `[x1, y1, x2, y2]`, or a spring. `keys_interpolation_set` changes it later (`easing`, or one side with
   `ease_in` / `ease_out`: `linear`, `hold`, `{"bezier": [x, y]}`, `{"spring": {"bounce": 0.5}}`).
+- Speed and influence (After Effects' Keyframe Velocity): `keys_interpolation_set` `velocity_in` / `velocity_out`
+  `{"speed": 600, "influence": 40}` (units per second, percent of the segment; a position is in pixels, a negative
+  speed falls) shape the side from the key's segments; `handles` `"joined"` gives the other side the same speed (a
+  continuous curve), `"broken"` lets each side move alone. `keys_velocity_read` gives each key's speeds, whether it
+  is broken, and `css_to_next` (`cubic-bezier(...)`, `steps(4, end)`) to paste into a stylesheet. A staircase is
+  the easing `{"steps": {"count": 4, "start": false}}`.
 - Springs: `"spring"` (one small overshoot), `"spring_bouncy"` (bounces about twice) or
   `{"spring": {"bounce": 0.4}}` (0 = no overshoot … 0.9). Figma Motion's time-based spring: the time to the next
   key is the spring's length, and it has settled exactly on the next key's value when that key comes. Put it on
@@ -521,6 +560,13 @@ node whose design key is `sidebar`. `timeline_read` and `design_read` give paths
   inside the node. `keys_reverse` plays the picked keys backwards (times mirrored, easing sides swapped).
   `layers_duplicate` copies layers with their keys and what is inside (Ctrl+D); `at_ms` starts the copies there
   (paste at the playhead). Deleting a layer is `items_delete`: its keys wait in the trash for `trash_restore`.
+  `layers_split` (`at_ms`) cuts layers in two at a time (Ctrl+Shift+D at the playhead): the node shows until
+  `at_ms`, its copy (in the answer's `items`) from there, and the keys stay where they are. `layer_timing_update`
+  `slip_ms` moves what a nested composition plays inside its bar without moving the bar. `keys_paste`
+  `reversed: true` pastes the copied keys backwards in time (Ctrl+Shift+V). `layer_update`
+  `preserve_transparency: true` draws a layer only where the layers behind it are (After Effects' T).
+  `visibility` is a property like `opacity` for `keys_set` (1 shows, 0 hides the node and what is inside it); its
+  keys always hold: nothing happens between two keys.
 - `composition_update` changes `duration_ms`, or `extend_ms` (500 adds a half-second hold at the end), or
   `fit_to_content: true` (the length becomes where the last key, out point or nested composition ends). Its other
   settings (MO1.4): `fps`, `repeat`, `background` (`null`: transparent), `speed` (the viewer's preview speed,
@@ -594,6 +640,11 @@ side straight. Only the shape changes: the easing still says how fast the node r
 along the curve, past the end in the direction the path arrives. A handle a third of the way to the next point is
 straight. `timeline_read` shows each axis's part as `path_in` / `path_out` on the `x` and `y` keys.
 
+Draw a whole path in one call, as the Motion pen does (a click per point): `{"op": "motion_path_draw", "nodes":
+["@card"], "start_ms": 0, "step_ms": 400, "points": [{"x": 200, "y": 300}, {"x": 520, "y": 180, "path_out": [80, 0]}]}`.
+Points are world coordinates the node's centre goes through (never offsets); the call writes the `x` and `y` keys
+and replaces the node's old ones.
+
 ## Follow a curve, facing forward (paper plane, After Effects' Auto-Orient)
 Bend the path with `motion_path_set`, then `{"op": "layer_update", "nodes": ["@plane"], "orient_along_path": true}`:
 the node turns to face where its path heads. Draw it pointing right (a `paper-plane-right` icon); rotation keys
@@ -624,6 +675,14 @@ along the curve. `composition_pose_read` (`time_ms: [...]`) gives each node's ce
   Their own keys still apply. `null` unlinks.
 - No loops (A mattes B and B mattes A; A follows B and B follows A), no node with itself or what it holds.
   `timeline_read` shows `orient_along_path`, `matte` and `parent` on each layer.
+
+## Position, scale and anchor as one row, or two
+The app shows Position (`x`, `y`), the per-axis scale (`scale_x`, `scale_y`) and the Anchor Point (`anchor_x`,
+`anchor_y`) as one row with two values and one key per instant for both axes. That is a view of the same per-axis
+tracks: `keys_set` still takes one property at a time, so key both axes at the instants you want, and a key on one
+axis only is fine. `{"op": "layer_update", "nodes": ["@card"], "separated_dimensions": ["position"]}` shows the
+card's Position as an X row and a Y row instead (After Effects' Separate Dimensions; also `scale` and `anchor`);
+`[]` joins them all again. `timeline_read` lists the separated pairs as `separated_dimensions` on a layer.
 
 ## Motion blur
 Two switches, as in After Effects: the layer's, `{"op": "layer_update", "nodes": ["@ball"], "has_motion_blur": true}`,
@@ -719,9 +778,21 @@ may change them: `render_queue_update` takes `enabled` (the checkbox: `render_qu
 `fps` (1–240, `null` = the composition's), `quality` (`best`, `good`, `draft`), `fixed_size`
 (`{"width": 1080, "height": 1080, "mode": "fit" | "crop"}` instead of `scale`, up to 4× with `scale: 4`),
 `extra_formats` (more output modules, drawn once with the first: `["gif"]`), `folder` (inside the project, such as
-`renders/ads`), `name` (a template: `{composition}-{size}`, also `{format}`, `{width}`, `{height}`, `{fps}`,
-`{scale}`, `{date}`) and `overwrite` (`ask` default, `replace`, `rename` keeps both, `skip`). `render_queue_move`
+`renders/ads`), `name` (a template: `{composition}-{size}`, also `{frame}`, `{format}`, `{width}`, `{height}`, `{fps}`
+(the item's own), `{scale}`, `{date}`) and `overwrite` (`ask` default, `replace`, `rename` keeps both, `skip`). `render_queue_move`
 (`id`, `before`) reorders; `render_queue_duplicate` copies items with their settings (how a done item renders again).
+More formats: `mov` (ProRes 4444 with alpha, for video editors), `apng` and `webp` (animated, with alpha). Codec,
+colour and alpha go in `settings` of `render_queue_add` / `render_queue_update`: `bitrate_kbps` and `keyframe_every`
+(MP4, WebM), `gif_colors`, `gif_dither` (`bayer`, `floyd_steinberg`, `none`) and `loops` (GIF, APNG, WebP; 0 is
+forever), `colour` (`srgb`, `display_p3`, `rec709`) and `range` (`limited`, `full`) for MP4, WebM and MOV, and `alpha`
+(`false` paints the background instead of keeping transparency). `after` is what happens when it renders well:
+`nothing`, `open_folder` (the app) or `import_to_draft` (the first video, GIF, APNG or WebP becomes a card on the
+Draft board above, reported on the item as `draft_item`). A render whose ffmpeg lacks an encoder skips that format
+with an `encoder_missing` note on its file. Save how an item renders with `render_template_save` (`name`, `item`,
+`is_default`), start items from it with `template` on `render_queue_add` / `render_queue_update` (a default template
+is used by every `render_queue_add`), list them in `timeline_read` and remove one with `render_template_delete`;
+`render_template_default` (no `name`) goes back to the composition's output. `render_queue_log` reads an item's log
+(dates, settings, files, warnings, errors) or clears it.
 `render_queue_render` works on its own thread and answers with each item's state, frames, elapsed and estimated time
 and files: for a long render call it with `wait_seconds: 0` and follow with `render_queue_status`;
 `render_queue_pause` and `render_queue_stop` steer it. An `ask` item whose file exists says `needs_decision`: give
@@ -734,6 +805,26 @@ key's time is a `keys_move` by the difference, stretching a bar's end with Alt+d
 and dragging a layer row to reorder or nest it is `design_move`. The pointer snaps to frames and to the playhead,
 keys, layer ends and markers; `time_grid_set` chooses the frame step (`{"frames": 5}`) or turns the grid off
 (`"off"`). Operations never round: give the exact times you want.
+
+## Shapes, gradients, trim, links and saved styles
+- **Trim path** is three properties of a stroked path, rectangle, ellipse or polygon, per cent of its length:
+  `trim_start` (0), `trim_end` (100) and `trim_offset` (0; wraps round a closed outline). Draw a line in:
+  `keys_set` `trim_end` `[{"time_ms": 0, "value": 0}, {"time_ms": 800, "value": 100}]`. A fully trimmed outline hides
+  the node.
+- **Morph**: `shape_key_set` keys a node's shape (`points`, or `from` another node's design shape, or its own); two
+  shape keys morph point by point, and different point counts are resampled to 64 points. `shape_keys_remove`.
+- **Gradients**: `stops_key_set` keys the stops of the node's first visible gradient fill (`stops`: `[{"at": 0,
+  "color": "#F25B02"}, {"at": 1, "color": "#B71A43"}]`); `gradient_angle` (degrees added to the design's angle) and
+  `image_scale` (× the design's scale of the first image fill) are properties for `keys_set`. `stops_keys_remove`.
+  The image fill has no position in the model, so only its scale animates.
+- **Links (pick whip)**: `link_set` makes `property` of `node` follow `source_property` of `source` × `multiplier` +
+  `offset` (`{"node": "Shadow", "property": "opacity", "source": "Card", "source_property": "scale"}`). Loops are
+  refused, a linked property takes no keys, and `link_remove` breaks the link leaving the value at `time_ms` as a
+  key (`keep: false`: nothing). `timeline_read` lists a layer's `links`.
+- **Saved styles**: `saved_style_save` turns a node's keys (`start_ms`/`end_ms`, `properties`) into a named style of
+  the board; `saved_style_apply` puts it on nodes (`start_ms`, `stagger_ms`), `linked: true` keeps them following it:
+  saving again with `replace: true` rewrites the keys of every linked layer. `saved_style_detach` stops following,
+  `saved_style_delete` removes the style. `timeline_read` lists `saved_styles` and each layer's `style_links`.
 
 Call `history_checkpoint` when the request is done: everything since the last one undoes as one step.
 "##;

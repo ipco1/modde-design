@@ -15,9 +15,15 @@ use crate::widgets::{self, ButtonKind, ButtonSize, IconButtonSize, Input, MenuRo
 use eframe::egui::{self, Align, Align2, Color32, Layout, Rect, Sense, Ui, UiBuilder, Vec2, pos2, vec2};
 use fc_core::motion::apply::RenderQueueUpdate;
 use fc_core::motion::composition::Composition;
-use fc_core::motion::output::{self, ExportFormat, NameFacts, Overwrite, Quality, RenderItem};
+use fc_core::motion::output::{
+    self, AfterRender, ColourRange, ColourSpace, EncodeUpdate, ExportFormat, GifDither, NameFacts, Overwrite, Quality,
+    RenderItem,
+};
 
 // ponytail: the pen's `RenderQueue/Item` (M-06) has the Render settings and Output lines but no controls on them.
+// The motion blur select, the "Codec & colour" popover (bitrate, key frames, GIF palette, dither, loops, colour
+// space, range, transparency), the "After it renders" select, the template rows and "View log" of the row menu are
+// invented the same way, after Select, Input, Checkbox and Menu/Item.
 // Everything on the three lines is invented after the nearest kit components (Select, Input, Button): the quality,
 // range and fps selects, the format and resolution selects with the fixed-size fields, the module chips and "Add
 // module", the "Output to" popover (folder, name, overwrite rule), the "File exists" buttons, the drag handle and
@@ -37,6 +43,9 @@ const FORMAT_WIDTH: f32 = 168.0;
 const SCALE_WIDTH: f32 = 96.0;
 const MODULE_WIDTH: f32 = 132.0;
 const PATH_MENU_WIDTH: f32 = 280.0;
+const BLUR_WIDTH: f32 = 152.0;
+/// Width of a number field in the codec popover.
+const CODEC_FIELD_WIDTH: f32 = 88.0;
 /// Where the state, start and time columns begin, from the row's right edge.
 const STATUS_FROM_RIGHT: f32 = 460.0;
 const STARTED_FROM_RIGHT: f32 = 250.0;
@@ -54,6 +63,10 @@ pub(super) enum RowAction {
     MoveBefore(Option<u64>),
     /// What to do with the files that exist, for this render.
     Decide(Overwrite),
+    /// Open the item's render log.
+    ViewLog,
+    /// Save the item's settings as an output template with this name.
+    SaveTemplate(String),
 }
 
 /// The column header and the list; returns what the rows asked for, with the item's id.
@@ -107,11 +120,12 @@ fn show(app: &FrankApp, ui: &mut Ui, index: usize, item: &RenderItem) -> Option<
     let mut action = first_line(app, ui, rect, line(0), index, item, composition, status);
     let Some(composition) = composition else { return action };
     let frame = app.doc.item(composition.frame).map(|frame| frame.transform.size).unwrap_or_default();
+    let frame_name = app.doc.item(composition.frame).map(|frame| frame.name.clone()).unwrap_or_default();
     let settings = settings_line(ui, line(1), item, composition);
     let module = module_line(ui, line(2), item, frame);
     let target = match status {
         ItemStatus::NeedsDecision { files } => decision_line(ui, line(3), files),
-        _ => path_line(ui, line(3), item, composition, frame),
+        _ => path_line(ui, line(3), item, composition, frame, &frame_name),
     };
     action = action.or(settings).or(module).or(target);
     action.or_else(|| reorder_drop(app, ui, rect, index, item.id))
@@ -180,14 +194,15 @@ fn first_line(
     let menu_rect = Rect::from_center_size(pos2(row.right() - PAD - 12.0, y), Vec2::splat(theme::ICON_BUTTON_SIZE));
     let mut menu_ui = ui.new_child(UiBuilder::new().max_rect(menu_rect));
     let more = widgets::icon_button(&mut menu_ui, Icon::DotsThree, IconButtonSize::Small, false, "More");
-    egui::Popup::menu(&more).id(ui.scope_id().with(("queue-menu", item.id))).frame(widgets::menu_frame()).width(200.0).show(|ui| {
+    egui::Popup::menu(&more).id(ui.scope_id().with(("queue-menu", item.id))).frame(widgets::menu_frame()).width(280.0).show(|ui| {
         let queue = &app.doc.timeline.render_queue;
         let neighbours = Neighbours {
             above: index.checked_sub(1).and_then(|above| queue.get(above)).map(|above| above.id),
             after_next: queue.get(index + 2).map(|next| next.id),
             is_last: index + 1 >= queue.len(),
         };
-        if let Some(picked) = row_menu(ui, status, &neighbours) {
+        let templates: Vec<&str> = app.doc.timeline.output_templates.iter().map(|template| template.name.as_str()).collect();
+        if let Some(picked) = row_menu(ui, item.id, status, &neighbours, &templates) {
             action = Some(picked);
             ui.close();
         }
@@ -212,7 +227,7 @@ struct Neighbours {
 }
 
 /// The item's menu: duplicate, render again, move, remove.
-fn row_menu(ui: &mut Ui, status: &ItemStatus, neighbours: &Neighbours) -> Option<RowAction> {
+fn row_menu(ui: &mut Ui, id: u64, status: &ItemStatus, neighbours: &Neighbours, templates: &[&str]) -> Option<RowAction> {
     ui.spacing_mut().item_spacing = Vec2::ZERO;
     let mut action = None;
     if widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::Copy), "Duplicate", "").clicked() {
@@ -238,6 +253,26 @@ fn row_menu(ui: &mut Ui, status: &ItemStatus, neighbours: &Neighbours) -> Option
     if down.inner.clicked() {
         action = Some(RowAction::MoveBefore(neighbours.after_next));
     }
+    widgets::menu_separator(ui);
+    if widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::FileText), "View log", "").clicked() {
+        action = Some(RowAction::ViewLog);
+    }
+    widgets::menu_separator(ui);
+    widgets::menu_header(ui, "Output template");
+    for name in templates {
+        if widgets::menu_row(ui, MenuRowKind::Default, None, name, "Apply").clicked() {
+            let update = RenderQueueUpdate { template: Some((*name).to_owned()), ..Default::default() };
+            action = Some(RowAction::Update(update));
+        }
+    }
+    ui.horizontal(|ui| {
+        ui.add_space(8.0);
+        if let Some(name) = text_field(ui, ("queue-template-name", id), "", "Save as template…")
+            && !name.trim().is_empty()
+        {
+            action = Some(RowAction::SaveTemplate(name));
+        }
+    });
     widgets::menu_separator(ui);
     if widgets::menu_row(ui, MenuRowKind::Danger, Some(Icon::Trash), "Remove from the queue", "").clicked() {
         action = Some(RowAction::Remove);
@@ -266,6 +301,15 @@ fn settings_line(ui: &mut Ui, rect: Rect, item: &RenderItem, composition: &Compo
         Some(FpsChoice::Inherit) => update.fps = Some(None),
         Some(FpsChoice::Value(fps)) => update.fps = Some(Some(fps)),
         None => {}
+    }
+    let mut blur = BlurPick::of(item.has_motion_blur);
+    let blur_options = [
+        SelectOption { value: BlurPick::Inherit, label: "Blur: as composition" },
+        SelectOption { value: BlurPick::On, label: "Blur: on" },
+        SelectOption { value: BlurPick::Off, label: "Blur: off" },
+    ];
+    if widgets::select(&mut line, ("queue-blur", item.id), &mut blur, &blur_options, BLUR_WIDTH).on_hover_text("Motion blur for this item only; layers still need their own switch").changed() {
+        update.has_motion_blur = Some(blur.choice());
     }
     let fps = item.fps.unwrap_or(composition.fps);
     let (text, color) = match output_ui::range_summary(composition, item.range, fps) {
@@ -300,7 +344,114 @@ fn module_line(ui: &mut Ui, rect: Rect, item: &RenderItem, frame: fc_core::V2) -
     if let Some(modules) = extra_modules(&mut line, item) {
         update.extra_formats = Some(modules);
     }
+    let codec = widgets::button(&mut line, ButtonKind::Secondary, ButtonSize::Small, None, "Codec & colour")
+        .on_hover_text("Bitrate, key frames, GIF palette, loops, colour space, range and transparency");
+    egui::Popup::menu(&codec).id(line.scope_id().with(("queue-codec", item.id))).frame(widgets::menu_frame().inner_margin(egui::Margin::same(8))).width(PATH_MENU_WIDTH).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
+        update.settings = codec_menu(ui, item);
+    });
     (update != RenderQueueUpdate::default()).then_some(RowAction::Update(update))
+}
+
+/// What the motion blur select picked.
+#[derive(Clone, Copy, PartialEq)]
+enum BlurPick {
+    Inherit,
+    On,
+    Off,
+}
+
+impl BlurPick {
+    fn of(choice: Option<bool>) -> Self {
+        match choice {
+            None => BlurPick::Inherit,
+            Some(true) => BlurPick::On,
+            Some(false) => BlurPick::Off,
+        }
+    }
+
+    fn choice(self) -> Option<bool> {
+        match self {
+            BlurPick::Inherit => None,
+            BlurPick::On => Some(true),
+            BlurPick::Off => Some(false),
+        }
+    }
+}
+
+/// The codec popover (MO22.4.2, MO22.5, MO22.6): returns what changed this frame. Each setting says which formats
+/// read it; the others ignore it.
+fn codec_menu(ui: &mut Ui, item: &RenderItem) -> Option<EncodeUpdate> {
+    let settings = &item.settings;
+    let mut update = EncodeUpdate::default();
+    let label = |ui: &mut Ui, text: &str| {
+        ui.label(egui::RichText::new(text).font(theme::regular(theme::UI_XS)).color(theme::text_secondary()));
+    };
+    label(ui, "Video (MP4, WebM)");
+    if let Some(choice) = optional_number(ui, "Target bitrate", settings.bitrate_kbps, 4_000, 50..=200_000, " kbit/s") {
+        update.bitrate_kbps = Some(choice);
+    }
+    if let Some(choice) = optional_number(ui, "Key frame every", settings.keyframe_every, 30, 1..=600, " frames") {
+        update.keyframe_every = Some(choice);
+    }
+    label(ui, "GIF");
+    let colours = settings.gif_colors.map(u32::from);
+    if let Some(choice) = optional_number(ui, "Palette size", colours, 256, 2..=256, " colours") {
+        update.gif_colors = Some(choice.and_then(|colours| u16::try_from(colours).ok()));
+    }
+    let mut dither = settings.gif_dither;
+    let dithers: Vec<SelectOption<'_, GifDither>> =
+        GifDither::ALL.iter().map(|dither| SelectOption { value: *dither, label: dither.label() }).collect();
+    if widgets::select(ui, ("queue-dither", item.id), &mut dither, &dithers, PATH_MENU_WIDTH - 16.0).changed() {
+        update.gif_dither = Some(dither);
+    }
+    label(ui, "GIF, APNG, WebP");
+    if let Some(choice) = optional_number(ui, "Plays", settings.loops, 3, 0..=1_000, " times (0 forever)") {
+        update.loops = Some(choice);
+    }
+    label(ui, "Colour (MP4, WebM, MOV)");
+    let mut colour = settings.colour;
+    let colours: Vec<SelectOption<'_, ColourSpace>> =
+        ColourSpace::ALL.iter().map(|space| SelectOption { value: *space, label: space.label() }).collect();
+    if widgets::select(ui, ("queue-colour", item.id), &mut colour, &colours, PATH_MENU_WIDTH - 16.0).changed() {
+        update.colour = Some(colour);
+    }
+    let mut range = settings.range;
+    let ranges: Vec<SelectOption<'_, ColourRange>> =
+        ColourRange::ALL.iter().map(|range| SelectOption { value: *range, label: range.label() }).collect();
+    if widgets::select(ui, ("queue-range-colour", item.id), &mut range, &ranges, PATH_MENU_WIDTH - 16.0).changed() {
+        update.range = Some(range);
+    }
+    let mut keeps_alpha = settings.alpha;
+    if widgets::checkbox(ui, &mut keeps_alpha, "Keep transparency (WebM, MOV, APNG, WebP)").changed() {
+        update.alpha = Some(keeps_alpha);
+    }
+    (update != EncodeUpdate::default()).then_some(update)
+}
+
+/// A checkbox that turns a value on and a number field once it is on. Returns the new value (`None` inside the
+/// outer `Some` = off) when either changed.
+fn optional_number(
+    ui: &mut Ui,
+    label: &str,
+    current: Option<u32>,
+    start: u32,
+    range: std::ops::RangeInclusive<u32>,
+    suffix: &str,
+) -> Option<Option<u32>> {
+    let mut changed = None;
+    ui.horizontal(|ui| {
+        let mut is_on = current.is_some();
+        if widgets::checkbox(ui, &mut is_on, label).changed() {
+            changed = Some(is_on.then_some(start));
+        }
+        if let Some(mut value) = current {
+            let drag = egui::DragValue::new(&mut value).range(range).speed(1.0).suffix(suffix);
+            if widgets::drag_value(ui, drag, CODEC_FIELD_WIDTH + 56.0).changed() {
+                changed = Some(Some(value));
+            }
+        }
+    });
+    changed
 }
 
 /// The other output modules as removable chips, and "Add module"; returns the new list when it changed.
@@ -332,9 +483,9 @@ fn extra_modules(ui: &mut Ui, item: &RenderItem) -> Option<Vec<ExportFormat>> {
 }
 
 /// Output to: where the files go and what they are called; a click opens the folder, name and overwrite rule.
-fn path_line(ui: &mut Ui, rect: Rect, item: &RenderItem, composition: &Composition, frame: fc_core::V2) -> Option<RowAction> {
+fn path_line(ui: &mut Ui, rect: Rect, item: &RenderItem, composition: &Composition, frame: fc_core::V2, frame_name: &str) -> Option<RowAction> {
     let mut line = line_ui(ui, rect, "Output to");
-    let summary = path_summary(item, composition, frame);
+    let summary = path_summary(item, composition, frame, frame_name);
     let text = egui::RichText::new(summary).font(theme::regular(theme::UI_XS)).color(theme::accent_text());
     let link = line.add(egui::Label::new(text).sense(Sense::click()));
     let link = link.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Change the folder, the name and what happens when a file exists");
@@ -346,10 +497,19 @@ fn path_line(ui: &mut Ui, rect: Rect, item: &RenderItem, composition: &Compositi
 }
 
 /// "renders/ads/Card-1440x1024.mp4 (and 1 more)": the first module's file, from the template.
-fn path_summary(item: &RenderItem, composition: &Composition, frame: fc_core::V2) -> String {
+fn path_summary(item: &RenderItem, composition: &Composition, frame: fc_core::V2, frame_name: &str) -> String {
     let fps = item.fps.unwrap_or(composition.fps);
     let (width, height) = output::render_size(frame.x, frame.y, item.scale, item.fixed_size, item.format);
-    let facts = NameFacts { composition: &composition.name, format: item.format, width, height, fps, scale: item.scale, date: "{date}" };
+    let facts = NameFacts {
+        composition: &composition.name,
+        frame: frame_name,
+        format: item.format,
+        width,
+        height,
+        fps,
+        scale: item.scale,
+        date: "{date}",
+    };
     let file = output::module_file_name(item.name.as_deref(), &facts);
     let more = match item.extra_formats.len() {
         0 => String::new(),
@@ -383,13 +543,20 @@ fn path_menu(ui: &mut Ui, item: &RenderItem) -> Option<RowAction> {
     if let Some(name) = text_field(ui, ("queue-name", item.id), &current, "{composition}") {
         update.name = Some(if name.is_empty() { None } else { Some(name) });
     }
-    label(ui, "Variables: {composition} {format} {size} {width} {height} {fps} {scale} {date}");
+    label(ui, "Variables: {composition} {frame} {format} {size} {width} {height} {fps} {scale} {date}");
     label(ui, "If a file exists");
     let mut overwrite = item.overwrite;
     let rules: Vec<SelectOption<'_, Overwrite>> =
         Overwrite::ALL.iter().map(|rule| SelectOption { value: *rule, label: rule.label() }).collect();
     if widgets::select(ui, ("queue-overwrite", item.id), &mut overwrite, &rules, PATH_MENU_WIDTH - 16.0).changed() {
         update.overwrite = Some(overwrite);
+    }
+    label(ui, "After it renders");
+    let mut after = item.after;
+    let afters: Vec<SelectOption<'_, AfterRender>> =
+        AfterRender::ALL.iter().map(|after| SelectOption { value: *after, label: after.label() }).collect();
+    if widgets::select(ui, ("queue-after", item.id), &mut after, &afters, PATH_MENU_WIDTH - 16.0).changed() {
+        update.after = Some(after);
     }
     (update != RenderQueueUpdate::default()).then_some(RowAction::Update(update))
 }

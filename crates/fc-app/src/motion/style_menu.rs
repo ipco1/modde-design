@@ -68,6 +68,7 @@ pub fn rows(app: &mut FrankApp, ui: &mut Ui) {
             }
         }
     }
+    super::saved_style_ui::rows(app, ui);
     widgets::menu_separator(ui);
     let stagger_keys = crate::shortcuts::hint("motion.stagger");
     if widgets::menu_row(ui, MenuRowKind::Default, None, "Stagger selected layers…", &stagger_keys).clicked() {
@@ -99,6 +100,7 @@ pub fn open_stagger(app: &mut FrankApp) {
 pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     show_options(app, ctx);
     show_stagger(app, ctx);
+    super::saved_style_ui::show(app, ctx);
 }
 
 /// What a dialog's buttons asked for.

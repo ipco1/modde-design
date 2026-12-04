@@ -5,7 +5,7 @@
 use super::{active, node, run, selected_nodes};
 use crate::app::FrankApp;
 use fc_core::motion::MotionOp;
-use fc_core::motion::apply::{AnimationStyleApply, LayerPoint, LayersStagger, StaggerOrder, StyleList};
+use fc_core::motion::apply::{AnimationStyleApply, LayerPoint, LayersSequence, LayersStagger, StaggerOrder, StyleList};
 use fc_core::motion::easing::{Easing, EasingPreset};
 use fc_core::motion::styles::{self, AnimationStyle, Side};
 
@@ -193,6 +193,22 @@ impl Default for StaggerDraft {
     fn default() -> Self {
         StaggerDraft { interval_ms: DEFAULT_STAGGER_MS, order: StaggerOrder::Selection, easing: None }
     }
+}
+
+/// Chains the selected layers one after the other, each starting where the one before ends (`layers_sequence`).
+pub fn sequence_selected(app: &mut FrankApp) -> bool {
+    let nodes = selected_nodes(app);
+    if nodes.len() < 2 {
+        app.status = "Select two layers or more to chain them".into();
+        return false;
+    }
+    let sequence = LayersSequence {
+        composition: active(app),
+        nodes: nodes.into_iter().map(node).collect(),
+        overlap_ms: None,
+        start_ms: None,
+    };
+    run(app, vec![MotionOp::LayersSequence(sequence)])
 }
 
 /// Staggers the selected layers as the dialog says (`layers_stagger`).

@@ -144,8 +144,8 @@ pub struct ProjectCreate {
     pub name: String,
 }
 
-/// Creates a board or folder inside `parent` and drops its card on the parent canvas
-/// (toolbar Board tool, canvas context menu, sidebar "New board inside").
+/// Creates a board or design space inside `parent` and drops its card on the parent canvas
+/// (toolbar Board tool, canvas context menu, sidebar "New board inside"). Folders are not created any more.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct BoardCreate {
     pub parent: BoardId,
@@ -1310,7 +1310,7 @@ fn board_create(ws: &mut Workspace, c: &BoardCreate) -> Result<Outcome, CommandE
     let at = c.at.unwrap_or_else(|| free_spot(parent) + BOARD_CARD_SIZE * 0.5);
     let default_name = match c.kind {
         BoardKind::Board => "Untitled board",
-        BoardKind::Folder => "Untitled folder",
+        BoardKind::Folder => return err("folders are not created any more: a folder does the same as a board; create a board"),
         BoardKind::Design => "Untitled design space",
         BoardKind::Pages => return err("documents live in a project's hidden board; use project_page_create"),
     };
@@ -1674,8 +1674,8 @@ mod tests {
         let a = run(&mut w, Command::BoardCreate(BoardCreate { parent: p, name: "A".into(), kind: BoardKind::Board, at: None, wall: None, index: None }));
         let a_id = a.boards[0];
         assert_eq!(a.items.len(), 1, "card on the parent");
-        let f = run(&mut w, Command::BoardCreate(BoardCreate { parent: a_id, name: "".into(), kind: BoardKind::Folder, at: None, wall: None, index: None })).boards[0];
-        assert_eq!(w.board(f).unwrap().name, "Untitled folder");
+        let f = run(&mut w, Command::BoardCreate(BoardCreate { parent: a_id, name: "".into(), kind: BoardKind::Board, at: None, wall: None, index: None })).boards[0];
+        assert_eq!(w.board(f).unwrap().name, "Untitled board");
         run(&mut w, Command::BoardRename(BoardRename { board: f, name: "Refs".into() }));
         assert!(apply_as_user(&mut w, &Command::BoardMove(BoardMove { board: a_id, parent: Some(f), at: None })).is_err(), "cycle refused");
         run(&mut w, Command::BoardMove(BoardMove { board: f, parent: Some(p), at: None }));
@@ -1683,6 +1683,21 @@ mod tests {
         run(&mut w, Command::BoardDelete(BoardDelete { board: a_id }));
         assert!(w.board(a_id).is_none());
         assert!(apply_as_user(&mut w, &Command::BoardDelete(BoardDelete { board: 999 })).is_err());
+    }
+
+    #[test]
+    fn a_folder_is_not_created_any_more_but_a_board_is() {
+        let (mut w, p) = ws();
+        let create = |kind| Command::BoardCreate(BoardCreate { parent: p, name: "Refs".into(), kind, at: None, wall: None, index: None });
+        let error = apply_as_user(&mut w, &create(BoardKind::Folder)).unwrap_err();
+        assert!(error.0.contains("folders are not created"), "{}", error.0);
+        assert_eq!(w.children(p).len(), 0, "nothing was made");
+        run(&mut w, create(BoardKind::Board));
+        assert_eq!(w.children(p).len(), 1);
+        // The wire form an agent would send is refused the same way.
+        let json = serde_json::json!({ "type": "board_create", "parent": p, "name": "Refs", "kind": "Folder" });
+        let folder: Command = serde_json::from_value(json).unwrap();
+        assert!(apply_as_user(&mut w, &folder).is_err());
     }
 
     #[test]

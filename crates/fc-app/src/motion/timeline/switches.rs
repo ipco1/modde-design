@@ -227,6 +227,15 @@ pub fn blur_switch(ui: &mut Ui, composition: &Composition, node: Id, center: Pos
     is_clicked.then_some(CellEvent::Switch { node, switch: LayerSwitch::MotionBlur(!is_on) })
 }
 
+/// The Preserve transparency switch of `node` (MO8.8), centred at `center`: on, the layer is drawn only where the
+/// layers below it are.
+pub fn preserve_switch(ui: &mut Ui, composition: &Composition, node: Id, center: Pos2) -> Option<CellEvent> {
+    let is_on = composition.layer(node).is_some_and(|layer| layer.preserve_transparency);
+    let tip = "Preserve transparency: draw this layer only where the layers below it are";
+    let is_clicked = toggle(ui, center, Icon::Intersect, is_on, tip, ("preserve", node));
+    is_clicked.then_some(CellEvent::Switch { node, switch: LayerSwitch::PreserveTransparency(!is_on) })
+}
+
 /// The Mode cell of `node`: its blend mode as a dropdown over Design's modes (a layer that takes none shows a dash).
 pub fn mode_cell(app: &FrankApp, ui: &mut Ui, node: Id, left: f32, center_y: f32) -> Option<CellEvent> {
     let item = app.doc.item(node)?;

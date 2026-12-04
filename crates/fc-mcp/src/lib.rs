@@ -76,7 +76,7 @@ const MAX_CLIENT_NAME: usize = 64;
 pub const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "+", env!("FC_GIT_COMMIT"));
 
 const INSTRUCTIONS: &str = "Frankencanvas is an infinite-canvas mood board. The workspace is a tree of boards: \
-top-level boards are projects, and a board can hold child boards and folders, which appear as cards on its canvas. \
+top-level boards are projects, and a board can hold child boards, which appear as cards on its canvas. \
 Each board has its own items (notes, walls, media, scenes, text, shapes, pen paths, board cards) and links between items. \
 Boards are addressed by board id; items and links by id, which is unique only within its board, so always pass both. \
 Start with workspace_tree, then board_read. Positions are item centers in world units; sizes are width and height in world units. \

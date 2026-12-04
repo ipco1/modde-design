@@ -106,3 +106,41 @@ fn a_deleted_layers_keys_come_back_from_the_trash_with_it() {
     session.ok("trash_restore", json!({ "entries": [rows[0]["entry"]] }));
     assert_eq!(keys(&mut session, board, "@sidebar", "opacity"), [(0.0, 0.0), (300.0, 1.0)]);
 }
+
+#[test]
+fn layers_split_cuts_a_layer_and_the_p1_switches_and_keys_are_tools_too() {
+    let mut session = Session::new();
+    let (board, _) = screen(&mut session);
+    session.ok("composition_create", json!({ "board": board, "frame": "@screen", "duration_ms": 3000 }));
+    session.ok("animation_style_apply", json!({ "board": board, "nodes": ["@sidebar"], "style": "fade_in",
+        "duration_ms": 300 }));
+    // Split at 1200 ms: the answer lists the copy, and the read shows the two bars.
+    let split = session.ok("layers_split", json!({ "board": board, "nodes": ["@sidebar"], "at_ms": 1200 }));
+    let copy = split["items"][0].as_u64().unwrap();
+    let read = session.ok("timeline_read", json!({ "board": board, "include_keys": false }));
+    let layers = read["compositions"][0]["layers"].as_array().unwrap();
+    let bar_of = |node: u64| layers.iter().find(|layer| layer["node"] == node).map(|layer| (layer["in_ms"].clone(), layer["out_ms"].clone()));
+    assert_eq!(bar_of(copy), Some((json!(1200.0), Value::Null)));
+    let error = session.fail("layers_split", json!({ "board": board, "nodes": ["@sidebar"], "at_ms": 5000 }));
+    assert!(error.contains("split inside"), "{error}");
+
+    // Preserve transparency is a layer switch that timeline_read shows.
+    session.ok("layer_update", json!({ "board": board, "nodes": ["@sidebar"], "preserve_transparency": true }));
+    let read = session.ok("timeline_read", json!({ "board": board, "nodes": ["@sidebar"], "include_keys": false }));
+    assert_eq!(read["compositions"][0]["layers"][0]["preserve_transparency"], true, "{read}");
+
+    // A plain layer has no time of its own to slip.
+    let error = session.fail("layer_timing_update", json!({ "board": board, "nodes": ["@sidebar"], "slip_ms": 100 }));
+    assert!(error.contains("not an instance of an animated component"), "{error}");
+
+    // Visibility holds: 1, 0, 1 gives three keys and no between.
+    let visibility = json!([{ "time_ms": 0, "value": 1 }, { "time_ms": 500, "value": 0 }, { "time_ms": 900, "value": 1 }]);
+    session.ok("keys_set", json!({ "board": board, "nodes": ["Summary/One"], "property": "visibility", "keys": visibility }));
+    assert_eq!(keys(&mut session, board, "Summary/One", "visibility"), [(0.0, 1.0), (500.0, 0.0), (900.0, 1.0)]);
+
+    // keys_paste reversed: the copied span plays backwards from the playhead.
+    let copied = session.ok("keys_copy", json!({ "board": board, "node": "Summary/One", "properties": ["visibility"] }));
+    session.ok("keys_paste", json!({ "board": board, "nodes": ["@sidebar"], "at_ms": 1000, "tracks": copied["tracks"],
+        "reversed": true }));
+    assert_eq!(keys(&mut session, board, "@sidebar", "visibility"), [(1000.0, 1.0), (1400.0, 0.0), (1900.0, 1.0)]);
+}

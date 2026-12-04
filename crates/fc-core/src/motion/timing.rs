@@ -21,7 +21,7 @@
 //! (`cubic-bezier(0.2, 0, 0, 1)`) or a spring (`spring(0.4)`), parsed by [`parse_easing`].
 
 use super::composition::{Composition, Key, MAX_TIME_MS, PropertyTrack, SAME_INSTANT_MS, TimeLayer};
-use super::easing::{Easing, EasingPreset, Spring, SpringEasing};
+use super::easing::{Easing, EasingPreset, Spring, SpringEasing, Steps, StepsEasing};
 use crate::model::Document;
 use crate::variables::{self, Palette, VariableKind, VariableValue};
 use schemars::JsonSchema;
@@ -161,7 +161,7 @@ fn variable_duration(palette: &Palette, chain: &[String], name: &str) -> Option<
 /// `spring(bounce)`.
 pub fn parse_easing(text: &str) -> Result<Easing, String> {
     let text = text.trim();
-    let forms = "an easing is a preset name (ease_out), cubic-bezier(x1, y1, x2, y2) or spring(0.3)";
+    let forms = "an easing is a preset name (ease_out), cubic-bezier(x1, y1, x2, y2), spring(0.3) or steps(4, end)";
     let numbers = |inner: &str| -> Option<Vec<f32>> {
         inner.split(',').map(|part| part.trim().parse::<f32>().ok().filter(|number| number.is_finite())).collect()
     };
@@ -173,6 +173,14 @@ pub fn parse_easing(text: &str) -> Result<Easing, String> {
     } else if let Some(inner) = text.strip_prefix("spring(").and_then(|rest| rest.strip_suffix(')')) {
         match numbers(inner).as_deref() {
             Some([bounce]) => Easing::Spring(SpringEasing { spring: Spring { bounce: *bounce } }),
+            _ => return Err(forms.into()),
+        }
+    } else if let Some(inner) = text.strip_prefix("steps(").and_then(|rest| rest.strip_suffix(')')) {
+        // CSS: `steps(4)` and `steps(4, end)` jump at the end of each step, `steps(4, start)` at its start.
+        let (count, edge) = inner.split_once(',').map_or((inner, "end"), |(count, edge)| (count, edge.trim()));
+        let count = count.trim().parse::<u32>().map_err(|_| forms.to_owned())?;
+        match edge {
+            "start" | "end" => Easing::Steps(StepsEasing { steps: Steps { count, start: edge == "start" } }),
             _ => return Err(forms.into()),
         }
     } else {
@@ -194,6 +202,7 @@ pub fn easing_text(easing: Easing) -> String {
             .unwrap_or_default(),
         Easing::Curve([x1, y1, x2, y2]) => format!("cubic-bezier({x1}, {y1}, {x2}, {y2})"),
         Easing::Spring(SpringEasing { spring }) => format!("spring({})", spring.bounce),
+        Easing::Steps(StepsEasing { steps }) => steps.css(),
     }
 }
 

@@ -36,6 +36,8 @@ fn restore_defaults() {
     crate::prefs::update(|prefs| {
         prefs.saved_shortcut_sets.clear();
         prefs.shortcut_set_name = crate::shortcuts::user_set::DEFAULT_CUSTOM_SET_NAME.to_owned();
+        prefs.keyboard_layout = fc_core::remote::KeyboardLayout::default();
+        prefs.double_press_ms = crate::prefs::DEFAULT_DOUBLE_PRESS_MS;
     });
 }
 
@@ -299,6 +301,7 @@ fn mop4_change_three_shortcuts_keep_the_set_and_go_back_to_after_effects() {
         let keys = keys_of(&mut harness, label);
         harness.click(keys);
         harness.key(key, modifiers);
+        harness.settle(); // a key with no Ctrl or Alt waits the double-press time before it is taken
     }
     let prefs = crate::prefs::get();
     assert_eq!(prefs.shortcut_set, ShortcutSet::Custom);
@@ -534,6 +537,7 @@ fn the_plus_on_a_hovered_row_adds_a_second_combination_and_the_cross_removes_the
     harness.click(plus);
     assert!(shows(&mut harness, "Press the extra keys…"));
     harness.key(Key::F7, Modifiers::NONE);
+    harness.settle(); // a key with no Ctrl or Alt waits the double-press time before it is taken
     assert_eq!(custom_keys("tool.note"), Some(vec!["N".to_owned(), "F7".to_owned()]));
     assert!(shows(&mut harness, "F7") && shows(&mut harness, "or"));
 
@@ -572,6 +576,7 @@ fn a_command_with_no_default_key_is_listed_and_takes_the_keys_recorded_for_it() 
     let keys = keys_of(&mut harness, "Auto-keyframe on or off");
     harness.click(keys);
     harness.key(Key::F7, Modifiers::NONE);
+    harness.settle(); // a key with no Ctrl or Alt waits the double-press time before it is taken
     assert_eq!(custom_keys("motion.auto_key"), Some(vec!["F7".to_owned()]));
     assert!(shows(&mut harness, "F7"));
 }
@@ -719,4 +724,109 @@ fn an_agent_manages_shortcut_sets_and_moves_the_playhead_over_the_live_socket() 
     let units =
         prefs(&mut harness, PrefsSet { time_units: Some(crate::prefs::TimeUnits::Timecode), ..Default::default() });
     assert_eq!(units.result["time_units"], "timecode");
+}
+
+/// Scrolls the Settings page down by `delta` points, with the pointer over its content.
+fn scroll_page(harness: &mut SectionHarness, delta: f32) {
+    let over = harness.window().center() + eframe::egui::vec2(100.0, 0.0);
+    let wheel = eframe::egui::Event::MouseWheel {
+        unit: eframe::egui::MouseWheelUnit::Point,
+        delta: eframe::egui::vec2(0.0, -delta),
+        phase: eframe::egui::TouchPhase::Move,
+        source: eframe::egui::MouseWheelSource::Unknown,
+        modifiers: Modifiers::NONE,
+    };
+    harness.frame(vec![eframe::egui::Event::PointerMoved(over), wheel]);
+    for _ in 0..20 {
+        harness.frame(vec![eframe::egui::Event::PointerMoved(over)]);
+    }
+}
+
+#[test]
+fn recording_a_key_twice_in_a_row_gives_the_row_a_double_press() {
+    let _turn = ShortcutsTurn::take();
+    let mut harness = shortcuts_page("double");
+    search(&mut harness, "auto-keyframe");
+    let keys = keys_of(&mut harness, "Auto-keyframe on or off");
+    harness.click(keys);
+    harness.key(Key::F7, Modifiers::NONE);
+    assert!(shows(&mut harness, "Press the new keys…"), "a plain key waits in case a second press follows");
+    harness.key(Key::F7, Modifiers::NONE);
+    assert_eq!(custom_keys("motion.auto_key"), Some(vec!["F7 F7".to_owned()]));
+    assert!(shows(&mut harness, "F7") && shows(&mut harness, "twice"));
+    let typed = crate::prefs::get();
+    let row = crate::shortcuts::user_set::listing(&typed).into_iter().find(|row| row.id == "motion.auto_key").unwrap();
+    assert_eq!(row.keys, ["F7 F7"], "prefs_set lists it as the text it takes");
+}
+
+#[test]
+fn a_key_pressed_again_after_the_double_press_time_is_two_single_presses() {
+    let _turn = ShortcutsTurn::take();
+    crate::prefs::apply_set(&PrefsSet { double_press_ms: Some(200), ..Default::default() }).unwrap();
+    let mut harness = shortcuts_page("slow-double");
+    search(&mut harness, "auto-keyframe");
+    let keys = keys_of(&mut harness, "Auto-keyframe on or off");
+    harness.click(keys);
+    harness.key(Key::F7, Modifiers::NONE);
+    harness.settle();
+    assert_eq!(custom_keys("motion.auto_key"), Some(vec!["F7".to_owned()]));
+}
+
+#[test]
+fn the_layout_choice_draws_a_spanish_keyboards_characters_on_the_rows() {
+    let _turn = ShortcutsTurn::take();
+    crate::prefs::apply_set(&PrefsSet {
+        keyboard_layout: Some(fc_core::remote::KeyboardLayout::PhysicalSpanish),
+        ..Default::default()
+    })
+    .unwrap();
+    let mut harness = shortcuts_page("spanish");
+    search(&mut harness, "fit the composition");
+    assert!(shows(&mut harness, "Fit the composition"));
+    assert!(shows(&mut harness, "ñ"), "Shift+; is Shift+ñ on a Spanish keyboard");
+    assert!(!shows(&mut harness, ";"));
+    assert!(shows(&mut harness, "Spanish key positions"));
+}
+
+#[test]
+fn the_keyboard_view_draws_the_keys_lists_a_keys_commands_and_gives_it_another_command() {
+    let _turn = ShortcutsTurn::take();
+    let mut harness = shortcuts_page("visual");
+    harness.app.settings.keyboard.view = super::View::Keyboard;
+    let texts = harness.frame(vec![]);
+    for wanted in ["Esc", "Backspace", "Space", "Free", "App or mode shortcut", "Only in a panel", "Motion", "Draft and Design"] {
+        assert!(names(&texts).contains(&wanted), "{wanted} in {:?}", names(&texts));
+    }
+    assert!(!names(&texts).contains(&"Select"), "the list is not shown under the keyboard");
+    let key = harness.find_nth("K", 0);
+    harness.click(key);
+    scroll_page(&mut harness, 600.0); // the panel is under the keyboard
+    assert!(shows(&mut harness, "Ctrl+K  Composition settings"), "every combination on K is listed");
+    assert!(shows(&mut harness, "K  Next key or marker"));
+    // Give K the Auto-keyframe command: Next key or marker has it, so the page asks.
+    harness.app.settings.keyboard.visual.query = "auto-keyframe".to_owned();
+    scroll_page(&mut harness, 600.0);
+    harness.click_text("Use here");
+    harness.frame(vec![]);
+    harness.frame(vec![]);
+    assert!(shows(&mut harness, "K is already Next key or marker."));
+    assert_eq!(custom_keys("motion.auto_key"), None, "nothing changed until the page is answered");
+    harness.click_text("Use for the new command");
+    assert_eq!(custom_keys("motion.auto_key"), Some(vec!["K".to_owned()]));
+    assert_eq!(custom_keys("motion.next_key"), Some(Vec::new()), "the old owner has no key left");
+}
+
+#[test]
+fn a_modifier_key_recolours_the_keyboard_and_removing_a_combination_frees_the_key() {
+    let _turn = ShortcutsTurn::take();
+    let mut harness = shortcuts_page("visual-modifier");
+    harness.app.settings.keyboard.view = super::View::Keyboard;
+    harness.frame(vec![]);
+    let key = harness.find_nth("K", 0);
+    harness.click(key);
+    scroll_page(&mut harness, 600.0);
+    // Remove the keys of Next key or marker from K.
+    harness.click_text("Remove");
+    assert_eq!(custom_keys("motion.next_key"), Some(Vec::new()));
+    assert!(!shows(&mut harness, "K  Next key or marker"));
 }

@@ -314,6 +314,10 @@ pub struct NestDrag(pub Id);
 /// What a click in the frames column asks for.
 enum FrameAction {
     Open(Id),
+    /// A single click on a frame that has a composition: its default one in the provisional tab (MO7.1.1).
+    Preview(Id),
+    /// A single click on a composition's row: it in the provisional tab.
+    PreviewComposition(Id),
     SendToDraft(Id),
     OpenInDesign(Id),
     /// Nest the frame's composition into the open one, at the playhead.
@@ -411,8 +415,16 @@ fn frames(app: &mut FrankApp, ui: &mut Ui) {
         Some(FrameAction::AddComposition(frame)) => {
             super::edit::add_composition(app, frame);
         }
+        Some(FrameAction::Preview(frame)) => {
+            if let Some(default) = app.doc.timeline.composition(frame).map(fc_core::motion::Composition::id) {
+                super::preview_tab(app, default);
+            }
+        }
+        Some(FrameAction::PreviewComposition(composition)) => super::preview_tab(app, composition),
         Some(FrameAction::OpenComposition(composition)) => super::open_tab(app, composition),
         Some(FrameAction::BeginRename(composition, name)) => {
+            // A double-click keeps the tab the first click opened (MO7.1.1).
+            super::open_tab(app, composition);
             app.motion_ui.renaming = Some(Renaming { composition, name });
         }
         Some(FrameAction::RenameComposition(composition, name)) => {
@@ -535,8 +547,10 @@ fn frames_list(app: &mut FrankApp, ui: &mut Ui) -> Option<FrameAction> {
             "Double-click to open · Animate to convert".to_owned()
         };
         let response = response.on_hover_text(tooltip);
-        if (has_composition && response.clicked()) || response.double_clicked() {
+        if response.double_clicked() {
             action = Some(FrameAction::Open(row.frame));
+        } else if has_composition && response.clicked() {
+            action = Some(FrameAction::Preview(row.frame));
         }
         let nest_into = open_name.as_deref().filter(|_| has_composition && !is_open);
         response.context_menu(|ui| {
@@ -657,8 +671,10 @@ fn frame_tile(app: &mut FrankApp, ui: &mut Ui, frame: Id) -> Option<FrameAction>
             theme::text_secondary(),
         );
         let is_picking = ui.input(|input| input.modifiers.command || input.modifiers.shift);
-        if response.clicked() {
-            action = Some(if is_picking { FrameAction::TogglePick(frame) } else { FrameAction::Open(frame) });
+        if response.double_clicked() && !is_picking {
+            action = Some(FrameAction::Open(frame));
+        } else if response.clicked() {
+            action = Some(if is_picking { FrameAction::TogglePick(frame) } else { FrameAction::Preview(frame) });
         }
     } else {
         let mut animate_ui = ui.new_child(

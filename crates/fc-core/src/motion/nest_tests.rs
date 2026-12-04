@@ -12,7 +12,7 @@ use crate::workspace::{BoardId, Workspace};
 use serde_json::{Value, json};
 
 /// Three 400 × 200 scenes side by side, each a frame with a title, and an empty Film frame below them.
-fn scenes() -> (Workspace, BoardId) {
+pub(super) fn scenes() -> (Workspace, BoardId) {
     let mut ws = Workspace::default();
     let board = ws.add_project("Trailer");
     let scene = |name: &str, x: f32| {
@@ -37,7 +37,7 @@ fn scenes() -> (Workspace, BoardId) {
 }
 
 /// The film: the three scenes nested, one after another, the length fitted to them.
-fn film() -> Value {
+pub(super) fn film() -> Value {
     json!([
         { "op": "composition_create", "frame": "Film", "fps": 30 },
         { "op": "composition_nest", "nested": ["Intro", "Screen", "Outro"] },
@@ -46,14 +46,14 @@ fn film() -> Value {
     ])
 }
 
-fn id(doc: &Document, path: &str) -> Id {
+pub(super) fn id(doc: &Document, path: &str) -> Id {
     let found = find::by_path(doc, path, None);
     assert_eq!(found.len(), 1, "{path}: {found:?}");
     found[0]
 }
 
 /// The opacity of a node in the film at `time_ms`, and whether it is hidden.
-fn shown(doc: &Document, film: Id, node: Id, time_ms: f32) -> (f32, bool) {
+pub(super) fn shown(doc: &Document, film: Id, node: Id, time_ms: f32) -> (f32, bool) {
     let posed = frame_at(doc, film, time_ms).unwrap();
     let item = posed.item(node).unwrap();
     (item.transform.opacity, item.is_hidden)

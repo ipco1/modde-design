@@ -12,11 +12,20 @@ use crate::model::Id;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+mod after;
+mod encode;
 mod queue;
+mod template;
 
+pub use after::media_card;
+pub use encode::{
+    AfterRender, ColourRange, ColourSpace, EncodeSettings, EncodeUpdate, GifDither, MAX_BITRATE_KBPS, MAX_GIF_COLORS,
+    MAX_KEYFRAME_EVERY, MAX_LOOPS, MIN_BITRATE_KBPS, MIN_GIF_COLORS,
+};
+pub use template::{MAX_TEMPLATES, OutputTemplate, check_template_name};
 pub use queue::{
     FitMode, FixedSize, MAX_FIXED_SIDE, MAX_MODULES, NameFacts, Overwrite, Quality, RenderItem, TEMPLATE_VARIABLES,
-    check_fps, check_folder, check_modules, check_template, civil_date, estimate_remaining_ms, expand_template, frame_count,
+    check_fps, check_folder, check_modules, check_template, civil_date, civil_date_time, estimate_remaining_ms, expand_template, frame_count,
     module_file_name, render_size,
 };
 
@@ -46,11 +55,26 @@ pub enum ExportFormat {
     /// A Lottie animation (JSON) for web and app players such as lottie-web: shapes stay vectors, texts, icons and
     /// images become pictures inside the file, every frame's motion is baked as keys (`export::lottie`).
     Lottie,
+    /// QuickTime with Apple ProRes 4444 and an alpha channel (video editors).
+    Mov,
+    /// An animated PNG: full colour and alpha, plays in every browser.
+    Apng,
+    /// An animated WebP: smaller than an APNG, with alpha.
+    #[serde(rename = "webp")]
+    WebP,
 }
 
 impl ExportFormat {
-    pub const ALL: [ExportFormat; 5] =
-        [ExportFormat::Mp4, ExportFormat::Gif, ExportFormat::PngSequence, ExportFormat::WebM, ExportFormat::Lottie];
+    pub const ALL: [ExportFormat; 8] = [
+        ExportFormat::Mp4,
+        ExportFormat::Gif,
+        ExportFormat::PngSequence,
+        ExportFormat::WebM,
+        ExportFormat::Lottie,
+        ExportFormat::Mov,
+        ExportFormat::Apng,
+        ExportFormat::WebP,
+    ];
 
     /// How the output section and the render queue name it.
     pub fn label(self) -> &'static str {
@@ -60,6 +84,9 @@ impl ExportFormat {
             ExportFormat::PngSequence => "PNG sequence",
             ExportFormat::WebM => "WebM (VP9, alpha)",
             ExportFormat::Lottie => "Lottie (JSON)",
+            ExportFormat::Mov => "MOV (ProRes 4444, alpha)",
+            ExportFormat::Apng => "APNG (alpha)",
+            ExportFormat::WebP => "Animated WebP (alpha)",
         }
     }
 
@@ -71,6 +98,9 @@ impl ExportFormat {
             ExportFormat::PngSequence => "PNG",
             ExportFormat::WebM => "WebM",
             ExportFormat::Lottie => "Lottie",
+            ExportFormat::Mov => "MOV",
+            ExportFormat::Apng => "APNG",
+            ExportFormat::WebP => "WebP",
         }
     }
 
@@ -82,6 +112,9 @@ impl ExportFormat {
             ExportFormat::PngSequence => "png",
             ExportFormat::WebM => "webm",
             ExportFormat::Lottie => "json",
+            ExportFormat::Mov => "mov",
+            ExportFormat::Apng => "png",
+            ExportFormat::WebP => "webp",
         }
     }
 
@@ -89,7 +122,12 @@ impl ExportFormat {
     /// is under the file shows (MO22.6). The others paint white there.
     pub fn has_alpha(self) -> bool {
         match self {
-            ExportFormat::PngSequence | ExportFormat::WebM | ExportFormat::Lottie => true,
+            ExportFormat::PngSequence
+            | ExportFormat::WebM
+            | ExportFormat::Lottie
+            | ExportFormat::Mov
+            | ExportFormat::Apng
+            | ExportFormat::WebP => true,
             ExportFormat::Mp4 | ExportFormat::Gif => false,
         }
     }
@@ -179,6 +217,12 @@ pub enum NoteTopic {
     MatteLeftOut,
     /// Motion blur is drawn into video and picture files, not into a Lottie file.
     MotionBlurLeftOut,
+    /// The format has no colour profile: a Display P3 or Rec. 709 choice isn't written in the file.
+    ColourNotTagged,
+    /// This computer's ffmpeg has no encoder for the format: nothing was written for it.
+    EncoderMissing,
+    /// Preserve transparency is drawn into video and picture files, not into a Lottie file.
+    PreserveTransparencyLeftOut,
 }
 
 impl CompatibilityNote {
@@ -219,6 +263,19 @@ pub fn compatibility(
         }
         ExportFormat::Lottie => {
             notes.extend(crate::export::lottie::check(doc, composition));
+            let keeps = super::evaluate::keeps_transparency(doc, composition);
+            if !keeps.is_empty() {
+                let keeps: Vec<Id> = keeps.into_iter().collect();
+                notes.push(CompatibilityNote::about(
+                    NoteTopic::PreserveTransparencyLeftOut,
+                    format!(
+                        "{} layers keep the transparency below them, which a Lottie file can't say: they draw whole. \
+                         MP4, GIF, WebM and PNG sequence draw it.",
+                        keeps.len()
+                    ),
+                    &keeps,
+                ));
+            }
             if composition.is_blurred(None) {
                 notes.push(CompatibilityNote::whole(
                     NoteTopic::MotionBlurLeftOut,
@@ -227,7 +284,13 @@ pub fn compatibility(
                 ));
             }
         }
-        ExportFormat::Mp4 | ExportFormat::Gif | ExportFormat::PngSequence | ExportFormat::WebM => {}
+        ExportFormat::Mp4
+        | ExportFormat::Gif
+        | ExportFormat::PngSequence
+        | ExportFormat::WebM
+        | ExportFormat::Mov
+        | ExportFormat::Apng
+        | ExportFormat::WebP => {}
     }
     notes
 }
@@ -245,9 +308,13 @@ pub fn file_name(composition: &Composition, format: ExportFormat) -> String {
     let stem = file_stem(&composition.name);
     match format {
         ExportFormat::PngSequence => format!("{stem}-png"),
-        ExportFormat::Mp4 | ExportFormat::Gif | ExportFormat::WebM | ExportFormat::Lottie => {
-            format!("{stem}.{}", format.extension())
-        }
+        ExportFormat::Mp4
+        | ExportFormat::Gif
+        | ExportFormat::WebM
+        | ExportFormat::Lottie
+        | ExportFormat::Mov
+        | ExportFormat::Apng
+        | ExportFormat::WebP => format!("{stem}.{}", format.extension()),
     }
 }
 
@@ -272,7 +339,12 @@ pub fn pixel_size(width: f32, height: f32, scale: f32, format: ExportFormat) -> 
         let pixels = (length * scale).round().max(1.0) as u32;
         match format {
             ExportFormat::Mp4 | ExportFormat::WebM => (pixels + 1) & !1,
-            ExportFormat::Gif | ExportFormat::PngSequence | ExportFormat::Lottie => pixels,
+            ExportFormat::Gif
+            | ExportFormat::PngSequence
+            | ExportFormat::Lottie
+            | ExportFormat::Mov
+            | ExportFormat::Apng
+            | ExportFormat::WebP => pixels,
         }
     };
     (side(width), side(height))
@@ -302,6 +374,18 @@ mod tests {
         assert_eq!(pixel_size(0.1, 0.1, 0.25, ExportFormat::PngSequence), (1, 1));
         assert_eq!(pixel_size(1081.0, 1351.0, 1.0, ExportFormat::WebM), (1082, 1352));
         assert_eq!(pixel_size(1081.0, 1351.0, 2.0, ExportFormat::Lottie), (1081, 1351), "vector: the frame's size");
+    }
+
+    #[test]
+    fn the_new_formats_have_their_own_names_and_keep_alpha() {
+        let composition = Composition::new(1, "Card".into());
+        assert_eq!(file_name(&composition, ExportFormat::Mov), "Card.mov");
+        assert_eq!(file_name(&composition, ExportFormat::WebP), "Card.webp");
+        assert_eq!(file_name(&composition, ExportFormat::Apng), "Card.png");
+        assert!([ExportFormat::Mov, ExportFormat::Apng, ExportFormat::WebP].iter().all(|format| format.has_alpha()));
+        assert_eq!(pixel_size(1081.0, 1351.0, 1.0, ExportFormat::Mov), (1081, 1351), "ProRes 4444 needs no even sides");
+        let names: Vec<_> = ExportFormat::ALL.iter().map(|format| serde_json::to_string(format).unwrap()).collect();
+        assert!(names.contains(&"\"webp\"".to_owned()) && names.contains(&"\"apng\"".to_owned()), "{names:?}");
     }
 
     #[test]

@@ -352,7 +352,7 @@ fn threads_on_the_branch_stay_with_it_and_come_along_when_their_layer_merges() {
     let kept = note(&mut ws, branch, "kept");
     let doomed = note(&mut ws, branch, "doomed");
     let thread = |ws: &mut Workspace, item: Id, text: &str| {
-        let start = CommentCommand::Start(CommentStart { board: branch, item, text: text.into(), quote: None, spot: None });
+        let start = CommentCommand::Start(CommentStart { board: branch, item, text: text.into(), quote: None, spot: None, time: None });
         run(ws, Command::Comment(start)).items[0]
     };
     let on_kept = thread(&mut ws, kept, "Nice");

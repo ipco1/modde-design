@@ -18,11 +18,14 @@ pub mod composition;
 pub mod easing;
 pub mod evaluate;
 pub mod instances;
+pub mod links;
+pub mod looks;
 pub mod markers;
 pub mod output;
 pub mod pose_cache;
 pub mod pose_read;
 pub mod read;
+pub mod saved_styles;
 pub mod snap;
 pub mod spatial;
 pub mod styles;
@@ -30,12 +33,18 @@ pub mod target;
 pub mod time_entry;
 pub mod timing;
 pub mod variables;
+pub mod velocity;
+pub mod viewer_view;
+#[cfg(test)]
+mod looks_tests;
 #[cfg(test)]
 mod blur_tests;
 #[cfg(test)]
 mod anchor_tests;
 #[cfg(test)]
 mod spring_path_tests;
+#[cfg(test)]
+mod dimension_tests;
 #[cfg(test)]
 mod switches_tests;
 #[cfg(test)]
@@ -46,6 +55,8 @@ mod compositions_tests;
 mod markers_tests;
 #[cfg(test)]
 mod queue_tests;
+#[cfg(test)]
+mod output_settings_tests;
 #[cfg(test)]
 mod trash_tests;
 #[cfg(test)]
@@ -58,9 +69,15 @@ mod keys_style_tests;
 mod radius_tests;
 #[cfg(test)]
 mod layer_edit_tests;
+#[cfg(test)]
+mod velocity_tests;
+#[cfg(test)]
+mod viewer_tests;
+#[cfg(test)]
+mod timeline_p1_tests;
 
 pub use apply::{MotionApply, MotionCommand, MotionOp};
-pub use composition::{Composition, Property};
+pub use composition::{Composition, DimensionPair, Property};
 
 use crate::model::Id;
 use serde::{Deserialize, Serialize};
@@ -183,6 +200,15 @@ pub struct Timeline {
     /// Compositions waiting to be rendered (Motion's render queue tab), in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub render_queue: Vec<output::RenderItem>,
+    /// Named output settings (MO22.7), for "Add to queue" and the queue rows.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub output_templates: Vec<output::OutputTemplate>,
+    /// The name of the template "Add to queue" starts a new item from; `None`: the composition's output.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_template: Option<String>,
+    /// Animation styles the user saved from keys (MO15.4), in the order they were saved.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub saved_styles: Vec<saved_styles::SavedStyle>,
 }
 
 impl Default for Timeline {
@@ -194,6 +220,9 @@ impl Default for Timeline {
             tracks: Vec::new(),
             compositions: Vec::new(),
             render_queue: Vec::new(),
+            output_templates: Vec::new(),
+            default_template: None,
+            saved_styles: Vec::new(),
         }
     }
 }

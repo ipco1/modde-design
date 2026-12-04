@@ -142,6 +142,8 @@ fn bar_points(composition: &Composition, node: Id, part: BarPart, duration_ms: f
         BarPart::Move => [Some(start_ms), Some(end_ms)],
         BarPart::In => [Some(start_ms), None],
         BarPart::Out => [None, Some(end_ms)],
+        // Slipping moves no end of the bar.
+        BarPart::Slip => [None, None],
     };
     points.into_iter().flatten()
 }

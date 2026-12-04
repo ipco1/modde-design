@@ -3,6 +3,7 @@
 //!
 //! - **Orient along path** (MO14.3): the node turns to face where its motion path heads.
 //! - **Motion blur** (MO8.3.2): the layer's own switch; the composition's is `composition_update`'s.
+//! - **Preserve transparency** (MO8.8): the layer draws only where the layers below it do.
 //! - **Track matte** (MO8.9): another node's picture shows or hides this node. The source isn't drawn unless the
 //!   matte says so. Refused: the node itself, a node that holds it or that it holds in Design, and a loop (A the
 //!   matte of B and B the matte of A, at any length).
@@ -23,10 +24,14 @@ impl Run<'_> {
         let (index, nodes) = self.nodes(&update.composition, &update.nodes)?;
         let has_change = update.orient_along_path.is_some()
             || update.has_motion_blur.is_some()
+            || update.preserve_transparency.is_some()
             || update.matte.is_some()
-            || update.parent.is_some();
+            || update.parent.is_some()
+            || update.separated_dimensions.is_some();
         if !has_change {
-            return Err("say what changes: orient_along_path, has_motion_blur, matte or parent".into());
+            return Err("say what changes: orient_along_path, has_motion_blur, preserve_transparency, matte, parent or \
+                separated_dimensions"
+                .into());
         }
         let frame = self.compositions[index].frame;
         let matte = match &update.matte {
@@ -56,11 +61,19 @@ impl Run<'_> {
             if let Some(has_motion_blur) = update.has_motion_blur {
                 layer.has_motion_blur = has_motion_blur;
             }
+            if let Some(preserve) = update.preserve_transparency {
+                layer.preserve_transparency = preserve;
+            }
             if let Some(matte) = matte {
                 layer.matte = matte;
             }
             if let Some(parent) = parent {
                 layer.parent = parent;
+            }
+            if let Some(pairs) = &update.separated_dimensions {
+                layer.separated = pairs.clone();
+                layer.separated.sort();
+                layer.separated.dedup();
             }
         }
         Ok(())

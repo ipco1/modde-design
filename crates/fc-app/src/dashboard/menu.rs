@@ -1,5 +1,5 @@
 //! Home's menus: the project menu of a card or a list row (H-04: open, rename, details, duplicate, status,
-//! favourite, remove from recents, move to trash; open in Design and share are "Soon"), the entries the left
+//! favourite, remove from recents, move to trash; share is "Soon"), the entries the left
 //! panel's project menu shares, and the header's status filter (H-03) and order menus. Each one only pushes
 //! [`Action`]s.
 
@@ -66,11 +66,14 @@ fn project_menu(ui: &mut Ui, target: &MenuTarget, actions: &mut Vec<Action>) {
         "Open in Draft",
         Action::OpenProject(project),
     );
-    // ponytail: Design mode isn't built (pen G-01..G-13); the entry is disabled with "Soon".
-    ui.add_enabled_ui(false, |ui| {
-        widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::PenNib), "Open in Design", "Soon")
-            .tooltip("Design mode is coming soon");
-    });
+    push_on_click(
+        ui,
+        actions,
+        MenuRowKind::Default,
+        Some(Icon::PenNib),
+        "Open in Design",
+        Action::OpenProjectInDesign(project),
+    );
     widgets::menu_separator(ui);
     push_on_click(ui, actions, MenuRowKind::Default, Some(Icon::PencilSimple), "Rename", Action::Rename(project));
     project_entries(ui, project, target.status, actions);

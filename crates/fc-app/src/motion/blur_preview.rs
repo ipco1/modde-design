@@ -236,7 +236,7 @@ fn render(scene: &Scene, posed: &mut PosedBoard, revision: u64, request: &Reques
         .flat_map(|layer| fc_core::design_tree::subtree(&scene.doc, layer.node))
         .collect();
     let framing =
-        fc_core::export::svg::Framing { area: Some(request.area), background: None, mattes: Default::default() };
+        fc_core::export::svg::Framing { area: Some(request.area), background: None, mattes: Default::default(), ..Default::default() };
     let read_asset = |id: &str| std::fs::read(fc_core::assets::asset_path(&scene.assets, id)).ok();
     let mut sum = fc_render::blur::Accumulator::new(width, height);
     for sample in &samples {

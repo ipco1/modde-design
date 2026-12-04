@@ -6,7 +6,7 @@
 use crate::i18n::tr;
 use crate::icons::{self, Icon};
 use crate::shortcuts::catalog::Entry;
-use crate::shortcuts::chord;
+use crate::shortcuts::chord::{self, Press};
 use crate::theme;
 use crate::widgets::{self, ButtonKind, ButtonSize, TooltipExt};
 use eframe::egui::{
@@ -48,6 +48,10 @@ pub struct RowView<'a> {
     pub entry: &'a Entry,
     /// The keys in use.
     pub keys: &'a [KeyboardShortcut],
+    /// The keys it answers when pressed twice in a row ("U U", MO27.1.8).
+    pub doubles: &'a [KeyboardShortcut],
+    /// How the keys are named on this computer and keyboard (MO27.1.10, MO27.1.11).
+    pub look: chord::Look,
     pub is_on: bool,
     /// The user gave it other keys than its defaults.
     pub has_custom_keys: bool,
@@ -138,11 +142,15 @@ pub fn show(ui: &mut Ui, view: &RowView<'_>) -> Option<RowAction> {
     let keys_rect = match view.state {
         RowState::Recording { adds } => paint_recording(ui, keys_right, main.center().y, adds),
         RowState::Conflict { chord, .. } | RowState::Reserved { chord, .. } => {
-            paint_chords(ui, &[chord], None, keys_right, main.center().y, KeyLook::Conflict)
+            let press = Press { chord, is_double: false };
+            paint_chords(ui, &[press], None, view.look, keys_right, main.center().y, KeyLook::Conflict)
         }
         RowState::Idle => {
             let typed = view.entry.typed.filter(|_| !view.has_custom_keys && !view.keys.is_empty());
-            paint_chords(ui, view.keys, typed, keys_right, main.center().y, KeyLook::Normal)
+            let singles = view.keys.iter().map(|chord| Press { chord: *chord, is_double: false });
+            let doubles = view.doubles.iter().map(|chord| Press { chord: *chord, is_double: true });
+            let presses: Vec<Press> = singles.chain(doubles).collect();
+            paint_chords(ui, &presses, typed, view.look, keys_right, main.center().y, KeyLook::Normal)
         }
     };
     if view.entry.can_change() && keys_button(ui, keys_rect, view) {
@@ -155,7 +163,7 @@ pub fn show(ui: &mut Ui, view: &RowView<'_>) -> Option<RowAction> {
         let buttons = [
             (RowAction::Reset, Icon::ArrowCounterClockwise, "Back to the default keys", view.has_custom_keys),
             (RowAction::AddKeys, Icon::Plus, "Add another key combination", view.can_add),
-            (RowAction::Remove, Icon::X, "Remove the keys", !view.keys.is_empty()),
+            (RowAction::Remove, Icon::X, "Remove the keys", !view.keys.is_empty() || !view.doubles.is_empty()),
         ];
         for (button_action, icon, tooltip, is_shown) in buttons {
             if !is_shown {
@@ -243,8 +251,9 @@ fn paint_label(ui: &Ui, main: Rect, right: f32, view: &RowView<'_>) {
 /// replaces the first combination's caps. Returns the rect they cover.
 fn paint_chords(
     ui: &Ui,
-    chords: &[KeyboardShortcut],
+    chords: &[Press],
     typed: Option<&str>,
+    names: chord::Look,
     right: f32,
     center_y: f32,
     look: KeyLook,
@@ -269,7 +278,7 @@ fn paint_chords(
     };
     // Lay everything out first, then paint from the left edge the total width gives.
     let mut parts = Vec::new();
-    for (index, chord) in chords.iter().enumerate() {
+    for (index, press) in chords.iter().enumerate() {
         if index > 0 {
             let galley = painter.layout_no_wrap("or".to_owned(), between_font.clone(), theme::text_secondary());
             parts.push((galley, false));
@@ -277,10 +286,15 @@ fn paint_chords(
         // A typed character (`*`) is one cap that reads as the character, not as the keys that make it.
         let caps = match (typed, index) {
             (Some(text), 0) => vec![text],
-            _ => chord::caps(chord),
+            _ => chord::display_caps(&press.chord, names),
         };
         for cap in caps {
             parts.push((painter.layout_no_wrap(cap.to_owned(), cap_font.clone(), text_color), true));
+        }
+        if press.is_double {
+            // ponytail: the pen draws one combination; a double press (UU) reads as the keys and "twice".
+            let galley = painter.layout_no_wrap("twice".to_owned(), between_font.clone(), theme::text_secondary());
+            parts.push((galley, false));
         }
     }
     let part_width = |(galley, is_cap): &(std::sync::Arc<egui::Galley>, bool)| {

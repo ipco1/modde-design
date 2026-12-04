@@ -6,7 +6,7 @@
 //! already exists. Everything here is plain data that syncs: the folder is relative to the project, never a path
 //! of this machine (an absolute folder is `composition_export`'s `save_to`).
 
-use super::{ExportFormat, RENDERS_DIR};
+use super::{AfterRender, EncodeSettings, ExportFormat, RENDERS_DIR};
 use crate::model::Id;
 use crate::motion::composition::{MAX_FPS, MIN_FPS};
 use crate::motion::composition::{Composition, Repeat};
@@ -15,15 +15,15 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Most formats one item writes (every format there is).
-pub const MAX_MODULES: usize = 5;
+pub const MAX_MODULES: usize = ExportFormat::ALL.len();
 /// Longest folder and name template, in characters.
 pub const MAX_PATH_CHARS: usize = 200;
 pub const MAX_TEMPLATE_CHARS: usize = 120;
 /// Largest side of a fixed size, in pixels (a render has at most 4096 × 4096 pixels).
 pub const MAX_FIXED_SIDE: u32 = 4096;
 /// What a name template may use (`{composition}` is the default name).
-pub const TEMPLATE_VARIABLES: [&str; 8] =
-    ["composition", "format", "width", "height", "size", "fps", "scale", "date"];
+pub const TEMPLATE_VARIABLES: [&str; 9] =
+    ["composition", "frame", "format", "width", "height", "size", "fps", "scale", "date"];
 
 /// How much the encoder keeps (MO23.2 "quality"): MP4 and WebM constant quality, the GIF palette's dithering.
 /// A PNG sequence and a Lottie file have no quality to give.
@@ -185,6 +185,12 @@ pub struct RenderItem {
     /// `None` follows it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub has_motion_blur: Option<bool>,
+    /// Codec, colour and alpha settings of its output modules (MO22.4.2, MO22.5, MO22.6).
+    #[serde(default, skip_serializing_if = "EncodeSettings::is_default")]
+    pub settings: EncodeSettings,
+    /// What happens when it renders well (MO23.3.2).
+    #[serde(default, skip_serializing_if = "AfterRender::is_nothing")]
+    pub after: AfterRender,
 }
 
 fn is_on() -> bool {
@@ -213,6 +219,8 @@ impl RenderItem {
             name: None,
             overwrite: Overwrite::Ask,
             has_motion_blur: None,
+            settings: EncodeSettings::default(),
+            after: AfterRender::Nothing,
         }
     }
 
@@ -350,6 +358,8 @@ fn variables_in(template: &str) -> Vec<&str> {
 /// What a name template can say about the file it names.
 pub struct NameFacts<'a> {
     pub composition: &'a str,
+    /// The name of the composition's Design frame (a frame with several compositions has one name for all).
+    pub frame: &'a str,
     pub format: ExportFormat,
     pub width: u32,
     pub height: u32,
@@ -362,8 +372,9 @@ pub struct NameFacts<'a> {
 /// The file name (without extension) `template` makes: its variables filled in, then turned into a safe name.
 pub fn expand_template(template: &str, facts: &NameFacts<'_>) -> String {
     let mut text = template.to_owned();
-    let values: [(&str, String); 8] = [
+    let values: [(&str, String); 9] = [
         ("composition", facts.composition.to_owned()),
+        ("frame", facts.frame.to_owned()),
         ("format", facts.format.short_label().to_lowercase()),
         ("width", facts.width.to_string()),
         ("height", facts.height.to_string()),
@@ -387,9 +398,13 @@ pub fn module_file_name(template: Option<&str>, facts: &NameFacts<'_>) -> String
     };
     match facts.format {
         ExportFormat::PngSequence => format!("{stem}-png"),
-        ExportFormat::Mp4 | ExportFormat::Gif | ExportFormat::WebM | ExportFormat::Lottie => {
-            format!("{stem}.{}", facts.format.extension())
-        }
+        ExportFormat::Mp4
+        | ExportFormat::Gif
+        | ExportFormat::WebM
+        | ExportFormat::Lottie
+        | ExportFormat::Mov
+        | ExportFormat::Apng
+        | ExportFormat::WebP => format!("{stem}.{}", facts.format.extension()),
     }
 }
 
@@ -408,6 +423,12 @@ pub fn civil_date(unix_seconds: u64) -> String {
     format!("{year:04}-{month:02}-{day:02}")
 }
 
+/// `YYYY-MM-DD HH:MM:SS` (UTC) of a Unix time in seconds, for the render log.
+pub fn civil_date_time(unix_seconds: u64) -> String {
+    let in_day = unix_seconds % 86_400;
+    format!("{} {:02}:{:02}:{:02}", civil_date(unix_seconds), in_day / 3_600, in_day % 3_600 / 60, in_day % 60)
+}
+
 /// The pixels a render of a `width` × `height` frame has: the fixed size when the item gives one, else the frame
 /// × `scale` (see [`super::pixel_size`]). Even sides for MP4 and WebM either way. A Lottie file is the frame's size.
 pub fn render_size(
@@ -422,7 +443,12 @@ pub fn render_size(
     };
     let even = |side: u32| match format {
         ExportFormat::Mp4 | ExportFormat::WebM => ((side + 1) & !1).min(MAX_FIXED_SIDE),
-        ExportFormat::Gif | ExportFormat::PngSequence | ExportFormat::Lottie => side,
+        ExportFormat::Gif
+        | ExportFormat::PngSequence
+        | ExportFormat::Lottie
+        | ExportFormat::Mov
+        | ExportFormat::Apng
+        | ExportFormat::WebP => side,
     };
     (even(fixed.width), even(fixed.height))
 }
@@ -432,7 +458,16 @@ mod tests {
     use super::*;
 
     fn facts(format: ExportFormat) -> NameFacts<'static> {
-        NameFacts { composition: "Card · Hover", format, width: 1440, height: 1024, fps: 30.0, scale: 2.0, date: "2026-12-03" }
+        NameFacts {
+            composition: "Card · Hover",
+            frame: "Card",
+            format,
+            width: 1440,
+            height: 1024,
+            fps: 30.0,
+            scale: 2.0,
+            date: "2026-12-03",
+        }
     }
 
     #[test]
@@ -440,6 +475,7 @@ mod tests {
         let name = module_file_name(Some("{composition}_{size}@{fps}fps"), &facts(ExportFormat::Mp4));
         assert_eq!(name, "Card---Hover_1440x1024-30fps.mp4");
         assert_eq!(module_file_name(None, &facts(ExportFormat::Gif)), "Card---Hover.gif");
+        assert_eq!(module_file_name(Some("{frame}_{composition}"), &facts(ExportFormat::Gif)), "Card_Card---Hover.gif");
         assert_eq!(module_file_name(Some("{date}"), &facts(ExportFormat::PngSequence)), "2026-12-03-png");
         let escaped = module_file_name(Some("../{composition}/.."), &facts(ExportFormat::Mp4));
         assert!(!escaped.contains('/') && !escaped.contains(".."), "{escaped}");
@@ -488,7 +524,7 @@ mod tests {
         let mut item = RenderItem::new(1, 7, ExportFormat::Mp4, 1.0, RenderRange::Whole);
         item.extra_formats = vec![ExportFormat::Gif, ExportFormat::Mp4, ExportFormat::Gif];
         assert_eq!(item.formats(), vec![ExportFormat::Mp4, ExportFormat::Gif]);
-        assert_eq!(check_modules(&ExportFormat::ALL).map(|all| all.len()), Ok(5));
+        assert_eq!(check_modules(&ExportFormat::ALL).map(|all| all.len()), Ok(ExportFormat::ALL.len()));
     }
 
     #[test]
@@ -517,6 +553,11 @@ mod tests {
         assert_eq!(civil_date(0), "1970-01-01");
         assert_eq!(civil_date(951_782_400), "2000-02-29");
         assert_eq!(civil_date(1_764_720_000), "2025-12-03");
+    }
+
+    #[test]
+    fn the_log_stamps_date_and_time() {
+        assert_eq!(civil_date_time(951_782_400 + 3_661), "2000-02-29 01:01:01");
     }
 
     #[test]

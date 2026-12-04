@@ -26,7 +26,7 @@ impl Run<'_> {
             by_node.into_iter().map(|(node, values)| NodePose::holding(node, &values)).collect();
         // Outer nodes first, as the animation is drawn.
         nodes.sort_by_key(|pose| tree.chain(pose.node).count());
-        let pose = Pose { nodes };
+        let pose = Pose { nodes, looks: Vec::new() };
         if pose.is_at_rest() {
             return;
         }

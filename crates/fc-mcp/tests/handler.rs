@@ -126,10 +126,10 @@ const ALL_TOOLS: &[&str] = &[
     "motion_apply", "composition_create", "composition_update", "composition_delete", "composition_nest",
     "composition_duplicate", "layers_precompose", "animation_style_apply",
     "keys_set", "keys_move", "keys_scale", "keys_remove", "keys_paste", "keys_interpolation_set", "keys_length_set",
-    "keys_quantize", "motion_path_set", "variant_transition", "layer_timing_update", "layer_update", "layer_anchor_set", "layers_stagger",
+    "keys_quantize", "motion_path_set", "motion_path_draw", "variant_transition", "layer_timing_update", "layer_update", "layer_anchor_set", "layers_stagger",
     "layers_sequence", "timeline_read",
     // Motion: reverse keys, duplicate layers.
-    "keys_reverse", "layers_duplicate",
+    "keys_reverse", "layers_duplicate", "layers_split",
     "composition_list", "keys_copy", "composition_pose_read",
     "composition_frame_render", "motion_guide", "render_queue_add", "render_queue_remove", "composition_export",
     "render_queue_render", "frame_send_to_draft",
@@ -137,8 +137,13 @@ const ALL_TOOLS: &[&str] = &[
     "marker_add", "marker_update", "marker_delete", "work_area_set", "render_queue_update",
     // Motion output: reorder, duplicate, and steer a render run (MO23.5, MO23.6).
     "render_queue_move", "render_queue_duplicate", "render_queue_status", "render_queue_stop", "render_queue_pause",
+    // Motion output P1: output templates and the render log (MO22.7, MO23.6.1).
+    "render_template_save", "render_template_delete", "render_template_default", "render_queue_log",
     // Motion timeline interaction: the time grid keys land on.
     "time_grid_set",
+    // Motion: morph, gradient stops, property links and saved styles (MO17, MO19.1, MO15.3-4).
+    "shape_key_set", "shape_keys_remove", "stops_key_set", "stops_keys_remove", "link_set", "link_remove",
+    "saved_style_save", "saved_style_apply", "saved_style_delete", "saved_style_detach",
     // Agent tools for Draft: batch create, free space, page sections, pictures for agents that see (DR16).
     "items_create", "place_find_space", "page_section_replace", "image_view", "board_render",
     // Navigation and documents outside boards (DR2.3.5, DR5.3.8): a document in the project tree, an fc:// link.
@@ -147,6 +152,8 @@ const ALL_TOOLS: &[&str] = &[
     "template_suggest", "items_sync",
     // Agent tools for Draft: read a file's text, how to work on a Draft board.
     "file_read_text", "draft_guide",
+    // Motion curves: a key's speed and influence, and its segment as CSS (MO12.2, MO12.3, MO11.3.1).
+    "keys_velocity_read",
 ];
 
 struct T {
@@ -300,6 +307,23 @@ fn project_board_and_read_round_trip_through_disk() {
 
     t.ok("board_rename", json!({ "board": child, "name": "Crypt" }));
     assert_eq!(project::load(t.root()).unwrap().unwrap().board(child).unwrap().name, "Crypt");
+}
+
+#[test]
+fn board_create_refuses_a_folder_and_does_not_offer_one() {
+    let mut t = T::new();
+    let p = t.project();
+    let error = t.fail("board_create", json!({ "parent": p, "name": "Refs", "kind": "Folder" }));
+    assert!(error.contains("folders are not created"), "{error}");
+    assert!(t.ok("workspace_tree", json!({}))["result"][0]["children"].as_array().is_none_or(|kids| kids.is_empty()));
+    // The schema an agent reads lists the kinds it may use, and Folder is not one of them.
+    let listed = t.rpc("tools/list", json!({}));
+    let tool = listed["result"]["tools"].as_array().unwrap().iter().find(|tool| tool["name"] == "board_create").unwrap();
+    let schema = tool["inputSchema"].to_string();
+    assert!(schema.contains("Design"), "{schema}");
+    assert!(!schema.contains("Folder"), "{schema}");
+    // A board is still made.
+    t.ok("board_create", json!({ "parent": p, "name": "Refs", "kind": "Board" }));
 }
 
 #[test]
@@ -497,6 +521,7 @@ fn live_mode_forwards_requests_to_the_app() {
                     theme: Default::default(),
                     interface_hidden: false,
                     viewing_version: None,
+                    motion_viewer: None,
                 }),
                 Request::View { .. } => Response::ok(json!({})),
                 Request::UndoOwn { .. } => Response::err("nothing to undo"),

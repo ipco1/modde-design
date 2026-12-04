@@ -71,7 +71,7 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | List projects and the board tree (sidebar) | `workspace_tree` | [x] |
 | Search boards by name | `board_search` | [x] |
 | New project | `project_create` | [x] |
-| New board / folder inside a board (toolbar Board, context menu, sidebar) | `board_create` | [x] |
+| New board / design space inside a board (toolbar Board, context menu, sidebar; no folders any more) | `board_create` | [x] |
 | Rename board | `board_rename` | [x] |
 | Delete board and its subtree | `board_delete` | [x] |
 | Move board into another / to top level (sidebar drag, breadcrumb drop) | `board_move` | [x] |

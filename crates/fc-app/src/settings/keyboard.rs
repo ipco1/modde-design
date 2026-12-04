@@ -17,13 +17,15 @@
 mod row;
 #[path = "keyboard_sets.rs"]
 mod sets;
+#[path = "keyboard_visual.rs"]
+mod visual;
 
 use super::rows::{self, Confirm, ConfirmAnswer};
 use crate::app::FrankApp;
 use crate::i18n::tr;
 use crate::icons::{self, Icon};
 use crate::shortcuts::catalog::{self, Entry, Level};
-use crate::shortcuts::chord;
+use crate::shortcuts::chord::{self, Press};
 use crate::shortcuts::user_set::{self, UserKeys};
 use crate::theme;
 use crate::widgets::{self, ButtonKind, ButtonSize, SelectOption};
@@ -59,6 +61,11 @@ pub struct KeyboardState {
     recording: Option<&'static str>,
     /// Keys pressed while a row records, for [`show`] to take on the next frame.
     recorded: Option<KeyboardShortcut>,
+    /// The same keys came a second time within the double-press time: the row gets a double press (MO27.1.8).
+    recorded_is_double: bool,
+    /// When `recorded` went down (egui's input time, seconds): a key with no Ctrl or Alt waits for the double-press
+    /// time before it is taken, in case a second press follows.
+    recorded_at: f64,
     /// A row whose new keys another shortcut already uses.
     conflict: Option<Conflict>,
     /// A row whose new keys the system keeps.
@@ -69,6 +76,18 @@ pub struct KeyboardState {
     /// The Save as and Rename dialog of the set menu.
     name_dialog: Option<NameDialog>,
     is_confirming_delete: bool,
+    /// The list, or the drawn keyboard (MO27.1.6).
+    view: View,
+    /// The drawn keyboard's own state.
+    visual: visual::VisualState,
+}
+
+/// Which way Settings › Keyboard shortcuts shows the shortcuts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum View {
+    #[default]
+    List,
+    Keyboard,
 }
 
 /// Keys the user pressed for `id` that `other` already answers.
@@ -76,6 +95,8 @@ pub struct KeyboardState {
 struct Conflict {
     id: &'static str,
     chord: KeyboardShortcut,
+    /// The keys were meant as a double press of `chord`.
+    is_double: bool,
     other: &'static Entry,
     /// The keys were meant as one more combination, not as the only one.
     adds: bool,
@@ -99,24 +120,37 @@ impl KeyboardState {
             return false;
         }
         if !is_page_open {
-            self.recording = None;
-            self.recorded = None;
-            self.adds_keys = false;
+            self.cancel_recording();
             return false;
         }
-        let layout = crate::prefs::get().keyboard_layout;
+        let (layout, window_ms) = crate::prefs::with(|prefs| (prefs.keyboard_layout, prefs.double_press_ms));
+        let platform = chord::Platform::current();
         ctx.input_mut(|input| {
+            let now = input.time;
             for event in &input.events {
                 let Event::Key { key, physical_key, pressed: true, repeat: false, modifiers } = event else { continue };
                 if *key == Key::Escape {
-                    self.recording = None;
-                    self.recorded = None;
-                    self.adds_keys = false;
+                    self.cancel_recording();
                     break;
                 }
+                // A Mac's Control key has no chord (MO27.1.11): a press with it is not a shortcut to record.
+                if platform == chord::Platform::Mac && modifiers.ctrl {
+                    continue;
+                }
                 let key = crate::shortcuts::shortcut_key(*key, *physical_key, layout);
-                if !chord::is_modifier_key(key) && self.recorded.is_none() {
-                    self.recorded = Some(KeyboardShortcut::new(chord::normalized(*modifiers), key));
+                if chord::is_modifier_key(key) {
+                    continue;
+                }
+                let pressed = KeyboardShortcut::new(chord::normalized(*modifiers), key);
+                match self.recorded {
+                    None => {
+                        self.recorded = Some(pressed);
+                        self.recorded_at = now;
+                    }
+                    Some(first) => {
+                        let is_second = first == pressed && (now - self.recorded_at) * 1000.0 <= f64::from(window_ms);
+                        self.recorded_is_double |= is_second;
+                    }
                 }
             }
             input.events.retain(|event| {
@@ -125,17 +159,39 @@ impl KeyboardState {
         });
         true
     }
+
+    fn cancel_recording(&mut self) {
+        self.recording = None;
+        self.recorded = None;
+        self.recorded_is_double = false;
+        self.adds_keys = false;
+    }
 }
 
 pub fn show(app: &mut FrankApp, ui: &mut Ui) {
-    finish_recording(app);
+    finish_recording(app, ui.ctx());
     let prefs = crate::prefs::get();
     let keys = UserKeys::in_use(&prefs);
+    let look = chord::Look::of(&prefs);
     keyboard_layout(app, ui, prefs.keyboard_layout);
+    double_press_time(app, ui, prefs.double_press_ms);
+    view_switch(app, ui);
     toolbar(app, ui, &prefs);
+    if app.settings.keyboard.view == View::Keyboard {
+        visual::show(app, ui, &keys, look);
+    } else {
+        list(app, ui, &keys, look);
+    }
+    restore_confirm(app, ui.ctx(), &prefs);
+    sets::name_dialog(app, ui.ctx());
+    sets::delete_confirm(app, ui.ctx(), &prefs);
+}
+
+/// Every shortcut by group, as rows.
+fn list(app: &mut FrankApp, ui: &mut Ui, keys: &UserKeys, look: chord::Look) {
     let query = app.settings.keyboard.query.trim().to_lowercase();
     let shown: Vec<&'static Entry> =
-        catalog::entries().iter().filter(|entry| matches_query(entry, &keys, &query)).collect();
+        catalog::entries().iter().filter(|entry| matches_query(entry, keys, &query)).collect();
     if shown.is_empty() {
         no_match(ui, app.settings.keyboard.query.trim());
     }
@@ -146,7 +202,7 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
             group = Some(entry.group);
             group_title(ui, tr(entry.group.label()));
         }
-        let view = row_view(&app.settings.keyboard, entry, &keys);
+        let view = row_view(&app.settings.keyboard, entry, keys, look);
         if let Some(action) = row::show(ui, &view) {
             actions.push((entry, action));
         }
@@ -154,18 +210,52 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     for (entry, action) in actions {
         run_action(app, entry, action);
     }
-    restore_confirm(app, ui.ctx(), &prefs);
-    sets::name_dialog(app, ui.ctx());
-    sets::delete_confirm(app, ui.ctx(), &prefs);
+}
+
+/// How the shortcuts show: the list, or the drawn keyboard (MO27.1.6).
+fn view_switch(app: &mut FrankApp, ui: &mut Ui) {
+    // ponytail: the pen has no visual keyboard; this switch and `keyboard_visual.rs` are built after the kit's
+    // segmented control and key caps, and need the owner's design.
+    let mut view = app.settings.keyboard.view;
+    let segments = [
+        widgets::Segment::new(View::List, widgets::SegmentContent::Text("List")),
+        widgets::Segment::new(View::Keyboard, widgets::SegmentContent::Text("Keyboard")),
+    ];
+    super::rows::row(ui, "Show shortcuts as", "A list by group, or a drawn keyboard coloured by what each key does.", |ui| {
+        widgets::segmented(ui, &mut view, &segments);
+    });
+    app.settings.keyboard.view = view;
+}
+
+/// The gap that makes two presses of a key a double press (MO27.1.8).
+fn double_press_time(app: &mut FrankApp, ui: &mut Ui, mut ms: u32) {
+    const CHOICES: [(u32, &str); 5] = [(200, "0.2 s"), (300, "0.3 s"), (400, "0.4 s (default)"), (600, "0.6 s"), (800, "0.8 s")];
+    let mut options: Vec<SelectOption<'_, u32>> =
+        CHOICES.iter().map(|(value, label)| SelectOption { value: *value, label }).collect();
+    let custom = format!("{:.2} s", f64::from(ms) / 1000.0);
+    if !CHOICES.iter().any(|(value, _)| *value == ms) {
+        options.push(SelectOption { value: ms, label: &custom });
+    }
+    let hint = "The longest gap between two presses of a double press, like UU or SS.";
+    let changed = super::rows::row(ui, "Double-press time", hint, |ui| {
+        widgets::select(ui, "fc-shortcut-double-press", &mut ms, &options, SET_SELECT_WIDTH).changed()
+    });
+    if changed {
+        super::apply(app, &PrefsSet { double_press_ms: Some(ms), ..Default::default() });
+    }
 }
 
 fn keyboard_layout(app: &mut FrankApp, ui: &mut Ui, mut layout: KeyboardLayout) {
-    // ponytail: system labels or US key positions; text entry and native clipboard shortcuts still follow the OS.
+    // ponytail: system labels or key positions of the US layout, drawn as the US, Spanish or Latin American
+    // keyboard prints them; text entry and native clipboard shortcuts still follow the OS.
     let options = [
         SelectOption { value: KeyboardLayout::System, label: "System layout" },
         SelectOption { value: KeyboardLayout::PhysicalUs, label: "US key positions" },
+        SelectOption { value: KeyboardLayout::PhysicalSpanish, label: "Spanish key positions" },
+        SelectOption { value: KeyboardLayout::PhysicalLatam, label: "Latin American key positions" },
     ];
-    let changed = super::rows::row(ui, "Keyboard layout", "Applies to app shortcuts, not text entry.", |ui| {
+    let hint = "Key positions keep After Effects' keys where they sit on a US keyboard. Applies to app shortcuts, not text entry.";
+    let changed = super::rows::row(ui, "Keyboard layout", hint, |ui| {
         widgets::select(ui, "fc-shortcut-layout", &mut layout, &options, SET_SELECT_WIDTH).changed()
     });
     if changed {
@@ -216,7 +306,7 @@ fn matches_query(entry: &Entry, keys: &UserKeys, query: &str) -> bool {
     if entry.name.to_lowercase().contains(query) || entry.group.label().to_lowercase().contains(query) {
         return true;
     }
-    if keys.keys_of(entry).iter().any(|keys| chord::label(keys).to_lowercase().contains(query)) {
+    if keys.presses_of(entry).iter().any(|press| chord::press_label(press).to_lowercase().contains(query)) {
         return true;
     }
     // The typed `*` also answers a search for `*` while it has its default keys.
@@ -264,7 +354,7 @@ fn no_match(ui: &mut Ui, query: &str) {
 }
 
 /// What `entry`'s row shows this frame.
-fn row_view<'a>(state: &KeyboardState, entry: &'a Entry, keys: &'a UserKeys) -> RowView<'a> {
+fn row_view<'a>(state: &KeyboardState, entry: &'a Entry, keys: &'a UserKeys, look: chord::Look) -> RowView<'a> {
     let row_state = match (state.recording, state.conflict, state.refusal) {
         (Some(id), _, _) if id == entry.id => RowState::Recording { adds: state.adds_keys },
         (_, Some(conflict), _) if conflict.id == entry.id => RowState::Conflict {
@@ -281,11 +371,13 @@ fn row_view<'a>(state: &KeyboardState, entry: &'a Entry, keys: &'a UserKeys) -> 
     RowView {
         entry,
         keys: keys.keys_of(entry),
+        doubles: keys.doubles_of(entry.id),
+        look,
         is_on: keys.is_on(entry.id),
         has_custom_keys,
         state: row_state,
         warning: if has_custom_keys { shadow_warning(entry, keys) } else { None },
-        can_add: keys.keys_of(entry).len() < user_set::MAX_CHORDS_PER_SHORTCUT,
+        can_add: keys.presses_of(entry).len() < user_set::MAX_CHORDS_PER_SHORTCUT,
     }
 }
 
@@ -328,46 +420,61 @@ fn run_action(app: &mut FrankApp, entry: &'static Entry, action: RowAction) {
 }
 
 /// Gives the recorded keys to their row, or holds them as a conflict when another shortcut that is on uses them,
-/// or refuses them when the system keeps them.
-fn finish_recording(app: &mut FrankApp) {
+/// or refuses them when the system keeps them. A key without Ctrl or Alt waits for the double-press time first, in
+/// case it is pressed again (UU, SS: MO27.1.8); a second press makes it a double press at once.
+fn finish_recording(app: &mut FrankApp, ctx: &egui::Context) {
     let state = &mut app.settings.keyboard;
     let (Some(id), Some(recorded)) = (state.recording, state.recorded) else { return };
+    let can_double = !recorded.modifiers.command && !recorded.modifiers.alt;
+    if can_double && !state.recorded_is_double {
+        let window_s = f64::from(crate::prefs::with(|prefs| prefs.double_press_ms)) / 1000.0;
+        let waited_s = ctx.input(|input| input.time) - state.recorded_at;
+        if waited_s < window_s {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(window_s - waited_s));
+            return;
+        }
+    }
+    let press = Press { chord: recorded, is_double: state.recorded_is_double };
     let adds = state.adds_keys;
-    state.recording = None;
-    state.recorded = None;
-    state.adds_keys = false;
+    state.cancel_recording();
     let Some(entry) = catalog::entry(id) else { return };
     if let Some(reason) = chord::reserved_reason(&recorded) {
         state.refusal = Some(Refusal { id, chord: recorded, reason });
         return;
     }
+    // A held key or a tool's key is read as it goes down: it takes no double press, so the press is a single one.
+    let press = if matches!(entry.kind, catalog::EntryKind::Held | catalog::EntryKind::Tool(_)) {
+        Press { is_double: false, ..press }
+    } else {
+        press
+    };
     // The change goes into the custom set as saved, so that is what the keys must be free in.
     let saved = UserKeys::saved(&crate::prefs::get());
-    if let Some(other) = saved.taken_by(entry, recorded) {
-        state.conflict = Some(Conflict { id, chord: recorded, other, adds });
+    let other = if press.is_double { saved.taken_double_by(entry, recorded) } else { saved.taken_by(entry, recorded) };
+    if let Some(other) = other {
+        state.conflict = Some(Conflict { id, chord: recorded, is_double: press.is_double, other, adds });
         return;
     }
-    let keys = keys_after_recording(&crate::prefs::get(), entry, recorded, adds);
+    let keys = keys_after_recording(&crate::prefs::get(), entry, press, adds);
     super::apply(app, &keys_set(&[(entry, keys)]));
 }
 
-/// The keys `entry` has once `recorded` is added to them, or replaces them.
-fn keys_after_recording(
-    prefs: &crate::prefs::Prefs,
-    entry: &Entry,
-    recorded: KeyboardShortcut,
-    adds: bool,
-) -> Vec<KeyboardShortcut> {
+/// The keys `entry` has once `recorded` is added to them, or replaces them, as `prefs_set` writes them.
+fn keys_after_recording(prefs: &crate::prefs::Prefs, entry: &Entry, recorded: Press, adds: bool) -> Vec<String> {
     if !adds {
-        return vec![recorded];
+        return vec![chord::press_label(&recorded)];
     }
     // Added to the keys the custom set has for it (the change goes into the custom set, whichever set is in use).
-    let mut keys = UserKeys::saved(prefs).keys_of(entry).to_vec();
-    let recorded_normalized = chord::normalized_chord(recorded);
-    if !keys.iter().any(|existing| chord::normalized_chord(*existing) == recorded_normalized) {
-        keys.push(recorded);
+    let mut keys = presses_labels(&UserKeys::saved(prefs).presses_of(entry));
+    let recorded_label = chord::press_label(&Press { chord: chord::normalized_chord(recorded.chord), ..recorded });
+    if !keys.contains(&recorded_label) {
+        keys.push(recorded_label);
     }
     keys
+}
+
+fn presses_labels(presses: &[Press]) -> Vec<String> {
+    presses.iter().map(|press| chord::press_label(&Press { chord: chord::normalized_chord(press.chord), ..*press })).collect()
 }
 
 /// The conflict's "Use for …": the row gets the keys and the other shortcut loses them.
@@ -376,19 +483,21 @@ fn take_conflicting_keys(app: &mut FrankApp) {
     let Some(entry) = catalog::entry(conflict.id) else { return };
     let prefs = crate::prefs::get();
     let saved = UserKeys::saved(&prefs);
-    let taken = chord::normalized_chord(conflict.chord);
-    let other_keys: Vec<KeyboardShortcut> =
-        saved.keys_of(conflict.other).iter().copied().filter(|keys| chord::normalized_chord(*keys) != taken).collect();
-    let keys = keys_after_recording(&prefs, entry, conflict.chord, conflict.adds);
+    let taken = Press { chord: chord::normalized_chord(conflict.chord), is_double: conflict.is_double };
+    let other_keys: Vec<String> = saved
+        .presses_of(conflict.other)
+        .into_iter()
+        .map(|press| Press { chord: chord::normalized_chord(press.chord), ..press })
+        .filter(|press| *press != taken)
+        .map(|press| chord::press_label(&press))
+        .collect();
+    let keys = keys_after_recording(&prefs, entry, Press { chord: conflict.chord, is_double: conflict.is_double }, conflict.adds);
     super::apply(app, &keys_set(&[(entry, keys), (conflict.other, other_keys)]));
 }
 
 /// A `prefs_set` that gives each entry its keys.
-fn keys_set(changes: &[(&Entry, Vec<KeyboardShortcut>)]) -> PrefsSet {
-    let custom = changes
-        .iter()
-        .map(|(entry, keys)| (entry.id.to_owned(), Some(keys.iter().map(chord::label).collect())))
-        .collect();
+fn keys_set(changes: &[(&Entry, Vec<String>)]) -> PrefsSet {
+    let custom = changes.iter().map(|(entry, keys)| (entry.id.to_owned(), Some(keys.clone()))).collect();
     PrefsSet { custom_shortcuts: Some(custom), ..Default::default() }
 }
 

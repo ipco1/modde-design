@@ -774,6 +774,7 @@ fn status(app: &FrankApp) -> Status {
         interface_hidden: crate::topbar::is_interface_hidden(app),
         editing_locked: crate::present::is_board_locked(app, app.current),
         viewing_version: app.versions_ui.previewing(),
+        motion_viewer: crate::motion::is_active(app).then(|| app.motion_ui.viewer.aids.clone()),
     }
 }
 

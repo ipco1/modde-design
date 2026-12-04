@@ -90,6 +90,9 @@ pub struct MediaCache {
     playing_now: usize,
     /// Settings › Media: the video budget, when GIFs move, video sound.
     playback: PlaybackPrefs,
+    /// Share of the size a card asks for that is decoded (1.0 = all): Motion's preview resolution lowers it while
+    /// it draws the viewer ([`set_preview_scale`](Self::set_preview_scale)).
+    preview_scale: f32,
     /// The video whose sound may play (the one clicked), and the one whose sound plays now.
     heard_video: Option<HeardVideo>,
     sounding_video: Option<audio::CardKey>,
@@ -401,6 +404,7 @@ impl MediaCache {
             next_gen: 0,
             playing_now: 0,
             playback: PlaybackPrefs::default(),
+            preview_scale: 1.0,
             heard_video: None,
             sounding_video: None,
             gif_budget: GIF_TEXTURE_BUDGET,
@@ -453,6 +457,12 @@ impl MediaCache {
         self.frame_for(ctx, asset, kind, request)
     }
 
+    /// Decodes media at `scale` (0.25 to 1) of the size cards ask for, until set again: Motion's preview resolution
+    /// (MO4.3.1). Whoever lowers it puts it back to 1.0 after drawing.
+    pub fn set_preview_scale(&mut self, scale: f32) {
+        self.preview_scale = scale.clamp(0.25, 1.0);
+    }
+
     /// Settings › Media's preferences for the frames that follow. Cheap; call once per frame.
     pub fn set_playback(&mut self, playback: PlaybackPrefs) {
         self.playback = playback;
@@ -466,6 +476,7 @@ impl MediaCache {
 
     fn frame_for(&mut self, ctx: &egui::Context, asset: &str, kind: MediaKind, request: Request) -> MediaFrame {
         let Request { playing, hovered, display_px, motion } = request;
+        let display_px = display_px * self.preview_scale;
         let motion = gif_motion(motion, self.playback.gif_playback, playing || hovered);
         let playing = kind == MediaKind::Video && playing && (hovered || self.playing_now < self.playback.max_playing);
         if playing {

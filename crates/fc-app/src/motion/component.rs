@@ -225,7 +225,7 @@ pub fn browser_section(app: &FrankApp, ui: &mut Ui) -> Option<ComponentAction> {
 /// variant ›", whose rows are the set's other variants by the values that differ ("state = hover").
 fn main_menu(doc: &Document, ui: &mut Ui, main: Id) -> Option<ComponentAction> {
     crate::canvas::menu::setup(ui);
-    if widgets::menu_row(ui, widgets::MenuRowKind::Default, None, "Open", "Enter").clicked() {
+    if widgets::menu_row(ui, widgets::MenuRowKind::Default, None, "Open", "").clicked() {
         return Some(ComponentAction::Open(main));
     }
     let targets = super::transition::targets(doc, main);

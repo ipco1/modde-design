@@ -93,6 +93,7 @@ pub const BINDINGS: &[Binding] = &[
         scope: Scope::App,
         run: add_marker,
     },
+    bind_free!(MotionPlayback, "motion.comment_at_playhead", "Comment at the playhead", comment_at_playhead),
     bind!(MotionPlayback, "motion.go_to_time", "Go to a time…", bars::open_time_entry, key(ALT_SHIFT, Key::J)),
     bind!(MotionPlayback, "motion.work_area_start_here", "Start the work area here",
         |app| edit::markers::work_area_at_playhead(app, AreaEnd::Start), key(NONE, Key::B)),
@@ -155,6 +156,8 @@ pub const BINDINGS: &[Binding] = &[
     bind!(MotionTimeline, "motion.time_fit", "Fit the composition", fit_time, key(SHIFT, Key::Semicolon)),
     bind!(MotionTimeline, "motion.show_playhead", "Bring the playhead into view",
         timeline::show_playhead, key(NONE, Key::D)),
+    bind!(MotionTimeline, "motion.expand_all", "Expand or collapse every property of the selected layers",
+        expand_all_selected, key(COMMAND, Key::Backtick)),
     bind!(MotionTimeline, "motion.maximize_panel", "Maximize or restore the timeline", toggle_maximized,
         key(NONE, Key::Backtick)),
     bind!(MotionTimeline, "motion.graph_editor", "Graph editor or layers",
@@ -207,6 +210,7 @@ pub const BINDINGS: &[Binding] = &[
         |app| ease_selected(app, EasingChoice::EaseOut), key(COMMAND_SHIFT, Key::F9)),
     bind!(MotionKeyframes, "motion.hold", "Hold or auto bezier", toggle_hold, key(COMMAND_ALT, Key::H)),
     bind!(MotionKeyframes, "motion.custom_easing", "Custom easing…", open_custom_easing, key(COMMAND_ALT, Key::K)),
+    bind!(MotionKeyframes, "motion.key_velocity", "Keyframe velocity…", open_key_velocity, key(COMMAND_SHIFT, Key::K)),
     bind!(MotionKeyframes, "motion.keys_later", "Move keys a frame later",
         |app| nudge_keys(app, 1.0), key(ALT, Key::ArrowRight)),
     bind!(MotionKeyframes, "motion.keys_earlier", "Move keys a frame earlier",
@@ -217,6 +221,8 @@ pub const BINDINGS: &[Binding] = &[
         |app| nudge_keys(app, -BIG_STEP), key(ALT_SHIFT, Key::ArrowLeft)),
     bind!(MotionKeyframes, "motion.copy_keys", "Copy keys", edit::copy_keys, key(COMMAND, Key::C)),
     bind!(MotionKeyframes, "motion.paste_keys", "Paste keys", edit::paste_keys, key(COMMAND, Key::V)),
+    bind!(MotionKeyframes, "motion.paste_keys_reversed", "Paste keys reversed in time",
+        edit::paste_keys_reversed, key(COMMAND_SHIFT, Key::V)),
     // Delete takes the selected keys, else the marker, else the layers, so it works from the viewer too: it is in the
     // layers' group, whose panels are the timeline and the viewer.
     bind!(MotionLayers, "motion.delete_keys", "Delete the selected keys, marker or layers",
@@ -260,6 +266,8 @@ pub const BINDINGS: &[Binding] = &[
     bind!(MotionLayers, "motion.layers_later_ten", "Move layers 10 frames later",
         |app| nudge_layers(app, BIG_STEP), key(ALT_SHIFT, Key::PageDown)),
     bind!(MotionLayers, "motion.duplicate_layers", "Duplicate layers", duplicate_layers, key(COMMAND, Key::D)),
+    bind!(MotionLayers, "motion.split_layers", "Split layers at the playhead",
+        edit::layers::split_selected, key(COMMAND_SHIFT, Key::D)),
     bind!(MotionLayers, "motion.lock_layers", "Lock or unlock the layers", edit::layers::toggle_lock_selected,
         key(COMMAND, Key::L)),
     bind!(MotionLayers, "motion.unlock_all_layers", "Unlock every layer", edit::layers::unlock_all,
@@ -289,6 +297,19 @@ pub const BINDINGS: &[Binding] = &[
     bind!(MotionCompositions, "motion.next_tab", "Next tab", |app| cycle_tab(app, 1), key(SHIFT, Key::Period)),
     bind!(MotionCompositions, "motion.focus_other_panel", "Switch focus between the viewer and the timeline",
         |app| app.motion_ui.focus.toggle_viewer_timeline(), key(NONE, Key::Backslash)),
+    // Appendix A's last unbound commands that have a feature behind them (MO27.1.1).
+    bind!(MotionPlayback, "motion.previous_layer_edge", "Previous layer in or out point",
+        |app| go_to_layer_edge(app, Direction::Back), key(COMMAND_ALT_SHIFT, Key::ArrowLeft)),
+    bind!(MotionPlayback, "motion.next_layer_edge", "Next layer in or out point",
+        |app| go_to_layer_edge(app, Direction::Forward), key(COMMAND_ALT_SHIFT, Key::ArrowRight)),
+    bind!(MotionTimeline, "motion.search_layers", "Search the layers",
+        |app| app.motion_ui.timeline.focus_search = true, key(COMMAND, Key::F)),
+    bind!(MotionTimeline, "motion.parent_column", "Show or hide the Parent & Link column",
+        |app| app.motion_ui.timeline.columns.toggle(timeline::columns::Column::Parent), key(SHIFT, Key::F4)),
+    bind!(MotionLayers, "motion.layer_in_to_start", "Move the layer's in point to the composition's start",
+        |app| edit::layers_to_composition_edge(app, LayerEnd::In), key(ALT, Key::Home)),
+    bind!(MotionLayers, "motion.layer_out_to_end", "Move the layer's out point to the composition's end",
+        |app| edit::layers_to_composition_edge(app, LayerEnd::Out), key(ALT, Key::End)),
     // Commands After Effects gives no key (spec Appendix A): listed so the user can assign one.
     bind_free!(MotionAnimation, "motion.auto_key", "Auto-keyframe on or off",
         |app| app.motion_ui.is_recording = !app.motion_ui.is_recording),
@@ -312,7 +333,112 @@ pub const BINDINGS: &[Binding] = &[
     bind_free!(MotionPlayback, "motion.repeat_mode", "Change the repeat mode", bars::cycle_repeat),
     bind_free!(MotionCompositions, "motion.export_now", "Export now", super::render::export_now),
     bind_free!(MotionCompositions, "motion.render_queue_start", "Render the queue", super::render::render_all),
+    // The rest of the backend's commands (MO27.1.2): every one can be given a key.
+    bind_free!(MotionAnimation, "motion.style_rotate_in", "Quick animation: rotate in",
+        |app| bars::quick_animation(app, QuickAnimation::RotateIn)),
+    bind_free!(MotionAnimation, "motion.style_bounce_in", "Quick animation: bounce in",
+        |app| bars::quick_animation(app, QuickAnimation::BounceIn)),
+    bind_free!(MotionAnimation, "motion.style_blur_in", "Quick animation: blur in",
+        |app| bars::quick_animation(app, QuickAnimation::BlurIn)),
+    bind_free!(MotionAnimation, "motion.sequence_layers", "Chain the selected layers one after the other",
+        |app| {
+            edit::styles::sequence_selected(app);
+        }),
+    bind_free!(MotionKeyframes, "motion.reverse_keys", "Reverse the selected keys", reverse_selected_keys),
+    bind_free!(MotionPlayback, "motion.playback_speed", "Change the preview speed", cycle_playback_speed),
+    bind_free!(MotionCompositions, "motion.duplicate_composition", "Duplicate the composition",
+        duplicate_active_composition),
 ];
+
+/// Starts a comment at the playhead (MO24), its popover opening over the viewer.
+fn comment_at_playhead(app: &mut FrankApp) {
+    let at = app.motion_ui.viewer.rect.0.center();
+    let layer = edit::selected_nodes(app).into_iter().next();
+    super::comments::start_at_playhead(app, None, layer, at);
+}
+
+/// The previous or next time a layer starts or ends, before or after the playhead (Ctrl+Alt+Shift+arrow).
+fn go_to_layer_edge(app: &mut FrankApp, direction: Direction) {
+    let Some(composition) = composition(app) else { return };
+    let duration_ms = composition.duration_ms;
+    let times: Vec<f32> = composition
+        .layers
+        .iter()
+        .flat_map(|layer| {
+            let (start, end) = timeline::rows::bar_span(Some(layer), duration_ms);
+            [start, end]
+        })
+        .collect();
+    let slack = composition.frame_ms() * 0.5;
+    if let Some(target) = nearest_time(times, app.motion_ui.playhead_ms, slack, direction) {
+        super::seek(app, target);
+    }
+}
+
+/// The time in `times` closest to `playhead_ms` on one side of it, a half frame (`slack`) clear of it.
+fn nearest_time(times: Vec<f32>, playhead_ms: f32, slack: f32, direction: Direction) -> Option<f32> {
+    let target = match direction {
+        Direction::Back => times.into_iter().filter(|time| *time < playhead_ms - slack).fold(f32::NEG_INFINITY, f32::max),
+        Direction::Forward => times.into_iter().filter(|time| *time > playhead_ms + slack).fold(f32::INFINITY, f32::min),
+    };
+    target.is_finite().then_some(target)
+}
+
+fn reverse_selected_keys(app: &mut FrankApp) {
+    let keys = app.motion_ui.timeline.selected_keys.clone();
+    if !keys.is_empty() {
+        app.motion_ui.timeline.selected_keys = edit::keys::reverse_keys(app, &keys);
+    }
+}
+
+/// The preview speeds the key steps through, as the properties panel's Speed row lists them.
+const PREVIEW_SPEEDS: [f32; 6] = [0.25, 0.5, 1.0, 2.0, 4.0, -1.0];
+
+/// Gives the composition the next preview speed, back to the first after the last.
+fn cycle_playback_speed(app: &mut FrankApp) {
+    let Some(speed) = composition(app).map(|composition| composition.speed) else { return };
+    let next = PREVIEW_SPEEDS.iter().position(|choice| *choice == speed).map_or(1.0, |at| PREVIEW_SPEEDS[(at + 1) % PREVIEW_SPEEDS.len()]);
+    edit::update_composition(app, fc_core::motion::apply::CompositionUpdate { speed: Some(next), ..Default::default() });
+}
+
+fn duplicate_active_composition(app: &mut FrankApp) {
+    if let Some(id) = composition(app).map(|composition| composition.id()) {
+        edit::duplicate_composition(app, id);
+    }
+}
+
+/// Ctrl+`: opens every property group of the selected layers, or closes them when they are all open (MO9.2.3).
+fn expand_all_selected(app: &mut FrankApp) {
+    let nodes = edit::selected_nodes(app);
+    timeline::groups::toggle_expand_all(&mut app.motion_ui.timeline, &nodes);
+}
+
+/// Ctrl+C and Ctrl+V reach egui as `Event::Copy` and `Event::Paste`, never as key presses (egui-winit turns a plain
+/// Ctrl+C, X or V into them and drops the key), so the bindings for those keys can't fire. This reads the events
+/// while Motion is on: a copy with keys selected copies them (and the event is used up, so Draft's clipboard doesn't
+/// copy the layers too); a copy without keys remembers the layers for Ctrl+Alt+V and lets the event through, which
+/// also drops the copied keys, so what Ctrl+V pastes is always what was copied last. A paste with copied keys and a
+/// layer selected pastes the keys and uses the event up.
+// ponytail: a Ctrl+V of text or a picture from another app is shadowed while copied keys wait; Ctrl+C on layers
+// clears them.
+pub fn take_clipboard_events(app: &mut FrankApp, ctx: &eframe::egui::Context) {
+    use eframe::egui::Event;
+    let has_copy = ctx.input(|input| input.events.iter().any(|event| matches!(event, Event::Copy)));
+    if has_copy {
+        if app.motion_ui.timeline.selected_keys.is_empty() {
+            edit::copy_keys(app);
+            app.motion_ui.key_clipboard = None;
+        } else {
+            edit::copy_keys(app);
+            ctx.input_mut(|input| input.events.retain(|event| !matches!(event, Event::Copy)));
+        }
+    }
+    let has_paste = ctx.input(|input| input.events.iter().any(|event| matches!(event, Event::Paste(_))));
+    if has_paste && app.motion_ui.key_clipboard.is_some() && !edit::selected_nodes(app).is_empty() {
+        edit::paste_keys(app);
+        ctx.input_mut(|input| input.events.retain(|event| !matches!(event, Event::Paste(_))));
+    }
+}
 
 /// `*`: a marker at the playhead, on the selected layer's bar or else on the ruler (MO13.1.3). Works while playing.
 fn add_marker(app: &mut FrankApp) {
@@ -353,11 +479,7 @@ fn go_to_key(app: &mut FrankApp, direction: Direction) {
         times.extend(layer.tracks.iter().flat_map(|track| track.keys.iter().map(|key| key.time_ms + layer.offset_ms)));
     }
     let slack = composition.frame_ms() * 0.5;
-    let target = match direction {
-        Direction::Back => times.into_iter().filter(|time| *time < playhead_ms - slack).fold(f32::NEG_INFINITY, f32::max),
-        Direction::Forward => times.into_iter().filter(|time| *time > playhead_ms + slack).fold(f32::INFINITY, f32::min),
-    };
-    if target.is_finite() {
+    if let Some(target) = nearest_time(times, playhead_ms, slack, direction) {
         super::seek(app, target);
     }
 }
@@ -486,12 +608,14 @@ fn reveal(app: &mut FrankApp, properties: &[Property], mode: Reveal) {
     }
 }
 
-/// Whether this press of `press` follows another of the same key within `DOUBLE_PRESS` (UU, SS).
+/// Whether this press of `press` follows another of the same key within the double-press time of the preferences
+/// (`double_press_ms`, MO27.1.8): UU and SS.
 fn is_double_press(app: &mut FrankApp, press: timeline::RevealPress) -> bool {
     let now = Instant::now();
+    let window = std::time::Duration::from_millis(u64::from(crate::prefs::with(|prefs| prefs.double_press_ms)));
     let timeline = &mut app.motion_ui.timeline;
     let is_double =
-        matches!(timeline.last_reveal, Some((last, at)) if last == press && now.duration_since(at) < timeline::DOUBLE_PRESS);
+        matches!(timeline.last_reveal, Some((last, at)) if last == press && now.duration_since(at) < window);
     timeline.last_reveal = if is_double { None } else { Some((press, now)) };
     is_double
 }
@@ -582,6 +706,11 @@ fn open_custom_easing(app: &mut FrankApp) {
     bars::open_custom_easing(app, &keys);
 }
 
+fn open_key_velocity(app: &mut FrankApp) {
+    let keys = app.motion_ui.timeline.selected_keys.clone();
+    super::velocity_dialog::open(app, &keys);
+}
+
 fn nudge_keys(app: &mut FrankApp, frames: f32) {
     let Some(frame_ms) = composition(app).map(|composition| composition.frame_ms()) else { return };
     let keys = app.motion_ui.timeline.selected_keys.clone();
@@ -638,7 +767,7 @@ fn select_all_keys(app: &mut FrankApp) {
 
 fn deselect_all(app: &mut FrankApp) {
     // Escape closes an open marker popover first, without a change (as Figma's popovers).
-    if timeline::markers::close_popover(app) {
+    if timeline::markers::close_popover(app) || super::comments::close(app) {
         return;
     }
     app.sel.clear();
@@ -708,4 +837,20 @@ fn cycle_tab(app: &mut FrankApp, step: isize) {
     let count = tabs.len() as isize;
     let next = (index as isize + step).rem_euclid(count) as usize;
     super::open_tab(app, tabs[next]);
+}
+
+// The bindings' functions are private; the tests of `keys_tests.rs` call them through these.
+#[cfg(test)]
+pub(super) fn cycle_playback_speed_for_tests(app: &mut FrankApp) {
+    cycle_playback_speed(app);
+}
+
+#[cfg(test)]
+pub(super) fn duplicate_composition_for_tests(app: &mut FrankApp) {
+    duplicate_active_composition(app);
+}
+
+#[cfg(test)]
+pub(super) fn reverse_selected_keys_for_tests(app: &mut FrankApp) {
+    reverse_selected_keys(app);
 }

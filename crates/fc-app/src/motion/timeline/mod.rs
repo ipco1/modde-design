@@ -9,6 +9,7 @@
 //! first key and bar start 12 points in, so a key at 0 isn't cut); the first frame a composition shows fits it.
 
 pub mod columns;
+pub mod dimensions;
 mod footer;
 pub mod graph;
 pub mod groups;
@@ -46,8 +47,6 @@ pub const TIME_ORIGIN: f32 = 12.0;
 pub const LIST_WIDTH: f32 = 640.0;
 /// How far the time zoom goes in past fitting the composition.
 pub const MAX_ZOOM_IN: f32 = 40.0;
-/// Two presses of U or S this close are one double press (UU, SS: After Effects' "modified" and "selected").
-pub const DOUBLE_PRESS: std::time::Duration = std::time::Duration::from_millis(400);
 const TAB_MAX_WIDTH: f32 = 200.0;
 /// How far left of the graph toggle the maximize button sits (points).
 const MAXIMIZE_OFFSET: f32 = 28.0;
@@ -116,6 +115,8 @@ pub struct TimelineState {
     pub last_reveal: Option<(RevealPress, Instant)>,
     /// What the header's search field holds: only the layers whose names hold it (and the layers around them) show.
     pub search: String,
+    /// Ctrl+F asked for the search field: the header focuses it on the next frame it draws.
+    pub focus_search: bool,
     /// Layers marked shy by their row's switch (view state, MO8.3.1), and whether the header's shy button hides them.
     pub shy: HashSet<Id>,
     pub hides_shy: bool,
@@ -167,7 +168,8 @@ fn tabs(app: &mut FrankApp, ui: &mut Ui) {
             continue;
         };
         let is_active = app.motion_ui.active == Some(frame) && app.motion_ui.bottom_tab == BottomTab::Timeline;
-        let tab = tab_button(ui, &mut x, rect, Icon::FilmSlate, &name, is_active, true);
+        let is_provisional = app.motion_ui.provisional_tab == Some(frame);
+        let tab = tab_button(ui, &mut x, rect, Icon::FilmSlate, &name, TabLook { is_active, is_provisional }, true);
         if tab.clicked {
             open = Some(frame);
         }
@@ -177,7 +179,7 @@ fn tabs(app: &mut FrankApp, ui: &mut Ui) {
     }
     let is_queue = app.motion_ui.bottom_tab == BottomTab::RenderQueue;
     let queue_left = x;
-    if tab_button(ui, &mut x, rect, Icon::ListBullets, "Render queue", is_queue, false).clicked {
+    if tab_button(ui, &mut x, rect, Icon::ListBullets, "Render queue", TabLook { is_active: is_queue, is_provisional: false }, false).clicked {
         app.motion_ui.bottom_tab = BottomTab::RenderQueue;
     }
     // A composition dragged from the browser onto the tab is queued (MO23.1).
@@ -206,12 +208,9 @@ fn maximize_button(app: &mut FrankApp, ui: &mut Ui, tabs: Rect) {
     let rect = Rect::from_center_size(pos2(tabs.right() - 20.0 - MAXIMIZE_OFFSET, tabs.center().y), Vec2::splat(theme::ICON_BUTTON_SIZE));
     let mut button_ui = ui.new_child(egui::UiBuilder::new().max_rect(rect));
     let is_maximized = app.motion_ui.timeline.is_maximized;
-    let (icon, tooltip) = if is_maximized {
-        (Icon::ArrowsIn, "Restore the panel (`)")
-    } else {
-        (Icon::ArrowsOut, "Maximize the panel (`)")
-    };
-    if widgets::icon_button(&mut button_ui, icon, IconButtonSize::Small, false, tooltip).clicked() {
+    let (icon, name) = if is_maximized { (Icon::ArrowsIn, "Restore the panel") } else { (Icon::ArrowsOut, "Maximize the panel") };
+    let tooltip = crate::shortcuts::with_hint(name, "motion.maximize_panel");
+    if widgets::icon_button(&mut button_ui, icon, IconButtonSize::Small, false, &tooltip).clicked() {
         app.motion_ui.timeline.is_maximized = !is_maximized;
     }
 }
@@ -231,9 +230,24 @@ struct TabClick {
     closed: bool,
 }
 
-fn tab_button(ui: &mut Ui, x: &mut f32, row: Rect, icon: Icon, label: &str, is_active: bool, has_close: bool) -> TabClick {
+/// How a tab is drawn: the shown one underlined, and a provisional one (a single click in the browser, MO7.1.1) in
+/// italics until it is kept.
+#[derive(Clone, Copy)]
+struct TabLook {
+    is_active: bool,
+    is_provisional: bool,
+}
+
+fn tab_button(ui: &mut Ui, x: &mut f32, row: Rect, icon: Icon, label: &str, look: TabLook, has_close: bool) -> TabClick {
+    let TabLook { is_active, is_provisional } = look;
     let font = if is_active { theme::semibold(theme::UI_SM) } else { theme::regular(theme::UI_SM) };
-    let galley = ui.painter().layout_no_wrap(label.to_owned(), font, theme::text_primary());
+    let galley = if is_provisional {
+        let mut job = egui::text::LayoutJob::simple_singleline(label.to_owned(), font, theme::text_primary());
+        job.sections[0].format.italics = true;
+        ui.painter().layout_job(job)
+    } else {
+        ui.painter().layout_no_wrap(label.to_owned(), font, theme::text_primary())
+    };
     let close_room = if has_close { 20.0 } else { 0.0 };
     let width = (galley.size().x + 40.0 + close_room).min(TAB_MAX_WIDTH);
     let rect = Rect::from_min_size(pos2(*x, row.top()), vec2(width, row.height()));
