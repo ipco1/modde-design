@@ -152,6 +152,17 @@ cargo clippy --workspace --all-targets
 
 ## 3. Owner feedback log (newest first)
 
+- **2026-12-04 (QA Modde v0.1.5, five Kiro agents)**
+  - QA list "QA Modde v0.1.5" (brief `docs/agents/qa-0.1.5.md`). "Hay bugs de esa lista arreglados, omite esos y
+    procede los que no están arreglados. Usa kiro sonnet 5.5 high y compilador remoto." Five Sonnet 5.5 (high)
+    agents on provider Kiro SEIS, one track each, remote builds only. This replaces "at most two" for this job.
+  - Motion: only the unified Scale row (X and Y together); separated, just Scale X and Scale Y. No proportional
+    Scale row beside them (answers "one or two Scale rows", 2026-12-04). Anchor Point never separates.
+  - Motion's properties panel: Position and Scale unified with a link/unlink button, like Figma's W/H in Layout.
+  - Design and Motion: several strokes per shape, like Figma, stacked (the top one covers the one below; a wider
+    lower stroke shows its excess), each with its own weight. Fills and strokes have an eye and a minus per row.
+  - Breadcrumb in Design and Motion: Project / File / Page / Selected frame.
+
 - **2026-12-04 (Motion P1, seven agents)**
   - "Haz esto [the Motion P1 list: curves, viewer, timeline, what can be animated, output, shortcuts, timed
     comments], 1 agente para cada uno … compila remoto también." Seven Sonnet 5.5 (high) agents on provider Isaac,
