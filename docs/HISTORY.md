@@ -2,6 +2,27 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-04 · QA v0.1.5 track D: Motion panel link button and the browser's pages
+- **Position and Scale link button** (`motion/properties.rs`, `properties/transform_rows.rs`). Scale is one line, X and
+  Y in per cent (`scale_x`, `scale_y`), with no proportional Scale row and no separate "Scale X / Y" lines. Position
+  and Scale end with a Phosphor `link` / `link-break` button (Figma's W / H button); Anchor and Size have none.
+  The button is the timeline's `TimeLayer.separated` flag (runs `RowAction::SeparateDimensions`), so the panel and
+  the timeline's "Separate dimensions" are one truth: linked = unified row, unlinked = X and Y rows. A linked Scale
+  edit keeps the X to Y ratio (`edit::set_proportional_scale`, both keys in one undo step, capped at `MAX_SCALE`);
+  a linked Position edit goes through `set_pair_value` like the timeline's unified row; unlinked edits one axis.
+  The line keeps one diamond. The fields of these lines clip their text to 52 points (`clipped_drag_value`) so a
+  long value can't widen the 240 point panel.
+- **Browser pages** (`motion/browser.rs`, `browser/list.rs`). PAGES lists the pages of each design file
+  (`design_pages::read`, "Page 1") instead of the file's name; FRAMES says "Frames · Page 1" (`open_page_name`).
+  With two or more design files each file's name heads its pages; with one there is no header.
+- Tests: `properties/tests.rs` (link button only on Position and Scale, same flag as the timeline, proportional and
+  unlinked Scale, zero and cap, linked Position keys), `browser_tests.rs` (page names, a second page, two files).
+- MCP parity: no new command. The link is `layer_update` `separated_dimensions`; the ratio is two `keys_set`.
+  Inventory rows added in the mcp-parity skill.
+- Verified: remote `check`, `clippy --workspace --all-targets` (no warnings), `test --workspace` (all pass), including
+  the panel-width tests. Not verified: the app was not run, so the look of the link button and the tightness of the
+  52 point fields need a person.
+
 ## 2026-12-04 · Release v0.1.7, macOS only
 - Owner: "haz un release solo de mac para la última con los últimos commits". Workspace version 0.1.6 → 0.1.7
   (`Cargo.toml`, `Cargo.lock`, checked with `cargo tree --locked` on the builder).

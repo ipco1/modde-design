@@ -3,8 +3,9 @@
 
 use super::browser::{FramesSort, FramesView};
 use super::tests::Harness;
-use fc_core::Command;
+use fc_core::design_pages::{CreatePage, PagesCommand};
 use fc_core::design_tree::{DesignApply, DesignCommand};
+use fc_core::{BoardKind, Command, command};
 use serde_json::json;
 
 /// Adds an un-animated top-level frame called `name` to the design space.
@@ -96,4 +97,56 @@ fn switching_the_view_back_to_thumbnails_draws_without_the_list() {
     harness.app.motion_ui.browser.set_view(FramesView::Thumbnails);
     harness.frame(vec![]);
     assert_eq!(harness.app.motion_ui.browser.view(), FramesView::Thumbnails);
+}
+
+#[test]
+fn the_pages_column_lists_the_pages_of_the_design_file_not_the_file() {
+    let mut harness = Harness::new("pages-names");
+    harness.frame(vec![]);
+    let pages = harness.app.motion_ui.browser.pages();
+    assert_eq!(pages.len(), 1, "one page");
+    assert_eq!(pages[0].name, "Page 1", "the page, not the file's name");
+    assert_eq!(pages[0].file_name, "Screens");
+    assert_eq!(super::browser::open_page_name(&harness.app), "Page 1", "the frames label says the page too");
+    assert!(!harness.app.motion_ui.browser.names_files(), "one file needs no file header");
+}
+
+#[test]
+fn a_second_page_of_the_file_is_listed_after_the_first_with_its_own_frames() {
+    let mut harness = Harness::new("pages-two");
+    let create = CreatePage { board: harness.space, name: None };
+    let outcome = harness.app.dispatch(Command::DesignPages(PagesCommand::Create(create))).unwrap();
+    let second = outcome.boards[0];
+    harness.frame(vec![]);
+    let pages = harness.app.motion_ui.browser.pages().to_vec();
+    let names: Vec<&str> = pages.iter().map(|page| page.name.as_str()).collect();
+    assert_eq!(names, ["Page 1", "Page 2"]);
+    assert_eq!(pages[0].file, pages[1].file, "both pages are the same file's");
+    assert_eq!((pages[0].frames, pages[1].frames), (1, 0), "each page counts its own frames");
+    assert_eq!(pages[1].board, second);
+
+    harness.app.open_board(second);
+    super::enter(&mut harness.app);
+    harness.frame(vec![]);
+    assert_eq!(super::browser::open_page_name(&harness.app), "Page 2");
+    assert!(super::top_frames(&harness.app.doc).is_empty(), "the frames column shows the open page's frames");
+}
+
+#[test]
+fn several_design_files_are_told_apart_by_file_and_each_lists_its_pages() {
+    let mut harness = Harness::new("pages-files");
+    let other = command::BoardCreate {
+        parent: harness.project,
+        name: "Marketing".into(),
+        kind: BoardKind::Design,
+        at: None,
+        wall: None,
+        index: None,
+    };
+    harness.app.dispatch(Command::BoardCreate(other)).unwrap();
+    harness.frame(vec![]);
+    let pages = harness.app.motion_ui.browser.pages().to_vec();
+    let listed: Vec<(&str, &str)> = pages.iter().map(|page| (page.file_name.as_str(), page.name.as_str())).collect();
+    assert_eq!(listed, [("Screens", "Page 1"), ("Marketing", "Page 1")], "files in creation order");
+    assert!(harness.app.motion_ui.browser.names_files(), "two files get a header each");
 }

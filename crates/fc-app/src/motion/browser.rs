@@ -1,5 +1,6 @@
 //! The browser of pages and frames on the left (MO3, like DaVinci Resolve's Media Pool; pen M-01, M-08): a column
-//! of pages (the project's design spaces, with how many frames each has) and a column of the open page's top-level
+//! of pages (the pages of the project's design files, "Page 1", with how many frames each has; a file's name heads
+//! its pages only when the project has more than one file) and a column of the open page's top-level
 //! frames with a thumbnail, the name and the size, or the composition's length as a badge. A frame without a
 //! composition offers "Animate" (MO3.4, `composition_create`). Right-click a frame: Send to Draft, Open in Design,
 //! Delete animation, New composition. A frame with several compositions (MO1.3) lists them under its thumbnail
@@ -24,7 +25,7 @@ use crate::widgets::{self, MenuRowKind};
 use eframe::egui::{self, Align2, Rect, Sense, Ui, Vec2, pos2, vec2};
 use fc_core::motion::MotionOp;
 use fc_core::motion::apply::CompositionDelete;
-use fc_core::{BoardId, BoardKind, Id};
+use fc_core::{BoardId, Id};
 
 mod compositions;
 mod list;
@@ -75,6 +76,11 @@ impl BrowserState {
         &self.rows.value
     }
 
+    /// Whether the pages column heads each design file with its name.
+    pub fn names_files(&self) -> bool {
+        list::has_several_files(&self.pages.value)
+    }
+
     /// The names of [`BrowserState::rows`].
     pub fn row_names(&self) -> Vec<String> {
         self.rows.value.iter().map(|row| row.name.clone()).collect()
@@ -112,6 +118,8 @@ const COLUMN_PADDING: f32 = 8.0;
 /// A column's label row: the label sits 8 below the top and is 14 high.
 const SECTION_LABEL_HEIGHT: f32 = 24.0;
 const PAGE_ROW_HEIGHT: f32 = 28.0;
+/// The row naming a design file above its pages.
+const FILE_HEADER_HEIGHT: f32 = 24.0;
 const ROW_GAP: f32 = 2.0;
 const TILE_WIDTH: f32 = 144.0;
 const TILE_INSET: f32 = 4.0;
@@ -220,16 +228,25 @@ fn section_label(ui: &mut Ui, text: &str, width: f32) -> Rect {
     rect
 }
 
-/// The project's design spaces (the search filters them by name), each with how many frames it has; clicking one
-/// opens it in Motion. The tooltip says how many of the frames are compositions.
+/// The pages of the project's design files (the search filters them by name), each with how many frames it has;
+/// clicking one opens it in Motion. The tooltip says how many of the frames are compositions. With several design
+/// files, each file's name heads its pages.
+// ponytail: the kit's pages column (`Navigator/Bin`) has no file header; with a single file the column looks as the
+// kit draws it, and a header row (the file's name, small and grey) only appears when there are two or more files.
 fn pages(app: &mut FrankApp, ui: &mut Ui) {
     let width = ui.available_width();
     section_label(ui, "Pages", width);
     refresh_pages(app, ui.ctx());
     ui.spacing_mut().item_spacing.y = ROW_GAP;
     let search = app.motion_ui.browser.search.clone();
+    let names_files = list::has_several_files(&app.motion_ui.browser.pages.value);
     let mut picked = None;
+    let mut last_file = None;
     for page in app.motion_ui.browser.pages.value.iter().filter(|page| list::matches_search(&search, &page.name)) {
+        if names_files && last_file != Some(page.file) {
+            file_header(ui, &page.file_name);
+        }
+        last_file = Some(page.file);
         let is_open = page.board == app.current;
         let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), PAGE_ROW_HEIGHT), Sense::click());
         if ui.is_rect_visible(rect) {
@@ -244,6 +261,19 @@ fn pages(app: &mut FrankApp, ui: &mut Ui) {
         app.open_board(board);
         super::enter(app);
     }
+}
+
+/// The name of a design file above its pages.
+fn file_header(ui: &mut Ui, name: &str) {
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), FILE_HEADER_HEIGHT), Sense::hover());
+    ui.painter().with_clip_rect(rect).text(
+        pos2(rect.left() + 4.0, rect.center().y),
+        Align2::LEFT_CENTER,
+        name,
+        theme::medium(theme::UI_XS),
+        theme::text_secondary(),
+    );
+    response.on_hover_text(name);
 }
 
 /// One `Navigator/Bin`: the folder icon, the name, and the number of frames at the right.
@@ -277,20 +307,7 @@ fn refresh_pages(app: &mut FrankApp, ctx: &egui::Context) {
     if app.motion_ui.browser.pages.key == Some(key) {
         return;
     }
-    let project = app.ws.path(app.current).first().copied();
-    let mut pages: Vec<PageRow> = app
-        .ws
-        .boards
-        .values()
-        .filter(|board| board.kind == BoardKind::Design && app.ws.path(board.id).first().copied() == project)
-        .map(|board| {
-            let doc = if board.id == app.current { &app.doc } else { &board.doc };
-            let frames = super::top_frames(doc);
-            let compositions = list::count_compositions(doc, &frames);
-            PageRow { board: board.id, name: board.name.clone(), frames: frames.len(), compositions }
-        })
-        .collect();
-    pages.sort_by_key(|page| page.board);
+    let pages = list::page_rows(&app.ws, app.current, &app.doc);
     app.motion_ui.browser.pages = Cached { key: Some(key), value: pages };
 }
 
@@ -341,9 +358,14 @@ enum FrameAction {
     QueueFrames(Id),
 }
 
+/// The open page's name ("Page 1"), which the frames column's label carries: the page's, not its design file's.
+pub fn open_page_name(app: &FrankApp) -> String {
+    fc_core::design_pages::page_name(&app.ws, app.current).unwrap_or_default().to_owned()
+}
+
 /// The open page's top-level frames, as thumbnails or as the list; the search filters them by name.
 fn frames(app: &mut FrankApp, ui: &mut Ui) {
-    let page = app.ws.board(app.current).map(|board| board.name.clone()).unwrap_or_default();
+    let page = open_page_name(app);
     frames_header(app, ui, &page);
     ui.spacing_mut().item_spacing.y = ROW_GAP;
     let mut action = None;

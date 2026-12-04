@@ -1,26 +1,34 @@
-//! The panel's rows for the anchor point, scale by axis and size (MO6.3, MO9.1), and the properties that can't be
-//! animated, shown without a diamond (MO6.3.3).
+//! The panel's rows for scale, the anchor point and size (MO6.3, MO9.1), and the properties that can't be animated,
+//! shown without a diamond (MO6.3.3).
 //!
 //! - **Anchor X and Y** (one line, as the pen's Anchor) are in pixels from the layer's left and top edges, as After
 //!   Effects shows them. Typing in one on a layer whose anchor isn't animated moves the still anchor
 //!   (`layer_anchor_set`, the layer holds its place only where it isn't scaled or turned); on an animated one, or
 //!   while recording, it writes a key.
-//! - **Scale X and Y** are per cent, on top of Scale. **Size** (width and height, one line) is the design size plus
+//! - **Scale** is one line with X and Y in per cent (`scale_x`, `scale_y`; there is no proportional scale row).
+//!   **Position** and **Scale** end with a link button, as Figma's W and H do. Linked is the layer's unified state
+//!   in the timeline (`TimeLayer::separated` has no entry for the pair): one row there, and in the panel a Scale edit
+//!   moves both axes by the same factor. Unlinked is the separated state: two rows there, and each field edits its
+//!   own axis. The button runs the same `RowAction::SeparateDimensions` as the timeline's "Separate dimensions", so
+//!   the flag has one truth. Anchor Point never separates, so it has no button. **Size** (width and height, one line) is the design size plus
 //!   the keys; with no keys a change is Design's resize (`handles::design_resize_by`).
 //! - The fixed rows (font, text, layout, blend mode) only say what Design has; they apply to the whole composition.
 
 use super::{Base, Row, property_line};
 use crate::app::FrankApp;
+use crate::icons::Icon;
+use crate::motion::layer_edit::{self, RowAction};
 use crate::motion::{anchor_tool, edit};
-use crate::widgets;
+use crate::{theme, widgets};
 use eframe::egui::{self, Ui};
 use fc_core::motion::apply::CompositionUpdate;
-use fc_core::motion::composition::{Composition, KeyValue, Property};
+use fc_core::motion::composition::{Composition, DimensionPair, KeyValue, Property};
 use fc_core::{Id, ItemKind, V2, v2};
 
-// ponytail: the kit's properties panel (`smUKp`) has no rows for the per-axis scale, size or the fixed properties;
-// these follow its Position and Scale lines (diamond, label, fields). The "Scale X / Y" and "Size" lines, the "Fixed
-// in the composition" section and the composition's W / H fields are mine.
+// ponytail: the kit's properties panel (`smUKp`) has no rows for size or the fixed properties, and its Scale is one
+// field; these follow its Position and Scale lines (diamond, label, fields). The link button after Position and
+// Scale (Figma's W / H button, Phosphor `link` and `link-break`), the "Size" line, the "Fixed in the composition"
+// section and the composition's W / H fields are mine.
 
 pub(super) const ANCHOR_ROWS: [Row; 2] = [
     Row {
@@ -43,19 +51,20 @@ pub(super) const ANCHOR_ROWS: [Row; 2] = [
 
 pub(super) const SCALE_ROWS: [Row; 2] = [
     Row {
-        label: "Scale X",
+        label: "X",
         property: Property::ScaleX,
         shown: |value, _| value * 100.0,
         stored: |shown, _| shown / 100.0,
-        suffix: " %",
+        // No space before the sign: two fields and the link button share 136 points.
+        suffix: "%",
         speed: 0.5,
     },
     Row {
-        label: "Scale Y",
+        label: "Y",
         property: Property::ScaleY,
         shown: |value, _| value * 100.0,
         stored: |shown, _| shown / 100.0,
-        suffix: " %",
+        suffix: "%",
         speed: 0.5,
     },
 ];
@@ -79,10 +88,80 @@ pub(super) const SIZE_ROWS: [Row; 2] = [
     },
 ];
 
-/// Scale by axis, below Transform's own lines.
-pub(super) fn transform_extras(app: &mut FrankApp, ui: &mut Ui, composition: &Composition, node: Id, base: &Base) {
-    for row in &SCALE_ROWS {
-        property_line(app, ui, composition, node, row.label, &[row], base);
+/// The Scale line: X and Y in per cent, with the link button.
+pub(super) fn scale_line(app: &mut FrankApp, ui: &mut Ui, composition: &Composition, node: Id, base: &Base) {
+    property_line(app, ui, composition, node, "Scale", &[&SCALE_ROWS[0], &SCALE_ROWS[1]], base);
+}
+
+/// Side of the link button (points): the small icon button.
+pub(super) const LINK_BUTTON_SIZE: f32 = theme::ICON_BUTTON_SIZE;
+
+/// Least room a number field of a linked line keeps at each side of its text (points). The two fields and the
+/// button share 136 points, so a field is 52 wide and the text "X 100.0%" (50) has to fit between its edges.
+const LINKED_FIELD_PADDING: f32 = 1.0;
+
+/// A number field in exactly `width` points, whose text is clipped to it instead of widening the line (a Position or
+/// Scale line has two fields and the link button in 136 points; a value with many digits would push the panel wider).
+pub(super) fn clipped_drag_value(ui: &mut Ui, drag: egui::DragValue<'_>, width: f32) -> egui::Response {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, theme::FIELD_HEIGHT), egui::Sense::hover());
+    let mut field_ui = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+    field_ui.set_clip_rect(rect.intersect(ui.clip_rect()));
+    field_ui.spacing_mut().button_padding.x = LINKED_FIELD_PADDING;
+    widgets::drag_value(&mut field_ui, drag, width)
+}
+
+/// The link button's state: which pair it is for and whether the layer shows the pair as one row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Link {
+    pub pair: DimensionPair,
+    pub is_linked: bool,
+}
+
+impl Link {
+    pub fn of(composition: &Composition, node: Id, pair: DimensionPair) -> Self {
+        let is_separated = composition.layer(node).is_some_and(|layer| layer.is_separated(pair));
+        Link { pair, is_linked: !is_separated }
+    }
+}
+
+/// The pair a two-field line is the Position or the Scale of; `None` for every other line. Anchor Point never
+/// separates (owner), and Size is no pair.
+pub(super) fn linkable_pair(rows: &[&Row]) -> Option<DimensionPair> {
+    let [horizontal, vertical] = rows else { return None };
+    let pair = DimensionPair::of(horizontal.property)?;
+    let is_pair = DimensionPair::of(vertical.property) == Some(pair);
+    (is_pair && matches!(pair, DimensionPair::Position | DimensionPair::Scale)).then_some(pair)
+}
+
+/// The link button at the end of a line: the closed link when linked, the broken one when not.
+pub(super) fn link_button(ui: &mut Ui, label: &str, is_linked: bool) -> egui::Response {
+    let (icon, tooltip) = if is_linked {
+        (Icon::Link, format!("Unlink {label}: edit X and Y alone, two rows in the timeline"))
+    } else {
+        (Icon::LinkBreak, format!("Link {label}: X and Y together, one row in the timeline"))
+    };
+    widgets::icon_button(ui, icon, widgets::IconButtonSize::Small, false, &tooltip)
+}
+
+/// A click on the link button: the pair is separated into X and Y rows, or joined again (the same operation as the
+/// timeline's "Separate dimensions").
+pub(super) fn toggle_link(app: &mut FrankApp, node: Id, link: Link) {
+    let action = RowAction::SeparateDimensions { node, pair: link.pair, is_separated: link.is_linked };
+    layer_edit::run(app, action);
+}
+
+/// Writes a field's change. On a linked pair a Scale edit moves both axes by the same factor (the ratio holds) and a
+/// Position edit keeps one key at an instant for both axes, as the timeline's unified row does; an unlinked pair, or
+/// any other line, changes its own property.
+pub(super) fn write_change(app: &mut FrankApp, node: Id, property: Property, change: edit::Change, link: Option<Link>) {
+    match link {
+        Some(Link { pair: DimensionPair::Scale, is_linked: true }) => {
+            if let KeyValue::Number(scale) = change.key {
+                edit::set_proportional_scale(app, node, property, scale);
+            }
+        }
+        Some(Link { is_linked: true, .. }) => edit::set_pair_value(app, node, property, change),
+        Some(Link { is_linked: false, .. }) | None => edit::set_value(app, node, property, change),
     }
 }
 
