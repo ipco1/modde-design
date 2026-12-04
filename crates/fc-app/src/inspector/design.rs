@@ -25,6 +25,7 @@ mod grid;
 mod layout;
 mod panel;
 pub(super) mod rows;
+mod selection_colors;
 mod smart;
 #[cfg(test)]
 mod tests;
@@ -131,6 +132,7 @@ fn selection_panel(app: &mut FrankApp, ui: &mut egui::Ui) {
     component::combine_section(app, ui);
     smart::section_for(app, ui);
     super::design_paint::selection_sections(app, ui);
+    selection_colors::section_for(app, ui);
     export_section(app, ui);
     if let Some(edge) = aligned {
         let command = targets.align(app.current, edge);
@@ -187,6 +189,7 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
         canvas::emit(app, command);
     }
     super::design_paint::effects_sections(app, ui, &item);
+    selection_colors::section_for(app, ui);
     if let ItemKind::Icon(icon) = &item.kind {
         let mut wants_picker = false;
         section(ui, "Icon", |ui| {
@@ -314,13 +317,12 @@ fn position_rows(
         let width = rows::half(ui);
         let field = rows::Num::glyph(glyphs::angle).suffix("°").tip("Rotation in degrees");
         if rows::number(ui, ("fc-design-rotation", item.id), &mut degrees, &field, width) {
-            let rotation = Some(degrees.to_radians());
-            commands.push(Command::ItemTransform(ItemTransform { rotation, ..transform(board, item.id) }));
+            commands.push(design::keys::set_rotation_command(board, item, degrees.to_radians()));
         }
         rows::button_group(ui, |ui| {
             if rows::icon_button(ui, Icon::ArrowClockwise, "Rotate 90°", false) {
-                let rotation = Some(turned_a_quarter(item.transform.rotation));
-                commands.push(Command::ItemTransform(ItemTransform { rotation, ..transform(board, item.id) }));
+                let rotation = turned_a_quarter(item.transform.rotation);
+                commands.push(design::keys::set_rotation_command(board, item, rotation));
             }
             if rows::icon_button(ui, Icon::FlipHorizontal, "Flip horizontal (Shift+H)", false) {
                 *wants_flip = Some(FlipAxis::Horizontal);

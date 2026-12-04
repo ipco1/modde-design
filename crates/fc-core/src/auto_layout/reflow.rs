@@ -246,9 +246,18 @@ fn hug_frame(doc: &mut Document, parents: &HashMap<Id, Id>, frame_id: Id) {
     set_box_keeping_corner(doc, frame_id, arranged.frame_size);
 }
 
+/// Gives an item a new size and keeps its top-left corner where it is. On a turned item the corner is the turned one:
+/// the box grows along its own axes.
 fn set_box_keeping_corner(doc: &mut Document, id: Id, size: V2) {
     let Some(item) = doc.item_mut(id) else { return };
     if item.transform.size == size {
+        return;
+    }
+    if item.transform.rotation != 0.0 {
+        let rotation = item.transform.rotation;
+        let corner = item.transform.pos + (item.transform.size * -0.5).rotate(rotation);
+        item.transform.size = size;
+        item.transform.pos = corner + (size * 0.5).rotate(rotation);
         return;
     }
     let corner = item.transform.pos - item.transform.size * 0.5;
@@ -256,28 +265,51 @@ fn set_box_keeping_corner(doc: &mut Document, id: Id, size: V2) {
     item.transform.pos = corner + size * 0.5;
 }
 
+/// The box a frame lays its content out in, in world units. A turned frame's content is laid out in the frame's own
+/// axes (see [`lay_out_frame`]), so its box here is the one before the turn, the one `Before` noted.
+fn layout_box(transform: &crate::model::Transform) -> Aabb {
+    if transform.rotation == 0.0 {
+        return transform.aabb();
+    }
+    Aabb { min: transform.pos - transform.size * 0.5, max: transform.pos + transform.size * 0.5 }
+}
+
 /// Lays out one frame's children: by its auto layout, or by their constraints when the frame changed size, or
 /// along with it when it moved (moved by an outer layout, since the user's moves are followed already).
 fn lay_out_frame(doc: &mut Document, parents: &HashMap<Id, Id>, before: &Before, frame_id: Id) {
     let members = children_of(doc, parents, frame_id);
     let Some(item) = doc.item(frame_id) else { return };
-    let frame_box = item.transform.aabb();
+    let frame_box = layout_box(&item.transform);
     if let Some(layout) = effective_layout(doc, parents, frame_id, Pass::Place) {
         let Some(data) = frame_data(doc, frame_id) else { return };
         let children = flow_children(doc, data, &members);
         let arranged = arrange(item.transform.size, &layout, &children);
+        // The frame's top-left corner, which stays put: on a turned frame the corner of its own axes, and the
+        // children go where the same offsets lead from it along those axes (they turn with the frame as one piece).
+        let rotation = item.transform.rotation;
+        let corner = if rotation == 0.0 {
+            frame_box.min
+        } else {
+            item.transform.pos + (item.transform.size * -0.5).rotate(rotation)
+        };
         set_box_keeping_corner(doc, frame_id, arranged.frame_size);
-        let corner = frame_box.min;
         let mut absolute = Vec::new();
         for (member, placed) in members.iter().zip(arranged.boxes) {
             let Some(placed) = placed else {
                 absolute.push(*member);
                 continue;
             };
-            place_item(doc, *member, Aabb { min: corner + placed.min, max: corner + placed.max });
+            let in_world = if rotation == 0.0 {
+                Aabb { min: corner + placed.min, max: corner + placed.max }
+            } else {
+                let center = corner + ((placed.min + placed.max) * 0.5).rotate(rotation);
+                let half = (placed.max - placed.min) * 0.5;
+                Aabb { min: center - half, max: center + half }
+            };
+            place_item(doc, *member, in_world);
         }
         // Children left out of the flow follow their constraints, as in a frame without auto layout.
-        let laid_out_box = doc.item(frame_id).map_or(frame_box, |item| item.transform.aabb());
+        let laid_out_box = doc.item(frame_id).map_or(frame_box, |item| layout_box(&item.transform));
         follow_constraints(doc, before, frame_id, &absolute, laid_out_box);
         return;
     }

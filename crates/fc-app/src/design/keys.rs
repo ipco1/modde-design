@@ -131,6 +131,20 @@ pub fn rotate_nodes(app: &mut FrankApp, items: &[Id], center: fc_core::V2, angle
     canvas::emit(app, Command::Design(DesignCommand::Apply(apply)));
 }
 
+/// The command that gives the layer `item` the rotation `rotation` (radians). A frame or a group turns its content
+/// with it as one piece (the same `design_apply` rotate the multi-selection's handle sends); any other layer just
+/// takes the new angle.
+pub fn set_rotation_command(board: fc_core::BoardId, item: &fc_core::Item, rotation: f32) -> Command {
+    let has_content = fc_core::kinds::frame::is_frame(&item.kind) || fc_core::kinds::group::is_group(&item.kind);
+    if !has_content {
+        let turn = fc_core::command::ItemTransform { board, item: item.id, rotation: Some(rotation), ..Default::default() };
+        return Command::ItemTransform(turn);
+    }
+    let angle = rotation - item.transform.rotation;
+    let op = DesignOp::Rotate(RotateOp { nodes: vec![NodeRef::Id(item.id)], center: item.transform.pos, angle });
+    Command::Design(DesignCommand::Apply(DesignApply { board, ops: vec![op] }))
+}
+
 /// Opens the rename window for the selected layers (Ctrl+R).
 pub fn open_rename(app: &mut FrankApp) {
     if !super::is_design_board(app) || app.sel.items.is_empty() {

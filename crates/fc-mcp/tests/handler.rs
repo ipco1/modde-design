@@ -111,7 +111,7 @@ const ALL_TOOLS: &[&str] = &[
     "pages_export", "page_video_insert",
     "text_typography", "layout_set", "layout_remove", "layout_child", "layout_wrap",
     "ruler_guide_add", "ruler_guide_move", "ruler_guide_remove",
-    "group_create", "group_ungroup", "polygon_update", "paint_update", "vector_edit", "vector_flatten", "vector_boolean",
+    "group_create", "group_ungroup", "polygon_update", "paint_update", "paint_replace_color", "selection_colors_read", "vector_edit", "vector_flatten", "vector_boolean",
     "vector_outline",
     // Design v2: the node tree, checks, renders, icons and variables.
     "design_apply", "design_move", "design_read", "design_check", "design_render", "design_guide", "icon_search",

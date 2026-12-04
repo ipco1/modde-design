@@ -403,7 +403,7 @@ fn build_rows(doc: &fc_core::Document, tree: &DesignTree, collapsed: &HashSet<Id
 }
 
 /// One row. Returns its rect, for dropping a dragged layer.
-fn row_ui(app: &FrankApp, ui: &mut Ui, row: Row, actions: &mut Vec<Action>) -> Option<Rect> {
+fn row_ui(app: &mut FrankApp, ui: &mut Ui, row: Row, actions: &mut Vec<Action>) -> Option<Rect> {
     let item = app.doc.items.get(row.index).filter(|item| item.id == row.id)?;
     let is_locked = crate::present::is_locked(app);
     let sense = if is_locked { Sense::click() } else { Sense::click_and_drag() };
@@ -445,7 +445,7 @@ fn row_ui(app: &FrankApp, ui: &mut Ui, row: Row, actions: &mut Vec<Action>) -> O
     x = icon_rect.right() + GAP;
     let toggles_left = if is_locked { inner.right() } else { toggles(ui, inner, item, is_hovered, actions) };
     let name_rect = Rect::from_min_max(pos2(x, inner.top()), pos2(toggles_left - GAP, inner.bottom()));
-    name(app, ui, name_rect, row.id, &item.name, text_color, actions);
+    name(&*app, ui, name_rect, row.id, &item.name, text_color, actions);
     widgets::focus_ring(ui, &response, inner, theme::RADIUS_MD);
     if response.clicked() {
         let is_additive = ui.input(|input| input.modifiers.shift || input.modifiers.command);
@@ -460,6 +460,12 @@ fn row_ui(app: &FrankApp, ui: &mut Ui, row: Row, actions: &mut Vec<Action>) -> O
         }
         actions.push(Action::StartDrag(row.id));
     }
+    // A right-click picks the row's layer unless it is in the selection already, then opens the canvas's layer menu.
+    if response.secondary_clicked() && !is_selected {
+        app.design_ui.layers.was_picked_here = true;
+        app.sel.set(row.id);
+    }
+    canvas::menu::layer_row_menu(app, &response, row.id);
     Some(rect)
 }
 
