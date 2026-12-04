@@ -21,6 +21,9 @@ pub const BAR_PADDING: f32 = 8.0;
 pub const BAR_GAP: f32 = 4.0;
 /// Space between the path's box and the bar.
 const PATH_GAP: f32 = 12.0;
+/// Space under the path's box that the selection's size label takes (`Canvas/Selection` paints it while the points are
+/// edited), so a bar placed under the path starts below it and doesn't cover it.
+const SIZE_LABEL_ROOM: f32 = super::handles::SIZE_LABEL_GAP + super::handles::SIZE_LABEL_HEIGHT;
 /// Height of the dividers between button groups (kit: 24).
 const DIVIDER_HEIGHT: f32 = 24.0;
 
@@ -135,11 +138,12 @@ pub fn bar_frame() -> egui::Frame {
 }
 
 /// Where the bar goes for a path whose points cover `bounds` on a canvas: centred over the box, or under it when
-/// there is no room above. Returns the bar's pivot and the point it is pinned to.
+/// there is no room above (then under the box and the size label that hangs below it). Returns the bar's pivot and the
+/// point it is pinned to.
 pub fn bar_position(bounds: Rect, canvas: Rect) -> (Align2, Pos2) {
     let room_above = bounds.top() - canvas.top();
     if room_above < BAR_HEIGHT + PATH_GAP * 2.0 {
-        (Align2::CENTER_TOP, pos2(bounds.center().x, bounds.bottom() + PATH_GAP))
+        (Align2::CENTER_TOP, pos2(bounds.center().x, bounds.bottom() + SIZE_LABEL_ROOM + PATH_GAP))
     } else {
         (Align2::CENTER_BOTTOM, pos2(bounds.center().x, bounds.top() - PATH_GAP))
     }
@@ -241,7 +245,9 @@ mod tests {
         assert_eq!((pivot, at), (Align2::CENTER_BOTTOM, pos2(450.0, 400.0 - PATH_GAP)));
         let high = Rect::from_min_size(pos2(400.0, 20.0), vec2(100.0, 50.0));
         let (pivot, at) = bar_position(high, canvas);
-        assert_eq!((pivot, at), (Align2::CENTER_TOP, pos2(450.0, 70.0 + PATH_GAP)));
+        assert_eq!((pivot, at), (Align2::CENTER_TOP, pos2(450.0, 70.0 + SIZE_LABEL_ROOM + PATH_GAP)));
+        let label = crate::design::handles::size_label_rect(&[pos2(400.0, 20.0), pos2(500.0, 20.0), pos2(500.0, 70.0), pos2(400.0, 70.0)], 40.0);
+        assert!(label.bottom() < at.y, "the size label ends above the bar");
     }
 
     #[test]
