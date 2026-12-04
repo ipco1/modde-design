@@ -2,6 +2,26 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-04 · QA Modde v0.1.5, track E: breadcrumb in Design and Motion (`t3/design-motion-breadcrumbs`)
+- Owner QA: the top bar read "Haunted demo (v0.1) / Diseño 1 / Page 1" with the file and the page in one crumb and no
+  frame. In Design and Motion it now reads **Project / File / Page / Frame** (`breadcrumb.rs`, four crumbs).
+  - Project and file are boards with their own icon and colour. A file that is itself the project has no separate
+    project crumb. Boards between the project and the file (Draft boards) are not listed; "Back to Draft" and Up
+    still reach them.
+  - Page: glyph `FileText`; a click lists the file's pages (open one checked) and opens the one picked.
+  - Frame: glyph `Hash` (the Frame tool's icon). In Design it is the innermost frame around the first selected item
+    (the item itself if it is a frame); no frame, no crumb. In Motion it is the open composition's frame. A click
+    selects it and zooms to it (`canvas::fit_world`); in Motion it refits the viewer. No Command: view and selection
+    only.
+  - Draft's path is unchanged (board icons, drop-to-nest, Up). `fit_crumbs` and the "…" menu work with four crumbs;
+    the menu now lists names verbatim (they were run through the translator before).
+- Tests: `breadcrumb::tests` (the crumb list for a first page, a second page, with and without a frame, a Draft board,
+  the file's first page after a page move, frame lookup from a selection, four long crumbs in `fit_crumbs`).
+- Verified: `check -p fc-app` and `test -p fc-app breadcrumb` on the remote builder. Not verified: running the app
+  (no person has used the new crumbs yet); in Motion the frame crumb's refit was not exercised by hand.
+- ponytail: an unnamed frame shows as "Frame"; the page and frame glyphs are not in the Pencil kit as breadcrumb
+  components (the kit has no four-crumb bar), they reuse the layers panel icons.
+
 ## 2026-12-04 · Release v0.1.7, macOS only
 - Owner: "haz un release solo de mac para la última con los últimos commits". Workspace version 0.1.6 → 0.1.7
   (`Cargo.toml`, `Cargo.lock`, checked with `cargo tree --locked` on the builder).
