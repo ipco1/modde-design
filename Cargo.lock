@@ -1201,7 +1201,7 @@ checksum = "caf1079563223d5d59d83c85886a56e586cfd5c1a26292e971a0fa266531ac5a"
 
 [[package]]
 name = "fc-app"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "arboard",
  "async-io",
@@ -1224,7 +1224,7 @@ dependencies = [
 
 [[package]]
 name = "fc-core"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "blake3",
  "flate2",
@@ -1241,7 +1241,7 @@ dependencies = [
 
 [[package]]
 name = "fc-fonts"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "fc-core",
  "fc-net",
@@ -1255,7 +1255,7 @@ dependencies = [
 
 [[package]]
 name = "fc-mcp"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "calamine",
  "fc-core",
@@ -1274,7 +1274,7 @@ dependencies = [
 
 [[package]]
 name = "fc-net"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "fc-core",
  "image",
@@ -1285,7 +1285,7 @@ dependencies = [
 
 [[package]]
 name = "fc-render"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "fc-core",
  "fc-fonts",

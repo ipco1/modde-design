@@ -2,6 +2,14 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-04 · Release v0.1.7, macOS only
+- Owner: "haz un release solo de mac para la última con los últimos commits". Workspace version 0.1.6 → 0.1.7
+  (`Cargo.toml`, `Cargo.lock`, checked with `cargo tree --locked` on the builder).
+- `.github/workflows/ci.yml`: a run by hand takes `platform` (all, macos, windows, linux; a `plan` job builds the
+  matrix) and `release_tag` (publishes what was built as a release with that tag on the commit it ran on). Tag pushes
+  still build all three. v0.1.7 was published with `-f platform=macos -f release_tag=v0.1.7`: it has no Linux or
+  Windows files (a Windows zip of the same commit was built on the remote builder for testers, MinGW, not attached).
+
 ## 2026-12-04 · Motion P1 (seven areas) and three owner bugs, ten Sonnet agents, merged into `main` (not committed)
 Owner: "spawnea agentes sonnet 5.5 high" for the bug list, then "1 agente para cada uno" for the Motion P1 list.
 Ten Sonnet 5.5 (high) agents on provider Isaac, one worktree each, remote builds; the lead applied the ten diffs

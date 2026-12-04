@@ -1,13 +1,25 @@
 # Releases only (to keep Actions minutes down): pushing a `v*` tag builds Linux, Windows and macOS and publishes
-# them as a GitHub Release. The release is created only if all three builds compile. Lint and tests run locally
-# (`cargo clippy --workspace --all-targets`, `cargo test --workspace`). `workflow_dispatch` runs the builds by hand
-# (artifacts only, no release).
+# them as a GitHub Release. The release is created only if every build compiles. Lint and tests run locally
+# (`cargo clippy --workspace --all-targets`, `cargo test --workspace`). `workflow_dispatch` runs the builds by hand:
+# `platform` picks one system or all, and a `release_tag` (e.g. `v0.1.7`) publishes what was built as a release with
+# that tag on the commit it ran on (`gh workflow run Release -f platform=macos -f release_tag=v0.1.7`); without it the
+# builds are artifacts only.
 name: Release
 
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      platform:
+        description: Which system to build
+        type: choice
+        options: [all, macos, windows, linux]
+        default: all
+      release_tag:
+        description: Publish a release with this tag (empty = artifacts only)
+        type: string
+        default: ""
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -17,14 +29,24 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # The systems to build: all three on a tag push, the chosen one(s) by hand.
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+    steps:
+      - id: pick
+        shell: bash
+        run: |
+          all='[{"os":"ubuntu-latest","name":"linux-x86_64","platform":"linux"},{"os":"windows-latest","name":"windows-x86_64","platform":"windows"},{"os":"macos-latest","name":"macos-arm64","platform":"macos"}]'
+          want="${{ github.event.inputs.platform || 'all' }}"
+          echo "matrix=$(jq -c --arg want "$want" '{include: [.[] | select($want == "all" or .platform == $want)]}' <<< "$all")" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: [plan]
     strategy:
       fail-fast: true
-      matrix:
-        include:
-          - { os: ubuntu-latest, name: linux-x86_64 }
-          - { os: windows-latest, name: windows-x86_64 }
-          - { os: macos-latest, name: macos-arm64 }
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -74,7 +96,7 @@ jobs:
           retention-days: 7
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.release_tag != ''
     needs: [build]
     runs-on: ubuntu-latest
     permissions:
@@ -83,6 +105,14 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           merge-multiple: true
-      - run: gh release create "$GITHUB_REF_NAME" frankencanvas-* --repo "$GITHUB_REPOSITORY" --generate-notes
+      # A tag push releases that tag; a run by hand creates `release_tag` on the commit it built.
+      - shell: bash
+        run: |
+          if [ -n "$RELEASE_TAG" ]; then
+            gh release create "$RELEASE_TAG" frankencanvas-* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --generate-notes
+          else
+            gh release create "$GITHUB_REF_NAME" frankencanvas-* --repo "$GITHUB_REPOSITORY" --generate-notes
+          fi
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.inputs.release_tag }}
