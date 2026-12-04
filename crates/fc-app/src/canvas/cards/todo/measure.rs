@@ -7,7 +7,8 @@
 use super::layout::{ListLayout, text_width};
 use crate::canvas::rich_card::RichContext;
 use crate::richtext::cache::LayoutCache;
-use crate::richtext::layout::{LayoutParams, RichLayout};
+use crate::richtext::layout::LayoutParams;
+use crate::richtext::zoom::Shown;
 use crate::richtext::look::{REFERENCE_BODY, RichLook};
 use crate::theme;
 use eframe::egui::{self, mutex::Mutex};
@@ -44,7 +45,7 @@ pub fn task_look(is_done: bool, context: &RichContext) -> RichLook {
     }
 }
 
-/// The display layout of one task's text at `scale` (screen points per world unit).
+/// Where and how one task's text is drawn at `scale` (screen points per world unit).
 #[derive(Clone, Copy)]
 pub struct TaskText<'a> {
     pub width: f32,
@@ -53,11 +54,12 @@ pub struct TaskText<'a> {
     pub context: &'a RichContext,
 }
 
-pub fn task_text(ctx: &egui::Context, source: &str, text: TaskText<'_>) -> Arc<RichLayout> {
+/// What one task's text is drawn with at the zoom (`richtext::zoom`): its rows are those it is measured with.
+pub fn task_text(ctx: &egui::Context, source: &str, text: TaskText<'_>) -> Shown {
     let params = LayoutParams { width: text.width, scale: text.scale, look: task_look(text.is_done, text.context) };
     let cache = shared_cache(ctx);
     let mut cache = cache.lock();
-    cache.get(ctx, source, &params)
+    cache.display_now(ctx, source, &params)
 }
 
 /// The list's rows on a card `width` wide, with every task's text measured.

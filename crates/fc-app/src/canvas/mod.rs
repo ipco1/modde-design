@@ -58,6 +58,8 @@ mod rich_tests;
 mod smart_reflow;
 #[cfg(test)]
 mod space_card_tests;
+#[cfg(test)]
+mod zoom_text_tests;
 mod scrollbars;
 mod select;
 mod selection_bar;

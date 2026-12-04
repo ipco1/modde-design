@@ -7,7 +7,9 @@
 //! the same for every such card.
 //!
 //! Sizes are measured at [`MEASURE_SCALE`], not at the zoom, so a card's size doesn't change while zooming (which
-//! would send a resize command every zoom step).
+//! would send a resize command every zoom step). That measuring layout is also the reference whose rows every zoom
+//! keeps (`richtext::rows`), and the text is drawn smooth while the zoom moves and sharp once it stops
+//! (`richtext::zoom`).
 
 use super::cards::{self, CardPaint, CardView};
 use super::paint::{self, Geo};
@@ -15,6 +17,7 @@ use super::{Field, emit, hit};
 use crate::app::FrankApp;
 use crate::richtext::cache;
 use crate::richtext::layout::{HitTarget, LayoutParams, RichLayout};
+use crate::richtext::zoom::Shown;
 use crate::richtext::look::{RichLook, TagLabel, Weight, color32};
 use crate::theme;
 use eframe::egui::{self, Event, Pos2, Stroke, Vec2, epaint, vec2};
@@ -24,8 +27,9 @@ use fc_core::{BoardId, Command, Document, Id, Rgba, V2, Workspace};
 use std::sync::Arc;
 use crate::i18n::trf;
 
-/// The scale every card measures its text at (one layout point per world unit).
-pub const MEASURE_SCALE: f32 = 1.0;
+/// The scale every card measures its text at (one layout point per world unit). It is the reference scale whose
+/// rows every zoom keeps.
+pub const MEASURE_SCALE: f32 = crate::richtext::rows::REFERENCE_SCALE;
 /// URL schemes a click on a link opens in the browser. Anything else (`file:`, `javascript:`) is ignored.
 const OPENABLE_SCHEMES: [&str; 3] = ["https://", "http://", "mailto:"];
 /// Width of the line drawn through a broken internal link, in world units.
@@ -150,17 +154,17 @@ pub fn try_measure(ctx: &egui::Context, text: &CardText<'_>, width: f32) -> Opti
     cache::shared_layout_within_budget(ctx, text.source, &params)
 }
 
-/// The text laid out at the card's zoom, as it is painted. Cached.
+/// The text laid out at exactly the card's zoom, as it is painted once the zoom has settled. For hit tests. Cached.
 pub(super) fn display_layout(ctx: &egui::Context, text: &CardText<'_>, geo: &Geo) -> Arc<RichLayout> {
     let params = LayoutParams { width: text.width, scale: geo.scale, look: text.look.clone() };
-    cache::shared_layout(ctx, text.source, &params)
+    cache::shared_exact(ctx, text.source, &params)
 }
 
-/// [`display_layout`] while this frame's layout time lasts. After that, the same text at a nearby zoom step stands in
-/// (a few percent off the exact size for a frame or two), or `None` when it was never laid out.
-fn try_display_layout(ctx: &egui::Context, text: &CardText<'_>, geo: &Geo) -> Option<Arc<RichLayout>> {
+/// What to draw the text with at the card's zoom, while this frame's layout time lasts. After that, a layout of
+/// the same text at another scale stands in, drawn scaled to the right size, or `None` when it was never laid out.
+fn try_display(ctx: &egui::Context, text: &CardText<'_>, geo: &Geo) -> Option<Shown> {
     let params = LayoutParams { width: text.width, scale: geo.scale, look: text.look.clone() };
-    cache::shared_layout_or_nearest(ctx, text.source, &params)
+    cache::shared_display(ctx, text.source, &params)
 }
 
 /// Paints a card's text. Nothing while the card is being edited (the editor shows it); grey bars, one per row of
@@ -175,27 +179,28 @@ pub fn paint(paint: &CardPaint<'_>, view: &CardView<'_>, text: &CardText<'_>, me
         return;
     }
     let ctx = paint.painter.ctx();
-    let Some(layout) = try_display_layout(ctx, text, geo) else {
+    let Some(shown) = try_display(ctx, text, geo) else {
         // This frame's layout time is spent: bars stand in for the text (they need only `measured`) until a later one.
         paint_bars(paint.painter, geo, text, measured);
         return;
     };
     let origin = geo.at(text.min);
+    let placed = shown.place(ctx, origin, geo.rotation);
     if geo.rotation != 0.0 {
         // ponytail: a rotated card shows its glyphs without checkboxes, bars or boxes (RichLayout paints upright
         // shapes only). Rotate the decorations too if rotated text cards become common.
-        let shape = epaint::TextShape::new(origin, layout.galley.clone(), text.look.text_color);
+        let shape = epaint::TextShape::new(placed.origin, placed.galley.clone(), text.look.text_color);
         paint.painter.add(shape.with_opacity_factor(geo.opacity).with_angle(geo.rotation));
         return;
     }
     if let Some(words) = crate::search::words_in(ctx, view.item.id) {
-        crate::search::paint_words(paint.painter, view.item.id, &layout.galley, origin, &words, geo.opacity);
+        crate::search::paint_words(paint.painter, view.item.id, &placed.galley, placed.origin, &words, geo.opacity);
     }
-    super::comment_quotes::paint(paint.painter, view.item.id, &layout.galley, origin, geo.opacity);
-    layout.paint(paint.painter, origin, geo.opacity);
-    super::gradient_text::overlay(paint, view, &layout.galley, origin);
+    super::comment_quotes::paint(paint.painter, view.item.id, &placed.galley, placed.origin, geo.opacity);
+    shown.paint(paint.painter, &placed, geo.opacity);
+    super::gradient_text::overlay(paint, view, &placed.galley, placed.origin);
     let exists = |link: &LinkTarget| link_exists(paint.ws, paint.board, paint.doc, link);
-    strike_broken_links(paint.painter, &layout, origin, exists);
+    strike_scaled_links(paint.painter, &shown.layout, origin, shown.factor, exists);
 }
 
 fn paint_bars(painter: &egui::Painter, geo: &Geo, text: &CardText<'_>, measured: &RichLayout) {
@@ -222,12 +227,23 @@ pub fn strike_broken_links(
     origin: Pos2,
     exists: impl Fn(&LinkTarget) -> bool,
 ) {
+    strike_scaled_links(painter, layout, origin, 1.0, exists);
+}
+
+/// [`strike_broken_links`] for text drawn scaled by `factor` (between zoom steps, `richtext::zoom`).
+fn strike_scaled_links(
+    painter: &egui::Painter,
+    layout: &RichLayout,
+    origin: Pos2,
+    factor: f32,
+    exists: impl Fn(&LinkTarget) -> bool,
+) {
     for (rect, link) in layout.link_regions() {
         if exists(link) {
             continue;
         }
-        let rect = rect.translate(origin.to_vec2());
-        let stroke = Stroke::new((BROKEN_LINK_STROKE * layout.scale).max(1.0), theme::danger());
+        let rect = egui::Rect::from_min_max(origin + rect.min.to_vec2() * factor, origin + rect.max.to_vec2() * factor);
+        let stroke = Stroke::new((BROKEN_LINK_STROKE * layout.scale * factor).max(1.0), theme::danger());
         painter.line_segment([rect.left_center(), rect.right_center()], stroke);
     }
 }

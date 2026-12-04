@@ -1,16 +1,23 @@
 //! Layout cache for displayed rich text. A board shows hundreds of text cards every frame; each is parsed and laid
-//! out once per (source, width, zoom step, look) and reused until it changes or falls out of the budget.
+//! out once per (source, width, scale, look) and reused until it changes or falls out of the budget.
 //!
-//! The zoom is snapped to steps of 1/16 octave (4.4 %), so a zoom animation re-lays out a card about every
-//! 3 frames instead of every frame, and the font atlas sees a bounded set of sizes. Text is drawn at the step's size,
-//! at most 2.2 % off its exact size, positioned at the exact zoom. The layout's `scale` says which step it used.
+//! Every text has one reference layout, at the scale cards measure at (1, step 0): it decides the rows, and every
+//! other layout of the text keeps them (`rows.rs`), so a layout of any scale can stand in for another one, drawn
+//! scaled. Which scale a frame asks for comes from `zoom.rs`: the exact scale once it has settled, else the nearest
+//! zoom step of 1/16 octave (4.4 %), so a zoom animation re-lays out a card about every 3 frames instead of every
+//! frame and the font atlas sees a bounded set of sizes. [`LayoutCache::display`] says how to draw what it returns.
 //!
 //! Laying out text that isn't cached is the one slow thing a frame can ask of the cache for hundreds of cards at
 //! once (an agent just created 500 notes, or the zoom crossed a step). [`LayoutCache::get_within_budget`] and
-//! [`LayoutCache::get_or_nearest`] stop laying out once the frame has spent [`LAYOUT_BUDGET_PER_FRAME`], and the
+//! [`LayoutCache::display`] stop laying out once the frame has spent [`LAYOUT_BUDGET_PER_FRAME`], and the
 //! cards that wait get their text on the next frames, so the app keeps answering meanwhile.
+//!
+//! Memory: a text on screen holds its reference and, at rest, its exact layout; while zooming, the steps it passed
+//! through stay until the byte budget or [`EVICT_AFTER_FRAMES`] drops them, least recently drawn first.
 
-use super::layout::{LayoutParams, Mode, RichLayout, layout};
+use super::layout::{LayoutParams, Mode, Pin, RichLayout, layout, layout_pinned};
+use super::rows::RowSnap;
+use super::zoom::{SettleClock, Shown};
 use eframe::egui::{self, mutex::Mutex};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -21,7 +28,8 @@ use std::time::{Duration, Instant};
 pub const SCALE_STEPS_PER_OCTAVE: f32 = 16.0;
 /// Source bytes kept laid out, over all entries (a byte is at most one character, so this bounds characters too).
 /// A laid-out character costs about 170 B (glyph 68 B, 4 vertices and 6 indices 104 B), so 300 000 is about
-/// 50 MB. That holds 500 notes of 300 characters at two zoom steps, which covers a heavy board while zooming.
+/// 50 MB. That holds 500 notes of 300 characters at two scales (the reference and the zoom on screen), which
+/// covers a heavy board; while zooming, older steps make room for new ones.
 pub const MAX_CACHED_BYTES: usize = 300_000;
 /// Entries kept, whatever their size (many short notes).
 pub const MAX_ENTRIES: usize = 2_048;
@@ -35,17 +43,41 @@ const SWEEP_EVERY_FRAMES: u64 = 60;
 // ponytail: 6 ms is a third of a 60 fps frame, a guess: `canvas::rich_bench` laid 30 notes out in 12 ms in a debug
 // build. Measure it in a release build on a board of 1 500 notes and tune.
 pub const LAYOUT_BUDGET_PER_FRAME: Duration = Duration::from_millis(6);
-/// Zoom steps either side of the wanted one that [`LayoutCache::get_or_nearest`] looks in for a stand-in.
+/// Zoom steps either side of the wanted one that [`LayoutCache::display`] looks in for a stand-in.
 const NEAREST_STEPS: i32 = 3;
 
 /// The width is keyed in quarter world units, so float noise doesn't miss the cache.
 const WIDTH_STEPS_PER_UNIT: f32 = 4.0;
 
+/// The scale a layout was made at: a zoom step, or an exact scale (its bits) once the zoom settled there.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum ScaleKey {
+    Step(i32),
+    Exact(u32),
+}
+
+/// The reference layout's scale: step 0, one layout point per world unit (`rich_card::MEASURE_SCALE`).
+const REFERENCE: ScaleKey = ScaleKey::Step(0);
+
+impl ScaleKey {
+    /// The key of exactly `scale`. Scale 1 is the reference itself.
+    fn exact(scale: f32) -> ScaleKey {
+        if scale == step_scale(0) { REFERENCE } else { ScaleKey::Exact(scale.to_bits()) }
+    }
+
+    fn scale(self) -> f32 {
+        match self {
+            ScaleKey::Step(step) => step_scale(step),
+            ScaleKey::Exact(bits) => f32::from_bits(bits),
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct Key {
     source_hash: u64,
     width_steps: i32,
-    scale_step: i32,
+    scale: ScaleKey,
     look_hash: u64,
 }
 
@@ -68,6 +100,11 @@ pub struct LayoutCache {
     atlas_checked_frame: Option<u64>,
     /// How long one frame may spend on layouts that aren't cached (see [`LAYOUT_BUDGET_PER_FRAME`]).
     layout_budget: Duration,
+    /// Which scales have stopped changing (`zoom.rs`).
+    clock: SettleClock,
+    /// Layouts made since the cache was created, for the tests that count them.
+    #[cfg(test)]
+    layouts_made: u64,
     /// The frame `spent` counts for, and the time its layouts took.
     spent_frame: u64,
     spent: Duration,
@@ -131,9 +168,18 @@ impl LayoutCache {
             atlas: None,
             atlas_checked_frame: None,
             layout_budget: default_layout_budget(),
+            clock: SettleClock::default(),
+            #[cfg(test)]
+            layouts_made: 0,
             spent_frame: 0,
             spent: Duration::ZERO,
         }
+    }
+
+    /// Layouts made since the cache was created.
+    #[cfg(test)]
+    pub fn layouts_made(&self) -> u64 {
+        self.layouts_made
     }
 
     /// Sets the time a frame may spend on layouts that aren't cached.
@@ -157,11 +203,11 @@ impl LayoutCache {
         self.atlas = Some(now);
     }
 
-    /// The display layout of `source` at `params`, with the scale snapped to its zoom step. Laid out now when it
-    /// isn't cached, whatever the frame has spent.
+    /// The layout of `source` at `params`, with the scale snapped to its zoom step. Laid out now when it isn't
+    /// cached, whatever the frame has spent. At scale 1 this is the reference layout cards are measured by.
     pub fn get(&mut self, ctx: &egui::Context, source: &str, params: &LayoutParams) -> Arc<RichLayout> {
         let frame = self.begin_frame(ctx);
-        let key = key_of(source, params);
+        let key = key_of(source, params, ScaleKey::Step(scale_step(params.scale)));
         match self.cached(key, source, frame) {
             Some(found) => found,
             None => self.lay_out(ctx, key, source, params, frame),
@@ -178,7 +224,7 @@ impl LayoutCache {
         params: &LayoutParams,
     ) -> Option<Arc<RichLayout>> {
         let frame = self.begin_frame(ctx);
-        let key = key_of(source, params);
+        let key = key_of(source, params, ScaleKey::Step(scale_step(params.scale)));
         if let Some(found) = self.cached(key, source, frame) {
             return Some(found);
         }
@@ -190,29 +236,75 @@ impl LayoutCache {
         Some(self.lay_out(ctx, key, source, params, frame))
     }
 
-    /// Like [`Self::get_within_budget`], but when the frame has no layout time left, the layout of the same text at
-    /// the nearest zoom step that is cached stands in (up to [`NEAREST_STEPS`] away, drawn a few percent too big or
-    /// small for a frame or two) instead of nothing, and a repaint is asked for the exact one. For text drawn while
-    /// zooming.
-    pub fn get_or_nearest(
+    /// The text to draw at exactly `params.scale`, and how (see `zoom.rs`): the exact layout once that scale has
+    /// settled, the zoom step's layout drawn scaled while it moves. A layout that isn't cached is made only while the
+    /// frame has layout time left; after that another scale's layout of the same text stands in, drawn scaled to the
+    /// right size (the nearest zoom steps first, then the reference), and a repaint is asked for the wanted one.
+    /// `None` when the text was never laid out at all.
+    pub fn display(&mut self, ctx: &egui::Context, source: &str, params: &LayoutParams) -> Option<Shown> {
+        self.display_with(ctx, source, params, Spend::WithinBudget)
+    }
+
+    /// Like [`Self::display`], but the wanted layout is made now whatever the frame has spent. For texts drawn one
+    /// or a few at a time (a comment's messages, a table's cells, a line's label).
+    pub fn display_now(&mut self, ctx: &egui::Context, source: &str, params: &LayoutParams) -> Shown {
+        let shown = self.display_with(ctx, source, params, Spend::Always);
+        shown.expect("a layout is always made without a budget")
+    }
+
+    /// The layout at exactly `params.scale`, laid out now when it isn't cached: what a settled text draws, for
+    /// hit tests (a click comes after the zoom stopped).
+    pub fn exact(&mut self, ctx: &egui::Context, source: &str, params: &LayoutParams) -> Arc<RichLayout> {
+        let frame = self.begin_frame(ctx);
+        let key = key_of(source, params, ScaleKey::exact(params.scale));
+        match self.cached(key, source, frame) {
+            Some(found) => found,
+            None => self.lay_out(ctx, key, source, params, frame),
+        }
+    }
+
+    /// Whether `scale` has settled (see `zoom.rs`), asking for the repaint that sharpens text once it does.
+    pub fn is_settled(&mut self, ctx: &egui::Context, scale: f32) -> bool {
+        let frame = self.begin_frame(ctx);
+        let now = ctx.input(|input| input.time);
+        let remaining = self.clock.remaining(frame, now, scale);
+        if !remaining.is_zero() {
+            ctx.request_repaint_after(remaining);
+        }
+        remaining.is_zero()
+    }
+
+    fn display_with(
         &mut self,
         ctx: &egui::Context,
         source: &str,
         params: &LayoutParams,
-    ) -> Option<Arc<RichLayout>> {
+        spend: Spend,
+    ) -> Option<Shown> {
+        let is_settled = self.is_settled(ctx, params.scale);
         let frame = self.begin_frame(ctx);
-        let key = key_of(source, params);
+        let step = scale_step(params.scale);
+        let wanted_scale = if is_settled { ScaleKey::exact(params.scale) } else { ScaleKey::Step(step) };
+        let key = key_of(source, params, wanted_scale);
+        let shown = |layout: Arc<RichLayout>, is_exact: bool| Shown {
+            factor: params.scale / layout.scale,
+            is_settled: is_settled && is_exact,
+            layout,
+        };
         if let Some(found) = self.cached(key, source, frame) {
-            return Some(found);
+            return Some(shown(found, true));
         }
-        if self.has_time(frame) {
-            return Some(self.lay_out(ctx, key, source, params, frame));
+        if spend == Spend::Always || self.has_time(frame) {
+            return Some(shown(self.lay_out(ctx, key, source, params, frame), true));
         }
-        // The exact layout is made on a later frame: one has to come even if nothing else asks for it.
+        // The wanted layout is made on a later frame: one has to come even if nothing else asks for it.
         ctx.request_repaint();
-        (1..=NEAREST_STEPS)
-            .flat_map(|distance| [key.scale_step - distance, key.scale_step + distance])
-            .find_map(|scale_step| self.cached(Key { scale_step, ..key }, source, frame))
+        let nearest_steps = (1..=NEAREST_STEPS).flat_map(|distance| [step - distance, step + distance]);
+        let stand_ins = std::iter::once(step).chain(nearest_steps).map(ScaleKey::Step).chain([REFERENCE]);
+        stand_ins.filter(|&scale| scale != wanted_scale).find_map(|scale| {
+            let found = self.cached(Key { scale, ..key }, source, frame)?;
+            Some(shown(found, false))
+        })
     }
 
     /// Checks the font atlas and sweeps stale entries, once per frame. Returns the frame's number.
@@ -236,7 +328,8 @@ impl LayoutCache {
         self.spent.is_zero() || self.spent < self.layout_budget
     }
 
-    /// Lays `source` out at the step of `key` and caches it, counting the time against `frame`.
+    /// Lays `source` out at the scale of `key` and caches it, counting the time against `frame`. The reference is
+    /// laid out (and cached) first when another scale needs its rows and it isn't cached.
     fn lay_out(
         &mut self,
         ctx: &egui::Context,
@@ -246,12 +339,45 @@ impl LayoutCache {
         frame: u64,
     ) -> Arc<RichLayout> {
         let started = Instant::now();
-        let snapped = LayoutParams { scale: step_scale(key.scale_step), ..params.clone() };
-        let laid_out = Arc::new(layout(ctx, source, &snapped, Mode::Display));
+        let reference_key = Key { scale: REFERENCE, ..key };
+        let reference = match self.cached(reference_key, source, frame) {
+            Some(found) => found,
+            None => {
+                let at_reference = LayoutParams { scale: REFERENCE.scale(), ..params.clone() };
+                let laid_out = Arc::new(layout(ctx, source, &at_reference, Mode::Display));
+                self.count_layout();
+                self.insert(reference_key, source, laid_out.clone(), frame);
+                laid_out
+            }
+        };
+        let laid_out = if key.scale == REFERENCE {
+            reference
+        } else {
+            let at = LayoutParams { scale: key.scale.scale(), ..params.clone() };
+            // A step's layout is drawn scaled; an exact one as it is, on whole pixels.
+            let snap = match key.scale {
+                ScaleKey::Step(_) => RowSnap::Exact,
+                ScaleKey::Exact(_) => RowSnap::ToPixels,
+            };
+            let pinned = match reference.row_plan() {
+                Some(plan) => layout_pinned(ctx, source, &at, Mode::Display, Pin { plan: &plan, snap }),
+                None => layout(ctx, source, &at, Mode::Display),
+            };
+            let pinned = Arc::new(pinned);
+            self.count_layout();
+            self.insert(key, source, pinned.clone(), frame);
+            pinned
+        };
         self.start_counting(frame);
         self.spent += started.elapsed();
-        self.insert(key, source, laid_out.clone(), frame);
         laid_out
+    }
+
+    fn count_layout(&mut self) {
+        #[cfg(test)]
+        {
+            self.layouts_made += 1;
+        }
     }
 
     /// Starts `spent` from zero when `frame` is not the frame it was counting.
@@ -316,11 +442,18 @@ impl LayoutCache {
     }
 }
 
-fn key_of(source: &str, params: &LayoutParams) -> Key {
+/// Whether a layout that isn't cached may wait for a later frame.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Spend {
+    WithinBudget,
+    Always,
+}
+
+fn key_of(source: &str, params: &LayoutParams, scale: ScaleKey) -> Key {
     Key {
         source_hash: hash_of(source),
         width_steps: (params.width * WIDTH_STEPS_PER_UNIT).round() as i32,
-        scale_step: scale_step(params.scale),
+        scale,
         look_hash: hash_of(&params.look),
     }
 }
@@ -355,10 +488,26 @@ pub fn shared_layout_within_budget(
     shared(ctx).lock().get_within_budget(ctx, source, params)
 }
 
-/// The layout of `source` from the shared cache, or the nearest zoom step's when the frame has no layout time left
-/// (see [`LayoutCache::get_or_nearest`]).
-pub fn shared_layout_or_nearest(ctx: &egui::Context, source: &str, params: &LayoutParams) -> Option<Arc<RichLayout>> {
-    shared(ctx).lock().get_or_nearest(ctx, source, params)
+/// What to draw `source` with at `params.scale`, from the shared cache, within the frame's layout time (see
+/// [`LayoutCache::display`]).
+pub fn shared_display(ctx: &egui::Context, source: &str, params: &LayoutParams) -> Option<Shown> {
+    shared(ctx).lock().display(ctx, source, params)
+}
+
+/// What to draw `source` with at `params.scale`, from the shared cache, laid out now if needed (see
+/// [`LayoutCache::display_now`]).
+pub fn shared_display_now(ctx: &egui::Context, source: &str, params: &LayoutParams) -> Shown {
+    shared(ctx).lock().display_now(ctx, source, params)
+}
+
+/// The layout of `source` at exactly `params.scale`, from the shared cache (see [`LayoutCache::exact`]).
+pub fn shared_exact(ctx: &egui::Context, source: &str, params: &LayoutParams) -> Arc<RichLayout> {
+    shared(ctx).lock().exact(ctx, source, params)
+}
+
+/// Whether text drawn at `scale` lays out at it exactly (see `zoom.rs`).
+pub fn is_settled(ctx: &egui::Context, scale: f32) -> bool {
+    shared(ctx).lock().is_settled(ctx, scale)
 }
 
 #[derive(Clone, Default)]

@@ -20,10 +20,11 @@
 //! - Focus stays in the editor while the pointer is over its popup or over a layer the caller names with
 //!   [`RichEditor::keeps_focus_over`] (a formatting toolbar), so clicking them doesn't end editing.
 //!
-//! The editor lays out at the card's zoom step (see `cache.rs`), so text doesn't move when editing starts.
+//! The editor lays out at the card's exact zoom with the rows of its own layout at the reference scale
+//! (`rows.rs`), as a card at rest draws its text, so text doesn't move when editing starts.
 
-use super::cache::{scale_step, step_scale};
-use super::layout::{LayoutParams, Mode, RichLayout, layout};
+use super::layout::{LayoutParams, Mode, Pin, RichLayout, layout, layout_pinned};
+use super::rows::{REFERENCE_SCALE, RowSnap};
 use super::popup::{self, CompletionSource, PopupFrame, PopupState};
 use eframe::egui::text::{CCursor, CCursorRange, Galley};
 use eframe::egui::text_edit::TextEditState;
@@ -112,12 +113,14 @@ struct Memo {
     caret: usize,
     params: LayoutParams,
     layout: Arc<RichLayout>,
+    /// The same text at [`REFERENCE_SCALE`], whose rows `layout` keeps; kept while only the zoom changes.
+    reference: Arc<RichLayout>,
 }
 
 impl<'a> RichEditor<'a> {
     pub fn new(id: egui::Id, source: &'a mut String, params: LayoutParams) -> Self {
-        let snapped = LayoutParams { scale: step_scale(scale_step(params.scale)), ..params };
-        RichEditor { id, source, params: snapped, hint: None, completions: None, is_document: false, keeps_focus_over: Vec::new() }
+        let keeps_focus_over = Vec::new();
+        RichEditor { id, source, params, hint: None, completions: None, is_document: false, keeps_focus_over }
     }
 
     /// Opens the `@`, `/` and `:` popup with choices from `source` (DR6.6, DR6.7, DR6.9).
@@ -385,17 +388,38 @@ fn memoized_layout(
     let caret = text.floor_char_boundary(caret);
     let memo_id = id.with("rich_text_layout");
     let memo: Option<Memo> = ctx.data(|data| data.get_temp(memo_id));
-    if let Some(memo) = memo
-        && memo.caret == caret
+    let is_same_text = |memo: &Memo| memo.caret == caret && memo.source == text;
+    if let Some(memo) = &memo
+        && is_same_text(memo)
         && memo.params == *params
-        && memo.source == text
     {
-        return memo.layout;
+        return memo.layout.clone();
     }
-    let layout = Arc::new(layout(ctx, text, params, Mode::Edit { caret }));
-    let memo = Memo { source: text.to_owned(), caret, params: params.clone(), layout: layout.clone() };
+    let mode = Mode::Edit { caret };
+    let at_reference = LayoutParams { scale: REFERENCE_SCALE, ..params.clone() };
+    // Only the zoom changed: the reference still holds.
+    let keeps_reference = |memo: &Memo| {
+        let memo_at_reference = LayoutParams { scale: REFERENCE_SCALE, ..memo.params.clone() };
+        is_same_text(memo) && memo_at_reference == at_reference
+    };
+    let reference = match memo.filter(keeps_reference) {
+        Some(memo) => memo.reference,
+        None => Arc::new(layout(ctx, text, &at_reference, mode)),
+    };
+    let laid_out = if params.scale == REFERENCE_SCALE {
+        reference.clone()
+    } else {
+        match reference.row_plan() {
+            Some(plan) => {
+                let pin = Pin { plan: &plan, snap: RowSnap::ToPixels };
+                Arc::new(layout_pinned(ctx, text, params, mode, pin))
+            }
+            None => Arc::new(layout(ctx, text, params, mode)),
+        }
+    };
+    let memo = Memo { source: text.to_owned(), caret, params: params.clone(), layout: laid_out.clone(), reference };
     ctx.data_mut(|data| data.insert_temp(memo_id, memo));
-    layout
+    laid_out
 }
 
 /// Applies this frame's shortcut and paste events, in order, and removes them from egui's input. Stops at the

@@ -753,10 +753,10 @@ fn paint_messages(
         // Rich text is laid out unrotated; a rotated thread shows its messages' names only.
         let is_edited_here = editing == Some(EditTarget::Message(message.id));
         if geo.rotation == 0.0 && !is_edited_here {
-            let text = cache::shared_layout(painter.ctx(), &message.text, &params);
-            let origin = geo.at(vec2(TEXT_X, row.text_top));
-            crate::search::paint_card_words(painter, geo, &text.galley, origin);
-            text.paint(painter, origin, geo.opacity * fade);
+            let text = cache::shared_display_now(painter.ctx(), &message.text, &params);
+            let placed = text.place(painter.ctx(), geo.at(vec2(TEXT_X, row.text_top)), geo.rotation);
+            crate::search::paint_card_words(painter, geo, &placed.galley, placed.origin);
+            text.paint(painter, &placed, geo.opacity * fade);
             if let Some(top) = row.attachments_top {
                 paint_attachments(painter, geo, &message.attachments, top, media);
             }

@@ -229,14 +229,16 @@ fn paint_label(
         ..RichLook::default()
     };
     let params = LayoutParams { width: LABEL_MAX_WIDTH, scale, look };
-    let layout = cache::shared_layout(painter.ctx(), &link.label, &params);
+    let shown = cache::shared_display_now(painter.ctx(), &link.label, &params);
     let (middle, _) = route::halfway(at.path);
-    let text_size = vec2(layout.natural_width * scale, layout.galley.size().y);
+    // Sizes from the reference rows, so the pill keeps its size against the text while zooming.
+    let text_size = vec2(shown.layout.natural_width, shown.layout.height()) * scale;
     let pill = Rect::from_center_size(to_screen(middle), text_size + vec2(font, font * 0.5));
     painter.rect_filled(pill, pill.height() * 0.5, theme::bg_panel());
     let border = if at.is_selected { theme::accent() } else { theme::border() };
     painter.rect_stroke(pill, pill.height() * 0.5, Stroke::new(1.0, border), StrokeKind::Inside);
-    layout.paint(painter, pill.center() - text_size * 0.5, 1.0);
+    let placed = shown.place(painter.ctx(), pill.center() - text_size * 0.5, 0.0);
+    shown.paint(painter, &placed, 1.0);
 }
 /// The topmost link under the screen point `screen`, if any.
 pub fn link_at(app: &FrankApp, screen: Pos2, rect: Rect) -> Option<Id> {

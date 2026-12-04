@@ -76,12 +76,15 @@ impl eframe::App for Demo {
             });
             egui::ScrollArea::vertical().id_salt("card").max_width(column_width).show(ui, |ui| {
                 card_frame().show(ui, |ui| {
-                    let layout = self.cache.get(ui.ctx(), &self.source, &params);
-                    let size = egui::vec2(TEXT_WIDTH * self.zoom, layout.height() * self.zoom);
+                    let shown = self.cache.display_now(ui.ctx(), &self.source, &params);
+                    let size = egui::vec2(TEXT_WIDTH * self.zoom, shown.layout.height() * self.zoom);
                     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
-                    layout.paint(ui.painter(), rect.min, 1.0);
+                    let placed = shown.place(ui.ctx(), rect.min, 0.0);
+                    shown.paint(ui.painter(), &placed, 1.0);
                     if let Some(pointer) = response.interact_pointer_pos().filter(|_| response.clicked()) {
-                        self.click(layout.hit(rect.min, pointer).cloned());
+                        // The layout is drawn `factor` times its size while the zoom slider moves.
+                        let on_layout = rect.min + (pointer - rect.min) / shown.factor;
+                        self.click(shown.layout.hit(rect.min, on_layout).cloned());
                     }
                 });
             });

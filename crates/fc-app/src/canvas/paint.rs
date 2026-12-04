@@ -1,8 +1,15 @@
 //! Painting helpers shared by the cards and the overlays: the canvas palette, corner radii, fonts, and [`Geo`],
 //! which maps an item's local box (world units from its top-left corner) to the screen.
+//!
+//! Card text drawn here (one line with [`Geo::galley`] and [`Geo::line_mid`], a wrapped block with
+//! [`Geo::text_block`]) follows the rich text's zoom rules (`richtext::zoom`): where a line is cut with "…" and
+//! where a block wraps are decided at the reference scale, so zooming never moves them, and the glyphs are laid out
+//! at the settled zoom (sharp) or at the zoom step and scaled (smooth while the zoom moves).
 
 use super::camera::Camera;
 use crate::icons::{self, Icon};
+use crate::richtext::cache::{self as rich_cache, scale_step, step_scale};
+use crate::richtext::rows::{self, REFERENCE_SCALE, RowPlan, RowSnap};
 use crate::theme::{self, vec};
 use eframe::egui::{
     self, Color32, CornerRadius, FontFamily, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2, epaint, pos2,
@@ -146,6 +153,8 @@ fn rgba(color: Color32) -> Rgba {
     Rgba::rgb(color.r(), color.g(), color.b())
 }
 
+/// The narrowest a cut line can be (world units): a line given no room still shows its "…".
+const MIN_LINE_WIDTH: f32 = 0.1;
 /// Text smaller than this on screen (points) is not drawn.
 const MIN_TEXT_PX: f32 = 3.0;
 /// Icons smaller than this on screen (points) are not drawn.
@@ -219,6 +228,68 @@ enum SearchMarks {
     Words,
 }
 
+/// Plain card text (a title, a caption, a link card's description): what, in which font and colour, and how it
+/// wraps, the font size and the widths in world units.
+pub struct PlainText<'a> {
+    pub text: &'a str,
+    pub font: FontId,
+    pub color: Color32,
+    pub wrap: egui::text::TextWrapping,
+    /// A `\n` in the text starts a new row.
+    pub breaks_on_newline: bool,
+}
+
+/// The rows `galley` shows, each ending in a line break but the last: the characters a wrapped and cut text keeps
+/// ("…" included), with its wraps made explicit.
+fn shown_rows(galley: &egui::Galley) -> String {
+    let mut shown = String::new();
+    for (index, row) in galley.rows.iter().enumerate() {
+        if index > 0 {
+            shown.push('\n');
+        }
+        shown.extend(row.glyphs.iter().map(|glyph| glyph.chr));
+    }
+    shown
+}
+
+/// One line or block of card text laid out for the zoom.
+pub struct ZoomedText {
+    /// Laid out at the settled zoom or at its zoom step.
+    galley: Arc<egui::Galley>,
+    /// Screen points per point of `galley`: 1 at the settled zoom, within 2 % of 1 at a step.
+    factor: f32,
+    is_settled: bool,
+    /// The text's size at the reference scale (world units): the same at every zoom.
+    pub reference_size: Vec2,
+}
+
+impl ZoomedText {
+    fn is_as_laid_out(&self) -> bool {
+        self.is_settled && (self.factor - 1.0).abs() < 1e-4
+    }
+
+    /// The galley in screen points, for callers that paint it themselves (egui rounds its origin to the pixel).
+    pub fn into_screen(self) -> Arc<egui::Galley> {
+        if self.is_as_laid_out() {
+            return self.galley;
+        }
+        Arc::new(rows::scaled(&self.galley, self.factor, Vec2::ZERO))
+    }
+
+    /// The galley in screen points, painted with its top-left corner at `origin` (returned, on a whole pixel when
+    /// it was scaled: the rest of the offset goes inside the rows, so moving text doesn't step a pixel at a time).
+    pub fn placed(self, painter: &Painter, origin: Pos2, rotation: f32) -> (Arc<egui::Galley>, Pos2) {
+        if self.is_as_laid_out() {
+            return (self.galley, origin);
+        }
+        let pixels_per_point = painter.ctx().pixels_per_point();
+        let round = |value: f32| (value * pixels_per_point).round() / pixels_per_point;
+        let on_pixel = if rotation == 0.0 { pos2(round(origin.x), round(origin.y)) } else { origin };
+        let scaled = rows::scaled(&self.galley, self.factor, origin - on_pixel);
+        (Arc::new(scaled), on_pixel)
+    }
+}
+
 /// Which end of a line sits at the given x.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Anchor {
@@ -278,25 +349,60 @@ impl Geo {
         font * self.scale >= MIN_TEXT_PX
     }
 
-    /// One line, cut with "…" at `max_width`. The font size is in world units; it is scaled with the zoom like
-    /// everything else on the card.
+    /// One line, cut with "…" at `max_width`, in screen points. The font size and the width are in world units;
+    /// they are scaled with the zoom like everything else on the card, and where the line is cut doesn't change
+    /// with the zoom.
     pub fn galley(
         &self,
         painter: &Painter,
         text: &str,
-        mut font: FontId,
+        font: FontId,
         color: Color32,
         max_width: f32,
     ) -> Arc<egui::Galley> {
-        font.size *= self.scale;
-        let mut job = LayoutJob::simple_singleline(text.to_owned(), font, color.gamma_multiply(self.opacity));
-        job.wrap = egui::text::TextWrapping {
-            max_width: (max_width * self.scale).max(1.0),
+        self.zoomed_line(painter, text, font, color, max_width).into_screen()
+    }
+
+    /// The scale card text is laid out at this frame: the zoom once it has settled, else its zoom step.
+    fn layout_scale(&self, painter: &Painter) -> (f32, bool) {
+        let is_settled = rich_cache::is_settled(painter.ctx(), self.scale);
+        let scale = if is_settled { self.scale } else { step_scale(scale_step(self.scale)) };
+        (scale, is_settled)
+    }
+
+    /// One line for the zoom (see [`Geo::galley`]): cut at the reference scale, laid out with no wrap at the
+    /// layout scale.
+    fn zoomed_line(&self, painter: &Painter, text: &str, font: FontId, color: Color32, max_width: f32) -> ZoomedText {
+        let wrap = egui::text::TextWrapping {
+            max_width: max_width.max(MIN_LINE_WIDTH),
             max_rows: 1,
             break_anywhere: true,
             overflow_character: Some('…'),
         };
-        painter.layout_job(job)
+        let plain = PlainText { text, font, color: color.gamma_multiply(self.opacity), wrap, breaks_on_newline: false };
+        self.zoomed_plain(painter, &plain)
+    }
+
+    /// Plain text for the zoom: wrapped (and cut) at the reference scale, where its size is in world units; then
+    /// the rows it shows, each a paragraph, laid out with no wrap at the layout scale and put where the reference
+    /// rows are. So the same characters show on the same rows at every zoom.
+    pub fn zoomed_plain(&self, painter: &Painter, plain: &PlainText<'_>) -> ZoomedText {
+        let text = plain.text.to_owned();
+        let mut reference = LayoutJob::simple(text, plain.font.clone(), plain.color, plain.wrap.max_width);
+        reference.wrap = plain.wrap.clone();
+        reference.break_on_newline = plain.breaks_on_newline;
+        let reference = painter.layout_job(reference);
+        let (scale, is_settled) = self.layout_scale(painter);
+        let font = FontId { size: plain.font.size * scale, ..plain.font.clone() };
+        let mut job = LayoutJob::simple(shown_rows(&reference), font, plain.color, f32::INFINITY);
+        job.break_on_newline = plain.breaks_on_newline || reference.rows.len() > 1;
+        // The rows go where the reference has them, and the text is as tall as the reference at every zoom.
+        let mut pinned = (*painter.layout_job(job)).clone();
+        let snap = if is_settled { RowSnap::ToPixels } else { RowSnap::Exact };
+        let plan = RowPlan::positions_of(&reference, REFERENCE_SCALE);
+        rows::pin(&mut pinned, &plan, scale, painter.ctx().pixels_per_point(), snap);
+        let reference_size = reference.size();
+        ZoomedText { galley: Arc::new(pinned), factor: self.scale / scale, is_settled, reference_size }
     }
 
     /// Paints one line vertically centred on local `at.y`, starting at `at.x` (or ending there with
@@ -321,13 +427,13 @@ impl Geo {
         anchor: Anchor,
         marks: SearchMarks,
     ) -> f32 {
-        let galley = self.galley(painter, line.text, line.font, line.color, max_width);
-        let size = galley.size() / self.scale;
+        let zoomed = self.zoomed_line(painter, line.text, line.font, line.color, max_width);
+        let size = zoomed.galley.size() * zoomed.factor / self.scale;
         let x = match anchor {
             Anchor::Start => at.x,
             Anchor::End => at.x - size.x,
         };
-        let origin = self.at(vec2(x, at.y - size.y * 0.5));
+        let (galley, origin) = zoomed.placed(painter, self.at(vec2(x, at.y - size.y * 0.5)), self.rotation);
         if marks == SearchMarks::Words {
             crate::search::paint_card_words(painter, self, &galley, origin);
         }
@@ -337,7 +443,8 @@ impl Geo {
     }
 
     /// Wrapped text at local `min`, `font` and `wrap_width` in world units. Returns the shape to paint and its size
-    /// in world units, so a card can grow to fit the text even when it doesn't paint it.
+    /// in world units, so a card can grow to fit the text even when it doesn't paint it. The text wraps where it
+    /// does at the reference scale, whatever the zoom.
     pub fn text_block(
         &self,
         painter: &Painter,
@@ -347,10 +454,12 @@ impl Geo {
         min: Vec2,
         color: Color32,
     ) -> (epaint::TextShape, Vec2) {
-        let font = FontId::proportional(font * self.scale);
-        let galley = painter.layout(text.to_owned(), font, color, wrap_width * self.scale);
-        let size = galley.size() / self.scale;
-        (epaint::TextShape::new(self.at(min), galley, color).with_angle(self.rotation), size)
+        let wrap = egui::text::TextWrapping::wrap_at_width(wrap_width);
+        let plain = PlainText { text, font: FontId::proportional(font), color, wrap, breaks_on_newline: true };
+        let zoomed = self.zoomed_plain(painter, &plain);
+        let size = zoomed.reference_size;
+        let (galley, origin) = zoomed.placed(painter, self.at(min), self.rotation);
+        (epaint::TextShape::new(origin, galley, color).with_angle(self.rotation), size)
     }
 
     pub fn icon(&self, painter: &Painter, icon: Icon, center: Vec2, size: f32, color: Color32) {

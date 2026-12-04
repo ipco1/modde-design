@@ -191,12 +191,12 @@ fn paint_preview(painter: &Painter, geo: &Geo, page: &Page, look: &PageLook<'_>,
     }
     let params = LayoutParams { width, scale: geo.scale, look: preview_look };
     let source = card_text::start_of(&page.content, PREVIEW_MAX_BYTES);
-    let layout = cache::shared_layout(painter.ctx(), source, &params);
+    let shown = cache::shared_display_now(painter.ctx(), source, &params);
     let clip = geo.sub(vec2(PAD, text_top), vec2(width, text_bottom - text_top));
     let clipped = painter.with_clip_rect(clip.intersect(painter.clip_rect()));
-    let origin = geo.at(vec2(PAD, text_top));
-    crate::search::paint_card_words(&clipped, geo, &layout.galley, origin);
-    layout.paint(&clipped, origin, geo.opacity);
+    let placed = shown.place(painter.ctx(), geo.at(vec2(PAD, text_top)), geo.rotation);
+    crate::search::paint_card_words(&clipped, geo, &placed.galley, placed.origin);
+    shown.paint(&clipped, &placed, geo.opacity);
 }
 
 fn title_of(page: &Page) -> &str {

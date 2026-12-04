@@ -37,10 +37,11 @@ Every model change still goes through `app.dispatch(Command)` (MCP parity skill)
 | `comment_quotes.rs` | The words a thread quotes, tinted behind the text of a note or a heading (published once a frame, painted by `rich_card::paint`) |
 | `media_controls.rs` | The bar under a selected video, audio or file card (speed, grab frame, play, seek, loop, PDF page, open, save a copy) and the same entries in the context menu |
 | `snap.rs` | Grid snapping (`snap_item`, `snap_point`, `snap_size`) and smart guides (`guides`) |
-| `paint.rs` | Canvas palette, radii, fonts, `Geo` (local box → screen), card shadow |
+| `paint.rs` | Canvas palette, radii, fonts, `Geo` (local box → screen; its lines and text blocks keep their cut and wraps at every zoom), card shadow |
 | `cards/` | One file per item kind, implementing the `Card` trait; `cards/mod.rs` has the dispatch |
 | `tests.rs`, `view_tests.rs`, `create_select_tests.rs`, `rich_tests.rs`, `comment_tests.rs` | Headless canvas tests: synthetic pointer and key events through `show` |
 | `rich_bench.rs` | Ignored frame-time measurement on a board of 300 rich notes |
+| `zoom_text_tests.rs` | Layouts per frame while 300 notes zoom: one per note per zoom step, one more when the zoom stops |
 | `bench.rs` | Ignored frame-time measurement on a 1 380-item board (`-- --ignored --nocapture`) |
 
 ## Add an item kind
@@ -61,7 +62,11 @@ where the text sits (world units from the card's top-left corner), its width, it
 card's style) and the command that stores a new source. Then:
 
 - paint it with `rich_card::measure` (for the card's size; measured at 100 % so zooming never resizes) and
-  `rich_card::paint` (level of detail, cached layout, broken internal links struck through);
+  `rich_card::paint` (level of detail, cached layout, broken internal links struck through). Every zoom keeps the
+  rows of the 100 % layout, and text is drawn scaled between zoom steps while the zoom moves and sharp at the exact
+  zoom once it stops (`richtext/rows.rs`, `richtext/zoom.rs`). Text a card draws itself goes through
+  `cache::shared_display_now` + `Shown::place` + `Shown::paint`, or `Geo::galley`, `Geo::line_mid`,
+  `Geo::text_block` and `Geo::zoomed_plain` for plain text, never through a galley laid out at `font × zoom`;
 - a click on a checkbox, toggle arrow or link already works (`rich_card::click`, from `pointer.rs`), as do typing on
   the selected card (`rich_card::start_typing_on_selection`, from `shortcuts.rs`) and the inline editor with the
   text toolbar (`format_bar.rs`) and the `@` `/` `:` popup (`editor.rs` → `richtext::editor::RichEditor`).

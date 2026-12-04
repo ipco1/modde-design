@@ -208,7 +208,7 @@ fn a_cached_layout_costs_a_frame_no_layout_time() {
 }
 
 #[test]
-fn a_text_whose_zoom_step_waits_is_drawn_from_the_nearest_step_that_is_cached() {
+fn a_text_whose_layout_waits_is_drawn_from_another_scale_scaled_to_the_wanted_size() {
     let ctx = context();
     let mut cache = LayoutCache::default();
     let at = |scale: f32| LayoutParams { scale, ..params(200.0) };
@@ -217,27 +217,31 @@ fn a_text_whose_zoom_step_waits_is_drawn_from_the_nearest_step_that_is_cached() 
     // The zoom moved two steps. Another card took the frame's layout time first.
     let (stand_in, nothing) = next_frame(&ctx, |ctx| {
         cache.get(ctx, "other", &at(1.1));
-        (cache.get_or_nearest(ctx, "note", &at(1.1)), cache.get_or_nearest(ctx, "never seen", &at(1.1)))
+        (cache.display(ctx, "note", &at(1.1)), cache.display(ctx, "never seen", &at(1.1)))
     });
     assert_eq!(scale_step(1.1) - scale_step(1.0), 2);
-    assert!(Arc::ptr_eq(&before, &stand_in.expect("the old step stands in")));
+    let stand_in = stand_in.expect("the reference stands in");
+    assert!(Arc::ptr_eq(&before, &stand_in.layout));
+    assert!((stand_in.factor - 1.1).abs() < 1e-4, "drawn at the wanted size: {}", stand_in.factor);
+    assert!(!stand_in.is_settled, "a stand-in is drawn scaled");
     assert!(nothing.is_none(), "a text that was never laid out has no stand-in");
-    let exact = next_frame(&ctx, |ctx| cache.get_or_nearest(ctx, "note", &at(1.1))).expect("laid out now");
-    assert!(!Arc::ptr_eq(&before, &exact), "the next frame lays out the exact step");
+    let wanted = next_frame(&ctx, |ctx| cache.display(ctx, "note", &at(1.1))).expect("laid out now");
+    assert!(!Arc::ptr_eq(&before, &wanted.layout), "the next frame lays out the wanted scale");
 }
 
 #[test]
-fn a_measure_never_takes_another_zoom_steps_layout() {
+fn a_layout_at_any_zoom_makes_the_reference_the_card_is_measured_by() {
     let ctx = context();
     let mut cache = LayoutCache::default();
     let at = |scale: f32| LayoutParams { scale, ..params(200.0) };
     next_frame(&ctx, |ctx| cache.get(ctx, "note", &at(1.2)));
     cache.set_layout_budget(std::time::Duration::ZERO);
-    let waiting = next_frame(&ctx, |ctx| {
+    let measured = next_frame(&ctx, |ctx| {
         cache.get(ctx, "other", &at(1.0));
         cache.get_within_budget(ctx, "note", &at(1.0))
     });
-    assert!(waiting.is_none(), "a card is sized by its own layout, not a neighbour's");
+    let measured = measured.expect("the reference was made with the zoomed layout");
+    assert_eq!(measured.scale, 1.0);
 }
 
 #[test]
