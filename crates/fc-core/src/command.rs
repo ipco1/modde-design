@@ -763,6 +763,9 @@ pub(crate) fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) 
         }
         C::Project(project) => project_info::apply(ws, project, stamp),
         C::Board(board) => board::apply(ws, board, stamp),
+        C::DesignPages(crate::design_pages::PagesCommand::Import(import)) => {
+            crate::design_import::apply(ws, import, stamp)
+        }
         C::DesignPages(pages) => crate::design_pages::apply(ws, pages),
         C::Items(items) => items::apply(ws, items, stamp),
         C::Place(place) => place::apply(ws, place, stamp),

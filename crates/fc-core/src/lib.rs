@@ -21,6 +21,7 @@ pub mod components;
 pub mod corners;
 #[cfg(test)]
 mod corners_tests;
+pub mod design_import;
 pub mod design_tree;
 pub mod design_pages;
 pub mod export;
