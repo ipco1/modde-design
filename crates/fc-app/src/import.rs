@@ -29,6 +29,7 @@
 //! background on a worker ([`cutout`], MCP `image_remove_background`).
 
 pub mod cutout;
+pub mod design_file;
 pub mod documents;
 pub mod notion;
 pub mod web_drops;
@@ -118,6 +119,8 @@ pub struct ImportState {
     notion: notion::NotionState,
     /// Pictures whose plain background is being cut out (the image menu's "Remove background").
     cutouts: cutout::CutoutState,
+    /// Sketch and Figma files being read into Design pages.
+    design_files: design_file::DesignFilesState,
 }
 
 /// Files to copy again, and where their cards go.
@@ -267,6 +270,7 @@ pub fn open_upload_dialog(app: &mut FrankApp, at: V2) {
         .add_filter("All files", &["*"])
         .add_filter("Images, GIFs and videos", &with_upper(&MEDIA_EXTS))
         .add_filter("Documents", &with_upper(&DOCUMENT_EXTS))
+        .add_filter("Figma and Sketch files", &with_upper(&design_file::EXTENSIONS))
         .add_filter("Sound", &with_upper(&AUDIO_EXTS))
         .pick_files();
     if let Some(paths) = picked {
@@ -330,6 +334,11 @@ pub fn import_paths(app: &mut FrankApp, paths: &[PathBuf], at: V2) {
 /// under it, when [`poll`] sees the copy finish. `pre_skipped` counts inputs the caller already rejected; they show
 /// up in the status line.
 pub fn import_sources(app: &mut FrankApp, sources: Vec<Source>, at: V2, pre_skipped: usize) {
+    // Sketch and Figma files on a Design board become pages (`design_file`); the rest imports as usual.
+    let sources = design_file::take(app, sources);
+    if sources.is_empty() {
+        return;
+    }
     let placeholder = if sources.len() == 1 { placeholder_at(app, at) } else { None };
     start_import(app, sources, at, pre_skipped, placeholder);
 }
@@ -394,6 +403,7 @@ pub fn poll(app: &mut FrankApp, ctx: &egui::Context) {
     cutout::poll(app, ctx);
     documents::poll(app, ctx);
     notion::poll(app, ctx);
+    design_file::poll(app, ctx);
     if toast::take_clicked(ctx, RETRY_KEY) {
         retry_failed(app);
     }

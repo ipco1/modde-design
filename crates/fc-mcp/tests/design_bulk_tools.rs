@@ -78,3 +78,41 @@ fn a_radius_sent_to_a_text_refuses_the_whole_call_and_changes_nothing() {
     assert!(message.contains("radius"), "{message}");
     assert_eq!(session.item(layers.space, layers.rects[0]).kind, fc_core::ItemKind::Rect { radius: 4.0 });
 }
+
+#[test]
+fn one_design_apply_gives_three_rectangles_a_gradient_a_shadow_and_a_border_side_and_undoes_in_one_step() {
+    let mut session = Session::new();
+    let layers = five_layers(&mut session);
+    let stops = vec![
+        fc_core::paint::GradientStop::new(0.0, fc_core::Rgba::rgb(255, 0, 0)),
+        fc_core::paint::GradientStop::new(1.0, fc_core::Rgba::rgb(0, 0, 255)),
+    ];
+    let kind = fc_core::paint::FillKind::Linear { angle_degrees: 90.0, stops };
+    let gradient = serde_json::to_value(fc_core::paint::Fill { kind, opacity: 1.0, is_visible: true }).unwrap();
+    let drop_shadow = fc_core::paint::EffectKind::DropShadow(fc_core::paint::Shadow::new_drop());
+    let shadow = serde_json::to_value(fc_core::paint::Effect { kind: drop_shadow, is_visible: true }).unwrap();
+    let mut ops = Vec::new();
+    for node in layers.rects {
+        let props = json!({
+            "fills": [gradient], "effects": [shadow], "stroke": "#000000",
+            "stroke_widths": { "top": 0, "right": 0, "bottom": 2, "left": 0 }
+        });
+        ops.push(update(node, props));
+    }
+    let applied = session.ok("design_apply", json!({ "board": layers.space, "ops": ops }));
+    assert_eq!(applied["problems"], json!([]), "{applied}");
+    for node in layers.rects {
+        let item = session.item(layers.space, node);
+        let paint = item.paint.clone().expect("paint");
+        assert_eq!(paint.fills.len(), 1, "layer {node}");
+        assert_eq!(paint.effects.len(), 1, "layer {node}");
+        let sides = paint.stroke.sides.expect("a border per side");
+        assert_eq!((sides.top, sides.bottom), (0.0, 2.0));
+    }
+
+    session.ok("history_undo", json!({}));
+    for node in layers.rects {
+        let item = session.item(layers.space, node);
+        assert!(item.paint.is_none_or(|paint| paint.fills.is_empty() && paint.effects.is_empty()), "layer {node}");
+    }
+}

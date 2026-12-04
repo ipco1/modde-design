@@ -45,6 +45,10 @@ fn media_entries(app: &mut FrankApp, ui: &mut egui::Ui, id: Id, media: MediaKind
         image_viewer::open(app, id);
         ui.close();
     }
+    if crate::design::import_layers::is_svg_card(app, id) && entry(ui, "Convert to layers", "") {
+        crate::design::import_layers::convert_card(app, id);
+        ui.close();
+    }
     if media != MediaKind::Video && entry(ui, "Crop…", "") {
         image_viewer::open_crop(app, id);
         ui.close();

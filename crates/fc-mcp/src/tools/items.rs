@@ -127,11 +127,16 @@ pub(super) fn tools() -> Vec<Tool> {
                 "Pastes text copied in another app, like Ctrl+V: a Google Maps link becomes a map card, any other web \
                  link a link card, Markdown a formatted note and other text a note with exactly that text. SVG markup \
                  (text that is an `<svg>` document) becomes an SVG image card, sanitised, the same card an imported \
-                 .svg file makes. Answers the new item ids in `items`.",
+                 .svg file makes; on a design space, pasted SVG or HTML becomes editable layers (see design_import). Answers the new item ids in `items`.",
             ),
             schema: || schemars::schema_for!(ItemsPasteText),
             run: |server, args| {
                 let paste = parse::<ItemsPasteText>(args)?;
+                // On a design space, pasted SVG or HTML becomes layers (I7.3); on a Draft board SVG stays a card.
+                let is_layers = fc_core::import_layers::sniff_paste(&paste.text).is_some();
+                if is_layers && super::design_import_layers::is_design_board(server, paste.board) {
+                    return super::design_import_layers::paste_as_layers(server, paste.board, &paste.text, paste.at);
+                }
                 match fc_core::svg::pasted_svg(&paste.text) {
                     Some(markup) => paste_svg(server, &paste, markup),
                     None => server.apply(Command::Items(ItemsCommand::PasteText(paste))).and_then(to_json),

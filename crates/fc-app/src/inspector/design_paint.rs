@@ -34,13 +34,14 @@ mod gradient_bar;
 mod projection;
 mod variable_color;
 
-pub(super) use fills::extra_fills;
-use variable_color::{PaintVariables, color_or_variable_row};
+pub(super) use fills::{extra_fills, fill_list, new_fill_choices};
+pub(super) use variable_color::PaintVariables;
+use variable_color::color_or_variable_row;
 
 /// Width of a number field in a row of several (screen points).
 const FIELD_WIDTH: f32 = 48.0;
 /// The new layer blur's and background blur's radius (world units), Figma's 4.
-const NEW_BLUR: f32 = 4.0;
+pub(super) const NEW_BLUR: f32 = 4.0;
 /// The largest blur, offset and spread the fields offer (world units), as `paint_update` accepts.
 const MAX_BLUR: f32 = fc_core::paint::MAX_BLUR;
 const MAX_OFFSET: f32 = fc_core::paint::MAX_OFFSET;
@@ -322,7 +323,7 @@ fn effects_section(
     });
 }
 
-fn effect_rows(
+pub(super) fn effect_rows(
     ui: &mut egui::Ui,
     effect: &mut Effect,
     removed: &mut Option<usize>,
@@ -390,9 +391,6 @@ fn blend_row(ui: &mut egui::Ui, item: &Item, board: BoardId, paint: &Paint, comm
             },
         );
     });
-    if !current.is_normal() {
-        hint(ui, "Soon on the canvas; SVG export keeps it.");
-    }
 }
 
 /// A blend mode as the panel names it: the CSS name with spaces and a capital ("Color dodge").

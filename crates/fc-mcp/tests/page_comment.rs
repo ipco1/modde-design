@@ -128,6 +128,48 @@ fn comment_list_answers_threads_per_item_with_open_counts_and_who_started_them()
     assert!(error.contains("does not exist"), "{error}");
 }
 #[test]
+fn comment_list_with_project_scope_reads_every_board_of_the_project_and_names_each_board() {
+    let mut session = Session::new();
+    let project = session.project();
+    let hero = session.ok("board_create", json!({ "parent": project, "name": "Hero" }))["boards"][0].as_u64().unwrap();
+    let footer = session.ok("board_create", json!({ "parent": project, "name": "Footer" }))["boards"][0].as_u64().unwrap();
+    let on_hero = session.create(hero, json!({ "Note": { "text": "Hero shot" } }));
+    let on_footer = session.create(footer, json!({ "Note": { "text": "Links" } }));
+    session.ok("comment_start", json!({ "board": hero, "item": on_hero, "text": "Too dark?" }));
+    session.ok("comment_start", json!({ "board": footer, "item": on_footer, "text": "Smaller" }));
+
+    // Asked from any board of the project the answer is the same, and each thread says where it is.
+    let from_footer = session.ok("comment_list", json!({ "board": footer, "scope": "project" }));
+    let threads = from_footer["threads"].as_array().unwrap();
+    assert_eq!(threads.len(), 2);
+    let places: Vec<(u64, &str, &str)> = threads
+        .iter()
+        .map(|thread| {
+            let first = thread["first_message"].as_str().unwrap();
+            (thread["board"].as_u64().unwrap(), thread["board_name"].as_str().unwrap(), first)
+        })
+        .collect();
+    assert_eq!(places, vec![(hero, "Hero", "Too dark?"), (footer, "Footer", "Smaller")]);
+    assert!(threads[0]["link"].as_str().unwrap().starts_with(&format!("fc://item/{hero}/")));
+    let from_project = session.ok("comment_list", json!({ "board": project, "scope": "project" }));
+    assert_eq!(from_project, from_footer);
+
+    // The filters work across boards: reading one thread leaves the other as the only unread one.
+    let hero_thread = threads[0]["thread"].as_u64().unwrap();
+    session.ok("comment_read", json!({ "board": hero, "threads": [hero_thread] }));
+    let unread = session.ok("comment_list", json!({ "board": project, "scope": "project", "filter": "unread" }));
+    assert_eq!(unread["threads"].as_array().unwrap().len(), 1);
+    assert_eq!(unread["threads"][0]["board"], footer);
+
+    // An item id means nothing across boards, and the default scope is still the one board.
+    let error = session.fail("comment_list", json!({ "board": hero, "scope": "project", "item": on_hero }));
+    assert!(error.contains("scope"), "{error}");
+    let only_hero = session.ok("comment_list", json!({ "board": hero }));
+    assert_eq!(only_hero["threads"].as_array().unwrap().len(), 1);
+    assert!(only_hero["threads"][0].get("board_name").is_none());
+}
+
+#[test]
 fn a_comment_thread_takes_a_colour_through_item_style() {
     let mut session = Session::new();
     let board = session.project();

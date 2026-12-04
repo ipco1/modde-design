@@ -307,3 +307,44 @@ fn agents_that_wrote_in_a_thread_are_listed_once_and_sorted() {
     );
     assert!(agents_in_comments(&ws, None).is_empty());
 }
+
+#[test]
+fn the_project_list_reads_every_board_of_the_project_and_the_open_one_from_its_live_document() {
+    use crate::workspace::BoardKind;
+    let mut ws = Workspace::default();
+    let project = ws.add_project("Brand");
+    let first = ws.add_child(project, "Hero", BoardKind::Board, v2(0.0, 0.0)).unwrap();
+    let second = ws.add_child(project, "Footer", BoardKind::Board, v2(300.0, 0.0)).unwrap();
+    let other = ws.add_project("Other");
+    let (doc, _, agent_thread, free) = board();
+    // Only the first board has its threads in the workspace; the second is on screen, with a live document.
+    ws.board_mut(first).unwrap().doc = doc.clone();
+    ws.board_mut(other).unwrap().doc = doc.clone();
+
+    let all = list_project_threads(&ws, Some((second, &doc)), first, &query(ThreadFilter::All), &[]);
+    let places: Vec<(BoardId, Id)> = all.iter().map(|found| (found.board, found.thread.thread)).collect();
+    assert_eq!(places, vec![(first, agent_thread), (first, free), (second, agent_thread), (second, free)]);
+    assert_eq!((all[0].board_name.as_str(), all[2].board_name.as_str()), ("Hero", "Footer"));
+    assert_eq!(all[0].thread.link, thread_link(first, agent_thread));
+    assert!(places.iter().all(|(board, _)| *board != other), "another project's threads are not listed");
+
+    // Asking from any board of the project gives the same list; read marks are per board.
+    let from_second = list_project_threads(&ws, Some((second, &doc)), second, &query(ThreadFilter::All), &[]);
+    assert_eq!(from_second, all);
+    let mut view = PersonView::default();
+    let read = CommentsRead { board: first, threads: vec![agent_thread] };
+    mark_read(&mut view, &doc, &read).unwrap();
+    let unread = list_project_threads(&ws, Some((second, &doc)), first, &query(ThreadFilter::Unread), &view.comment_reads);
+    let unread_places: Vec<(BoardId, Id)> = unread.iter().map(|found| (found.board, found.thread.thread)).collect();
+    assert_eq!(unread_places, vec![(second, agent_thread)]);
+}
+
+#[test]
+fn a_project_thread_is_one_flat_object_with_its_board() {
+    let (doc, _, agent_thread, _) = board();
+    let summary = list_threads(&doc, 4, &query(ThreadFilter::All), &[]).remove(0);
+    let listed = ProjectThread { board: 4, board_name: "Hero".into(), thread: summary };
+    let json = serde_json::to_value(&listed).unwrap();
+    assert_eq!((json["board"].as_u64(), json["board_name"].as_str()), (Some(4), Some("Hero")));
+    assert_eq!(json["thread"].as_u64(), Some(agent_thread), "the thread's own fields sit beside the board");
+}

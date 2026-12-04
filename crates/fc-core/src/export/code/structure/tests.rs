@@ -204,6 +204,19 @@ fn a_span_with_its_own_size_and_weight_is_a_styled_span_and_its_bold_is_weight_7
 }
 
 #[test]
+fn a_span_with_its_own_family_and_letter_spacing_is_a_styled_span_with_both() {
+    let node = json!({ "type": "frame", "key": "root", "name": "Page", "layout": "vertical", "children": [
+        { "type": "text", "name": "Title", "text": "x" }
+    ]});
+    let code = exported_with_markdown(node, &[("Title", "A [fancy]{family=\"Open Sans\" spacing=-5} word")]);
+    assert!(
+        code.html.contains("<span style=\"font-family:'Open Sans';letter-spacing:-0.05em\">fancy</span>"),
+        "{}",
+        code.html
+    );
+}
+
+#[test]
 fn a_link_around_a_sized_span_keeps_the_href() {
     let node = json!({ "type": "frame", "key": "root", "name": "Page", "layout": "vertical", "children": [
         { "type": "text", "name": "Intro", "text": "x" }

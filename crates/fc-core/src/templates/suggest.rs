@@ -175,6 +175,8 @@ fn keywords(template: SystemTemplate) -> &'static [&'static str] {
         SystemTemplate::Worldbuilding => &["world", "lore", "setting", "fantasy", "universe", "bible", "worldbuilding"],
         SystemTemplate::WebsitePlan => &["website", "site", "web", "landing", "sitemap", "pages", "webpage"],
         SystemTemplate::Retrospective => &["retro", "retrospective", "review", "postmortem", "lessons", "debrief"],
+        // "Untitled design space" is what a new design space is called, so it gets the kit first.
+        SystemTemplate::WebKit => &["design", "web", "website", "landing", "ui", "kit", "components", "screens"],
     }
 }
 

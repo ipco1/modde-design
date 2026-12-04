@@ -84,6 +84,9 @@ const ALL_TOOLS: &[&str] = &[
     "tray_delete", "favourite_move",
     // Trash.
     "trash_list", "trash_restore", "trash_delete", "trash_empty",
+    // Branches (I6): make, review, update, merge, settle conflicts, manage.
+    "branch_create", "branch_list", "branch_review", "branch_update", "branch_merge", "branch_resolve",
+    "branch_cancel", "branch_rename", "branch_archive", "branch_delete",
     // Undo per author and the version history.
     "history_list", "history_transaction_undo",
     "version_list", "version_save", "version_compare", "version_restore", "version_delete",
@@ -114,10 +117,11 @@ const ALL_TOOLS: &[&str] = &[
     "design_apply", "design_move", "design_read", "design_check", "design_render", "design_guide", "icon_search",
     "variables_set", "variables_mode_set", "variables_replace_font", "variables_read", "moodboard_read",
     // Design colour picker and tokens: a variable from a colour, variables as CSS.
-    "variables_from_color", "variables_css",
+    "variables_from_color", "variables_css", "variables_duplicate", "variables_import_css",
     "design_page_create", "design_page_rename", "design_page_move", "design_page_set_separator", "design_pages_read",
+    "design_page_import", "design_import",
     // Design output: code hand-off.
-    "design_export_code", "frame_exports", "frame_export_files",
+    "design_export_code", "design_export_assets", "frame_exports", "frame_export_files",
     // Motion: compositions, styles, keys, layer timing, reads and frame renders.
     "motion_apply", "composition_create", "composition_update", "composition_delete", "composition_nest",
     "composition_duplicate", "layers_precompose", "animation_style_apply",

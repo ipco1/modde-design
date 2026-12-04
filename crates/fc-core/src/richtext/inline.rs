@@ -11,7 +11,8 @@
 use crate::color::ColorRef;
 use crate::color::palette::DEFAULT_HIGHLIGHT;
 use super::tree::{
-    LinkTarget, MAX_SPAN_FONT_SIZE, MAX_SPAN_FONT_WEIGHT, MIN_SPAN_FONT_SIZE, MIN_SPAN_FONT_WEIGHT, SpanStyle,
+    LinkTarget, MAX_SPAN_FONT_SIZE, MAX_SPAN_FONT_WEIGHT, MAX_SPAN_LETTER_SPACING, MIN_SPAN_FONT_SIZE,
+    MIN_SPAN_FONT_WEIGHT, MIN_SPAN_LETTER_SPACING, SpanStyle, clean_span_family,
 };
 use std::ops::Range;
 
@@ -89,6 +90,12 @@ impl BracketStyle {
                 }
                 if added.font_weight.is_some() {
                     style.font_weight = added.font_weight;
+                }
+                if added.font_family.is_some() {
+                    style.font_family.clone_from(&added.font_family);
+                }
+                if added.letter_spacing.is_some() {
+                    style.letter_spacing = added.letter_spacing;
                 }
                 style.is_bold |= added.is_bold;
                 style.is_italic |= added.is_italic;
@@ -382,17 +389,22 @@ pub(crate) fn unescape(text: &str) -> String {
     out
 }
 
-/// `color=red highlight=#ffee00 size=24 weight=700 bold italic underline strike`. Unknown words or values make the
-/// whole bracket plain text. A size or weight outside its range is unknown too. The mark words exist so that any tree can be written (see `serialize.rs`); people use the delimiters.
+/// `color=red highlight=#ffee00 size=24 weight=700 family="Playfair Display" spacing=12 bold italic underline
+/// strike`. Unknown words or values make the whole bracket plain text. A size, weight or spacing outside its range
+/// is unknown too. The mark words exist so that any tree can be written (see `serialize.rs`); people use the delimiters.
 fn parse_attributes(text: &str) -> Option<BracketStyle> {
     let mut style = SpanStyle::default();
-    for word in text.split_whitespace() {
+    for word in attribute_words(text) {
         match word.split_once('=') {
             Some(("color", value)) => style.color = Some(ColorRef::parse(value)?),
             Some(("highlight", value)) => style.highlight = Some(ColorRef::parse(value)?),
             Some(("size", value)) => style.font_size = Some(whole_in(value, MIN_SPAN_FONT_SIZE, MAX_SPAN_FONT_SIZE)?),
             Some(("weight", value)) => {
                 style.font_weight = Some(whole_in(value, MIN_SPAN_FONT_WEIGHT, MAX_SPAN_FONT_WEIGHT)?);
+            }
+            Some(("family", value)) => style.font_family = Some(clean_span_family(unquote(value))?),
+            Some(("spacing", value)) => {
+                style.letter_spacing = Some(signed_in(value, MIN_SPAN_LETTER_SPACING, MAX_SPAN_LETTER_SPACING)?);
             }
             Some(_) => return None,
             None => match word {
@@ -408,6 +420,40 @@ fn parse_attributes(text: &str) -> Option<BracketStyle> {
         return None;
     }
     Some(BracketStyle::Attributes(style))
+}
+
+/// The words of an attribute list: split at whitespace, except inside double quotes (`family="Open Sans"` is one).
+/// Shared with the editing functions in `span_edit.rs`, which rewrite a list word by word.
+pub(crate) fn attribute_words(list: &str) -> Vec<&str> {
+    let mut words = Vec::new();
+    let mut word_start: Option<usize> = None;
+    let mut is_quoted = false;
+    for (index, character) in list.char_indices() {
+        if character == '"' {
+            is_quoted = !is_quoted;
+        }
+        if character.is_whitespace() && !is_quoted {
+            if let Some(start) = word_start.take() {
+                words.push(&list[start..index]);
+            }
+        } else if word_start.is_none() {
+            word_start = Some(index);
+        }
+    }
+    if let Some(start) = word_start {
+        words.push(&list[start..]);
+    }
+    words
+}
+
+/// `value` without one pair of surrounding double quotes.
+fn unquote(value: &str) -> &str {
+    value.strip_prefix('"').and_then(|inner| inner.strip_suffix('"')).unwrap_or(value)
+}
+
+/// `value` as a whole number (a minus sign allowed) from `min` to `max`.
+fn signed_in(value: &str, min: i16, max: i16) -> Option<i16> {
+    value.parse::<i16>().ok().filter(|number| (min..=max).contains(number))
 }
 
 /// `value` as a whole number from `min` to `max`.
@@ -753,6 +799,30 @@ mod tests {
         assert_eq!(styles[2].1.color, ColorRef::parse("red"));
         assert_eq!(styles[4].1.font_size, Some(20));
         assert!(styles[4].1.is_bold);
+    }
+
+    #[test]
+    fn family_and_spacing_attributes_style_their_content_and_a_quoted_family_may_hold_spaces() {
+        let styles = styled("[a]{family=\"Open Sans\" spacing=-4 size=20} [b]{family=Inter}");
+        assert_eq!(styles[0].1.font_family.as_deref(), Some("Open Sans"));
+        assert_eq!(styles[0].1.letter_spacing, Some(-4));
+        assert_eq!(styles[0].1.font_size, Some(20));
+        assert_eq!(styles[2].1.font_family.as_deref(), Some("Inter"));
+        assert_eq!(styles[2].1.letter_spacing, None);
+    }
+
+    #[test]
+    fn a_family_or_spacing_that_cannot_be_read_makes_the_bracket_text() {
+        for source in ["[x]{family=\"\"}", "[x]{family=}", "[x]{spacing=-51}", "[x]{spacing=2.5}", "[x]{family=a\"b}"] {
+            assert_eq!(styled(source).len(), 1, "{source}");
+            assert_eq!(styled(source)[0].1, SpanStyle::default(), "{source}");
+        }
+    }
+
+    #[test]
+    fn attribute_words_split_outside_quotes_only() {
+        assert_eq!(attribute_words(" a=1  family=\"x y\" b "), vec!["a=1", "family=\"x y\"", "b"]);
+        assert!(attribute_words("   ").is_empty());
     }
 
     #[test]

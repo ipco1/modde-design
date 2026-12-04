@@ -150,6 +150,10 @@ pub struct Node {
     /// A frame's export presets (`frame_exports`), when it has some.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exports: Vec<crate::export::preset::ExportPreset>,
+    /// A frame marked as a slot: in a main, where each instance puts its own content; in an instance, that content's
+    /// frame (its children are the instance's own). `components::slot_of` finds the slot of any node.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub slot: bool,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -399,6 +403,7 @@ fn node_of(doc: &Document, item: &Item, children: Vec<Id>) -> Node {
             ItemKind::Frame(frame) => frame.exports.clone(),
             _ => Vec::new(),
         },
+        slot: crate::components::is_slot(item),
     }
 }
 

@@ -50,6 +50,7 @@ pub fn place(
     let root_settings = root.settings.clone();
     let mut outcome = Outcome::default();
     let mut ids = merge_project_lists(ws, placement.board, content, &mut outcome);
+    let has_new_tokens = merge_variables(ws, placement.board, content);
     ids.boards.insert(root.id, placement.board);
     for board in &boards[1..] {
         ids.boards.insert(board.id, ws.alloc_id());
@@ -99,9 +100,14 @@ pub fn place(
             project: None,
             created: Some(stamp.clone()),
             changed: Some(stamp.clone()),
+            branch: None,
         };
         ws.boards.insert(id, created);
         outcome.boards.push(id);
+    }
+    if has_new_tokens {
+        // The items arrive with their tokens' values, but the project may have had the name with another value.
+        crate::variables::resolve_project(ws, placement.board);
     }
     Ok(outcome)
 }
@@ -224,6 +230,44 @@ fn merge_project_lists(ws: &mut Workspace, board: BoardId, content: &TemplateCon
         info.labels.extend(new_labels);
     }
     ids
+}
+
+/// Adds the template's variables and text styles that the project doesn't have by name; the project's own win. A
+/// variable gets one value per mode of the project: the template's value in the same-named mode, else in its first
+/// (as `carry` does for a paste). Returns whether anything was added.
+// ponytail: aliases are kept as they are; one that points at a name the project already uses for another kind is
+// left for `variables_set`'s alias check to refuse on the next edit. Narrow it if templates start carrying aliases.
+fn merge_variables(ws: &mut Workspace, board: BoardId, content: &TemplateContent) -> bool {
+    if content.variables.is_empty() && content.text_styles.is_empty() {
+        return false;
+    }
+    let Some(info) = ws.project_info_mut(board) else { return false };
+    let modes = crate::variables::modes_of(&info.variable_modes);
+    let mut is_added = false;
+    for variable in &content.variables {
+        let is_known = info.variables.iter().any(|known| known.name == variable.name);
+        if is_known || variable.collection.is_some() || info.variables.len() >= crate::variables::MAX_VARIABLES {
+            continue;
+        }
+        let mut variable = variable.clone();
+        let values = modes.iter().filter_map(|mode| {
+            Some((mode.clone(), variable.value_in(mode, &content.variable_modes)?.clone()))
+        });
+        variable.values = values.collect();
+        if variable.values.is_empty() {
+            continue;
+        }
+        info.variables.push(variable);
+        is_added = true;
+    }
+    for style in &content.text_styles {
+        let is_known = info.text_styles.iter().any(|known| known.name == style.name);
+        if !is_known && info.text_styles.len() < crate::variables::MAX_TEXT_STYLES {
+            info.text_styles.push(style.clone());
+            is_added = true;
+        }
+    }
+    is_added
 }
 
 fn remap(map: &HashMap<u64, u64>, old: u64) -> u64 {

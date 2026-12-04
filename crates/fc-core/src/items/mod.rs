@@ -462,6 +462,7 @@ fn placed_items(cmd: &Command) -> Option<(BoardId, Vec<Id>)> {
         | C::Guide(_)
         | C::Frame(_)
         | C::Layer(_)
+        | C::Branch(_)
         | C::DesignPages(_) => None,
     }
 }

@@ -59,8 +59,9 @@ fn the_paste_tools_describe_a_clip_in_a_few_lines_and_the_whole_list_stays_under
     // ponytail: this is a ratchet, not a target: the list was 976 KB (about 240 000 tokens) before the clip schemas
     // were shortened. Lower it when the list shrinks; raise it only with a reason.
     // ponytail: raised from 800 000 on 2026-12-03 when the Draft tracks A–L and the Design/Motion tracks were merged
-    // (836 KB together, each under 800 KB alone). Shrink the largest schemas and bring it back down.
-    const BUDGET_BYTES: usize = 850_000;
+    // (836 KB together, each under 800 KB alone), then to 880 000 when `design/web-8` added its tools (864 KB).
+    // Shrink the largest schemas and bring it back down.
+    const BUDGET_BYTES: usize = 880_000;
     assert!(total < BUDGET_BYTES, "tools/list is {total} bytes; its budget is {BUDGET_BYTES}");
 }
 

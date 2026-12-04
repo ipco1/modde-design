@@ -65,6 +65,14 @@ pub struct WebState {
     pub bank: image_bank::ImageBankState,
 }
 
+#[cfg(test)]
+impl WebState {
+    /// Tests of other areas: keep queued jobs instead of reaching the network.
+    pub fn hold_jobs(&mut self) {
+        self.workers.held = Some(Vec::new());
+    }
+}
+
 /// The "Add link" window: where the card goes and what has been typed.
 struct UrlPrompt {
     at: V2,
@@ -78,6 +86,8 @@ struct UrlPrompt {
 pub enum Purpose {
     Link,
     Map,
+    /// "Import web page…" in a design space: the page becomes layers, not a card (I7.4).
+    Page,
 }
 
 /// Something an inspector button asks for (the inspector only sees the item, not the app).
@@ -334,6 +344,7 @@ fn place_finished(app: &mut FrankApp, ctx: &egui::Context) {
             }
             DoneResult::BankThumbnail { id, thumbnail } => image_bank::receive_thumbnail(app, ctx, id, thumbnail),
             DoneResult::WebFrame { board, item, asset, still } => place_web_frame(app, board, item, asset, still),
+            DoneResult::Layers { board, at, result } => crate::design::import_layers::finish(app, board, at, result),
         }
     }
 }
@@ -450,6 +461,11 @@ fn take_requests(ctx: &egui::Context) -> Vec<WebRequest> {
     ctx.data_mut(|data| data.remove_temp::<Vec<WebRequest>>(key)).unwrap_or_default()
 }
 
+/// Queues `job` on the web worker (for areas that have their own jobs, like the Design page import).
+pub fn queue(app: &mut FrankApp, job: Job) {
+    submit(app, job);
+}
+
 fn submit(app: &mut FrankApp, job: Job) {
     let assets_dir = project::assets_dir(&app.root);
     submit_with_dir(app, &assets_dir, job);
@@ -477,11 +493,14 @@ fn show_prompt(app: &mut FrankApp, ctx: &egui::Context) {
     let hint = match prompt.purpose {
         Purpose::Link => "A web page, YouTube, Vimeo, Google Maps or an image",
         Purpose::Map => "A Google Maps link",
+        Purpose::Page => "A public web page: it becomes frames, text and images you can edit",
     };
     let title = match prompt.purpose {
         Purpose::Link => "Add link",
         Purpose::Map => "Add map",
+        Purpose::Page => "Import web page",
     };
+    let confirm = if prompt.purpose == Purpose::Page { "Import" } else { "Add" };
     let mut submitted = false;
     let mut is_cancelled = false;
     let modal = egui::Modal::new(egui::Id::unique("fc-add-link"))
@@ -505,7 +524,7 @@ fn show_prompt(app: &mut FrankApp, ctx: &egui::Context) {
         let can_add = looks_like_url(&prompt.text);
         widgets::modal_footer(ui, |ui| {
             let add = ui.add_enabled_ui(can_add, |ui| {
-                widgets::button(ui, ButtonKind::Primary, ButtonSize::Medium, None, "Add")
+                widgets::button(ui, ButtonKind::Primary, ButtonSize::Medium, None, confirm)
             });
             let add = add.inner;
             submitted = (add.clicked() || pressed_enter) && can_add;
@@ -514,7 +533,9 @@ fn show_prompt(app: &mut FrankApp, ctx: &egui::Context) {
             }
         });
     });
-    if submitted {
+    if submitted && prompt.purpose == Purpose::Page {
+        crate::design::import_layers::import_url(app, &prompt.text, prompt.at);
+    } else if submitted {
         add_url(app, &prompt.text, prompt.at);
     } else if !is_cancelled && !shown.should_close() {
         app.web.prompt = Some(prompt);

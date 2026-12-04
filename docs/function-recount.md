@@ -4,6 +4,18 @@ Read-only recount of the three function lists against the code on `main` (`79974
 (nothing built or run, so "built" means the code exists, not that a person used it). The lists are reference, not
 the plan (`docs/ROADMAP.md`); this file says what is still unbuilt in them.
 
+**Recount at `ab77cc0` + `draft/local` (uncommitted merge) + `design/web-8` (branch, not in `main`), 2026-12-03,
+two read-only agents, nothing built or run:** Motion unchanged (94 / 9 / 0 / 0 of 103, not re-read). Design 278 /
+92 / 112 / 3 server / 8 n/a of 493 (A–E 159 / 48 / 59 / 3 / 2; F–K 119 / 44 / 53 / 0 / 6 n/a; 22 server inside
+partial and missing): 18 rows Built (C12.1, D7.4, D9.2, D9.5, E12.1, H2.3, I3.7, K1.4, G9.1, G9.5, G9.6, H7.1,
+I6.1, I6.3, I6.7, I6.8, I6.10, I7.2), 11 Missing → Partial (G3.4, G10.3, H2.9, I7.4, K3.3, I6.4, I6.6, I6.9, I7.1,
+G9.8, G9.9); claims kept Partial: I3.12 (now server-bound), I7.3, B5.1, K2.3. Of the 49 in-scope web rows, 31 stay
+Partial (18 of them ◐), 0 Missing. Judgment calls: D7.4, D9.2, K3.3, I6.4, I6.6, I6.9. Draft 377 / 10 / 1 / 52 of
+440: DR2.3.5, DR15.2, DR14.3.4 Built; DR5.5.6, DR15.1 Partial; still open DR2.2.6, DR2.3.4, DR5.8.1, DR5.8.3,
+DR5.17.2, DR12.3, DR13.3, DR18 (partial), DR4.1.3 (missing, owner decision). The `7c64e5d` Draft row list did not
+exist, so its old column was rebuilt from older tables. Settings 57 / 2 / 0 / 1 (interface language Built). Account
+and Collaboration unchanged.
+
 **Recount at `7c64e5d` (2026-12-03, after the 16 Design tracks), two read-only agents, nothing built or run:**
 Motion 94 / 9 / 0 / 0 of 103 (unchanged). Design 260 built, 89 partial, 133 missing, 3 server, 8 n/a of 493
 (A–E 154 / 53 / 59 / 3 / 2 of 271; F–K 106 / 36 / 74 / 6 n/a of 222, 21 server inside partial and missing).

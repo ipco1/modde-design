@@ -222,7 +222,7 @@ fn diff_trash(changes: &mut Changes, old: &[TrashEntry], new: &[TrashEntry]) {
 }
 
 /// A board's own fields: the board without its items and links.
-fn board_meta(board: &Board) -> Board {
+pub(crate) fn board_meta(board: &Board) -> Board {
     let doc = Document {
         version: board.doc.version,
         items: Vec::new(),
@@ -242,6 +242,7 @@ fn board_meta(board: &Board) -> Board {
         project: board.project.clone(),
         created: board.created.clone(),
         changed: board.changed.clone(),
+        branch: board.branch.clone(),
     }
 }
 
@@ -253,6 +254,7 @@ fn is_same_board_meta(a: &Board, b: &Board) -> bool {
         && a.parent == b.parent
         && a.settings == b.settings
         && a.project == b.project
+        && a.branch == b.branch
         && a.created == b.created
         && a.doc.timeline == b.doc.timeline
         && a.doc.tray == b.doc.tray
@@ -268,7 +270,7 @@ fn is_same_value(a: &UnitValue, b: &UnitValue) -> bool {
     }
 }
 
-fn without_layout(item: &Item) -> Item {
+pub(crate) fn without_layout(item: &Item) -> Item {
     let mut copy = item.clone();
     if copy.parent.is_some() {
         copy.transform.pos = crate::math::V2::ZERO;
@@ -647,6 +649,7 @@ fn write_board_meta(ws: &mut Workspace, board: BoardId, meta: &Board) {
     found.parent = meta.parent;
     found.settings = meta.settings.clone();
     found.project = meta.project.clone();
+    found.branch = meta.branch.clone();
     found.created = meta.created.clone();
     found.doc.timeline = meta.doc.timeline.clone();
     found.doc.tray = meta.doc.tray.clone();

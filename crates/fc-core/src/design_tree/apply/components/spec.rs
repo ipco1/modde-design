@@ -83,4 +83,8 @@ pub struct ComponentSpec {
     /// `component` or `component_set`: the properties instances can set.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub property_definitions: Vec<ComponentProperty>,
+    /// `component` or `component_set`: what it is for and how to use it, context for agents (`design_read` gives it
+    /// back) and a doc comment in the code export. Change it later with `component_properties`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
 }

@@ -8,6 +8,7 @@
 //! MCP: `history_list`, `history_transaction_undo`, `version_*` (live requests land in [`live_save`],
 //! [`live_compare`] and [`live_restore`]).
 
+mod branches;
 mod changes;
 pub mod preview;
 mod snapshots;
@@ -60,6 +61,7 @@ enum Tab {
     #[default]
     Changes,
     Versions,
+    Branches,
 }
 
 /// What the History window and the automatic versions remember between frames.
@@ -99,6 +101,8 @@ pub struct VersionsState {
     preview: Option<preview::Preview>,
     /// The version being renamed in the Versions tab and the name typed so far.
     renaming: Option<(VersionId, String)>,
+    /// The Branches tab and the branch review window (`branches.rs`).
+    branches: branches::BranchesUi,
 }
 
 /// Opens or closes the window (sidebar button).
@@ -119,6 +123,7 @@ pub fn tick(app: &mut FrankApp, ctx: &egui::Context) {
 
 pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     preview::bar(app, ctx);
+    branches::show_review(app, ctx);
     if !app.versions_ui.is_open {
         return;
     }
@@ -174,12 +179,14 @@ fn contents(app: &mut FrankApp, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
     let tabs = [
         KitTab { value: Tab::Changes, label: "Changes", count: None, tooltip: "" },
         KitTab { value: Tab::Versions, label: "Versions", count: None, tooltip: "" },
+        KitTab { value: Tab::Branches, label: "Branches", count: None, tooltip: "Copies of this project to try something on, then merge back" },
     ];
     widgets::tabs(ui, &mut app.versions_ui.tab, &tabs);
     ui.add_space(CONTROL_GAP);
     match app.versions_ui.tab {
         Tab::Changes => changes::show(app, ui, actions),
         Tab::Versions => versions_tab::show(app, ui, actions),
+        Tab::Branches => branches::show(app, ui),
     }
 }
 

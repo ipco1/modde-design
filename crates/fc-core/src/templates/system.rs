@@ -15,6 +15,7 @@ mod creative;
 mod guides;
 mod production;
 mod strategy;
+mod web_kit;
 
 use super::{TemplateCategory, TemplateContent};
 use schemars::JsonSchema;
@@ -55,6 +56,8 @@ pub enum SystemTemplate {
     Worldbuilding,
     WebsitePlan,
     Retrospective,
+    /// Main components and tokens for a web page (Design, H7.1).
+    WebKit,
 }
 
 /// What the library shows about a system template before building it.
@@ -66,7 +69,7 @@ pub struct SystemInfo {
 }
 
 impl SystemTemplate {
-    pub const ALL: [SystemTemplate; 30] = [
+    pub const ALL: [SystemTemplate; 31] = [
         SystemTemplate::MoodBoard,
         SystemTemplate::CreativeBrief,
         SystemTemplate::Storyboard,
@@ -97,6 +100,7 @@ impl SystemTemplate {
         SystemTemplate::Worldbuilding,
         SystemTemplate::WebsitePlan,
         SystemTemplate::Retrospective,
+        SystemTemplate::WebKit,
     ];
 
     pub fn info(self) -> SystemInfo {
@@ -253,6 +257,12 @@ impl SystemTemplate {
                 "What went well, what did not, what puzzled you, ideas to try and the actions someone owns.",
                 TemplateCategory::Planning,
             ),
+            SystemTemplate::WebKit => (
+                "Web UI kit",
+                "Components for a web page: button (primary, secondary, three sizes), input (default, focus, error), \
+                 card and nav bar, with colour, space and radius variables for light and dark, and text styles.",
+                TemplateCategory::Design,
+            ),
         };
         SystemInfo { name, description, category }
     }
@@ -291,6 +301,7 @@ pub fn content(template: SystemTemplate) -> TemplateContent {
         SystemTemplate::Worldbuilding => creative::worldbuilding(),
         SystemTemplate::WebsitePlan => creative::website_plan(),
         SystemTemplate::Retrospective => creative::retrospective(),
+        SystemTemplate::WebKit => web_kit::web_kit(),
     }
 }
 
@@ -305,8 +316,9 @@ mod tests {
             let content = content(template);
             let root = content.root().unwrap_or_else(|| panic!("{template:?} has no board"));
             assert!(!root.doc.items.is_empty(), "{template:?} is empty");
-            let is_guide = template.info().category == TemplateCategory::Guides;
-            assert!(is_guide || content.sample_count() > 0, "{template:?} marks no sample content");
+            // A guide is all structure, and so is the kit: its components are what the user came for.
+            let is_all_structure = template.info().category == TemplateCategory::Guides || template == SystemTemplate::WebKit;
+            assert!(is_all_structure || content.sample_count() > 0, "{template:?} marks no sample content");
         }
     }
 
@@ -421,7 +433,7 @@ mod tests {
 
     #[test]
     fn the_catalogue_has_thirty_templates_in_every_category_but_the_users_default() {
-        assert_eq!(SystemTemplate::ALL.len(), 30);
+        assert_eq!(SystemTemplate::ALL.len(), 31);
         for category in TemplateCategory::ALL.into_iter().filter(|category| *category != TemplateCategory::Other) {
             let count = SystemTemplate::ALL.iter().filter(|template| template.info().category == category).count();
             assert!(count >= 1, "{category:?}");

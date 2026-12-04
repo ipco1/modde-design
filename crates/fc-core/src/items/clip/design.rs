@@ -227,10 +227,13 @@ fn nonempty<'a>(doc: &'a Document, ids: &[Id]) -> Result<Vec<&'a Item>, CommandE
 fn check_parent(doc: &Document, parent: Option<Id>) -> Result<(), CommandError> {
     let mut next = parent;
     let mut seen = HashSet::new();
+    // Inside an instance's slot the content is the instance's own, so the instance around it is not in the way.
+    let mut is_in_slot = false;
     while let Some(id) = next {
         let item = doc.item(id).ok_or_else(|| error("the paste container is missing"))?;
+        is_in_slot |= components::is_slot_part(item);
         if !seen.insert(id) || item.is_locked || item.is_hidden
-            || matches!(item.component, Some(ComponentRole::Instance(_) | ComponentRole::Part(_)))
+            || (!is_in_slot && matches!(item.component, Some(ComponentRole::Instance(_) | ComponentRole::Part(_))))
         {
             return Err(error(format!("cannot paste into layer {id}: its container is locked, hidden or an instance")));
         }

@@ -10,7 +10,11 @@
 //!   clipped to its glyphs (`background-clip: text`, `color: transparent`).
 //! - Stroke: a width per side is `border-style`, `border-color`, `border-width` (top right bottom left) and
 //!   `box-sizing: border-box`. An inside stroke is an inset `box-shadow` ring, an outside one a plain ring and a centred one half of
-//!   each, so none of them takes room from the layout, as in Design.
+//!   each, so none of them takes room from the layout, as in Design. A dashed stroke is an `outline` (`dashed`, or
+//!   `dotted` when the dash is no longer than the line is wide) moved by `outline-offset` to the same place; CSS
+//!   can't set the dash lengths, so a note says the browser picks them.
+//! - An image fill's opacity: a rectangle or ellipse whose only paint is that one image gets it as the element's
+//!   `opacity`; on anything else a background can't be translucent, and a note says so.
 //! - Effects: drop and inner shadows join the same `box-shadow` list (text takes `text-shadow`, other nodes
 //!   `filter: drop-shadow()`), layer blur is `filter: blur()` and background blur `backdrop-filter: blur()`. Blur
 //!   radii are doubled standard deviations as in the SVG export (CSS blur takes the deviation, so half the radius).
@@ -136,11 +140,18 @@ impl<'a> Builder<'a> {
             self.note(item.id, format!("image fill `{asset}` is not an asset id"));
             return None;
         }
-        if opacity < 1.0 {
-            self.note(item.id, "an image fill's opacity has no CSS form on a background; it is drawn opaque");
+        if opacity < 1.0 && image_fill_opacity(item).is_none() {
+            self.note(
+                item.id,
+                format!(
+                    "an image fill's opacity ({} %) has no CSS form on a background next to other paint, a stroke or \
+                     children; it is drawn opaque (put the picture in its own rectangle, which takes the opacity)",
+                    number(opacity * 100.0)
+                ),
+            );
         }
         self.assets.insert(asset.to_owned());
-        let image = format!("url(assets/{asset})");
+        let image = format!("url({}assets/{asset})", self.url_root);
         let scaled = |builder: &mut Builder<'_>| match (builder.image_size)(asset) {
             Some(natural) => format!("{} {}", px(natural.x * scale), px(natural.y * scale)),
             None => {
@@ -180,7 +191,21 @@ impl<'a> Builder<'a> {
             ItemKind::Rect { .. } | ItemKind::Frame(_) => StrokeAlign::Inside,
             _ => StrokeAlign::Center,
         };
-        let rings = match stroke.align.unwrap_or(default_align) {
+        let align = stroke.align.unwrap_or(default_align);
+        if let Some(dash) = stroke.dashes.first() {
+            // An outline takes no room and can be dashed; its offset puts it where the rings would be.
+            let line = if *dash <= width { "dotted" } else { "dashed" };
+            let offset = match align {
+                StrokeAlign::Inside => -width,
+                StrokeAlign::Outside => 0.0,
+                StrokeAlign::Center => -width * 0.5,
+            };
+            element.styles.push(("outline", format!("{} {line} {color}", px(width))));
+            element.styles.push(("outline-offset", px(offset)));
+            self.note(item.id, "a dashed stroke is written as a dashed outline; its dash lengths are the browser's own");
+            return;
+        }
+        let rings = match align {
             StrokeAlign::Inside => format!("inset 0 0 0 {} {color}", px(width)),
             StrokeAlign::Outside => format!("0 0 0 {} {color}", px(width)),
             StrokeAlign::Center => {
@@ -189,9 +214,6 @@ impl<'a> Builder<'a> {
             }
         };
         element.styles.push(("box-shadow", rings));
-        if !stroke.dashes.is_empty() {
-            self.note(item.id, "a dashed stroke is drawn solid (CSS can't set dash lengths on a box)");
-        }
     }
 
     /// `[inset] x y blur [spread] color`; the same words `box-shadow`, `text-shadow` and `drop-shadow()` take (the
@@ -248,9 +270,11 @@ impl<'a> Builder<'a> {
                 },
                 EffectKind::InnerShadow(shadow) => match form {
                     ShadowForm::Box => shadows.push(self.shadow_value(shadow, true)),
-                    ShadowForm::Text | ShadowForm::Filter => {
-                        self.note(item.id, "an inner shadow has no CSS form on text or a group; it is left out");
-                    }
+                    ShadowForm::Text => self.note(
+                        item.id,
+                        "an inner shadow has no CSS form on text; it is left out (a drop shadow or an SVG export keeps one)",
+                    ),
+                    ShadowForm::Filter => self.note(item.id, "an inner shadow has no CSS form on a group; it is left out"),
                 },
                 EffectKind::LayerBlur { radius } => filters.push(format!("blur({})", blur(*radius))),
                 EffectKind::BackgroundBlur { radius } => backdrop.push(format!("blur({})", blur(*radius))),
@@ -271,6 +295,21 @@ impl<'a> Builder<'a> {
             element.styles.push(("mix-blend-mode", paint.blend.css_name().into()));
         }
     }
+}
+
+/// The opacity of an image fill that can be written as the element's own `opacity`: a rectangle or ellipse whose
+/// one visible fill is that image, with no colour under it, no stroke and no effect that would fade with it.
+pub(super) fn image_fill_opacity(item: &Item) -> Option<f32> {
+    if !matches!(item.kind, ItemKind::Rect { .. } | ItemKind::Ellipse) {
+        return None;
+    }
+    let paint = item.paint.as_ref()?;
+    let mut visible = paint.fills.iter().filter(|fill| fill.is_visible);
+    let fill = visible.next().filter(|fill| matches!(fill.kind, FillKind::Image { .. }) && fill.opacity < 1.0)?;
+    let is_alone = visible.next().is_none();
+    let has_stroke = item.style.stroke_width > 0.0 && item.style.stroke.0[3] > 0;
+    let paints_only_the_image = item.style.fill.0[3] == 0 && !has_stroke && paint.visible_effects().next().is_none();
+    (is_alone && paints_only_the_image).then_some(fill.opacity)
 }
 
 fn is_background_blur(effect: &EffectKind) -> bool {

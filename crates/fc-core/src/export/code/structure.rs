@@ -332,7 +332,8 @@ fn whole_link(rich: &RichText) -> Option<LinkTarget> {
 }
 
 /// One span as markup, without its link: `<strong><em>words</em></strong>`. A span with a size or weight of its
-/// own is a `<span style="font-size:24px;font-weight:700">`, and its bold is that weight (700 unless it names one).
+/// own is a `<span style="font-size:24px;font-weight:700;font-family:'Open Sans';letter-spacing:0.1em">`, and its
+/// bold is that weight (700 unless it names one).
 fn span_html(span: &Span) -> String {
     let mut html = escape(&span.display_text());
     if matches!(span.content, SpanContent::Code(_)) {
@@ -357,6 +358,13 @@ fn span_html(span: &Span) -> String {
         }
         if let Some(weight) = style.effective_weight() {
             declarations.push(format!("font-weight:{weight}"));
+        }
+        if let Some(family) = &style.font_family {
+            // Single quotes keep the family inside the double-quoted style attribute.
+            declarations.push(format!("font-family:'{}'", escape_attribute(&family.replace('\'', ""))));
+        }
+        if let Some(spacing) = style.letter_spacing {
+            declarations.push(format!("letter-spacing:{}em", f32::from(spacing) / 100.0));
         }
         html = format!("<span style=\"{}\">{html}</span>", declarations.join(";"));
     }

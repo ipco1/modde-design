@@ -2,8 +2,11 @@
 //! (DR10.5.1, DR16.5.12).
 
 use super::{Desc, Tool, kind_tool, parse, to_json};
+use crate::Server;
 use fc_core::kinds::CommentCommand;
-use fc_core::kinds::comment::inbox::{CommentsRead, ThreadFilter, ThreadQuery};
+use fc_core::kinds::comment::inbox::{
+    CommentsRead, ProjectThread, ThreadFilter, ThreadQuery, list_threads_of_boards, project_boards,
+};
 use fc_core::kinds::comment::{
     CommentAdd, CommentAnchor, CommentAttach, CommentDelete, CommentEdit, CommentReact, CommentResolve, CommentStart,
     list_threads, open_counts,
@@ -17,10 +20,27 @@ use std::path::Path;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+/// How far `comment_list` looks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CommentScope {
+    /// The threads of `board` only.
+    #[default]
+    Board,
+    /// The threads of every board of the project that holds `board`, each with its board and board name: the
+    /// comments panel's project-wide list.
+    Project,
+}
+
 /// Which comment threads of a board to list.
 #[derive(Clone, Debug, Deserialize, JsonSchema)]
 pub struct CommentListArgs {
+    /// The board to list, or with `scope: "project"` any board of the project.
     pub board: BoardId,
+    /// `board` (default) or `project`. A project list can't be narrowed with `item`: an item id is only unique
+    /// within its board.
+    #[serde(default)]
+    pub scope: CommentScope,
     /// Only the threads about this item (a note, an image...). Leave out for every thread of the board.
     #[serde(default)]
     pub item: Option<Id>,
@@ -31,6 +51,12 @@ pub struct CommentListArgs {
     /// `mine` (you started it or wrote in it) or `resolved`.
     #[serde(default)]
     pub filter: ThreadFilter,
+}
+
+/// What `comment_list` answers with `scope: "project"`.
+#[derive(Clone, Debug, Serialize)]
+struct ProjectCommentList {
+    threads: Vec<ProjectThread>,
 }
 
 /// What `comment_list` answers.
@@ -75,15 +101,22 @@ pub(super) fn tools() -> Vec<Tool> {
                  messages it has, whether the user has unread ones, who started it (an agent's review comment says \
                  so), the first message, the people it mentions and its link. `item` keeps the threads about one \
                  item, `filter` the panel's tabs (all, open, unread, mine, resolved), and `open_counts` is the number \
-                 of open threads on each item.",
+                 of open threads on each item. `scope: \"project\"` lists the threads of every board of the project \
+                 instead, each with its `board` and `board_name`, like the comments panel's project-wide list.",
             ),
             schema: || schemars::schema_for!(CommentListArgs),
             run: |server, args| {
                 let args = parse::<CommentListArgs>(args)?;
-                // Live mode reads the app's board, so the threads are what the user sees right now.
-                let (doc, _) = server.board_doc(args.board)?;
                 let is_open_only = args.open_only && args.filter == ThreadFilter::All;
                 let filter = if is_open_only { ThreadFilter::Open } else { args.filter };
+                if args.scope == CommentScope::Project {
+                    if args.item.is_some() {
+                        return Err("`item` only works with scope \"board\": an item id is only unique within its board".into());
+                    }
+                    return list_project(server, args.board, filter);
+                }
+                // Live mode reads the app's board, so the threads are what the user sees right now.
+                let (doc, _) = server.board_doc(args.board)?;
                 let query = ThreadQuery { anchor: args.item, filter };
                 // The app saves the read marks within a second of a change.
                 let state = ViewState::load(server.root());
@@ -93,6 +126,28 @@ pub(super) fn tools() -> Vec<Tool> {
             },
         },
     ]
+}
+
+/// `comment_list` for the whole project: the boards come from the project on disk, each board's threads from the
+/// live app when it runs (`board_doc`), so they are what the user sees right now.
+fn list_project(server: &mut Server, board: BoardId, filter: ThreadFilter) -> Result<Value, String> {
+    let names = server.store.read(|ws| {
+        if ws.board(board).is_none() {
+            return Err(format!("board {board} does not exist"));
+        }
+        let named = project_boards(ws, board).into_iter();
+        Ok(named.map(|id| (id, ws.board(id).map(|found| found.name.clone()).unwrap_or_default())).collect::<Vec<_>>())
+    })?;
+    let mut documents = Vec::new();
+    for (id, name) in names {
+        let (doc, _) = server.board_doc(id)?;
+        documents.push((id, name, doc));
+    }
+    let state = ViewState::load(server.root());
+    let reads = state.person(PersonId::LOCAL).map_or(&[][..], |person| person.comment_reads.as_slice());
+    let boards = documents.iter().map(|(id, name, doc)| (*id, name.as_str(), doc));
+    let threads = list_threads_of_boards(boards, &ThreadQuery { anchor: None, filter }, reads);
+    to_json(ProjectCommentList { threads })
 }
 
 /// `comment_read` without a running app: edits `<root>/view-state.json`, which the app reads when it opens.

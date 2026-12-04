@@ -2,6 +2,22 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-03 · `design/web-8` merged into main
+- Owner: review the local branches with finished work not in main, merge it, clean up (not `collab/v1`).
+- Merged `design/web-8` (19 commits: slots, React export, canvas blend/blur, per-span text, project comments, CSS
+  tokens and web kit, HTML/SVG import, branches, Figma/Sketch import). Conflicts: `span_edit::set_attribute` keeps
+  web-8's generic attributes (size, weight, family, spacing) behind today's `keep_visible` guard (a caret outside a
+  word no longer inserts `[]{…}`; its test updated); templates 30 + Web UI kit = 31; import modules, reminders,
+  command list, comment tool text joined. Fixes after the merge: `Command::Branch` in `references.rs`,
+  `CommentStart` quote/spot in tests, `is_design` in the Copy/paste as menu, `Reach::Unknown` for web imports.
+  `tools/list` budget 850 → 880 KB (864 KB): the MCP schemas need shrinking.
+- Branch review: only `design/web-8` held finished work not in main. `feat/mb-*` and `t3/draft-media-capture-1`
+  were redone as the Draft tracks A–L (each function found in main); the 2026-11-22 `t3/*` branches are pre-AGPL
+  history; five worktrees' uncommitted leftovers are covered in main.
+- Verified: remote `clippy --workspace --all-targets` clean; `test --workspace` 3 867 passed, failing only the two
+  `theme` contrast tests (owner's call) and the tools/list budget before it was raised. Not verified: the merged
+  Design web features by a person.
+
 ## 2026-12-03 · Release v0.1.5 "Close to main feat"
 - Owner: "manda a main y márcalo como release 0.1.5 - Close to main feat". Workspace version 0.1.2 → 0.1.5
   (`Cargo.toml`, `Cargo.lock`); tag `v0.1.5` on main (CI builds the release on `v*` tags; it runs no tests).
@@ -240,6 +256,13 @@ top 10 to build, starting with K2.3 (the HTML export writes one solid colour per
 no gradients, spot-checked in `export/code/emit.rs`). Owner's decision the same day: part I (collaboration,
 history, import) stays in scope, so the cut parks 156 rows, not 196; added to the file and to AGENTS.md
 section 3. Not verified: the cut is judgment from docs and public pages; nobody used Paper or Pen.
+## 2026-12-03 · Function recount after the Draft merge and the Design web tracks
+- Owner: the area chart again, "pero actualizado". Two read-only agents recounted Design against `design/web-8`
+  (branch, not in `main`) and Draft, Settings, Account and Collaboration against the working tree (`ab77cc0` with
+  `draft/local` merged, uncommitted). Results in `docs/function-recount.md` (top): Design 278 built (+18), Draft
+  377 (+4), Settings 57 (+2); Motion, Account and Collaboration unchanged.
+- Verified: nothing built or run; code read only. Not verified: any row by a person.
+
 ## 2026-12-03 · Draft local merged with Motion tracks 1-6 (origin/main `82cb769`)
 
 `draft/local` (Draft tracks A-L, see the entry below) took `git merge --no-ff origin/main`, which brought thirteen

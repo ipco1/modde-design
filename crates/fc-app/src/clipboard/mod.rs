@@ -224,6 +224,10 @@ pub fn paste_text(app: &mut FrankApp, text: &str, at: V2) {
     if text.trim().is_empty() {
         return;
     }
+    // On a design space, SVG and HTML from another tool become layers (I7.3); elsewhere SVG is an image card.
+    if crate::design::import_layers::paste(app, text, at) {
+        return;
+    }
     if let Some(markup) = fc_core::svg::pasted_svg(text) {
         paste_svg(app, markup, at);
         return;

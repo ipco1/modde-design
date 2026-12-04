@@ -32,14 +32,17 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 mod components;
 mod frame_geometry;
+mod import_layers;
 mod text_replace;
 pub use frame_geometry::{FitFrameOp, FrameSelectionOp, UngroupFrameOp};
+pub use import_layers::ImportLayersOp;
 pub use text_replace::{ReplaceTextOp, replaceable_text};
 pub(crate) use components::{place_parts as place_component_parts, sync as sync_components};
 pub(crate) use components::{prepare_links, propagate_links};
 pub use components::{
     ComponentCombineOp, ComponentCreateOp, ComponentLinkOp, ComponentPropertiesOp, ComponentSpec, DetachOp,
-    InstanceSetOp, PropertyUpdate, ResetOverridesOp, VariantAddOp, VariantRenameOp, VariantSetOp, variant_name,
+    InstanceSetOp, PropertyUpdate, ResetOverridesOp, SlotOp, VariantAddOp, VariantRenameOp, VariantSetOp,
+    variant_name,
 };
 
 /// Most operations one call takes, and most nodes one call creates, so a bad call can't stall the board.
@@ -104,10 +107,12 @@ impl DesignCommand {
                 DesignOp::ComponentCreate(create) => named(&create.node),
                 DesignOp::FitFrame(fit) => named(&fit.node),
                 DesignOp::UngroupFrame(frame) => named(&frame.node),
+                DesignOp::ImportLayers(import) => import.replace.as_ref().and_then(named),
                 DesignOp::VariantSet(variant) => named(&variant.node),
                 DesignOp::VariantAdd(variant) => named(&variant.node),
                 DesignOp::VariantRename(variant) => named(&variant.node),
                 DesignOp::ComponentProperties(properties) => named(&properties.node),
+                DesignOp::Slot(slot) => named(&slot.node),
                 DesignOp::Insert(_)
                 | DesignOp::ComponentLink(_)
                 | DesignOp::Arrow(_)
@@ -167,6 +172,8 @@ pub enum DesignOp {
     Detach(DetachOp),
     /// Drops an instance's overrides.
     ResetOverrides(ResetOverridesOp),
+    /// Marks a frame of a main component as a slot, or replaces what an instance's slot holds.
+    Slot(SlotOp),
     /// Mirrors nodes across the centre of their joint box (Shift+H, Shift+V).
     Flip(super::flip::FlipOp),
     /// Maps nodes from one world box to another (a multi-selection's resize handles).
@@ -176,6 +183,8 @@ pub enum DesignOp {
     FrameSelection(FrameSelectionOp),
     FitFrame(FitFrameOp),
     UngroupFrame(UngroupFrameOp),
+    /// Imports a web page, an SVG file or a tree of layers as layers (I7.4, C12.1, I7.3).
+    ImportLayers(ImportLayersOp),
 }
 
 /// Adds a node and its children inside `parent` (a frame or group; leave out for the board itself).
@@ -359,12 +368,14 @@ fn describe(op: &DesignOp) -> String {
         DesignOp::InstanceSet(set) => format!("instance_set {}", node(&set.node)),
         DesignOp::Detach(detach) => format!("detach {}", node(&detach.node)),
         DesignOp::ResetOverrides(reset) => format!("reset_overrides {}", node(&reset.node)),
+        DesignOp::Slot(slot) => format!("slot {}", node(&slot.node)),
         DesignOp::Flip(flip) => format!("flip {} nodes", flip.nodes.len()),
         DesignOp::Resize(resize) => format!("resize {} nodes", resize.nodes.len()),
         DesignOp::Rotate(rotate) => format!("rotate {} nodes", rotate.nodes.len()),
         DesignOp::FrameSelection(selection) => format!("frame {} nodes", selection.nodes.len()),
         DesignOp::FitFrame(fit) => format!("fit frame {}", node(&fit.node)),
         DesignOp::UngroupFrame(frame) => format!("ungroup frame {}", node(&frame.node)),
+        DesignOp::ImportLayers(_) => "import_layers".into(),
     }
 }
 
@@ -417,6 +428,7 @@ impl Run<'_> {
             }
             DesignOp::Update(update) => {
                 let id = self.resolve(&update.node)?;
+                self.check_slot_props(id, &update.props)?;
                 self.set_props(id, &update.props, false)?;
                 self.record_edit(id, &update.props);
             }
@@ -479,6 +491,7 @@ impl Run<'_> {
             DesignOp::InstanceSet(set) => self.instance_set(set)?,
             DesignOp::Detach(detach) => self.detach(detach)?,
             DesignOp::ResetOverrides(reset) => self.reset_overrides(reset)?,
+            DesignOp::Slot(slot) => self.slot_op(slot)?,
             DesignOp::Flip(flip) => {
                 let ids = flip.nodes.iter().map(|node| self.resolve(node)).collect::<Result<Vec<Id>>>()?;
                 super::flip::flip(self.doc, &ids, flip.axis);
@@ -494,6 +507,7 @@ impl Run<'_> {
             DesignOp::FrameSelection(selection) => self.frame_selection(selection)?,
             DesignOp::FitFrame(fit) => self.fit_frame(fit)?,
             DesignOp::UngroupFrame(frame) => self.ungroup_frame(frame)?,
+            DesignOp::ImportLayers(import) => self.import_layers(import)?,
         }
         crate::variables::resolve(self.doc, self.palette);
         Ok(())
@@ -645,6 +659,12 @@ impl Run<'_> {
         if spec.node_type == NodeType::Instance && !spec.children.is_empty() {
             return Err("an instance has no children of its own; they come from its main component".into());
         }
+        if matches!(spec.node_type, NodeType::Component | NodeType::ComponentSet)
+            && holder != Holder::Board
+            && self.frame_of_holder(holder).is_some_and(|frame| self.is_in_slot_content(frame))
+        {
+            return Err("a component can't go inside an instance's slot; put an instance of it there".into());
+        }
         let id = self.doc.alloc_id();
         let size = default_size(spec);
         let name = match (spec.node_type, &spec.props.text, &spec.props.rich_text) {
@@ -712,6 +732,9 @@ impl Run<'_> {
         match spec.node_type {
             NodeType::Component => {
                 self.make_main(id, &spec.component.variant, &spec.component.property_definitions)?;
+                if let Some(text) = &spec.component.description {
+                    self.store_description(id, text)?;
+                }
             }
             NodeType::ComponentSet => {
                 let tree = crate::components::Tree::of(self.doc);
@@ -721,6 +744,9 @@ impl Run<'_> {
                 }
                 let definitions = self.make_set(id, &spec.component.property_definitions)?;
                 components::check_definitions(self.doc, &tree, &variants, &definitions)?;
+                if let Some(text) = &spec.component.description {
+                    self.store_description(id, text)?;
+                }
             }
             _ => {}
         }
@@ -732,7 +758,7 @@ impl Run<'_> {
         if self.is_inside_instance(id) {
             return Err(format!(
                 "can't {what} node {id}: it is inside an instance; hide it (`visible: false`), change the main \
-                 component, or detach the instance"
+                 component, or detach the instance (what an instance's slot holds can be changed)"
             ));
         }
         Ok(())
@@ -750,10 +776,12 @@ impl Run<'_> {
             copied_item.and_then(crate::components::instance).is_some_and(|nested| nested.source.is_some());
         if was_a_part || was_nested {
             for item in self.doc.items.iter_mut().filter(|item| item.id == copied || inside.contains(&item.id)) {
-                match &mut item.component {
-                    Some(ComponentRole::Part(_)) if item.id == copied || was_a_part => item.component = None,
-                    Some(ComponentRole::Instance(nested)) if item.id == copied => nested.source = None,
-                    _ => {}
+                if matches!(item.component, Some(ComponentRole::Part(_))) && (item.id == copied || was_a_part) {
+                    crate::components::make_plain(item);
+                } else if let Some(ComponentRole::Instance(nested)) = &mut item.component
+                    && item.id == copied
+                {
+                    nested.source = None;
                 }
             }
             components::clear_stray_parts(self.doc);

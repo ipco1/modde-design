@@ -263,6 +263,13 @@ pub struct SpanStyle {
     /// Font weight of this span, 100 to 900 (E12.1). `None` keeps the layer's weight, or bold's when `is_bold`. Written
     /// `[text]{weight=700}`.
     pub font_weight: Option<u16>,
+    /// Font family of this span (E12.1): any family name the label could use, up to [`MAX_SPAN_FAMILY_LEN`] bytes and
+    /// without `"`, `}` or a backslash. `None` keeps the layer's. Written `[text]{family="Playfair Display"}`.
+    pub font_family: Option<String>,
+    /// Extra room after every letter of this span, in percent of the span's size, whole numbers from
+    /// [`MIN_SPAN_LETTER_SPACING`] to [`MAX_SPAN_LETTER_SPACING`] (E12.1). `None` keeps the layer's. Written
+    /// `[text]{spacing=12}`.
+    pub letter_spacing: Option<i16>,
 }
 
 /// Smallest and largest font size a span can set (world units); the same range as an item's own font size.
@@ -273,6 +280,21 @@ pub const MIN_SPAN_FONT_WEIGHT: u16 = 100;
 pub const MAX_SPAN_FONT_WEIGHT: u16 = 900;
 /// The weight `**bold**` has when a span sets none (CSS `bold`).
 pub const BOLD_FONT_WEIGHT: u16 = 700;
+/// Tightest and loosest span letter spacing (percent of the span's size); the range a label's own spacing has.
+pub const MIN_SPAN_LETTER_SPACING: i16 = -50;
+pub const MAX_SPAN_LETTER_SPACING: i16 = 200;
+/// Longest family name a span can carry (bytes).
+pub const MAX_SPAN_FAMILY_LEN: usize = 64;
+
+/// `name` as a span's font family: trimmed, or `None` when it is empty, too long or holds a character the
+/// `{family="…"}` attribute can't carry (`"`, `}`, a backslash, a control character).
+pub fn clean_span_family(name: &str) -> Option<String> {
+    let name = name.trim();
+    let is_writable = !name.is_empty()
+        && name.len() <= MAX_SPAN_FAMILY_LEN
+        && !name.chars().any(|character| character.is_control() || matches!(character, '"' | '}' | '\\'));
+    is_writable.then(|| name.to_owned())
+}
 
 impl SpanStyle {
     /// The span's weight when it asks for one: its own, else bold's. `None` keeps the layer's.
@@ -280,9 +302,12 @@ impl SpanStyle {
         self.font_weight.or(self.is_bold.then_some(BOLD_FONT_WEIGHT))
     }
 
-    /// Whether the span sets a size or a weight of its own.
+    /// Whether the span sets a size, weight, family or letter spacing of its own.
     pub fn has_font_override(&self) -> bool {
-        self.font_size.is_some() || self.font_weight.is_some()
+        self.font_size.is_some()
+            || self.font_weight.is_some()
+            || self.font_family.is_some()
+            || self.letter_spacing.is_some()
     }
 }
 
@@ -574,6 +599,8 @@ fn same_group(a: &SpanStyle, b: &SpanStyle) -> bool {
         && a.highlight == b.highlight
         && a.font_size == b.font_size
         && a.font_weight == b.font_weight
+        && a.font_family == b.font_family
+        && a.letter_spacing == b.letter_spacing
 }
 
 /// Removes `mark` from whitespace at the start and end of every run that has it, so the delimiters touch text.

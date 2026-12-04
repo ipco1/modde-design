@@ -26,12 +26,18 @@
 //!   `backdrop-filter`, the blend mode as `mix-blend-mode`, an image card's adjustments as `filter`. A video card is
 //!   `<video autoplay muted loop playsinline>`.
 //!
-//! What can't be expressed is listed in [`CodeExport::notes`] (a dashed stroke, an image fill's opacity, an inner
-//! shadow on text, cards with no code form). The function only reads; [`CodeExport::files`] lists what a hand-off folder holds,
+//! - React (`code/react.rs`, K3.3): the same design as `.tsx` files in [`CodeExport::react`] with `react_css`: a
+//!   page component, and one component per main component the page uses (a component set is one component) with
+//!   typed props from its component properties (a boolean shows or hides, a text is a `string`, an instance swap is
+//!   a component), a union type per variant axis, and `children` for a slot.
+//!
+//! What can't be expressed is listed in [`CodeExport::notes`] (a dashed stroke's dash lengths, an image fill's
+//! opacity next to other paint, an inner shadow on text, cards with no code form). The function only reads; [`CodeExport::files`] lists what a hand-off folder holds,
 //! and the app and `fc-mcp` write it.
 
 mod emit;
 mod paint;
+mod react;
 mod structure;
 
 use crate::auto_layout::grid::Track;
@@ -68,6 +74,32 @@ pub struct CodeExport {
     pub notes: Vec<CodeNote>,
     /// The root's size (CSS pixels).
     pub size: V2,
+    /// The React components (K3.3): one `.tsx` per component and one for the page, in `react/`.
+    pub react: Vec<ReactFile>,
+    /// `react/styles.css`: the tokens, fonts and the rules the `.tsx` files' classes point at. Assets and fonts are
+    /// root-absolute (`/assets/…`, `/fonts/…`: copy the folders into the app's public folder).
+    pub react_css: String,
+}
+
+/// One `.tsx` file of the React export.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReactFile {
+    /// `Button.tsx`.
+    pub file_name: String,
+    pub source: String,
+}
+
+impl CodeExport {
+    /// Every React file, then the stylesheet, as one text for a preview or the clipboard: each file after a
+    /// `// ---- <file> ----` line.
+    pub fn react_bundle(&self) -> String {
+        let mut bundle = String::new();
+        for file in &self.react {
+            bundle.push_str(&format!("// ---- react/{} ----\n{}\n", file.file_name, file.source));
+        }
+        bundle.push_str(&format!("/* ---- react/styles.css ---- */\n{}", self.react_css));
+        bundle
+    }
 }
 
 /// A font face a page uses: a bundled one, or the project's copy of a font (`project_font_embed`).
@@ -108,13 +140,17 @@ pub enum CodeFileBody<'a> {
 }
 
 impl CodeExport {
-    /// `index.html`, `styles.css`, `tailwind.html`, `assets/…` and `fonts/…`.
+    /// `index.html`, `styles.css`, `tailwind.html`, `react/…`, `assets/…` and `fonts/…`.
     pub fn files(&self) -> Vec<CodeFile<'_>> {
         let mut files = vec![
             CodeFile { path: "index.html".into(), body: CodeFileBody::Text(&self.html) },
             CodeFile { path: "styles.css".into(), body: CodeFileBody::Text(&self.css) },
             CodeFile { path: "tailwind.html".into(), body: CodeFileBody::Text(&self.tailwind) },
         ];
+        for file in &self.react {
+            files.push(CodeFile { path: format!("react/{}", file.file_name), body: CodeFileBody::Text(&file.source) });
+        }
+        files.push(CodeFile { path: "react/styles.css".into(), body: CodeFileBody::Text(&self.react_css) });
         for asset in &self.assets {
             files.push(CodeFile { path: format!("assets/{asset}"), body: CodeFileBody::Asset(asset) });
         }
@@ -253,6 +289,19 @@ pub fn export_with_assets(
     {
         element.attributes.push(("data-mode", mode.to_owned()));
     }
+    // The React export is a second walk over the same design, with its own classes (instances become components).
+    let mut react_builder = Builder::default_for(doc, palette, image_size, read_asset);
+    react_builder.url_root = "/";
+    react_builder.children = react::children_map(doc);
+    react_builder.react = Some(react::State::new(doc, &item.name));
+    let react = react_builder.react_files(item)?;
+    builder.assets.extend(react_builder.assets.iter().cloned());
+    builder.fonts.extend(react_builder.fonts.iter().cloned());
+    for note in react_builder.notes {
+        if !builder.notes.contains(&note) {
+            builder.notes.push(note);
+        }
+    }
     let mut fonts: Vec<FontFile> = Vec::new();
     for (family, weight) in &builder.fonts {
         let face = bundled_face(family, *weight).or_else(|| project_face(project_fonts, family, *weight));
@@ -261,7 +310,17 @@ pub fn export_with_assets(
             fonts.push(face);
         }
     }
-    let page = emit::Page { title: &item.name, root: &element, palette, fonts: &fonts, uses_links: builder.links_used };
+    let page = emit::Page {
+        title: &item.name,
+        root: &element,
+        palette,
+        fonts: &fonts,
+        uses_links: builder.links_used,
+        url_root: "",
+    };
+    let react_page = emit::Page { uses_links: react_builder.links_used, url_root: "/", ..page };
+    let react_roots: Vec<&Element> = react.roots.iter().collect();
+    let react_css = emit::stylesheet_of(&react_page, &react_roots, react.component_roots);
     Ok(CodeExport {
         html: emit::html_page(&page),
         css: emit::stylesheet(&page),
@@ -270,6 +329,8 @@ pub fn export_with_assets(
         fonts,
         notes: builder.notes,
         size: item.transform.size,
+        react_css,
+        react: react.files,
     })
 }
 
@@ -335,6 +396,11 @@ struct Builder<'a> {
     inside_action: usize,
     inside_link: bool,
     count: usize,
+    /// What goes before `assets/…` and `fonts/…` in a path: nothing for the pages next to their folders, `/` for the
+    /// React files, which sit in `react/` and are served from an app's public folder.
+    url_root: &'static str,
+    /// Set for the React walk: the components found, and what each element is in JSX (see `react.rs`).
+    react: Option<react::State>,
 }
 
 impl<'a> Builder<'a> {
@@ -358,6 +424,8 @@ impl<'a> Builder<'a> {
             inside_action: 0,
             inside_link: false,
             count: 0,
+            url_root: "",
+            react: None,
         }
     }
 
@@ -377,6 +445,11 @@ impl<'a> Builder<'a> {
     }
 
     fn element(&mut self, item: &'a Item, placement: Placement<'_>) -> Result<Element, CommandError> {
+        if self.react.is_some()
+            && let Some(usage) = self.component_usage(item, placement)?
+        {
+            return Ok(usage);
+        }
         self.count += 1;
         if self.count > MAX_NODES {
             return Err(CommandError(format!("a code export takes at most {MAX_NODES} nodes")));
@@ -388,6 +461,9 @@ impl<'a> Builder<'a> {
             attributes: Vec::new(),
             body: Body::Empty,
         };
+        if let Some(react) = &mut self.react {
+            react.classes.insert(item.id, element.class.clone());
+        }
         self.place(&mut element, item, placement);
         match &item.kind {
             ItemKind::Frame(frame) => self.frame(&mut element, item, frame)?,
@@ -407,7 +483,7 @@ impl<'a> Builder<'a> {
             ItemKind::Media { asset, media: crate::assets::MediaKind::Image | crate::assets::MediaKind::Gif } => {
                 element.tag = Tag::Img;
                 self.radius(&mut element, item, 0.0);
-                element.attributes.push(("src", format!("assets/{asset}")));
+                element.attributes.push(("src", format!("{}assets/{asset}", self.url_root)));
                 element.attributes.push(("alt", self.alt_text(item)));
                 element.styles.push(("object-fit", "cover".into()));
                 element.styles.push(("display", "block".into()));
@@ -415,7 +491,7 @@ impl<'a> Builder<'a> {
             }
             ItemKind::Media { asset, media: crate::assets::MediaKind::Video } => {
                 element.tag = Tag::Video;
-                element.attributes.push(("src", format!("assets/{asset}")));
+                element.attributes.push(("src", format!("{}assets/{asset}", self.url_root)));
                 // Boolean attributes: an empty value is written as the bare name.
                 for name in ["autoplay", "muted", "loop", "playsinline"] {
                     element.attributes.push((name, String::new()));
@@ -427,8 +503,10 @@ impl<'a> Builder<'a> {
             _ => self.vector(&mut element, item),
         }
         self.effects(&mut element, item);
-        if item.transform.opacity < 1.0 {
-            element.styles.push(("opacity", number(item.transform.opacity)));
+        // A rectangle whose only paint is a translucent image gives that fade to the element (see `paint.rs`).
+        let opacity = item.transform.opacity * paint::image_fill_opacity(item).unwrap_or(1.0);
+        if opacity < 1.0 {
+            element.styles.push(("opacity", number(opacity)));
         }
         Ok(element)
     }
@@ -720,7 +798,15 @@ impl<'a> Builder<'a> {
                 element.styles.push(("display", "block".into()));
                 element.body = Body::Markup(svg);
             }
-            Err(error) => self.note(item.id, format!("left out: {}", error.0)),
+            Err(error) if matches!(item.kind, ItemKind::Polygon(_) | ItemKind::Path { .. }) => {
+                self.note(item.id, format!("left out: {}", error.0));
+            }
+            // A Draft card (note, link, table…) inside a design: it stays an empty box of its size, so the layout
+            // around it holds.
+            Err(_) => self.note(
+                item.id,
+                format!("a {} card has no code form, so it is an empty box of its size (use text, a frame or an image)", item.kind.label()),
+            ),
         }
     }
 

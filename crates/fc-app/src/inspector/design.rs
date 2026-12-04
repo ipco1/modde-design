@@ -464,8 +464,18 @@ fn export_section(app: &mut FrankApp, ui: &mut egui::Ui) {
         }),
         None => section(ui, "Export", buttons),
     }
+    // K1.4: the frame's images and logos as files, with the presets chosen here (not kept on the frame).
+    let mut assets_export = None;
+    if let Some(frame) = frame
+        && design::export_assets::has_assets(app_ref, ui.ctx(), frame)
+    {
+        assets_export = section(ui, "Export assets", |ui| design::export_assets::rows(app_ref, ui, frame));
+    }
     for command in presets.commands {
         canvas::emit(app, command);
+    }
+    if let (Some(asset_presets), Some(frame)) = (assets_export, frame) {
+        design::export_assets::export_now(app, frame, &asset_presets);
     }
     if let (true, Some(frame)) = (presets.wants_export, frame) {
         design::export_presets::export_now(app, frame);

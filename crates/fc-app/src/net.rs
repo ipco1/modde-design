@@ -18,6 +18,7 @@ use fc_core::video::WebFrame;
 use fc_core::{BoardId, Id, MediaKind, V2};
 use fc_net::cards::{self, CardFetchError};
 use fc_net::image_bank::{self, BankFilters, BankImage, BankPage};
+use fc_net::web_import::{self, HtmlSource, Prepared};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
@@ -47,6 +48,8 @@ pub enum Job {
     BankImage { board: BoardId, image: BankImage, at: V2 },
     /// Download a still of the web video card `item` (DR5.8.3), for a frame next to it.
     WebFrame { board: BoardId, item: Id, embed: WebEmbed, still: WebFrame },
+    /// Fetch a web page, its style sheets and pictures (or read a local page) to import as Design layers (I7.4).
+    WebImport { board: BoardId, source: HtmlSource, at: V2 },
 }
 
 /// A finished job.
@@ -118,6 +121,7 @@ impl Reachability {
     }
 }
 
+#[expect(clippy::large_enum_variant, reason = "a handful of results a second at most; boxing adds nothing")]
 pub enum DoneResult {
     /// Apply this command to the card.
     Apply(Command),
@@ -133,6 +137,8 @@ pub enum DoneResult {
     BankThumbnail { id: String, thumbnail: Option<egui::ColorImage> },
     /// A web video's still is in `assets/`: place it next to the video card `item`.
     WebFrame { board: BoardId, item: Id, asset: ImportedAsset, still: WebFrame },
+    /// A page is ready to become layers at `at` of `board` (or why it isn't).
+    Layers { board: BoardId, at: V2, result: Result<Prepared, String> },
 }
 
 /// The worker threads and their channels. Threads start on the first [`NetWorkers::submit`].
@@ -263,6 +269,11 @@ fn run(assets_dir: &Path, job: Job) -> Done {
                 Err(error) => DoneResult::Failed(format!("Couldn't add “{}” from the image bank: {error}", image.title)),
             };
             Done { card: None, result, reach }
+        }
+        Job::WebImport { board, source, at } => {
+            let result = web_import::prepare_html(assets_dir, source, None).map_err(|error| error.to_string());
+            // A page read from a file or the clipboard: the network is never asked.
+            Done { card: None, result: DoneResult::Layers { board, at, result }, reach: Reach::Unknown }
         }
         Job::WebFrame { board, item, embed, still } => {
             let grabbed = cards::web_video_frame(assets_dir, &embed, still);

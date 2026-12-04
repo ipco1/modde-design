@@ -139,13 +139,17 @@ pub fn measure(text: &str, setting: &TextSetting<'_>, wrap_width: Option<f32>) -
     Measured { lines, width, height }
 }
 
-/// One piece of a paragraph set in its own size and weight (a span with its own font settings).
+/// One piece of a paragraph set in its own size, weight, family and spacing (a span with its own font settings).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Run {
     pub text: String,
     /// World units.
     pub font_size: f32,
     pub weight: u16,
+    /// `None`: the paragraph's family (`base.family` of [`measure_runs`]).
+    pub family: Option<String>,
+    /// Extra room after every letter of this run (world units). `None`: the base spacing scaled to the run's size.
+    pub letter_spacing: Option<f32>,
 }
 
 /// One row of a measured paragraph: which part of which runs it holds.
@@ -177,7 +181,7 @@ struct Glyph {
     advance: f32,
 }
 
-/// Measures paragraphs of runs like [`measure`] measures plain text, each run in its own size and weight. `base`
+/// Measures paragraphs of runs like [`measure`] measures plain text, each run in its own size, weight, family and spacing. `base`
 /// gives the family, the line height of a run at `base.font_size` (other sizes scale it) and the letter spacing.
 /// A row is as tall as its biggest run; an empty paragraph keeps the base line height.
 pub fn measure_runs(paragraphs: &[Vec<Run>], base: &TextSetting<'_>, wrap_width: Option<f32>) -> RunsMeasured {
@@ -187,9 +191,10 @@ pub fn measure_runs(paragraphs: &[Vec<Run>], base: &TextSetting<'_>, wrap_width:
     for (paragraph_index, runs) in paragraphs.iter().enumerate() {
         let mut glyphs = Vec::new();
         for (run_index, run) in runs.iter().enumerate() {
-            let Some(face) = pick_face(&faces, base.family, run.weight) else { continue };
+            let family = run.family.as_deref().or(base.family);
+            let Some(face) = pick_face(&faces, family, run.weight) else { continue };
             let scale = run.font_size / f32::from(face.units_per_em().max(1));
-            let spacing = base.letter_spacing * run.font_size / base_size;
+            let spacing = run.letter_spacing.unwrap_or(base.letter_spacing * run.font_size / base_size);
             for character in run.text.chars() {
                 let glyph = face.glyph_index(character).unwrap_or(ttf_parser::GlyphId(0));
                 let advance = f32::from(face.glyph_hor_advance(glyph).unwrap_or(0)) * scale + spacing;
@@ -364,6 +369,8 @@ mod tests {
             text: (*text).into(),
             font_size: *font_size,
             weight: *weight,
+            family: None,
+            letter_spacing: None,
         };
         pieces.iter().map(run).collect()
     }

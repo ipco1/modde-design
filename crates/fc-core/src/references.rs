@@ -53,6 +53,7 @@ pub(crate) fn check(ws: &Workspace, cmd: &Command) -> Result<(), CommandError> {
         | Command::KeySet(_)
         | Command::KeyRemove(_)
         | Command::Project(_)
+        | Command::Branch(_)
         | Command::Items(_)
         | Command::Arrange(_)
         | Command::LineCreate(_)

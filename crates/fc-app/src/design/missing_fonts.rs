@@ -108,10 +108,16 @@ fn wanted_families(items: &[Item], text_styles: &[TextStyle]) -> Vec<Wanted> {
         }
     };
     for item in items {
-        let ItemKind::Text { .. } = item.kind else { continue };
+        let ItemKind::Text { text, .. } = &item.kind else { continue };
         let Some(typeface) = &item.typeface else { continue };
-        let Some(family) = &typeface.family else { continue };
-        want(family, Style::new(typeface.weight, typeface.typography.is_italic), true);
+        let style = Style::new(typeface.weight, typeface.typography.is_italic);
+        if let Some(family) = &typeface.family {
+            want(family, style, true);
+        }
+        // Words set in another family (E12.1) count as uses of that family.
+        for family in fc_core::richtext::span_families_of(text) {
+            want(&family, style, true);
+        }
     }
     for style in text_styles {
         if let Some(family) = &style.font_family {

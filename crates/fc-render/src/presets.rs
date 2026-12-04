@@ -2,6 +2,7 @@
 //! SVG. The app's Export section ("Export Home") and the `frame_export_files` tool both call [`render`], so they write the
 //! same bytes. Reads the board; writing the files is the caller's.
 
+use fc_core::export::assets_list::ExportAsset;
 use fc_core::export::preset::{ExportFormat, ExportPreset};
 use fc_core::export::svg::SkippedItem;
 use fc_core::kinds::frame::Frame;
@@ -44,6 +45,41 @@ pub fn render(doc: &Document, frame: Id, assets_dir: &Path) -> Result<PresetFile
             }
         }
         made.files.push(PresetFile { file_name, bytes, width, height });
+    }
+    Ok(made)
+}
+
+/// The files of a frame's "export assets" list (K1.4): each layer of `assets` rendered by every preset in `presets`
+/// that applies to it (`ExportAsset::presets`), named after the layer's `file_stem`. A layer that can't be drawn is
+/// reported in `skipped` and the others still come out.
+pub fn render_assets(
+    doc: &Document,
+    assets: &[ExportAsset],
+    presets: &[ExportPreset],
+    assets_dir: &Path,
+) -> Result<PresetFiles, String> {
+    fc_core::export::preset::check(presets).map_err(|error| error.0)?;
+    let read_asset = |id: &str| std::fs::read(fc_core::assets::asset_path(assets_dir, id)).ok();
+    let mut made = PresetFiles { files: Vec::new(), skipped: Vec::new() };
+    for asset in assets {
+        for preset in asset.presets(presets) {
+            match one(doc, asset.item, preset, assets_dir, &read_asset) {
+                Ok((bytes, width, height, skipped)) => {
+                    for skip in skipped {
+                        if !made.skipped.contains(&skip) {
+                            made.skipped.push(skip);
+                        }
+                    }
+                    made.files.push(PresetFile { file_name: preset.file_name(&asset.file_stem), bytes, width, height });
+                }
+                Err(reason) => {
+                    let skip = SkippedItem { item: asset.item, kind: asset.kind.label().to_owned(), reason };
+                    if !made.skipped.contains(&skip) {
+                        made.skipped.push(skip);
+                    }
+                }
+            }
+        }
     }
     Ok(made)
 }

@@ -21,6 +21,7 @@ pub mod image_bank;
 pub mod link_socket;
 pub mod page;
 pub mod tiles;
+pub mod web_import;
 #[cfg(windows)]
 pub mod local_pipe;
 

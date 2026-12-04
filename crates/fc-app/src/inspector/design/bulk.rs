@@ -1,9 +1,11 @@
 //! Shared properties of a Design multi-selection. Every committed field is a single `design_apply` batch.
 
+use super::super::design_paint::PaintVariables;
 use super::super::{hint, section};
 use super::{MAX_SIZE, MIN_SIZE};
 use crate::app::FrankApp;
 use crate::canvas;
+use crate::design;
 use crate::widgets::{self, Input, TooltipExt};
 use eframe::egui;
 use fc_core::arrange::selection::{fill_color, has_stroke};
@@ -18,11 +20,20 @@ use std::ops::RangeInclusive;
 mod appearance;
 #[cfg(test)]
 mod mixed_tests;
+mod style;
+#[cfg(test)]
+mod style_tests;
 mod text;
 
 const FIELD_WIDTH: f32 = 128.0;
 
 pub(super) fn sections(app: &mut FrankApp, ui: &mut egui::Ui) {
+    // The project's colour variables, for the gradient stops and shadows that can follow one. Read before the layers
+    // are borrowed from the board.
+    let palette = design::variables::palette(app);
+    let first = app.sel.items.first().copied();
+    let mode = first.map(|id| design::variables::mode_of(app, id)).unwrap_or_default();
+    let variables = PaintVariables { palette: &palette, mode };
     let selected: HashSet<_> = app.sel.items.iter().copied().collect();
     let items: Vec<_> = app
         .doc
@@ -47,6 +58,7 @@ pub(super) fn sections(app: &mut FrankApp, ui: &mut egui::Ui) {
                 layout(ui, &items, &mut actions);
                 appearance::section_for(ui, &items, &mut actions);
                 paint(ui, &items, &mut actions);
+                style::section_for(ui, &variables, &items, &mut actions);
                 text::section_for(ui, &items, app.doc_revision, &mut actions);
                 if let Some(variant) = variant_fields(ui, &app.doc, &items) {
                     actions.push(Ok(variant));

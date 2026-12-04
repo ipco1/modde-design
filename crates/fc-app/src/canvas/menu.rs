@@ -215,6 +215,8 @@ fn single_kind(app: &FrankApp) -> Option<&ItemKind> {
 
 /// Synced copy, Break sync, Paste style, Paste synced copy and Copy as SVG.
 fn copy_paste_as(app: &mut FrankApp, ui: &mut egui::Ui) {
+    // Design web track 6: pasted HTML or SVG comes in as layers on a design board.
+    let is_design = crate::design::is_design_board(app);
     let point = app.canvas.menu_world;
     submenu(ui, "Copy/paste as", true, |ui| {
         sync_clipboard_entries(app, ui);
@@ -232,6 +234,9 @@ fn copy_paste_as(app: &mut FrankApp, ui: &mut egui::Ui) {
             ui.close();
             let ctx = ui.ctx().clone();
             crate::design::export::copy_selection(app, &ctx);
+        }
+        if is_design {
+            crate::design::import_layers::menu_entries(app, ui, point);
         }
     });
 }

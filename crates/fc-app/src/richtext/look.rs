@@ -123,6 +123,9 @@ pub struct FontFaces {
 pub struct Typesetting {
     /// The label's own faces; `None` draws the app font at the look's weight.
     pub faces: Option<FontFaces>,
+    /// The faces of the other families spans of the text set for themselves (E12.1), by family name. A family whose
+    /// faces aren't ready yet is missing, and its spans draw in the label's own face.
+    pub span_faces: Vec<(String, FontFaces)>,
     /// Line height as a multiple of the font size; `None` keeps the block style's.
     pub line_height: Option<f32>,
     /// Extra room between letters as a multiple of the font size.
@@ -140,6 +143,7 @@ pub struct Typesetting {
 impl Hash for Typesetting {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.faces.hash(state);
+        self.span_faces.hash(state);
         self.line_height.map(f32::to_bits).hash(state);
         self.letter_spacing.to_bits().hash(state);
         self.paragraph_spacing.to_bits().hash(state);
@@ -429,8 +433,9 @@ const BOLD_FROM_WEIGHT: u16 = 600;
 /// Weights from this one up (and under [`BOLD_FROM_WEIGHT`]) draw in Medium when the label has no faces of its own.
 const MEDIUM_FROM_WEIGHT: u16 = 451;
 
-/// A span's own size and weight (E3.3, E12.1) on top of the line's format: `size=…` sets the text size and scales the
-/// line height with it, `**bold**` and `weight=…` pick the bold or regular face. Code and monospace lines keep theirs.
+/// A span's own size, weight, family and letter spacing (E3.3, E12.1) on top of the line's format: `size=…` sets the
+/// text size and scales the line height with it, `**bold**` and `weight=…` pick the bold or regular face, `family=…`
+/// the face of another family and `spacing=…` the room after each letter. Code and monospace lines keep theirs.
 fn apply_span_font(context: &FormatContext, style: &SpanStyle, format: &mut TextFormat) {
     if let Some(size) = style.font_size {
         // A span's size is absolute, in world units like a label's own font size.
@@ -441,11 +446,20 @@ fn apply_span_font(context: &FormatContext, style: &SpanStyle, format: &mut Text
         format.line_height = Some(points * line_ratio);
         format.extra_letter_spacing *= points / old_size;
     }
+    if let Some(percent) = style.letter_spacing {
+        format.extra_letter_spacing = f32::from(percent) / 100.0 * format.font_id.size;
+    }
     if context.metrics.weight == Weight::Mono {
         return;
     }
-    let Some(weight) = style.effective_weight() else { return };
-    let faces = context.look.typesetting.as_ref().and_then(|typesetting| typesetting.faces.as_ref());
+    let typesetting = context.look.typesetting.as_ref();
+    let own_faces = style.font_family.as_deref().and_then(|family| {
+        let known = typesetting?.span_faces.iter().find(|(name, _)| name.eq_ignore_ascii_case(family));
+        known.map(|(_, faces)| faces)
+    });
+    // A span that only changes the family draws the regular face of that family (weight 0 picks it below).
+    let Some(weight) = style.effective_weight().or(own_faces.map(|_| 0)) else { return };
+    let faces = own_faces.or_else(|| typesetting.and_then(|typesetting| typesetting.faces.as_ref()));
     let size = format.font_id.size;
     format.font_id = match (faces, weight) {
         (Some(faces), BOLD_FROM_WEIGHT..) => FontId::new(size, faces.bold.clone()),

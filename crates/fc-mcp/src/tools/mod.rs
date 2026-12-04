@@ -10,10 +10,13 @@
 mod arrange;
 mod audio;
 mod board;
+mod branch;
 mod bookmark;
 mod comment;
 mod core;
 mod design;
+mod design_import;
+mod design_import_layers;
 mod design_tree;
 mod design_pages;
 mod design_output;
@@ -228,13 +231,16 @@ pub fn tools() -> Vec<Tool> {
         trash::tools(),
         tray_clip::tools(),
         versions::tools(),
+        branch::tools(),
         task::tools(),
         template::tools(),
         guide::tools(),
         image_bank::tools(),
         design::tools(),
         design_tree::tools(),
+        design_import::tools(),
         design_pages::tools(),
+        design_import_layers::tools(),
         design_output::tools(),
         draft_guide::tools(),
         free_wall::tools(),
@@ -307,6 +313,7 @@ pub fn tool_name(c: &Command) -> &'static str {
         Command::Reaction(c) => organisation::reaction_tool_name(c),
         Command::Favourite(c) => organisation::favourite_tool_name(c),
         Command::Trash(c) => trash::tool_name(c),
+        Command::Branch(c) => branch::tool_name(c),
         Command::Task(c) => task::tool_name(c),
         Command::Template(c) => template::tool_name(c),
         Command::Guide(c) => guide::tool_name(c),

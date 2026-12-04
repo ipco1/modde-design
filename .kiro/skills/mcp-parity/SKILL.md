@@ -352,6 +352,9 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Draw a free-placement section around layers | `design_apply` (`section` insert and `move`) | [x] |
 | Draw a slice and export its page region | `design_apply` (`slice` insert), `export_svg`, `design_render` | [x] |
 | Draw an arrow on a design page | `design_apply` (`arrow`) | [x] |
+| Design › Import web page… (URL, HTML file or pasted HTML as layers) | `design_import` (`url`, `file`, `html` sources), `design_apply` `import_layers` | [x] |
+| Design › Import SVG as layers… / Convert to layers on an SVG card | `design_import` (`svg`, `file`, `card` sources) | [x] |
+| Design › paste SVG or HTML from another tool builds layers | `items_paste_text` on a design space (routes to `design_import`) | [x] |
 | Design Pencil and Comment tools | Existing `drawing_*` and `comment_*` tools | [x] |
 | Properties: X, Y, W, H, rotation, opacity; radius, font size; fill, stroke, text colour, font family and weight; align to frame | `item_transform`, `item_update`, `item_style` (`font_family`, `font_weight`), `arrange_align` | [x] |
 | Export as SVG…, Copy as ▸ SVG | `export_svg` (read-only; the file or clipboard is the caller's) | [x] |
@@ -395,6 +398,9 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Main component panel: set a variant's values, rename a variant property or value, "Add variant" (copies a variant into its set) | `design_apply` `variant_set`, `variant_rename`, `variant_add` | [x] |
 | Main component and set panels: Properties section (add a boolean or text property after the component exists, rename, change the default, delete) | `design_apply` `component_properties` | [x] |
 | Instance section: swap the instance's own main (this page or another) | `design_apply` `instance_set` `component` (+ `component_link` for another page) | [x] |
+| Frame inside a main component: Make slot / Remove slot (Slot section) | `design_apply` `slot` `{node, slot: true\|false}`; `design_read` marks slots with `slot: true` | [x] |
+| Instance's copy of a slot: drop, paste or Add layers into it, Clear content (Slot section) | `design_apply` `insert` with the slot as `parent`, `move`, `copy`, `delete`, `replace`, and `slot` `{node, children: […]}` to replace all of it; paste = `items_design_paste` | [x] |
+| Main component and set panels: Description field | `design_apply` `component_properties` `description` (or `description` on the `component` node); `design_read` `component.description` | [x] |
 | Assets tab: insert a component that lives on another page of the space; the instance follows its main | `design_apply` `component_link` + an `instance` node | [x] |
 | Edit a node inside an instance (any panel or tool) | the edit's own command; kept as an override (`components::Before`) | [x] |
 | Variables window: collections, add and rename modes, boolean variables, aliases (colour picker's "Alias of") | `variables_set` (`collections`, `modes`, `mode_renames`, `"$alias"` values) | [x] |
@@ -424,13 +430,17 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Design Smart selection: duplicate, resize or delete a plain layer and reflow only the explicit selection | `arrange_tidy` (`edit`), `arrange_smart_reflow` | [x] |
 | Actions menu (Ctrl+/) | the tools of each action it runs | UI-only: a menu over existing actions |
 | Ctrl+= / Ctrl+- zoom the canvas | `view_set` (live) | [x] |
-| Export ▸ Code… (HTML, CSS, Tailwind; Copy, Save folder…) | `design_export_code` (read; `save_to` writes the folder) | [x] (DA6) |
-| Copy as HTML, Copy as Tailwind (context menu ▸ Copy/paste as, Ctrl+Alt+C, Ctrl+Alt+Shift+C) | `design_export_code` (read; the clipboard is the caller's); its `html` and `tailwind` are what the menu copies | [x] |
+| Export ▸ Code… (HTML, CSS, Tailwind, React; Copy, Save folder…) | `design_export_code` (read; `format` picks html / tailwind / react / all; `save_to` writes the folder) | [x] (DA6, K3.3) |
+| Copy as HTML, Copy as Tailwind, Copy as React (context menu ▸ Copy/paste as, Ctrl+Alt+C, Ctrl+Alt+Shift+C, Ctrl+Alt+Shift+R) | `design_export_code` (read; the clipboard is the caller's); its `html`, `tailwind` and `react` (+ `react_css`) are what the menu copies | [x] |
+| Export assets section of a frame (K1.4): its images and logos with one set of size and format presets, "Export N assets" | `design_export_assets` (read; `presets`, `only`; `folder` writes the files) | [x] |
 | Export section of a frame: presets ("+", scale, format, remove) and "Export <name>" | `frame_exports` (sets the list; `design_apply` `exports`; `design_read` `exports`), `frame_export_files` (writes the files to a folder) | [x] |
 | Colour picker (kit G-07): square, hue, opacity, Hex / RGB / HSL field that also takes any CSS colour (`rgb()`, `hsl()`, a name), "On this page" colours, contrast line for a text colour | `design_apply` (`fill`, `stroke`, `color` take `#rrggbb[aa]`, `rgb()`, `hsl()`, a CSS name, `none`, `$variable`); `design_check` (the contrast it shows) | [x] |
 | Eyedropper in a colour field, and the `I` key (picks a pixel of the window for the selected layers) | — | UI-only: reads screen pixels; the picked colour goes through `design_apply` |
 | Picker's "Create variable" (a colour variable from the layer's colour, bound to it, one undo step) | `variables_from_color` (`board`, `node`, `field` `fill`/`stroke`/`color`, `name`, `collection`) | [x] |
 | Variables window: pick rows (Ctrl and Shift click), "Copy as CSS" (`:root` and `[data-mode]` blocks) | `variables_css` (read; `names`, default every variable) | [x] |
+| Variables window: "Duplicate" the picked variables (name-copy, every mode, one step) | `variables_duplicate` (`names`, `to` for one) | [x] |
+| Variables window: "Import CSS", paste or open a `tokens.css` (`:root` = first mode, `[data-theme=dark]` / `prefers-color-scheme` = another mode; typed, capped, refuses hostile text) | `variables_import_css` (`css`, `collection`; notes list what was left out) | [x] |
+| Template library: "Web UI kit" (button, input, card, nav bar components with tokens and text styles) on a design space | `template_apply` with `{"system": "web_kit"}`; `template_list` | [x] |
 | Paste Design layers into another project: the variables and text styles they are bound to come along, by name; a name the destination has keeps its value | `items_design_paste` (`source_board` is the project it comes from) | [x] |
 | Check tab of the left panel: the `design_check` list (Page or Selection), a row selects its layer | `design_check` (`ids`) | [x] |
 | Text: per-span size and weight (`[word]{size=24 weight=700}`), the link popover (edit or remove a link's address) | `design_apply` `update` `rich_text` (the Markdown dialect, spans and links); `design_read` returns `text.rich_text` for a text with formatting | [x] |
@@ -441,6 +451,20 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Auto layout section: Space around, Space evenly, Baseline alignment; grid cell column and row fields | `design_apply` `update` `justify` (`space_around`, `space_evenly`), `align` (`baseline`), `grid_column`, `grid_row`, `is_grid_cell_auto` | [x] |
 | Auto layout flow: arrow keys move the selected children along the flow; dropping a dragged layer at the slot under the pointer; Ctrl+D seats the copy after the original | `design_move` / `design_apply` `move` (`parent`, `index` or `slot`; `design_read` gives the flow's order), `items_duplicate` | [x] |
 | Design keys of Figma: Alt+A/D/W/S/H/V align, Alt+Shift+H/V distribute, Alt+Shift+A remove auto layout, Ctrl+Shift+] and [ bring to front and send to back, Ctrl+Y redo | `arrange_align`, `arrange_distribute`, `layout_remove`, `items_reorder` (`to`), `history_redo` | [x] |
+
+### Branches (Design, I6; `fc_core::branch`, History window ▸ Branches tab and the review window)
+| Action (UI) | Tool | Status |
+|:--|:--|:--|
+| Branches ▸ New branch: a linked copy of the open project, named "<project> · <name>" (I6.1) | `branch_create` | [x] |
+| Branches tab: the list with each branch's state, changes on the branch, on main and conflicts (I6.8) | `branch_list` | [x] |
+| Review window: every unit that differs, per board, what each side did, conflicts marked, the held operation, comment threads that would come along (I6.6) | `branch_review` | [x] |
+| Review window ▸ Update from main (I6.3) | `branch_update` | [x] |
+| Review window ▸ Merge into main (I6.7); a merge that meets conflicts is held until each is chosen (I6.10) | `branch_merge` (`choices`), `branch_resolve` | [x] |
+| Review window ▸ Keep main / Keep branch on a conflict (I6.4) | `branch_resolve`, or `choices` of `branch_update` / `branch_merge` | [x] |
+| Review window ▸ Cancel a held update or merge: main and the branch stay as they were (I6.10) | `branch_cancel` | [x] |
+| Branches tab ▸ Rename, Archive / Restore, Delete (to the trash) (I6.8) | `branch_rename`, `branch_archive`, `branch_delete` | [x] |
+| Comments made on a branch stay on it; a merge brings the threads whose layer is in main (I6.9) | part of `branch_merge`; `branch_review` `comments` counts them | [x] |
+| Branches tab ▸ Open the branch / main | `board_open` (live) | [x] |
 
 ### Status (2026-11-22, after the DR1–DR6 run)
 147 tools then, 208 after the Design layout run (2026-11-26), 218 after Design v2 (2026-11-27), 262 after Motion core (2026-12-01), 267 after Motion output (2026-12-01), 268 after MOA3/MOA4 (`keys_scale`, 2026-12-01), 270 after MOA5–MOA7 (`motion_path_set`, `composition_nest`, 2026-12-01) (`fc-mcp/tests/handler.rs` `ALL_TOOLS`, checked

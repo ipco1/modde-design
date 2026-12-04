@@ -38,10 +38,16 @@ pub fn families_used(items: &[Item], text_styles: &[TextStyle], fonts: &[Project
         }
     }
     for item in items {
-        let ItemKind::Text { .. } = &item.kind else { continue };
+        let ItemKind::Text { text, .. } = &item.kind else { continue };
         let Some(typeface) = &item.typeface else { continue };
-        let Some(family) = &typeface.family else { continue };
-        want(&mut wanted, family, Style::new(typeface.weight, typeface.typography.is_italic));
+        let style = Style::new(typeface.weight, typeface.typography.is_italic);
+        if let Some(family) = &typeface.family {
+            want(&mut wanted, family, style);
+        }
+        // Words set in another family (E12.1) need that family too, at the label's weight.
+        for family in fc_core::richtext::span_families_of(text) {
+            want(&mut wanted, &family, style);
+        }
     }
     for style in text_styles {
         if let Some(family) = &style.font_family {
@@ -88,6 +94,16 @@ mod tests {
                 .map(|(weight, is_italic)| FontFace { weight: *weight, is_italic: *is_italic, asset: "a.ttf".into() })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn a_family_set_on_one_word_is_wanted_at_the_labels_weight() {
+        let kind = ItemKind::Text { text: "a [b]{family=\"Fraunces\"} c".into(), font_size: 14.0 };
+        let transform = fc_core::Transform::new(fc_core::v2(0.0, 0.0), fc_core::v2(10.0, 10.0));
+        let mut item = Item::new(1, "t".into(), kind, transform);
+        item.typeface = Some(fc_core::typeface::Typeface { weight: 500, ..Default::default() });
+        let wanted = families_used(&[item], &[], &[]);
+        assert!(wanted["fraunces"].1.contains(&Style::new(500, false)));
     }
 
     #[test]

@@ -37,6 +37,8 @@ pub enum PagesCommand {
     Rename(RenamePage),
     Move(MovePage),
     SetSeparator(SetPageSeparator),
+    /// A Sketch or Figma file's pages (`design_page_import`); applied by `design_import::apply`.
+    Import(crate::design_import::DesignImport),
 }
 
 /// Adds a blank page at the end of the Design space's page list.
@@ -77,6 +79,7 @@ impl PagesCommand {
             Self::Rename(request) => request.board,
             Self::Move(request) => request.board,
             Self::SetSeparator(request) => request.board,
+            Self::Import(request) => request.board,
         }
     }
 }
@@ -158,6 +161,10 @@ pub(crate) fn apply(workspace: &mut Workspace, command: &PagesCommand) -> Result
             };
             pages.insert(target, page);
             set_order(workspace, &pages);
+        }
+        PagesCommand::Import(_) => {
+            let reason = "a file import is applied by design_import::apply, with the command's stamp";
+            return Err(CommandError(reason.into()));
         }
         PagesCommand::SetSeparator(request) => {
             // ponytail: the line travels with its following page instead of becoming a canvas or a separate row ID.

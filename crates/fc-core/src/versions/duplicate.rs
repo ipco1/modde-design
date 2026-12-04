@@ -93,6 +93,7 @@ fn duplicate_board(
         project: source.project.clone().filter(|_| parent.is_none()),
         created: None,
         changed: None,
+        branch: None,
     };
     ws.boards.insert(id, copy);
     match parent {

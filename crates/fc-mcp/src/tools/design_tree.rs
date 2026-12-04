@@ -12,7 +12,8 @@ use fc_core::design_tree::{self, DesignApply, DesignCommand, DesignMove, DesignR
 use fc_core::query::BoardView;
 use fc_core::remote::Request;
 use fc_core::variables::{
-    FontReplace, Variable, VariableFromColor, VariableModeSet, VariablesCommand, VariablesSet,
+    CssImport, FontReplace, Variable, VariableDuplicate, VariableFromColor, VariableModeSet, VariablesCommand,
+    VariablesSet,
 };
 use fc_core::{BoardId, Id};
 use schemars::JsonSchema;
@@ -71,6 +72,8 @@ pub(super) fn tools() -> Vec<Tool> {
         kind_tool!("variables_mode_set", Variables, VariablesCommand::ModeSet, VariableModeSet),
         kind_tool!("variables_replace_font", Variables, VariablesCommand::ReplaceFont, FontReplace),
         kind_tool!("variables_from_color", Variables, VariablesCommand::FromColor, VariableFromColor),
+        kind_tool!("variables_duplicate", Variables, VariablesCommand::Duplicate, VariableDuplicate),
+        kind_tool!("variables_import_css", Variables, VariablesCommand::ImportCss, CssImport),
         Tool {
             name: "variables_css",
             desc: Desc::Schema("Writes variables as CSS custom properties."),
@@ -107,6 +110,8 @@ pub(super) fn variables_tool_name(cmd: &VariablesCommand) -> &'static str {
         VariablesCommand::ModeSet(_) => "variables_mode_set",
         VariablesCommand::ReplaceFont(_) => "variables_replace_font",
         VariablesCommand::FromColor(_) => "variables_from_color",
+        VariablesCommand::Duplicate(_) => "variables_duplicate",
+        VariablesCommand::ImportCss(_) => "variables_import_css",
     }
 }
 
@@ -384,7 +389,11 @@ nodes: frames hold children, children are drawn in order (first = bottom layer, 
 `{"board": B, "variables": [{"name": "surface", "values": {"light": "#FFFFFF", "dark": "#18181B"}},
 {"name": "gap", "value": 16}]}`. Reference them anywhere as `"$surface"`. A frame's `mode` ("dark") switches what
 is inside it. Colours are `#rrggbb[aa]`, `rgb(…)`, `hsl(…)` or a CSS name. `variables_from_color` makes a variable
-from a layer's colour and binds the layer; `variables_css` writes variables as CSS custom properties.
+from a layer's colour and binds the layer; `variables_css` writes variables as CSS custom properties and
+`variables_import_css` reads them back (a project's `tokens.css`: `:root` is the first mode, `[data-theme=dark]` or
+`@media (prefers-color-scheme: dark)` another); `variables_duplicate` copies variables. For a web page, the template
+"Web UI kit" (`template_apply` with `{"system": "web_kit"}`) adds button, input, card and nav bar components with
+tokens and text styles.
 
 ## 2. Build with design_apply (a few calls)
 One call holds many operations; it is one undo step and all or nothing. Insert whole subtrees:
@@ -408,7 +417,9 @@ One call holds many operations; it is one undo step and all or nothing. Insert w
   `letter_spacing` (px), `text_align`. Without a width it grows with its words; `width: "fill"` or a number wraps.
   The answer gives measured sizes.
 - Words in different looks: `rich_text` instead of `text`, in the rich-text Markdown dialect: `**bold**`, `*italic*`,
-  `[a word]{size=48 weight=800 color=red}` (size in world units 4–1000, weight 100–900), `[docs](https://…)`.
+  `[a word]{size=48 weight=800 color=red}` (size in world units 4–1000, weight 100–900),
+  `[a word]{family="Playfair Display" spacing=-5}` (another family; letter spacing in percent of the size, −50–200),
+  `[docs](https://…)`.
   `design_read` with `fields: ["text"]` returns `rich_text` for a text that has formatting; send it back as it is
   to rewrite the same words. The layer grows to its tallest span.
 - Icons: `{"type": "icon", "icon": "magnifying-glass", "width": 16, "height": 16, "color": "$fg-2"}` (Phosphor;
@@ -434,11 +445,15 @@ at; `save_to` writes it. `design_read` gives the tree (compact; `fields: ["style
 - Grid: a frame with `columns: 12` (or `[240, "1fr", "hug"]`), `gap`, `row_gap`; children `column_span`,
   `row_span`, `width: "fill"`. Layout guides: `guides: [{"kind": "columns", "count": 12, "gutter": 20,
   "margin": 32}]`. Resize a screen with `update` `width`: grid columns and fills follow.
-- `design_export_code` gives HTML + CSS and Tailwind (`save_to` writes a folder); `export_svg` gives SVG. Name
+- `design_export_code` gives HTML + CSS and Tailwind, and with `format: "react"` one `.tsx` per component the page
+  uses (props from its component properties, a union per variant axis) plus the page (`save_to` writes a folder);
+  `export_svg` gives SVG. Name
   layers for the tags: `Header`, `Nav`, `Main`, `Footer`, `Sidebar`, `Hero` (section), `Button/…`, `H1`–`H6` or
   `Heading`, and give images a description (`item_describe`) for their `alt`.
 - Export presets: `frame_exports` sets a frame's files (`[{"format": "png", "scale": 2}, {"format": "svg"}]`, also
-  `exports` in `design_apply`); `frame_export_files` writes them to a folder.
+  `exports` in `design_apply`); `frame_export_files` writes them to a folder. `design_export_assets` lists a
+  frame's images and logos (a frame named `Logo…` leaves as one file) and writes them as files with size and format
+  presets.
 
 Call `history_checkpoint` when the request is done: everything since the last one undoes as one step.
 
@@ -465,4 +480,14 @@ Call `history_checkpoint` when the request is done: everything since the last on
 - A component on another page of the space: `{"op": "component_link", "page": <board>, "node": <main or set id>,
   "key": "btn"}`, then an instance of `"@btn"`. The copy is hidden and read-only; it follows the source, and so do its
   instances. `instance_set` `component` swaps an instance to another main (a linked copy too).
+- Slots (a card or section with free content; `children` in React): inside a main, `{"op": "slot", "node": <empty
+  frame of the main>, "slot": true}` marks the frame (`false` unmarks it); `design_read` gives it `slot: true`, also
+  on its copy inside every instance. In an instance the slot's content is the instance's own: `insert` with the
+  slot as `parent`, `move`, `copy`, `delete` and `replace` work on it, and `{"op": "slot", "node": <the slot inside
+  the instance>, "children": [ … ]}` replaces everything in it (`[]` empties it). It stays through every change to
+  the main. The slot's own layout (place, size, auto layout) follows the main: `update` refuses it on the slot in an
+  instance, while its fill, stroke, opacity and radius can change per instance.
+- Describe a component for whoever reads it next: `description` on a `component` or `component_set` node, or
+  `component_properties` `{"node": <main or set>, "description": "…"}` (`""` removes it). `design_read` gives it as
+  `component.description`, on the main and on its instances.
 "##;

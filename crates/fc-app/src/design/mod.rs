@@ -15,6 +15,7 @@ pub mod assets;
 pub mod components;
 pub mod check_panel;
 pub mod code_export;
+pub mod export_assets;
 pub mod export_presets;
 pub mod color;
 pub mod empty;
@@ -29,6 +30,7 @@ pub mod guides;
 pub mod handles;
 pub mod hover;
 pub mod icon_picker;
+pub mod import_layers;
 pub mod keys;
 pub mod layers;
 pub mod layout_guides;
@@ -49,6 +51,8 @@ pub mod vector_edit;
 mod canvas_tests;
 #[cfg(test)]
 mod glass_bench;
+#[cfg(test)]
+mod layer_fx_tests;
 #[cfg(test)]
 mod paint_panel_tests;
 #[cfg(test)]
