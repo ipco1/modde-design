@@ -11,8 +11,8 @@ use crate::workspace::Workspace;
 use std::path::Path;
 
 /// The sample project's archive, built into the program.
-// ponytail: the path is fixed by the sample project brief; the file is a placeholder (the app's demo board) until
-// the real project is exported over it. Nothing else changes when it is replaced.
+// The file is "Hollow Pines: launch kit", built by `scripts/sample/build_hollow_pines.py` through fc-mcp and exported
+// over this path (`docs/sample-project.md`). Rebuild it with the script; nothing else changes when it is replaced.
 pub static ARCHIVE: &[u8] = include_bytes!("../../fc-app/assets/sample/hollow-pines.fcproject");
 
 /// Most bytes the archive may have: it ships inside the program (30 MB).
@@ -81,6 +81,22 @@ mod tests {
         for board in ws.boards.values() {
             let is_reachable = board.id == project || board.parent.is_some_and(|parent| ws.board(parent).is_some());
             assert!(is_reachable, "board {} ({}) hangs from nothing", board.id, board.name);
+        }
+    }
+
+    #[test]
+    fn the_sample_keeps_its_comment_threads_and_its_people_on_import() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = first_workspace(ARCHIVE, &dir.path().join("assets")).unwrap();
+        let threads = ws
+            .boards
+            .values()
+            .flat_map(|board| board.doc.items.iter())
+            .filter(|item| matches!(item.kind, crate::model::ItemKind::Comment(_)))
+            .count();
+        assert!(threads >= 3, "the sample's comment threads came in: {threads}");
+        for name in ["Mara Ilves", "Theo Brandt", "June Okafor"] {
+            assert!(ws.people.iter().any(|person| person.name == name), "{name} came in: {:?}", ws.people);
         }
     }
 
