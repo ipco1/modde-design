@@ -28,9 +28,8 @@ pub struct SelectionColor {
     pub uses: u32,
 }
 
-/// Swaps a colour for another in a selection and everything inside it (Design properties panel: a row of Selection
-/// colors). Every place that paints exactly `from` (fills, strokes, text colour, including a hidden fill or stroke)
-/// takes `to`, alpha included. A fill or stroke that followed a variable stops following it.
+/// Swaps colour `from` for `to` in layers and their content (fills, strokes, text, hidden ones too), as a Selection
+/// colors row does. A replaced fill or stroke drops its variable.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct PaintReplaceColor {
     pub board: BoardId,

@@ -71,9 +71,8 @@ pub(super) fn vector_tool_name(cmd: &VectorCommand) -> &'static str {
     }
 }
 
-/// Reads the colours a selection paints with, as the Design properties panel's "Selection colors" lists them: every
-/// distinct solid colour of the layers and everything inside them (fills, strokes, a text's colour), in the order
-/// they first appear, with how many places use each. Nothing on the board changes; `paint_replace_color` swaps one.
+/// The distinct solid colours of layers and their content (fills, strokes, text), with their use counts, as the
+/// panel's "Selection colors". Read only; `paint_replace_color` swaps one.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct SelectionColorsRead {
     pub board: BoardId,
