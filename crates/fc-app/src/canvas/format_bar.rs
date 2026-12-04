@@ -226,6 +226,19 @@ pub fn layer(editor_id: egui::Id) -> LayerId {
     LayerId::new(Order::Foreground, editor_id.with("rich_text_bar"))
 }
 
+/// What [`show`] returns while the bar is left out (a text layer being created, QA 0.1.5b H5): nothing is drawn and
+/// nothing was clicked.
+pub fn hidden(editor_id: egui::Id) -> BarOutput {
+    BarOutput {
+        layer: layer(editor_id),
+        is_changed: false,
+        is_typing_in_bar: false,
+        commands: Vec::new(),
+        wants_page: false,
+        comment_quote: None,
+    }
+}
+
 /// Shows the bar above `frame.card` and applies its clicks to `buffer`.
 pub fn show(ctx: &egui::Context, frame: &BarFrame<'_>, buffer: &mut String) -> BarOutput {
     let bar_layer = layer(frame.editor_id);

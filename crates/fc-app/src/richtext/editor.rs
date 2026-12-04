@@ -180,7 +180,7 @@ impl<'a> RichEditor<'a> {
             galley
         };
         let behind = ui.painter().add(Shape::Noop);
-        let mut text_edit = egui::TextEdit::multiline(source)
+        let text_edit = egui::TextEdit::multiline(source)
             .id(id)
             .frame(egui::Frame::NONE)
             .margin(egui::Margin::ZERO)
@@ -188,9 +188,6 @@ impl<'a> RichEditor<'a> {
             .desired_rows(1)
             .lock_focus(true)
             .layouter(&mut layouter);
-        if let Some(hint) = hint {
-            text_edit = text_edit.hint_text(hint);
-        }
         let mut layers = keeps_focus_over;
         layers.push(popup::layer(id));
         let output = show_keeping_focus(ui, text_edit, &layers);
@@ -200,6 +197,11 @@ impl<'a> RichEditor<'a> {
             layout.paint_in_front(ui.painter(), output.galley_pos, 1.0);
         }
 
+        // egui's own hint text is laid out in the default font at the editor's width times the zoom, so zoomed out it
+        // wrapped one or two letters per line (QA 0.1.5b H5). The hint goes through the card's own layout instead.
+        if let Some(hint) = hint.filter(|_| source.is_empty()) {
+            paint_hint(ui, id, hint, &params, output.galley_pos);
+        }
         let typed = output.response.changed();
         changed |= typed;
         if let Some(range) = output.cursor_range {
@@ -253,6 +255,17 @@ impl<'a> RichEditor<'a> {
         let drawn = laid_out.map(|layout| DrawnText { layout, origin: output.galley_pos });
         EditorOutput { response: output.response.response, changed, height, drawn }
     }
+}
+
+/// Width a placeholder is laid out at (world units): it is a short line that never wraps, whatever the card's width
+/// or the zoom.
+const HINT_WIDTH: f32 = 10_000.0;
+
+/// The placeholder of an empty editor, laid out like the card's text (its font, size and zoom) in the weak text colour.
+fn paint_hint(ui: &egui::Ui, id: egui::Id, hint: &str, params: &LayoutParams, at: egui::Pos2) {
+    let wide = LayoutParams { width: HINT_WIDTH, ..params.clone() };
+    let layout = memoized_layout(ui.ctx(), id.with("hint"), hint, 0, &wide);
+    ui.painter().galley_with_override_text_color(at, layout.galley.clone(), ui.visuals().weak_text_color());
 }
 
 /// Shows the `TextEdit`, without losing focus to a click on one of `layers`.

@@ -5,9 +5,9 @@
 
 use super::groups::{self, PropertyGroup};
 use super::rows::{
-    INDENT, KEY_HALF, NAME_X, RowEvent, TimeDrag, blank_gesture, is_adding, key_shape, paint_key_shape,
-    same_key,
+    INDENT, KEY_HALF, NAME_X, RowEvent, TimeDrag, blank_gesture, is_adding, same_key,
 };
+use super::key_glyph::{key_shape, paint_key_shape};
 use super::{TimelineState, select};
 use crate::app::FrankApp;
 use crate::icons::{self, Icon};
@@ -63,7 +63,7 @@ pub(super) fn paint_summary(
 ) {
     let timeline = &app.motion_ui.timeline;
     let Some(layer) = composition.layer(node) else { return };
-    let painter = ui.painter().with_clip_rect(time);
+    let painter = ui.painter().with_clip_rect(timeline.composition_clip(time, composition.duration_ms, KEY_HALF + 1.0));
     for track in layer.tracks.iter().filter(|track| properties.contains(&track.property)) {
         for key in &track.keys {
             let key_ref = KeyRef { node, property: track.property, time_ms: key.time_ms + layer.offset_ms };

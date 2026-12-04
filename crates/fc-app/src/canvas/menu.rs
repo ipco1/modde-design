@@ -344,6 +344,43 @@ fn design_layer_menu(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
     authorship(app, ui)
 }
 
+/// The layer menu of Motion's viewer (QA 0.1.5b H4): the rows of Design's layer menu that make sense while
+/// animating, in the same order: clipboard, Send to Draft, Add motion ›, order, Group selection and Ungroup,
+/// Hide and Lock, Delete. Each row runs what the same row runs in Design, so the viewer, the canvas and the MCP tools
+/// change the model the same way. `at` is where Paste here puts the copy (world units, the point right-clicked).
+// ponytail: Flatten, Outline stroke, masks, auto layout and components are left out of Motion's menu (they rebuild
+// layers under a running composition); say if they should be there.
+pub fn motion_layer_menu(app: &mut FrankApp, ui: &mut egui::Ui, at: V2) {
+    use crate::design::groups;
+    use crate::shortcuts::hint;
+    clipboard::design_menu(app, ui, at);
+    divider(ui);
+    if let Some(frame) = crate::motion::active_frame(app)
+        && entry(ui, "Send to Draft", "")
+    {
+        ui.close();
+        let ctx = ui.ctx().clone();
+        crate::motion::edit::send_to_draft(app, &ctx, frame);
+    }
+    add_motion_submenu(app, ui);
+    divider(ui);
+    order(app, ui);
+    divider(ui);
+    let has_group = app.sel.items.iter().filter_map(|id| app.doc.item(*id)).any(|item| fc_core::kinds::group::is_group(&item.kind));
+    if entry(ui, "Group selection", &hint("design.group")) {
+        ui.close();
+        groups::group_selection(app, false);
+    }
+    if has_group && entry(ui, "Ungroup", &hint("design.ungroup")) {
+        ui.close();
+        groups::ungroup_selection(app);
+    }
+    divider(ui);
+    design_visibility_entries(app, ui);
+    divider(ui);
+    delete_entry(app, ui);
+}
+
 /// Group selection, Frame selection (and Resize to fit, Ungroup frame), Ungroup, Flatten, Outline stroke, Use as mask,
 /// then Add auto layout and Create component. Each runs what its key runs (`design::groups`, `design::components`).
 fn design_structure_entries(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {

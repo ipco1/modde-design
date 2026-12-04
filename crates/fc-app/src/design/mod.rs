@@ -55,6 +55,8 @@ mod canvas_handles_tests;
 #[cfg(test)]
 mod canvas_tests;
 #[cfg(test)]
+mod text_tests;
+#[cfg(test)]
 mod glass_bench;
 #[cfg(test)]
 mod layer_fx_tests;
