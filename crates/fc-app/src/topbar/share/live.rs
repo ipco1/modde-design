@@ -114,7 +114,7 @@ fn start(app: &FrankApp, ui: &mut Ui, project_name: &str, actions: &mut Vec<Live
         }
         (_, None) => (
             "Host on this computer".to_owned(),
-            "Starts the open server here. Public link with cloudflared.".to_owned(),
+            "Starts the open server here. The invite link works from anywhere.".to_owned(),
             None,
         ),
     };
@@ -300,8 +300,9 @@ fn in_room(app: &FrankApp, ui: &mut Ui, actions: &mut Vec<LiveAction>) {
             }
         }
         let reach = match &app.collab.host {
-            Some(host) if host.is_public => "The link works anywhere (cloudflared tunnel).",
-            Some(_) => "The link works on your local network only. Install cloudflared to open it to the internet.",
+            Some(host) if host.is_public => "The link works from anywhere.",
+            // Release builds ship cloudflared next to the app, so this means it was removed (or a dev build without it).
+            Some(_) => "The link works on your local network only: the internet tunnel isn't available.",
             None => "",
         };
         if !reach.is_empty() {
@@ -326,7 +327,7 @@ fn in_room(app: &FrankApp, ui: &mut Ui, actions: &mut Vec<LiveAction>) {
         });
     }
     if let Some(host) = &app.collab.host {
-        let detail = if host.is_public { "Open to the internet through cloudflared" } else { "Open on your local network" };
+        let detail = if host.is_public { "Open to the internet" } else { "Open on your local network" };
         row(ui, RowLead::Icon(Icon::Globe), "Hosting on this computer", detail, |ui| {
             if widgets::button(ui, ButtonKind::Secondary, ButtonSize::Small, None, "Stop hosting").clicked() {
                 actions.push(LiveAction::StopHosting);

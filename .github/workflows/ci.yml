@@ -79,15 +79,34 @@ jobs:
               chmod +x ffmpeg-bin/* ;;
           esac
           ls -l ffmpeg-bin
+      # cloudflared ships next to the app too, so "Host on this computer" gives a link that works from anywhere
+      # without the user installing anything (`collab/host.rs` finds it with `fc_core::bundled::program`).
+      # Apache-2.0, Cloudflare's official build, pinned so a release is reproducible.
+      - name: Fetch cloudflared
+        shell: bash
+        env:
+          CLOUDFLARED_VERSION: 2026.12.0
+        run: |
+          base="https://github.com/cloudflare/cloudflared/releases/download/$CLOUDFLARED_VERSION"
+          case "$RUNNER_OS" in
+            Linux) curl -fsSL -o ffmpeg-bin/cloudflared "$base/cloudflared-linux-amd64" ;;
+            Windows) curl -fsSL -o ffmpeg-bin/cloudflared.exe "$base/cloudflared-windows-amd64.exe" ;;
+            macOS)
+              curl -fsSL -o cloudflared.tgz "$base/cloudflared-darwin-arm64.tgz"
+              tar xzf cloudflared.tgz -C ffmpeg-bin ;;
+          esac
+          chmod +x ffmpeg-bin/cloudflared* || true
+          ls -l ffmpeg-bin
       - name: Package
         shell: bash
         run: |
           dir=frankencanvas-${{ matrix.name }}
           mkdir "$dir"
           ext=""; [ "$RUNNER_OS" = Windows ] && ext=.exe
-          cp target/release/frankencanvas$ext target/release/fc-mcp$ext README.md LICENSE "$dir/"
+          # fc-server is what "Host on this computer" starts (`collab/host.rs`).
+          cp target/release/frankencanvas$ext target/release/fc-mcp$ext target/release/fc-server$ext README.md LICENSE "$dir/"
           cp ffmpeg-bin/* "$dir/"
-          cp docs/FFMPEG-NOTICE.md "$dir/"
+          cp docs/FFMPEG-NOTICE.md docs/CLOUDFLARED-NOTICE.md "$dir/"
           if [ "$RUNNER_OS" = Windows ]; then 7z a "$dir.zip" "$dir"; else tar czf "$dir.tar.gz" "$dir"; fi
       - uses: actions/upload-artifact@v7
         with:

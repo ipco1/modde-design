@@ -2,6 +2,20 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-04 · cloudflared and fc-server ship in the release
+- Owner, on "Install cloudflared to open it to the internet": "cuál es el chiste ??" → "hazlo". The release
+  workflow fetches Cloudflare's official `cloudflared` 2026.12.0 for each platform and puts it next to the app,
+  with `docs/CLOUDFLARED-NOTICE.md` (Apache-2.0); `collab/host.rs` already looks next to the app first
+  (`fc_core::bundled::program`). The package also gets `fc-server`, which Host starts and which was missing.
+  `.github/workflows/ci.yml`.
+- Share no longer asks anyone to install cloudflared: Host's detail is "Starts the open server here. The invite
+  link works from anywhere." (was the kit's "Public link with cloudflared.", flagged), and the local-only note
+  says the tunnel isn't available. `topbar/share/live.rs`.
+- `Cargo.lock` committed with fc-server and fc-sync's dependencies; without them the workflow's `--locked` build
+  fails.
+- Verified: `clippy -p fc-app --all-targets` clean, `test -p fc-app` passes (local). The workflow change is checked
+  by the macOS run started from this branch.
+
 ## 2026-12-04 · Share shows only what works
 - Owner: "public read only link? quita eso de la UI, embed code tmb … el link to this board quítalo … que tenga
   coherencia". The Share modal no longer shows the public read-only link, the embed code, the board link
