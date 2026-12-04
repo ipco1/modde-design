@@ -5,21 +5,18 @@
 //! Every edit is one `component_properties` operation (`design_tree/apply/components/properties.rs`).
 
 use super::super::{hint, wide_button};
-use super::variants::commit_field;
 use super::{Action, FIELD_WIDTH, op};
-use crate::icons::Icon;
+use crate::design::component_picker::Kind;
+use crate::icons::{self, Icon};
+use crate::theme;
 use crate::widgets::{self, IconButtonSize, SelectOption};
-use eframe::egui;
+use eframe::egui::{self, Align2, Rect, Sense, vec2};
 use fc_core::ItemKind;
 use fc_core::components::{ComponentProperty, ComponentRole, PropertyKind, PropertyValue, Tree};
 use fc_core::design_tree::apply::{ComponentPropertiesOp, PropertyUpdate};
 use fc_core::design_tree::{DesignOp, NodeRef};
 use fc_core::{Document, Id, Item};
 
-/// Width of the delete button after a property's fields (screen points).
-const DELETE_WIDTH: f32 = 28.0;
-/// Space between a property's fields (screen points).
-const FIELD_GAP: f32 = 8.0;
 /// Label of what a new property is called until the user types one.
 const NEW_NAME_HINT: &str = "Property name";
 
@@ -31,72 +28,99 @@ struct NewProperty {
     target: usize,
 }
 
-/// The section's content for `item`, a main or a set, with its definitions as the instances see them.
+/// Height of a property row (4 px grid), the inset of its icon and the gap between its parts.
+const ROW_HEIGHT: f32 = 28.0;
+const ROW_INSET: f32 = 8.0;
+const ROW_GAP: f32 = 8.0;
+
+/// The section's content for `item`, a main or a set, with its definitions as the instances see them: a row per
+/// property (kind icon, name, default) that opens the property popover, and the form behind the header's "+".
 pub(super) fn editor(
     ui: &mut egui::Ui,
     doc: &Document,
     item: &Item,
     definitions: &[ComponentProperty],
+    is_adding: bool,
     actions: &mut Vec<Action>,
 ) {
     for definition in definitions {
-        property_rows(ui, item.id, definition, actions);
+        property_row(ui, doc, item.id, definition, actions);
     }
-    if definitions.is_empty() {
+    if definitions.is_empty() && !is_adding {
         hint(ui, "No properties yet. Add one to show or hide a layer, or to change a text, on every instance.");
     }
-    new_property_form(ui, doc, item, actions);
+    if is_adding {
+        new_property_form(ui, doc, item, actions);
+    }
 }
 
-fn property_rows(ui: &mut egui::Ui, component: Id, definition: &ComponentProperty, actions: &mut Vec<Action>) {
-    let node = NodeRef::Id(component);
-    ui.horizontal(|ui| {
-        let width = ((ui.available_width() - DELETE_WIDTH - FIELD_GAP * 2.0) / 2.0).max(FIELD_WIDTH / 2.0);
-        if let Some(new_name) =
-            commit_field(ui, ("fc-property-name", component, &definition.name), &definition.name, width)
-        {
-            let update =
-                PropertyUpdate { name: definition.name.clone(), rename: Some(new_name), default: None, target: None, preferred: None };
-            actions.push(op(DesignOp::ComponentProperties(properties_op(&node, Vec::new(), vec![update], Vec::new()))));
+/// The kit's icon for a property of this kind (`prop-boolean`, `prop-text`, `prop-instance-swap`).
+fn kind_icon(kind: PropertyKind) -> Icon {
+    match kind {
+        PropertyKind::Boolean => Icon::ToggleLeft,
+        PropertyKind::Text => Icon::TextT,
+        PropertyKind::InstanceSwap => Icon::Swap,
+    }
+}
+
+/// What a property's default reads as in its row.
+fn default_text(doc: &Document, definition: &ComponentProperty) -> String {
+    match &definition.default {
+        PropertyValue::Bool(true) => "On".to_owned(),
+        PropertyValue::Bool(false) => "Off".to_owned(),
+        PropertyValue::Text(text) if text.is_empty() => "Empty".to_owned(),
+        PropertyValue::Text(text) => text.clone(),
+        PropertyValue::Component(main) => doc.item(*main).map_or_else(|| "Empty".to_owned(), |item| item.name.clone()),
+    }
+}
+
+/// One property row (`Props/ComponentMain` Properties): icon, name, default, and a "…" menu. A click on the row
+/// opens the edit popover.
+fn property_row(ui: &mut egui::Ui, doc: &Document, component: Id, definition: &ComponentProperty, actions: &mut Vec<Action>) {
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &definition.name));
+    if response.hovered() {
+        ui.painter().rect_filled(rect, theme::RADIUS_SM, theme::bg_hover());
+    }
+    let icon_rect = Rect::from_center_size(
+        egui::pos2(rect.left() + ROW_INSET + theme::ICON_SIZE / 2.0, rect.center().y),
+        egui::Vec2::splat(theme::ICON_SIZE),
+    );
+    icons::paint(ui.painter(), icon_rect, kind_icon(definition.kind), theme::icon_default());
+    let name_at = egui::pos2(icon_rect.right() + ROW_GAP, rect.center().y);
+    ui.painter().text(name_at, Align2::LEFT_CENTER, &definition.name, theme::regular(theme::UI_SM), theme::text_primary());
+    let more_rect = Rect::from_center_size(
+        egui::pos2(rect.right() - theme::ICON_BUTTON_SIZE / 2.0, rect.center().y),
+        egui::Vec2::splat(theme::ICON_BUTTON_SIZE),
+    );
+    let value_at = egui::pos2(more_rect.left() - ROW_GAP / 2.0, rect.center().y);
+    let value = default_text(doc, definition);
+    ui.painter().with_clip_rect(Rect::from_min_max(egui::pos2(rect.center().x, rect.top()), rect.max)).text(
+        value_at,
+        Align2::RIGHT_CENTER,
+        value,
+        theme::regular(theme::UI_SM),
+        theme::text_secondary(),
+    );
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(more_rect));
+    let more = widgets::icon_button(&mut child, Icon::DotsThree, IconButtonSize::Small, false, "More");
+    let open = Kind::EditProperty { component, property: definition.name.clone() };
+    let anchor = crate::inspector::design::component::instance::popover_anchor(&response);
+    if response.clicked() && !more.hovered() {
+        actions.push(Action::OpenPicker(open.clone(), anchor));
+    }
+    egui::Popup::menu(&more).frame(widgets::overlay::menu_frame()).width(176.0).show(|ui| {
+        if widgets::menu_row(ui, widgets::MenuRowKind::Default, None, "Edit property", "").clicked() {
+            actions.push(Action::OpenPicker(open.clone(), anchor));
+            ui.close();
         }
-        match (&definition.kind, &definition.default) {
-            (PropertyKind::Boolean, PropertyValue::Bool(is_on)) => {
-                let mut value = *is_on;
-                if widgets::switch(ui, &mut value, "").changed() {
-                    let update = default_update(&definition.name, PropertyValue::Bool(value));
-                    actions.push(op(DesignOp::ComponentProperties(properties_op(
-                        &node,
-                        Vec::new(),
-                        vec![update],
-                        Vec::new(),
-                    ))));
-                }
-            }
-            (PropertyKind::Text, PropertyValue::Text(text)) => {
-                let salt = ("fc-property-default", component, &definition.name);
-                if let Some(new_text) = commit_field(ui, salt, text, width) {
-                    let update = default_update(&definition.name, PropertyValue::Text(new_text));
-                    actions.push(op(DesignOp::ComponentProperties(properties_op(
-                        &node,
-                        Vec::new(),
-                        vec![update],
-                        Vec::new(),
-                    ))));
-                }
-            }
-            _ => hint(ui, "Defined over MCP"),
-        }
-        if widgets::icon_button(ui, Icon::Trash, IconButtonSize::Small, false, "Delete property").clicked() {
+        if widgets::menu_row(ui, widgets::MenuRowKind::Danger, None, "Delete property", "").clicked() {
             let delete = vec![definition.name.clone()];
+            let node = NodeRef::Id(component);
             actions.push(op(DesignOp::ComponentProperties(properties_op(&node, Vec::new(), Vec::new(), delete))));
+            ui.close();
         }
     });
-    let kind = match definition.kind {
-        PropertyKind::Boolean => "Boolean",
-        PropertyKind::Text => "Text",
-        PropertyKind::InstanceSwap => "Instance swap",
-    };
-    hint(ui, &format!("{kind} · {}", definition.target));
 }
 
 fn default_update(name: &str, default: PropertyValue) -> PropertyUpdate {

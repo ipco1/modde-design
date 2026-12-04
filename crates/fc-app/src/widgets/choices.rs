@@ -51,6 +51,8 @@ const TAB_COUNT_GAP: f32 = 6.0;
 pub enum CheckState {
     Unchecked,
     Checked,
+    /// Several things with different answers: the accent box with a dash (the kit's mixed input state).
+    Mixed,
 }
 
 /// Checkbox with an optional label (`Checkbox`): an accent box with a white check when checked. Clicking flips
@@ -105,6 +107,7 @@ pub fn paint_checkbox(ui: &Ui, box_rect: Rect, state: CheckState, response: &Res
     let mark_rect = box_rect.shrink(2.0);
     match state {
         CheckState::Checked => icons::paint(painter, mark_rect, Icon::Check, mark_color),
+        CheckState::Mixed => icons::paint(painter, mark_rect, Icon::Minus, mark_color),
         CheckState::Unchecked => {}
     }
     focus_ring(ui, response, box_rect, theme::RADIUS_SM);

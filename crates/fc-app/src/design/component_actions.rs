@@ -84,6 +84,18 @@ pub fn selection_kind(app: &FrankApp) -> Option<SelectionKind> {
     Some(SelectionKind::Layers { count: selected.len(), can_combine })
 }
 
+/// The selected instances when every selected layer is one placed on a page or in a frame; empty otherwise.
+pub fn selected_instances(app: &FrankApp) -> Vec<Id> {
+    if !is_design_board(app) {
+        return Vec::new();
+    }
+    let items: Vec<&fc_core::Item> = app.sel.items.iter().filter_map(|id| app.doc.item(*id)).collect();
+    if items.is_empty() || !items.iter().all(|item| is_root_instance(item)) {
+        return Vec::new();
+    }
+    items.iter().map(|item| item.id).collect()
+}
+
 /// An instance placed on a page or in a frame (not one nested inside another).
 pub fn is_root_instance(item: &fc_core::Item) -> bool {
     components::instance(item).is_some_and(|instance| instance.source.is_none())
@@ -227,21 +239,33 @@ pub fn copy_as_instance(app: &mut FrankApp, main: Id) {
     apply_ops(app, vec![DesignOp::Copy(copy)], Some(COPIED_KEY));
 }
 
-/// Swap an instance to another main (this page's, or a copy of another page's linked first).
-pub fn swap(app: &mut FrankApp, instance: Id, target: SwapTarget) {
+/// Swap instances to another main (this page's, or a copy of another page's linked first). The instances of this
+/// page swap in one undo step.
+pub fn swap(app: &mut FrankApp, instances: &[Id], target: SwapTarget) {
     match target {
         SwapTarget::Local(main) => {
-            let swap = InstanceSetOp {
-                node: NodeRef::Id(instance),
-                component: Some(NodeRef::Id(main)),
-                variant: BTreeMap::new(),
-                properties: BTreeMap::new(),
-                overrides: BTreeMap::new(),
-                exposed: None,
-            };
-            apply_ops(app, vec![DesignOp::InstanceSet(swap)], None);
+            let ops = instances
+                .iter()
+                .map(|id| {
+                    DesignOp::InstanceSet(InstanceSetOp {
+                        node: NodeRef::Id(*id),
+                        component: Some(NodeRef::Id(main)),
+                        variant: BTreeMap::new(),
+                        properties: BTreeMap::new(),
+                        overrides: BTreeMap::new(),
+                        exposed: None,
+                    })
+                })
+                .collect();
+            apply_ops(app, ops, None);
         }
-        SwapTarget::Page(page, main) => super::components::swap_to_page(app, instance, page, main),
+        SwapTarget::Page(page, main) => {
+            // ponytail: linking a copy of another page's component is one step per instance; one batch needs the
+            // core to link once and swap many.
+            for instance in instances {
+                super::components::swap_to_page(app, *instance, page, main);
+            }
+        }
     }
 }
 
@@ -353,19 +377,23 @@ pub fn changes_of(doc: &Document, root: Id) -> (Vec<Change>, usize) {
     }
     let tree = Tree::of(doc);
     for id in tree.descendants(root) {
-        let Some(part) = doc.item(id) else { continue };
-        let groups: Vec<Group> = match part.component.as_ref() {
-            Some(ComponentRole::Part(inner)) => inner.overridden.iter().copied().collect(),
-            Some(ComponentRole::Instance(inner)) => inner.overridden.iter().copied().collect(),
-            _ => Vec::new(),
-        };
-        for group in groups {
-            changes.push(Change { node: id, name: part.name.clone(), kind: ChangeKind::Group(group) });
+        if let Some(part) = doc.item(id) {
+            changes.extend(own_changes(part));
         }
     }
     let total = changes.len();
     changes.truncate(MAX_CHANGE_ROWS);
     (changes, total)
+}
+
+/// The groups a part (or a nested instance) changed on itself, one row each.
+pub fn own_changes(part: &fc_core::Item) -> Vec<Change> {
+    let groups: Vec<Group> = match part.component.as_ref() {
+        Some(ComponentRole::Part(inner)) => inner.overridden.iter().copied().collect(),
+        Some(ComponentRole::Instance(inner)) => inner.overridden.iter().copied().collect(),
+        _ => Vec::new(),
+    };
+    groups.into_iter().map(|group| Change { node: part.id, name: part.name.clone(), kind: ChangeKind::Group(group) }).collect()
 }
 
 /// A main's name as pickers list it: with the set it belongs to ("Button / primary").
