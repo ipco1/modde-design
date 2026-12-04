@@ -2,6 +2,12 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-04 · Release 0.1.8: version bump
+- `Cargo.toml` and `Cargo.lock` say 0.1.8. Since 0.1.7: QA v0.1.5 second list (selection colors, Hug auto layout
+  resize, layer row menu, rotation, Motion key glyphs, trim keeps the fill, text placeholder and corner resize),
+  comments as Figma's (pins, popover, comment-mode panel), Add variant beside the component, the Design kit-match and
+  components merges, and the Pencil kit's comment components.
+
 ## 2026-12-04 · Add variant puts the new variant beside the component
 - Owner: "cuando hago una variante, ¿no debería crear al lado esa variante del mismo componente?" Two causes:
   "Add variant" was refused on a main in no set (menu greyed, panel row hidden, no "+"), and in a set whose auto
