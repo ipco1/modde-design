@@ -2,6 +2,17 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-04 · The app's executable is `modde`
+- Owner: "en PID, Windows y Mac salen como frankencanvas.exe, pásalos a modde.exe, solo eso". `crates/fc-app/Cargo.toml`
+  `[[bin]] name = "modde"`, so the process is `modde.exe` on Windows and `modde` on macOS and Linux. The release
+  workflow packages `target/release/modde` (`.github/workflows/ci.yml`); the local builder script downloads `modde`
+  (and still `frankencanvas` for older checkouts). Doc paths updated (`fc-mcp/README.md`, `mcp_host_check.py`,
+  `T6-files-presence.md`, the link handler test).
+- Kept on purpose: the MCP config key `"frankencanvas"`, data folders (`~/.config/frankencanvas`) and the release
+  archive names, so existing configs and preferences keep working.
+- Verified: remote `test -p fc-app link_handler` (the test binary is `modde-…`), 10 passed. Not verified: a release
+  build on GitHub with the new name.
+
 ## 2026-12-04 · Motion viewer: a faded frame fades what is inside it
 A payment checkout animated over MCP (board "Payment checkout", composition *Checkout*) rendered right in
 `composition_frame_render` but broke in the app's viewer: frames keyed to opacity 0 (success panel, spinner, "Paid"

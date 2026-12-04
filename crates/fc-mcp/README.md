@@ -188,13 +188,13 @@ a different working folder) and checks what hosts rely on: the handshake for eac
 ids, a tool list every host can load (names, one object per schema, no broken `$ref`), the errors a host expects,
 CRLF lines and pipelined requests, an agent's working session (a project, 120 notes, paged reads, an import, a render,
 a file read, undo), the limits and idempotency keys over the wire, a busy project, a killed server, and a 65 MB line.
-`--app target/debug/frankencanvas` also opens the app on a throwaway project in a folder deeper than a socket address
+`--app target/debug/modde` also opens the app on a throwaway project in a folder deeper than a socket address
 allows, runs a live session (a batch import, paging, undo), and ends the app with SIGTERM: an app that closes on the
 signal must leave the socket removed and the last change saved, and one that is ended on the spot must start again
 over the dead socket file. It keeps the app's preferences in a throwaway home, so it leaves nothing in yours.
 
 ```bash
-python3 scripts/scenarios/mcp_host_check.py --server target/debug/fc-mcp --app target/debug/frankencanvas --big
+python3 scripts/scenarios/mcp_host_check.py --server target/debug/fc-mcp --app target/debug/modde --big
 ```
 
 Tried by hand on 2026-12-03, with real hosts and a throwaway project:

@@ -6,7 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "frankencanvas"
+name = "modde"
 path = "src/main.rs"
 
 [dependencies]

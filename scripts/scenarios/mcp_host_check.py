@@ -7,7 +7,7 @@ when the chat ends. `mcp_session.py` is a convenient client for scenarios; this 
 strict about the protocol and checks what a host trips on.
 
     python3 scripts/scenarios/mcp_host_check.py --server target/debug/fc-mcp
-    python3 scripts/scenarios/mcp_host_check.py --server ... --app target/debug/frankencanvas   # also live mode
+    python3 scripts/scenarios/mcp_host_check.py --server ... --app target/debug/modde   # also live mode
     python3 scripts/scenarios/mcp_host_check.py --server ... --big                              # a 65 MB line too
 
 `--app` opens the app's window on a throwaway project (in a folder whose socket path is longer than a Unix socket

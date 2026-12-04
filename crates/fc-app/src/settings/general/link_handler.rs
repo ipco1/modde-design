@@ -179,7 +179,7 @@ mod tests {
 
     #[test]
     fn registered_command_quotes_the_executable_and_delivers_one_activation_argument() {
-        let command = activation_command(r"C:\Program Files\Modde\frankencanvas.exe");
-        assert_eq!(command, r#""C:\Program Files\Modde\frankencanvas.exe" --activate-link "%1""#);
+        let command = activation_command(r"C:\Program Files\Modde\modde.exe");
+        assert_eq!(command, r#""C:\Program Files\Modde\modde.exe" --activate-link "%1""#);
     }
 }
