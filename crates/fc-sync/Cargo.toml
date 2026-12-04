@@ -1,0 +1,13 @@
+[package]
+name = "fc-sync"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Live collaboration for Modde: the wire protocol, the room that orders every change, and the replica that shows changes before the server confirms them. No I/O, so a server, the app and a web view can all use it."
+
+[dependencies]
+fc-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+schemars.workspace = true
+blake3.workspace = true

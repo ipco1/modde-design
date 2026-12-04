@@ -31,7 +31,6 @@ use crate::theme;
 use crate::widgets::{self, IconButtonSize, TooltipExt};
 use eframe::egui::{self, Align, Layout, Margin, RectAlign, RichText, Vec2, vec2};
 use fc_core::author::{Author, unix_ms_now};
-use fc_core::ids::PersonId;
 use fc_core::{Item, Rgba};
 
 /// Space between widgets in the panel (4 px grid).
@@ -274,12 +273,7 @@ pub fn authorship_lines(app: &FrankApp, item: &Item) -> Vec<String> {
 
 /// The local person's name, with the agent's client for changes made through MCP.
 fn author_name(app: &FrankApp, author: &Author) -> String {
-    let local = app.ws.people.iter().find(|person| person.id == PersonId::LOCAL).map(|person| person.name.as_str());
-    let local = local.unwrap_or("Me");
-    match author {
-        Author::User => local.to_owned(),
-        Author::Agent { client } => format!("{local} via {client}"),
-    }
+    fc_core::kinds::comment::author_name(author, &app.ws.people)
 }
 
 /// "just now", "5 min ago", "3 h ago", "2 days ago", then the date (UTC) for changes older than a week.

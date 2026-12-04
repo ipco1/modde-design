@@ -7,6 +7,7 @@ pub mod bundled;
 pub mod arrange;
 pub mod assets;
 pub mod auto_layout;
+pub mod access;
 pub mod author;
 pub mod board;
 pub mod branch;

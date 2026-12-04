@@ -202,6 +202,10 @@ impl DeletedBy {
             (DeletedBy::Me, Author::User) => true,
             (DeletedBy::Others, Author::Agent { .. }) => true,
             (DeletedBy::Me, Author::Agent { .. }) | (DeletedBy::Others, Author::User) => false,
+            // ponytail: in a live room "me" is this replica's person, which this check doesn't know yet; room
+            // members count as others until the trash window takes the replica's person (collab-server.md).
+            (DeletedBy::Me, Author::Member { .. } | Author::MemberAgent { .. }) => false,
+            (DeletedBy::Others, Author::Member { .. } | Author::MemberAgent { .. }) => true,
         }
     }
 }

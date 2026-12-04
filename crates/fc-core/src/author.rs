@@ -5,14 +5,18 @@
 //! boards), and the [`Journal`](crate::journal::Journal) keeps it on each recorded operation.
 //! fc-core never reads the clock itself except in [`Stamp::now`], which callers use at the edge.
 
+use crate::ids::PersonId;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The person or agent behind a change. Serialized as `{"type": "user"}` or
-/// `{"type": "agent", "client": "kiro"}`.
-// ponytail: one local user, so `User` has no person id. Add `person: PersonId` (serde default = the
-// local person) when collaboration (DR10) and per-person undo (DR11.1) arrive.
+/// `{"type": "agent", "client": "kiro"}` on a local project, and as `{"type": "member", "person": 3}` or
+/// `{"type": "member_agent", "client": "kiro", "person": 3}` in a live room (`fc-sync`), where the server writes
+/// the author from the member who sent the change, so nobody can sign as someone else.
+///
+/// `User` and `Agent` mean "the person using this app", which is enough while one person edits a folder. A room has
+/// several people, so its changes name the person in the room's people list.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Author {
@@ -22,6 +26,28 @@ pub enum Author {
     /// An agent working for the user through MCP. `client` is the MCP client's name
     /// (`clientInfo.name` of `initialize`, such as "kiro" or "claude-code"), shown as "You via kiro".
     Agent { client: String },
+    /// A member of a live room, by their entry in the room's people list.
+    Member { person: PersonId },
+    /// An agent working for a member of a live room, through that member's app.
+    MemberAgent { client: String, person: PersonId },
+}
+
+impl Author {
+    /// The person this change belongs to in a live room; `None` for the local `User` and `Agent`.
+    pub fn member(&self) -> Option<PersonId> {
+        match self {
+            Author::User | Author::Agent { .. } => None,
+            Author::Member { person } | Author::MemberAgent { person, .. } => Some(*person),
+        }
+    }
+
+    /// The agent's client name (`clientInfo.name` of MCP), when an agent made the change.
+    pub fn agent_client(&self) -> Option<&str> {
+        match self {
+            Author::User | Author::Member { .. } => None,
+            Author::Agent { client } | Author::MemberAgent { client, .. } => Some(client),
+        }
+    }
 }
 
 /// An author and a time: the "who and when" stored on items, boards and operations.
@@ -60,6 +86,16 @@ mod tests {
         let json = serde_json::to_value(&agent).unwrap();
         assert_eq!(json, serde_json::json!({ "type": "agent", "client": "kiro" }));
         assert_eq!(serde_json::from_value::<Author>(json).unwrap(), agent);
+    }
+
+    #[test]
+    fn room_authors_name_their_person() {
+        let member = Author::Member { person: PersonId(3) };
+        assert_eq!(serde_json::to_value(&member).unwrap(), serde_json::json!({ "type": "member", "person": 3 }));
+        let agent = Author::MemberAgent { client: "kiro".into(), person: PersonId(3) };
+        assert_eq!(agent.member(), Some(PersonId(3)));
+        assert_eq!(agent.agent_client(), Some("kiro"));
+        assert_eq!(Author::User.member(), None);
     }
 
     #[test]

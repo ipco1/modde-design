@@ -2,7 +2,8 @@
 //! the search box, or clicking it in a card, runs the same search. Links to results are the board and item links
 //! rich text already uses (`fc://board/<id>`, `fc://item/<board>/<item>`).
 //!
-//! Keys: `q`, `kind` (repeated), `label` (repeated), `changed_by` (`user` or `agent:<client>`), `assigned_to`,
+//! Keys: `q`, `kind` (repeated), `label` (repeated), `changed_by` (`user`, `agent:<client>`,
+//! `member:<person>` or `member_agent:<person>:<client>` in a live room), `assigned_to`,
 //! `after` and `before` (ms since the Unix epoch), `project`, `board`, `described` (`yes` or `no`), `sort`.
 //! Unknown keys are ignored, so older builds still read newer links.
 
@@ -26,6 +27,12 @@ pub fn to_link(args: &SearchArgs) -> String {
         Some(PersonFilter::ChangedBy { author: Author::User }) => pairs.push(("changed_by", "user".into())),
         Some(PersonFilter::ChangedBy { author: Author::Agent { client } }) => {
             pairs.push(("changed_by", format!("agent:{client}")));
+        }
+        Some(PersonFilter::ChangedBy { author: Author::Member { person } }) => {
+            pairs.push(("changed_by", format!("member:{person}")));
+        }
+        Some(PersonFilter::ChangedBy { author: Author::MemberAgent { client, person } }) => {
+            pairs.push(("changed_by", format!("member_agent:{person}:{client}")));
         }
         Some(PersonFilter::AssignedTo { person }) => pairs.push(("assigned_to", person.0.to_string())),
         None => {}
@@ -95,12 +102,22 @@ fn read_pair(args: &mut SearchArgs, key: &str, value: &str) {
 }
 
 fn changed_by(value: &str) -> Option<PersonFilter> {
-    let author = match value.strip_prefix("agent:") {
-        Some(client) => Author::Agent { client: client.to_owned() },
-        None if value == "user" => Author::User,
-        None => return None,
+    let author = if value == "user" {
+        Author::User
+    } else if let Some(client) = value.strip_prefix("agent:") {
+        Author::Agent { client: client.to_owned() }
+    } else if let Some(person) = value.strip_prefix("member:") {
+        Author::Member { person: PersonId(person.parse().ok()?) }
+    } else {
+        member_agent(value.strip_prefix("member_agent:")?)?
     };
     Some(PersonFilter::ChangedBy { author })
+}
+
+/// `<person>:<client>` of a `member_agent:` filter.
+fn member_agent(rest: &str) -> Option<Author> {
+    let (person, client) = rest.split_once(':')?;
+    Some(Author::MemberAgent { client: client.to_owned(), person: PersonId(person.parse().ok()?) })
 }
 
 fn yes_or_no(value: &str) -> Option<bool> {

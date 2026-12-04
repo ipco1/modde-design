@@ -844,6 +844,9 @@ fn inspector_name(author: &Author) -> String {
     match author {
         Author::User => "You".to_owned(),
         Author::Agent { client } => format!("You via {client}"),
+        // ponytail: no people list here; a live room's names come with the collaboration UI (collab-server.md).
+        Author::Member { person } => format!("Person {person}"),
+        Author::MemberAgent { client, person } => format!("Person {person} via {client}"),
     }
 }
 

@@ -194,9 +194,15 @@ impl CommentThread {
 /// "<name> via <client>" for an agent working for them (an agent acts for the person using the app).
 pub fn author_name(author: &Author, people: &[Person]) -> String {
     let local = people.iter().find(|person| person.id == PersonId::LOCAL).map_or("Me", |person| person.name.as_str());
+    let person_name = |person: PersonId| {
+        let found = people.iter().find(|candidate| candidate.id == person);
+        found.map_or_else(|| format!("Person {person}"), |found| found.name.clone())
+    };
     match author {
         Author::User => local.to_owned(),
         Author::Agent { client } => format!("{local} via {client}"),
+        Author::Member { person } => person_name(*person),
+        Author::MemberAgent { client, person } => format!("{} via {client}", person_name(*person)),
     }
 }
 
