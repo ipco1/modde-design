@@ -119,13 +119,11 @@ fn place_alone(
     registry: &mut Registry, notes: &mut Notes,
 ) {
     let one = std::slice::from_ref(layer);
-    if try_place(ws, stamp, board, one, page, registry, notes).is_ok() {
-        return;
-    }
+    let Err(first) = try_place(ws, stamp, board, one, page, registry, notes) else { return };
     let mut plain = layer.clone();
     demote_components(&mut plain);
     match try_place(ws, stamp, board, std::slice::from_ref(&plain), page, registry, notes) {
-        Ok(()) => notes.add("components that could not be made (kept as plain frames)"),
+        Ok(()) => notes.add(&format!("components that could not be made, kept as plain frames ({})", first.0)),
         Err(error) => notes.add(&format!("layers refused by Design ({})", error.0)),
     }
 }
@@ -203,13 +201,20 @@ fn resolve_instances(
     let mut emptied = 0;
     if layer.node_type == NodeType::Instance {
         let key = match &layer.component.component {
-            Some(NodeRef::Key(key)) => Some(key.clone()),
+            Some(NodeRef::Key(key)) => Some(key.trim_start_matches('@').to_owned()),
             Some(NodeRef::Id(_)) | None => None,
         };
+        // `design_apply` reads a key made in the same call as `@key` (a bare word is a path of layer names).
+        if let Some(key) = &key
+            && defined.contains(key)
+        {
+            layer.component.component = Some(NodeRef::Key(format!("@{key}")));
+        }
         if let Some(key) = key.filter(|key| !defined.contains(key)) {
             match registry.get(&key) {
                 Some((source, node)) if *source == board => layer.component.component = Some(NodeRef::Id(*node)),
                 Some((source, node)) => {
+                    layer.component.component = Some(NodeRef::Key(format!("@{key}")));
                     links.insert(key, (*source, *node));
                 }
                 None => {

@@ -207,7 +207,11 @@ fn a_sketch_file_becomes_pages_with_its_layers() {
     assert!(crate::assets::asset_path(&assets, asset).is_file());
 
     let doc = &workspace.board(home).unwrap().doc;
-    assert!(doc.items.iter().any(|item| crate::components::instance(item).is_some()), "an instance of Button");
+    assert!(
+        doc.items.iter().any(|item| crate::components::instance(item).is_some()),
+        "an instance of Button; notes: {:?}",
+        outcome.notes
+    );
     let symbols = &workspace.board(outcome.boards[1]).unwrap().doc;
     assert!(symbols.items.iter().any(crate::components::is_main), "Button is a component");
 

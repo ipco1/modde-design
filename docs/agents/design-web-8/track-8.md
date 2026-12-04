@@ -10,12 +10,12 @@ their own files, so the reader of `.fig` in particular is **unverified against F
 |:--|:--|:--|
 | I7.2 Sketch | done | `.sketch` zip → Design pages: `document.json` → pages, `pages/<id>.json` → layers, `images/*` → assets (by content hash, once per picture). Artboard → frame (background colour as fill, clipping on), group, shape group, rectangle (fixed radius and per-corner radii), oval, shape path / triangle / star / polygon (points with curve handles → pen path), text, bitmap, symbol master → component, symbol instance → instance. Fills (solid, linear / radial / angular gradient, image pattern), first border, shadows, inner shadows, layer and background blur, opacity. |
 | I7.1 Figma | partial | `.fig` (bare fig-kiwi, or a zip with `canvas.fig` + `images/`): header, two deflate-raw chunks, kiwi schema and message decoded generically. CANVAS → page; FRAME / SECTION / GROUP / RECTANGLE / ROUNDED_RECTANGLE / ELLIPSE / TEXT / SYMBOL (component) / INSTANCE; VECTOR / STAR / REGULAR_POLYGON / BOOLEAN_OPERATION through `fillGeometry` (first contour) and LINE (two points) as pen paths; solid and image fills, first stroke, drop and inner shadows, blurs, corner radii, rotation. Left: zstd-compressed files, gradient transforms, text spans, auto layout, constraints (all listed below). |
-| MCP | done | `design_import_file {board, path, pages?}` |
+| MCP | done | `design_page_import {board, path, pages?}` |
 | UI | done | Dropping a `.sketch` or `.fig` on a Design board, or choosing it in the upload picker (new filter "Figma and Sketch files"), imports it instead of making a file card. On a Draft board these stay file cards. |
 
 ## One command, no new Command variant
 
-`PagesCommand::Import(DesignImport)` (op `import`, MCP tool `design_import_file`). `fc_core::design_import::read` (the
+`PagesCommand::Import(DesignImport)` (op `import`, MCP tool `design_page_import`). `fc_core::design_import::read` (the
 tool and the app worker call it) opens the file, copies pictures into `assets/` and returns the command with every page
 as plain `NodeSpec`s (the type `design_apply` takes), so applying it reads nothing from disk and means the same on every
 replica (code-style 8.1). `design_import::apply` (routed in `command.rs`, which gives it the stamp) then:
@@ -63,7 +63,7 @@ New: `crates/fc-core/src/design_import/{mod,build,package,sketch,kiwi,fig,apply,
 `crates/fc-app/src/import/design_file.rs`.
 Edited (small, additive): `fc-core/src/lib.rs` (module), `design_pages.rs` (the `Import` variant, `board()`, one refusing
 arm), `command.rs` (one arm routing the import with its stamp), `fc-mcp/src/tools/{mod,design_pages}.rs` (family and
-`tool_name`), `fc-mcp/tests/handler.rs` (`design_import_file` in `ALL_TOOLS`), `fc-app/src/import.rs` (the `design_file`
+`tool_name`), `fc-mcp/tests/handler.rs` (`design_page_import` in `ALL_TOOLS`), `fc-app/src/import.rs` (the `design_file`
 module, one `ImportState` field, the picker filter, one `take` call in `import_sources`, one `poll` call).
 
 ## Tests written (not run)
@@ -105,7 +105,7 @@ saved by the current Figma app is the first thing to do by hand. Same for a real
 1. **zstd for `.fig`** (newer files, likely): add the `zstd` crate (C) or `ruzstd` (pure Rust) to fc-core and call it in
    `fig::inflate`, the only place that sees chunk bytes (it refuses zstd by name today).
 2. `mcp-parity` inventory row (not added here to avoid table conflicts between tracks): "Design › Import a Sketch or
-   Figma file (drop it on the canvas, upload picker; File ▸ Import has no entry yet) | `design_import_file` | [x]".
+   Figma file (drop it on the canvas, upload picker; File ▸ Import has no entry yet) | `design_page_import` | [x]".
    The File menu entry "Import Figma…" / "New from Sketch file" of the specs is not built: the picker and the drop are
    the UI.
 3. The operation record keeps recent commands; an import command carries every node of the file, so a big import is one

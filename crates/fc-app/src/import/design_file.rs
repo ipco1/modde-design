@@ -3,7 +3,7 @@
 //!
 //! The file is read on a worker (`fc_core::design_import::read`: unzip, parse, copy the pictures into `assets/`),
 //! because a big design file takes seconds. [`poll`] then applies the one command it made, `PagesCommand::Import`,
-//! through `app.dispatch`, which is also what the MCP tool `design_import_file` sends. On a Draft board these files
+//! through `app.dispatch`, which is also what the MCP tool `design_page_import` sends. On a Draft board these files
 //! stay file cards. What the importer left out is listed in the status line and counted in the toast.
 // ponytail: the toast and the status line are my UI; the Pencil kit has no import-result design. Move them if the
 // owner designs one. There is no page picker (the tool's `pages` argument has one): a drop imports every page.

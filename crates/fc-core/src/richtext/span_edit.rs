@@ -84,6 +84,12 @@ fn set_attribute(text: &str, selection: Selection, key: &str, value: Option<Stri
     if let Some(edited) = rewrite_exact_span(text, start..end, key, value.as_deref()) {
         return edited;
     }
+    // A selection of a whole span, brackets and attributes included (what a first set leaves selected).
+    if let Some(content) = whole_span_content(text, start..end)
+        && let Some(edited) = rewrite_exact_span(text, content, key, value.as_deref())
+    {
+        return edited;
+    }
     let Some(value) = value else { return unchanged() };
     let suffix = format!("]{{{key}={value}}}");
     let mut edits = Vec::new();
@@ -135,6 +141,23 @@ fn rewrite_exact_span(text: &str, content: Range<usize>, key: &str, value: Optio
     let rewritten = format!("]{{{}}}", words.join(" "));
     let edited = replace(text, close.range.clone(), &rewritten);
     Some(Edited { text: edited, selection: Selection::new(content.start, content.end) })
+}
+
+/// The words of the span `[words]{...}` that `range` covers exactly, brackets and attribute list included.
+fn whole_span_content(text: &str, range: Range<usize>) -> Option<Range<usize>> {
+    let infos = lines(text);
+    let line = infos.get(super::edit::line_at(&infos, range.start))?;
+    let runs = inline::runs(text, line.content.clone());
+    let open = runs.iter().find(|run| {
+        matches!(run.role, RunRole::Marker { .. }) && run.range.start == range.start && &text[run.range.clone()] == "["
+    })?;
+    let RunRole::Marker { construct } = &open.role else { return None };
+    let close = runs.iter().find(|run| {
+        matches!(&run.role, RunRole::Marker { construct: other } if other == construct)
+            && run.range.end == range.end
+            && text[run.range.clone()].starts_with("]{")
+    })?;
+    Some(open.range.end..close.range.start)
 }
 
 /// A link in the source: where its words and its address are.
@@ -337,7 +360,7 @@ mod tests {
         assert_eq!(style.letter_spacing, Some(-8));
         assert_eq!(show(&set_letter_spacing(&text, selection, Some(900))), "a «[big]{spacing=200}» word");
         assert_eq!(show(&set_letter_spacing(&edited.text, edited.selection, None)), "a «big» word");
-        assert_eq!(show(&set_letter_spacing("say |", Selection::caret(4), Some(5))), "say [|]{spacing=5}");
+        assert_eq!(show(&set_letter_spacing("say ", Selection::caret(4), Some(5))), "say [|]{spacing=5}");
     }
 
     #[test]

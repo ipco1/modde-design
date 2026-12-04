@@ -1,4 +1,4 @@
-//! `design_import_file`: a Sketch or Figma file on this machine as Design pages (I7.1, I7.2). The tool reads the
+//! `design_page_import`: a Sketch or Figma file on this machine as Design pages (I7.1, I7.2). The tool reads the
 //! file and its pictures here, then applies one `PagesCommand::Import`, live or offline, so the app shows the pages
 //! as they come in. What the importer left out comes back in the outcome's `notes`.
 
@@ -30,7 +30,7 @@ pub struct ImportFileArgs {
 
 pub(super) fn tools() -> Vec<Tool> {
     vec![Tool {
-        name: "design_import_file",
+        name: "design_page_import",
         desc: Desc::Schema("Imports a Sketch or Figma file as Design pages."),
         schema: || schemars::schema_for!(ImportFileArgs),
         run: import_file,

@@ -61,7 +61,8 @@ fn slot_in(tree: &DesignTree, instance: Id) -> Id {
 /// A `Card` with a title and a slot (`body`), a `Pill`, and two instances of the card.
 fn card() -> (Workspace, BoardId, std::collections::BTreeMap<String, Id>) {
     let mut ws = Workspace::default();
-    let board = ws.add_project("Design");
+    let project = ws.add_project("Design");
+    let board = ws.add_child(project, "Screens", crate::workspace::BoardKind::Design, crate::math::V2::ZERO).unwrap();
     let names = apply_ops(
         &mut ws,
         board,

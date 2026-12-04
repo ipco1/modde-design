@@ -250,7 +250,9 @@ fn our_own_html_export_comes_back_as_the_same_structure() {
     let frames = tree.nodes.iter().filter(|node| node.node_type == NodeType::Frame).count();
     let texts = tree.nodes.iter().filter(|node| node.node_type == NodeType::Text).count();
     assert_eq!((frames, texts), (4, 3), "page, card, row and bar; three texts");
-    let card = tree.nodes.iter().find(|node| node.name == "Card").expect("the card keeps its name");
+    // The page frame is named after the page's title, which is the card's name too: the card is the other one.
+    let page_id = outcome.names["page"];
+    let card = tree.nodes.iter().find(|node| node.name == "Card" && node.id != page_id).expect("the card keeps its name");
     assert_eq!(card.layout.as_ref().map(|layout| (layout.layout.as_str(), layout.gap)), Some(("vertical", 12.0)));
 }
 
@@ -274,7 +276,8 @@ fn an_svg_becomes_a_frame_with_shapes_and_a_bezier_path_item() {
     let paths: Vec<_> = doc.items.iter().filter(|item| matches!(item.kind, ItemKind::Path { .. })).collect();
     assert_eq!(paths.len(), 1);
     let ItemKind::Path { points, closed } = &paths[0].kind else { unreachable!() };
-    assert!(*closed && points.len() >= 3);
+    // Two anchors with handles: the closing point equals the first, so it is dropped.
+    assert!(*closed && points.len() >= 2);
     assert!(points.iter().any(|point| point.handle.length() > 0.5), "the curve keeps its handles");
     assert!(paths[0].key.is_none());
     assert!(paths[0].frame.is_some(), "the path is inside the frame");

@@ -275,7 +275,13 @@ pub(super) fn convert(
             cascade.skipped
         ));
     }
-    let root = builder.root(&document);
+    let mut root = builder.root(&document);
+    // The checks while building count elements, and an element can make more than one layer (a frame and its
+    // text), so the tree is cut to the limit once more at the end.
+    let mut budget = MAX_LAYERS;
+    if cut_to(&mut root, &mut budget) {
+        builder.warn(format!("the page was cut at {MAX_LAYERS} layers"));
+    }
     let Builder { warnings, image_urls, paths, .. } = builder;
     Ok(Converted { tree: LayerTree { root, paths }, images: image_urls, warnings })
 }
@@ -1330,6 +1336,24 @@ fn apply_transform(text: &str, transform: TextTransform) -> String {
 }
 
 /// How many nodes a tree has, itself included.
+/// Keeps at most `budget` layers of `spec` (itself first, then its children in order). Returns whether any was cut.
+fn cut_to(spec: &mut NodeSpec, budget: &mut usize) -> bool {
+    *budget = budget.saturating_sub(1);
+    let mut was_cut = false;
+    let mut kept = 0;
+    for child in &mut spec.children {
+        if *budget == 0 {
+            was_cut = true;
+            break;
+        }
+        was_cut |= cut_to(child, budget);
+        kept += 1;
+    }
+    was_cut |= kept < spec.children.len();
+    spec.children.truncate(kept);
+    was_cut
+}
+
 fn count_nodes(spec: &NodeSpec) -> usize {
     1 + spec.children.iter().map(count_nodes).sum::<usize>()
 }

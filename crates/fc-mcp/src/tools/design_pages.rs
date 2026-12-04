@@ -29,7 +29,7 @@ pub(super) fn tool_name(command: &PagesCommand) -> &'static str {
         PagesCommand::Rename(_) => "design_page_rename",
         PagesCommand::Move(_) => "design_page_move",
         PagesCommand::SetSeparator(_) => "design_page_set_separator",
-        PagesCommand::Import(_) => "design_import_file",
+        PagesCommand::Import(_) => "design_page_import",
     }
 }
 

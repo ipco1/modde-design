@@ -1,4 +1,4 @@
-//! `design_import_file`: a Sketch file on disk becomes Design pages, and files that aren't one are refused.
+//! `design_page_import`: a Sketch file on disk becomes Design pages, and files that aren't one are refused.
 
 mod common;
 
@@ -73,7 +73,7 @@ fn a_sketch_file_becomes_the_pages_of_a_design_space() {
     let space = design_space(&mut session, project);
     let dir = tempfile::tempdir().unwrap();
     let path = write_sketch(dir.path());
-    let result = session.ok("design_import_file", json!({"board": space, "path": path.to_str().unwrap()}));
+    let result = session.ok("design_page_import", json!({"board": space, "path": path.to_str().unwrap()}));
 
     // The empty space takes the first page and a second one is added.
     let pages = ids(&result["boards"]);
@@ -101,7 +101,7 @@ fn a_page_can_be_asked_for_by_name_and_is_added_beside_the_existing_ones() {
     let dir = tempfile::tempdir().unwrap();
     let path = write_sketch(dir.path());
     let args = json!({"board": space, "path": path.to_str().unwrap(), "pages": ["extras"]});
-    let result = session.ok("design_import_file", args);
+    let result = session.ok("design_page_import", args);
     let pages = ids(&result["boards"]);
     // The space had a layer, so the page is a new one.
     assert_eq!(pages.len(), 1);
@@ -112,7 +112,7 @@ fn a_page_can_be_asked_for_by_name_and_is_added_beside_the_existing_ones() {
     assert_eq!(read["pages"].as_array().unwrap().len(), 2);
 
     let missing = json!({"board": space, "path": path.to_str().unwrap(), "pages": ["Nope"]});
-    assert!(session.fail("design_import_file", missing).contains("Screens, Extras"));
+    assert!(session.fail("design_page_import", missing).contains("Screens, Extras"));
 }
 
 #[test]
@@ -121,7 +121,7 @@ fn files_that_are_not_importable_are_refused_with_a_reason() {
     let project = session.project();
     let space = design_space(&mut session, project);
     let dir = tempfile::tempdir().unwrap();
-    let call = |session: &mut Session, path: &str| session.fail("design_import_file", json!({"board": space, "path": path}));
+    let call = |session: &mut Session, path: &str| session.fail("design_page_import", json!({"board": space, "path": path}));
 
     assert!(call(&mut session, "design.sketch").contains("absolute"));
     let missing = dir.path().join("missing.sketch");
@@ -138,7 +138,7 @@ fn files_that_are_not_importable_are_refused_with_a_reason() {
 
     // A page of the file can't go into a board that isn't a design page, and nothing changes.
     let path = write_sketch(dir.path());
-    let message = session.fail("design_import_file", json!({"board": project, "path": path.to_str().unwrap()}));
+    let message = session.fail("design_page_import", json!({"board": project, "path": path.to_str().unwrap()}));
     assert!(message.contains("not a design page"), "{message}");
     assert_eq!(session.item_count(space), 0);
 }

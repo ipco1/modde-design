@@ -146,8 +146,14 @@ pub fn project_boards(ws: &Workspace, board: BoardId) -> Vec<BoardId> {
             continue;
         }
         boards.push(next);
-        // The stack pops the last pushed first, so push the children backwards to visit them in card order.
-        pending.extend(ws.children(next).into_iter().rev());
+        // Children come from the board cards, in card order. The open board's document in the workspace is stale
+        // while it is open, so a board made since has no card there yet: its `parent` still names it.
+        let mut children = ws.children(next);
+        let late = ws.boards.values().filter(|child| child.parent == Some(next) && !children.contains(&child.id));
+        let late: Vec<BoardId> = late.map(|child| child.id).collect();
+        children.extend(late);
+        // The stack pops the last pushed first, so push the children backwards to visit them in order.
+        pending.extend(children.into_iter().rev());
     }
     boards
 }

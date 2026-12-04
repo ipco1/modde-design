@@ -37,7 +37,7 @@ pub enum PagesCommand {
     Rename(RenamePage),
     Move(MovePage),
     SetSeparator(SetPageSeparator),
-    /// A Sketch or Figma file's pages (`design_import_file`); applied by `design_import::apply`.
+    /// A Sketch or Figma file's pages (`design_page_import`); applied by `design_import::apply`.
     Import(crate::design_import::DesignImport),
 }
 

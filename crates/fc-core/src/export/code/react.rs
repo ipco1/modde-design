@@ -546,10 +546,15 @@ impl<'a> Builder<'a> {
 
 const HEADER: &str = "// Exported from Frankencanvas Design.\n";
 
-/// The names of the components an element and what is in it calls.
+/// The names of the components an element and what is in it calls, or passes as a prop.
 fn collect_calls(react: &State, element: &Element, found: &mut BTreeSet<String>) {
     if let Some(usage) = react.nodes.get(&element.class).and_then(|binding| binding.usage.as_ref()) {
         found.insert(usage.component.clone());
+        for (_, prop) in &usage.props {
+            if let Prop::Component(name) = prop {
+                found.insert(name.clone());
+            }
+        }
     }
     if let Body::Children(children) = &element.body {
         for child in children {

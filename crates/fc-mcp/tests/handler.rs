@@ -112,9 +112,9 @@ const ALL_TOOLS: &[&str] = &[
     "design_apply", "design_move", "design_read", "design_check", "design_render", "design_guide", "icon_search",
     "variables_set", "variables_mode_set", "variables_replace_font", "variables_read", "moodboard_read",
     // Design colour picker and tokens: a variable from a colour, variables as CSS.
-    "variables_from_color", "variables_css",
+    "variables_from_color", "variables_css", "variables_duplicate", "variables_import_css",
     "design_page_create", "design_page_rename", "design_page_move", "design_page_set_separator", "design_pages_read",
-    "design_import_file", "design_import",
+    "design_page_import", "design_import",
     // Design output: code hand-off.
     "design_export_code", "design_export_assets", "frame_exports", "frame_export_files",
     // Motion: compositions, styles, keys, layer timing, reads and frame renders.
