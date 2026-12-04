@@ -26,6 +26,7 @@ mod command;
 mod flow;
 pub mod grid;
 mod reflow;
+pub(crate) mod track;
 #[cfg(test)]
 mod flow_tests;
 #[cfg(test)]
@@ -212,12 +213,33 @@ pub enum Constraint {
     Scale,
 }
 
+/// What a constraint measures against (inventory B12.4): the frame, or one band of one of its layout guides, so a
+/// child centred in a column stays centred in it when the frame changes width.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ConstraintReference {
+    /// The frame itself.
+    #[default]
+    Frame,
+    /// Band `track` of the frame's layout guide `guide`, both counted from 0: a stretching `columns` guide for a
+    /// horizontal constraint, `rows` for a vertical one.
+    // ponytail: a guide has no id of its own, so the reference is its position; removing a guide above it leaves the
+    // child bound to the next one. Give guides ids when layout guides get an operation of their own.
+    Track { guide: u16, track: u16 },
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Constraints {
     #[serde(default)]
     pub horizontal: Constraint,
     #[serde(default)]
     pub vertical: Constraint,
+    /// What `horizontal` is measured against.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub horizontal_reference: ConstraintReference,
+    /// What `vertical` is measured against.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub vertical_reference: ConstraintReference,
 }
 
 /// A child's settings in its frame.

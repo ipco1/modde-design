@@ -282,6 +282,17 @@ pub enum Icon {
     Gradient,
     Target,
     ChartPieSlice,
+    // Design properties panel, kit match: component and layout buttons, text alignment and resizing.
+    ArrowArcRight,
+    ArrowArcLeft,
+    AlignTopSimple,
+    AlignCenterVerticalSimple,
+    AlignBottomSimple,
+    DotsThreeOutline,
+    /// The kit's hand-drawn `icon/layout/auto-layout`.
+    AutoLayout,
+    /// The kit's hand-drawn `icon/layout/padding-individual`.
+    PaddingIndividual,
 }
 
 macro_rules! icon_table {
@@ -558,6 +569,15 @@ icon_table! {
     Gradient => "gradient",
     Target => "target",
     ChartPieSlice => "chart-pie-slice",
+    ArrowArcRight => "arrow-arc-right",
+    ArrowArcLeft => "arrow-arc-left",
+    AlignTopSimple => "align-top-simple",
+    AlignCenterVerticalSimple => "align-center-vertical-simple",
+    AlignBottomSimple => "align-bottom-simple",
+    DotsThreeOutline => "dots-three-outline",
+    // The kit's own drawings, not Phosphor's: stroked in the same 256 box, in `assets/icons/regular/kit-*.svg`.
+    AutoLayout => "kit-auto-layout",
+    PaddingIndividual => "kit-padding-individual",
 }
 
 /// Largest raster we cache; bigger requests are drawn from this size (icons are chrome, not content).

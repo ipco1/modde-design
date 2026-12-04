@@ -188,6 +188,12 @@ pub struct ConstraintsValue {
     /// `start` (top), `end` (bottom), `both`, `center` or `scale`.
     #[serde(default)]
     pub vertical: Option<crate::auto_layout::Constraint>,
+    /// What `horizontal` follows: `"frame"`, or `{"track": {"guide": 0, "track": 2}}` for a band of a guide.
+    #[serde(default)]
+    pub horizontal_reference: Option<crate::auto_layout::ConstraintReference>,
+    /// What `vertical` follows: `"frame"`, or a band of a stretching `rows` guide.
+    #[serde(default)]
+    pub vertical_reference: Option<crate::auto_layout::ConstraintReference>,
 }
 
 /// Where children sit across the flow (cross axis).

@@ -1,6 +1,7 @@
 //! The component section of the design properties panel (kit G-06, `Props/Component`): for an instance its main's
-//! name in violet, Go to main component, Reset all changes and Detach, a select per variant property of its set, and
-//! a field per component property (a switch for a boolean, a text field, a select of mains for an instance swap).
+//! name in violet as the section's title with the buttons Go to main component, Reset all changes and Detach beside
+//! it, a select per variant property of its set, and a field per component property (a switch for a boolean, a text
+//! field, a select of mains for an instance swap).
 //! For a main, its variant values (editable, with "Add variant") and its properties (add, rename, default, delete);
 //! for a node inside an instance, a way to its main. An instance also swaps its own main, to one of this page or of
 //! another.
@@ -13,12 +14,15 @@ mod properties;
 mod slots;
 mod variants;
 
-use super::{hint, section, wide_button};
+use super::panel::titled_section;
+use super::{hint, section, section_with_action, wide_button};
 use crate::app::FrankApp;
 use crate::canvas;
 use crate::theme;
+use crate::icons::Icon;
+use crate::widgets::panel::HeaderAction;
 use crate::widgets::{self, SelectOption};
-use eframe::egui::{self, RichText};
+use eframe::egui;
 use fc_core::components::{self, ComponentProperty, ComponentRole, PropertyKind, PropertyValue};
 use fc_core::design_tree::apply::{DetachOp, InstanceSetOp, ResetOverridesOp};
 use fc_core::design_tree::{DesignApply, DesignCommand, DesignOp, NodeRef};
@@ -59,11 +63,17 @@ pub(super) fn section_for(app: &mut FrankApp, ui: &mut egui::Ui, item: &Item) {
         }
         ComponentRole::Main(main) => main_section(&app.doc, ui, item, main, &mut actions),
         ComponentRole::Set(set) => {
-            section(ui, "Component set", |ui| {
+            let go_to_source = set.linked.as_ref().map(|link| Action::OpenPage(link.page, link.source));
+            titled_section(ui, title(&item.name), &go_to_actions(go_to_source.is_some()), |ui, responses| {
                 let count = app.doc.items.iter().filter(|other| other.frame == Some(item.id)).count();
-                hint(ui, &format!("{count} variants"));
-                match &set.linked {
-                    Some(link) => linked_hint(ui, link.page, link.source, &mut actions),
+                hint(ui, &format!("Component set, {count} variants"));
+                match go_to_source {
+                    Some(go) => {
+                        linked_hint(ui);
+                        if responses[0].clicked() {
+                            actions.push(go);
+                        }
+                    }
                     None => {
                         variants::set_rows(ui, item, &mut actions);
                         slots::description_row(ui, item.id, set.description.as_deref(), &mut actions);
@@ -75,9 +85,10 @@ pub(super) fn section_for(app: &mut FrankApp, ui: &mut egui::Ui, item: &Item) {
             }
         }
         ComponentRole::Part(part) => {
-            section(ui, "Inside an instance", |ui| {
+            let go = (Icon::Target, "Go to main component");
+            section_with_action(ui, "Inside an instance", go, |ui, response| {
                 hint(ui, "Changes here are kept as overrides of the instance.");
-                if wide_button(ui, "Go to main component", true) {
+                if response.clicked() {
                     actions.push(Action::Select(part.source));
                 }
             });
@@ -127,9 +138,40 @@ fn op(op: DesignOp) -> Action {
     Action::Op(Box::new(op))
 }
 
-fn title(ui: &mut egui::Ui, name: &str) {
-    let text = RichText::new(name).font(theme::semibold(theme::UI_SM)).color(theme::text_component());
-    ui.label(text);
+/// A component's name as a section title: violet, as the kit's `Props/Component` has it.
+fn title(name: &str) -> (&str, egui::Color32) {
+    (name, theme::text_component())
+}
+
+/// What the header buttons of an instance do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum InstanceButton {
+    Detach,
+    ResetChanges,
+    GoToMain,
+}
+
+/// The header buttons of an instance, rightmost first, so they read Go to main, Reset, Detach left to right (the
+/// kit has the first and the last). Detach is left out for a copy of a component of another page.
+pub(super) fn instance_buttons(
+    can_detach: bool,
+    has_changes: bool,
+    has_main: bool,
+) -> Vec<(InstanceButton, HeaderAction<'static>)> {
+    let mut buttons = Vec::new();
+    if can_detach {
+        buttons.push((InstanceButton::Detach, HeaderAction::new(Icon::LinkBreak, "Detach instance (Ctrl+Alt+B)")));
+    }
+    let reset = HeaderAction::new(Icon::ArrowCounterClockwise, "Reset all changes").enabled(has_changes);
+    buttons.push((InstanceButton::ResetChanges, reset));
+    let go = HeaderAction::new(Icon::Target, "Go to main component").enabled(has_main);
+    buttons.push((InstanceButton::GoToMain, go));
+    buttons
+}
+
+/// The one button of a copy of a component of another page: the way to its source.
+fn go_to_actions(is_linked: bool) -> Vec<HeaderAction<'static>> {
+    if is_linked { vec![HeaderAction::new(Icon::Target, "Go to main component")] } else { Vec::new() }
 }
 
 fn instance_section(
@@ -143,8 +185,22 @@ fn instance_section(
     let main = doc.item(instance.main);
     let main_name = main.map_or_else(|| "Missing main component".to_owned(), |main| main.name.clone());
     let node = NodeRef::Id(item.id);
-    section(ui, "Instance", |ui| {
-        title(ui, &main_name);
+    let has_changes = !instance.overrides.is_empty() || !instance.properties.is_empty();
+    let buttons = instance_buttons(instance.source.is_none(), has_changes, main.is_some());
+    let header: Vec<HeaderAction<'static>> = buttons.iter().map(|(_, action)| *action).collect();
+    titled_section(ui, title(&main_name), &header, |ui, responses| {
+        for ((button, _), response) in buttons.iter().zip(responses) {
+            if !response.clicked() {
+                continue;
+            }
+            match button {
+                InstanceButton::Detach => actions.push(op(DesignOp::Detach(DetachOp { node: node.clone() }))),
+                InstanceButton::ResetChanges => {
+                    actions.push(op(DesignOp::ResetOverrides(ResetOverridesOp { node: node.clone(), keys: None })));
+                }
+                InstanceButton::GoToMain => actions.push(go_to_main(doc, instance.main)),
+            }
+        }
         if instance.source.is_none() {
             variants::swap_row(ui, doc, item.id, instance.main, library, actions);
         }
@@ -163,16 +219,6 @@ fn instance_section(
                 })));
             }
         }
-        if main.is_some() && wide_button(ui, "Go to main component", true) {
-            actions.push(go_to_main(doc, instance.main));
-        }
-        let has_changes = !instance.overrides.is_empty() || !instance.properties.is_empty();
-        if wide_button(ui, "Reset all changes", has_changes) {
-            actions.push(op(DesignOp::ResetOverrides(ResetOverridesOp { node: node.clone(), keys: None })));
-        }
-        if instance.source.is_none() && wide_button(ui, "Detach instance (Ctrl+Alt+B)", true) {
-            actions.push(op(DesignOp::Detach(DetachOp { node: node.clone() })));
-        }
     });
 }
 
@@ -189,10 +235,16 @@ fn main_section(
         .filter(|other| components::instance(other).is_some_and(|instance| instance.main == item.id))
         .map(|other| other.id)
         .collect();
-    section(ui, "Main component", |ui| {
-        title(ui, &item.name);
-        match &main.linked {
-            Some(link) => linked_hint(ui, link.page, link.source, actions),
+    let go_to_source = main.linked.as_ref().map(|link| Action::OpenPage(link.page, link.source));
+    titled_section(ui, title(&item.name), &go_to_actions(go_to_source.is_some()), |ui, responses| {
+        hint(ui, "Main component");
+        match go_to_source {
+            Some(go) => {
+                linked_hint(ui);
+                if responses[0].clicked() {
+                    actions.push(go);
+                }
+            }
             None => {
                 variants::main_rows(ui, doc, item, main, actions);
                 slots::description_row(ui, item.id, main.description.as_deref(), actions);
@@ -211,12 +263,9 @@ fn main_section(
     }
 }
 
-/// What a copy of a component of another page says, and the way to its source.
-fn linked_hint(ui: &mut egui::Ui, page: BoardId, source: Id, actions: &mut Vec<Action>) {
+/// What a copy of a component of another page says. The way to its source is the header's Go to main button.
+fn linked_hint(ui: &mut egui::Ui) {
     hint(ui, "A copy of a component of another page. Change it there.");
-    if wide_button(ui, "Go to main component", true) {
-        actions.push(Action::OpenPage(page, source));
-    }
 }
 
 /// The way to an instance's main: select it here, or open the page it lives on.

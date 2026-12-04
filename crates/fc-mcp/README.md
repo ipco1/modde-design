@@ -562,7 +562,10 @@ grid auto layout: `gap` between columns, `row_gap` between rows; children take `
 `grid_column` / `grid_row` (from 0) and `cell_align_x` / `cell_align_y`, and `"fill"` takes the cell. A frame's
 `guides` (`[{"kind": "columns", "count": 12, "gutter": 20, "margin": 32}]`, also `rows` and `grid`) are layout
 guides shown in the app. `constraints` (`{"horizontal": "end"}`) apply to children of frames without auto layout
-and to `absolute` children of frames with it.
+and to `absolute` children of frames with it. A constraint can follow a band of a layout guide instead of the
+frame (`{"horizontal": "center", "horizontal_reference": {"track": {"guide": 0, "track": 2}}}` keeps the child
+centred in the third column of the frame's first `columns` guide; `"frame"` removes the binding). Horizontal
+references take a stretching `columns` guide and vertical ones a `rows` guide; `layout_child` takes the same fields.
 
 **Transforms.** `flip` (`{"nodes": […], "axis": "horizontal"}`), `resize` (`{"nodes", "from", "to"}`, world boxes)
 and `rotate` (`{"nodes", "center", "angle"}` in radians) are the multi-selection gestures (Shift+H/V, the

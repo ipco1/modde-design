@@ -174,9 +174,14 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
             layout::auto_layout_rows(ui, &item, board, remove.clicked(), &mut commands);
         });
     }
+    if let Some(parent) = parent.as_ref()
+        && layout::has_constraints(&item, Some(parent))
+    {
+        section(ui, "Constraints", |ui| layout::constraint_rows(ui, &item, parent, board, &mut commands));
+    }
     super::design_paint::shape_sections(app, ui, &item);
     if let ItemKind::Text { font_size, .. } = item.kind {
-        section(ui, "Text", |ui| text::text_rows(ui, &item, font_size, board, &project_fonts, &mut commands));
+        text::text_section(ui, &item, font_size, (&tokens, &project_fonts), &mut commands);
     }
     appearance_section(ui, &item, board, &mut commands);
     fill_section(app, ui, &item, &tokens, &mut commands);
@@ -209,29 +214,22 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
     }
     export_section(app, ui);
     super::design_paint::projection_export(app, ui, &item);
-    folded_sections(app, ui, &item, parent.as_ref(), &tokens, &mut commands);
+    folded_sections(app, ui, &item, &tokens, &mut commands);
     for command in commands {
         canvas::emit(app, command);
     }
     flip_if_asked(app, wants_flip);
 }
 
-/// What the kit has no place for, folded at the end: the constraints of a layer the frame doesn't lay out, a frame's
-/// size presets and variable mode, a vector's actions.
+/// What the kit has no place for, folded at the end: a frame's size presets and variable mode, a vector's actions.
 fn folded_sections(
     app: &mut FrankApp,
     ui: &mut egui::Ui,
     item: &Item,
-    parent: Option<&fc_core::kinds::Frame>,
     tokens: &TokenContext<'_>,
     commands: &mut Vec<Command>,
 ) {
     let board = tokens.board;
-    if let Some(parent) = parent
-        && layout::has_constraints(item, Some(parent))
-    {
-        folded_section(ui, "Constraints", |ui| layout::constraint_rows(ui, item, parent, board, commands));
-    }
     if let ItemKind::Frame(data) = &item.kind {
         folded_section(ui, "Frame", |ui| {
             preset_rows(ui, item, board, commands);
@@ -318,9 +316,11 @@ fn position_rows(
             commands.push(Command::ItemTransform(ItemTransform { rotation, ..transform(board, item.id) }));
         }
         rows::button_group(ui, |ui| {
-            if rows::icon_button(ui, Icon::ArrowClockwise, "Rotate 90°", false) {
-                let rotation = Some(turned_a_quarter(item.transform.rotation));
-                commands.push(Command::ItemTransform(ItemTransform { rotation, ..transform(board, item.id) }));
+            for (turn, icon, tooltip) in QUARTER_TURNS {
+                if rows::icon_button(ui, icon, tooltip, false) {
+                    let rotation = Some(turned_a_quarter(item.transform.rotation, turn));
+                    commands.push(Command::ItemTransform(ItemTransform { rotation, ..transform(board, item.id) }));
+                }
             }
             if rows::icon_button(ui, Icon::FlipHorizontal, "Flip horizontal (Shift+H)", false) {
                 *wants_flip = Some(FlipAxis::Horizontal);
@@ -332,9 +332,27 @@ fn position_rows(
     });
 }
 
-/// A rotation turned a quarter clockwise, kept between nothing and a full turn (radians).
-fn turned_a_quarter(rotation: f32) -> f32 {
-    (rotation + std::f32::consts::FRAC_PI_2).rem_euclid(std::f32::consts::TAU)
+/// Which way a quarter turn goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Turn {
+    Clockwise,
+    CounterClockwise,
+}
+
+/// The two turn buttons of the Position section, in the kit's order (`Position actions`).
+const QUARTER_TURNS: [(Turn, Icon, &str); 2] = [
+    (Turn::Clockwise, Icon::ArrowArcRight, "Rotate 90° clockwise"),
+    (Turn::CounterClockwise, Icon::ArrowArcLeft, "Rotate 90° counterclockwise"),
+];
+
+/// A rotation turned a quarter, kept between nothing and a full turn (radians). It is the `rotation` the layer's
+/// `item_transform` takes, so an agent turns a layer the same way.
+fn turned_a_quarter(rotation: f32, turn: Turn) -> f32 {
+    let quarter = match turn {
+        Turn::Clockwise => std::f32::consts::FRAC_PI_2,
+        Turn::CounterClockwise => -std::f32::consts::FRAC_PI_2,
+    };
+    (rotation + quarter).rem_euclid(std::f32::consts::TAU)
 }
 
 /// The centre that puts an item's box of `size` against `edge` of `frame`.
