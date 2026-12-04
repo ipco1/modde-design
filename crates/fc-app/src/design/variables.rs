@@ -9,6 +9,9 @@
 //!
 //! Every change is one `variables_set` Command (`Command::Variables`), which also re-resolves the items bound to
 //! the variable on every board of the project. The window itself is view state (`DesignState::variables`).
+//!
+//! The footer also copies the picked variables ("Duplicate", `variables_duplicate`), writes them as CSS ("Copy as
+//! CSS") and reads CSS custom properties in ("Import CSS": paste, or open a `tokens.css`; `variables_import_css`).
 
 use crate::app::FrankApp;
 use crate::canvas;
@@ -17,8 +20,8 @@ use crate::theme;
 use crate::widgets::{self, IconButtonSize, NavRow, NavTrailing, TooltipExt};
 use eframe::egui::{self, Margin, RectAlign, Sense, Ui, pos2, vec2};
 use fc_core::variables::{
-    self, CollectionSpec, ModeRename, Variable, VariableKind, VariableRename, VariableSpec, VariableValue,
-    VariablesCommand, VariablesSet,
+    self, CollectionSpec, CssImport, ModeRename, Variable, VariableDuplicate, VariableKind, VariableRename,
+    VariableSpec, VariableValue, VariablesCommand, VariablesSet,
 };
 use fc_core::variables::Palette;
 use fc_core::{BoardId, Command, Id, Rgba};
@@ -98,6 +101,27 @@ pub struct VariablesState {
     renaming: Option<(String, String)>,
     /// The easing being typed (variable, mode, text) while it doesn't parse yet.
     easing_edit: Option<(String, String, String)>,
+    /// "Duplicate" was pressed: the names to copy.
+    duplicate_request: Option<Vec<String>>,
+    /// The Import CSS panel, open under the table.
+    import: Option<ImportDraft>,
+    /// The panel's buttons, worked out after the window is drawn: import the text, open a file, paste the clipboard.
+    import_request: Option<ImportRequest>,
+}
+
+/// The CSS being imported and what the last try said.
+#[derive(Default)]
+struct ImportDraft {
+    text: String,
+    /// What the last import or file open said, and whether it went wrong.
+    message: Option<(bool, String)>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ImportRequest {
+    Import,
+    OpenFile,
+    Paste,
 }
 
 impl VariablesState {
@@ -127,6 +151,11 @@ impl VariablesState {
             return;
         }
         self.select_only(name.to_owned());
+    }
+
+    /// The picked variables that are shown, in the order shown.
+    fn picked_names(&self, shown: &[&str]) -> Vec<String> {
+        shown.iter().filter(|name| self.selected.contains(**name)).map(|name| (*name).to_owned()).collect()
     }
 
     /// The variables "Copy as CSS" writes: the picked ones that are shown, else every one shown.
@@ -219,6 +248,15 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     if let Some(names) = app.design_ui.variables.css_request.take() {
         copy_as_css(app, ctx, &palette, &names);
     }
+    if let Some(names) = app.design_ui.variables.duplicate_request.take() {
+        duplicate(app, names);
+    }
+    match app.design_ui.variables.import_request.take() {
+        Some(ImportRequest::Import) => import_css(app),
+        Some(ImportRequest::OpenFile) => open_css_file(app),
+        Some(ImportRequest::Paste) => paste_css(app),
+        None => {}
+    }
     if edits.is_empty() {
         return;
     }
@@ -244,6 +282,117 @@ fn copy_as_css(app: &mut FrankApp, ctx: &egui::Context, palette: &Palette, names
             app.status = format!("Copied {count} {} as CSS", if count == 1 { "variable" } else { "variables" });
         }
         Err(error) => app.status = error.to_string(),
+    }
+}
+
+/// "Duplicate": copies the picked variables in one `variables_duplicate` and picks the copies.
+fn duplicate(app: &mut FrankApp, names: Vec<String>) {
+    let before: BTreeSet<String> = palette(app).variables.keys().cloned().collect();
+    let request = VariableDuplicate { board: app.current, names, to: None };
+    if app.dispatch(Command::Variables(VariablesCommand::Duplicate(request))).is_err() {
+        return;
+    }
+    let copies: Vec<String> = palette(app).variables.keys().filter(|name| !before.contains(*name)).cloned().collect();
+    app.status = format!("Duplicated {} {}", copies.len(), if copies.len() == 1 { "variable" } else { "variables" });
+    app.design_ui.variables.selected = copies.into_iter().collect();
+}
+
+/// "Import" in the CSS panel: the text becomes variables in the collection shown. The panel says what was left out.
+fn import_css(app: &mut FrankApp) {
+    let state = &mut app.design_ui.variables;
+    let Some(css) = state.import.as_ref().map(|draft| draft.text.clone()) else { return };
+    let request = CssImport { board: app.current, css, collection: state.collection.clone() };
+    let result = app.dispatch(Command::Variables(VariablesCommand::ImportCss(request)));
+    let Some(draft) = app.design_ui.variables.import.as_mut() else { return };
+    draft.message = Some(match result {
+        Ok(outcome) => {
+            draft.text.clear();
+            (false, outcome.notes.join("\n"))
+        }
+        Err(error) => (true, error.to_string()),
+    });
+}
+
+/// "Open file…": a `.css` file goes into the panel's text, to read before importing.
+fn open_css_file(app: &mut FrankApp) {
+    // ponytail: blocking dialog, like `import::open_upload_dialog`.
+    let picked = rfd::FileDialog::new().set_title("Import CSS tokens").add_filter("CSS", &["css", "CSS"]).pick_file();
+    let Some(path) = picked else { return };
+    let Some(draft) = app.design_ui.variables.import.as_mut() else { return };
+    match read_css(&path) {
+        Ok(text) => {
+            draft.text = text;
+            draft.message = None;
+        }
+        Err(error) => draft.message = Some((true, error)),
+    }
+}
+
+/// The text of a CSS file, refused before it is read when it is bigger than the importer reads.
+fn read_css(path: &std::path::Path) -> Result<String, String> {
+    let limit = variables::css_import::MAX_CSS_BYTES as u64;
+    let size = std::fs::metadata(path).map_err(|error| format!("Could not open the file: {error}"))?.len();
+    if size > limit {
+        return Err(format!("The file is {} KB; at most {} KB are read", size.div_ceil(1024), limit / 1024));
+    }
+    std::fs::read_to_string(path).map_err(|error| format!("Could not read the file as text: {error}"))
+}
+
+/// "Paste": the clipboard's text goes into the panel's text.
+fn paste_css(app: &mut FrankApp) {
+    let text = arboard::Clipboard::new().ok().and_then(|mut clipboard| clipboard.get_text().ok());
+    let Some(draft) = app.design_ui.variables.import.as_mut() else { return };
+    match text {
+        Some(text) => {
+            draft.text = text;
+            draft.message = None;
+        }
+        None => draft.message = Some((true, "The clipboard has no text".to_owned())),
+    }
+}
+
+/// The Import CSS panel under the table: the text, what the last try said, and its buttons.
+fn import_panel(ui: &mut Ui, state: &mut VariablesState) {
+    widgets::separator(ui);
+    caption(ui, "Import CSS: custom properties from :root, [data-theme=\"dark\"] or a prefers-color-scheme block");
+    let Some(draft) = state.import.as_mut() else { return };
+    // ponytail: a plain multi-line field in the monospace font; the kit has no code field yet.
+    let field = egui::TextEdit::multiline(&mut draft.text)
+        .font(egui::TextStyle::Monospace)
+        .desired_rows(6)
+        .desired_width(f32::INFINITY)
+        .hint_text(":root { --brand: #C2410C; --gap: 16px; }");
+    ui.add(field);
+    if let Some((is_error, message)) = &draft.message {
+        let color = if *is_error { theme::danger() } else { theme::text_secondary() };
+        ui.label(egui::RichText::new(message).font(theme::regular(theme::UI_SM)).color(color));
+    }
+    let has_text = !draft.text.trim().is_empty();
+    let mut request = None;
+    let mut is_closed = false;
+    ui.horizontal(|ui| {
+        let (primary, secondary, ghost, size) =
+            (widgets::ButtonKind::Primary, widgets::ButtonKind::Secondary, widgets::ButtonKind::Ghost, widgets::ButtonSize::Small);
+        ui.add_enabled_ui(has_text, |ui| {
+            if widgets::button(ui, primary, size, None, "Import").clicked() {
+                request = Some(ImportRequest::Import);
+            }
+        });
+        if widgets::button(ui, secondary, size, Some(Icon::File), "Open file\u{2026}").clicked() {
+            request = Some(ImportRequest::OpenFile);
+        }
+        if widgets::button(ui, secondary, size, Some(Icon::Copy), "Paste").clicked() {
+            request = Some(ImportRequest::Paste);
+        }
+        if widgets::button(ui, ghost, size, None, "Close").clicked() {
+            is_closed = true;
+        }
+    });
+    if request.is_some() {
+        state.import_request = request;
+    }
+    if is_closed {
+        state.import = None;
     }
 }
 
@@ -358,6 +507,19 @@ fn table(ui: &mut Ui, state: &mut VariablesState, all: &[Variable], modes: &[Str
         if widgets::button(ui, kind, size, Some(Icon::Copy), &label).tooltip(tooltip).clicked() && !order.is_empty() {
             state.css_request = Some(state.css_names(&order));
         }
+        let picked = state.picked_names(&order);
+        let duplicate_label = if picked.len() > 1 { format!("Duplicate {}", picked.len()) } else { "Duplicate".to_owned() };
+        let duplicate_tooltip = "Copy the picked variables, with their values in every mode";
+        ui.add_enabled_ui(!picked.is_empty(), |ui| {
+            let button = widgets::button(ui, kind, size, Some(Icon::Stack), &duplicate_label);
+            if button.tooltip(duplicate_tooltip).clicked() {
+                state.duplicate_request = Some(picked.clone());
+            }
+        });
+        let import_tooltip = "Add variables from CSS custom properties: paste a tokens.css or open one";
+        if widgets::button(ui, kind, size, Some(Icon::DownloadSimple), "Import CSS").tooltip(import_tooltip).clicked() {
+            state.import = Some(state.import.take().unwrap_or_default());
+        }
         egui::Popup::menu(&create).frame(widgets::menu_frame()).show(|ui| {
             widgets::menu_header(ui, "Create variable");
             for (variable_kind, _, label) in NEW_NAMES {
@@ -378,6 +540,9 @@ fn table(ui: &mut Ui, state: &mut VariablesState, all: &[Variable], modes: &[Str
             }
         });
     });
+    if state.import.is_some() {
+        import_panel(ui, state);
+    }
 }
 
 /// A mode's column header, or its rename field after a double-click (Enter or a click away keeps it, Esc drops it).
@@ -764,6 +929,61 @@ mod tests {
         assert_eq!(harness.app.status, "Copied 1 variable as CSS");
         copy_as_css(&mut harness.app, &ctx, &palette, &["nope".into()]);
         assert!(harness.app.status.contains("no variable `$nope`"), "{}", harness.app.status);
+    }
+
+    fn gap_and_pad(harness: &mut super::super::canvas_tests::Harness) {
+        let spec = |name: &str, value: f32| VariableSpec {
+            name: name.into(),
+            value: Some(VariableValue::Number(value)),
+            ..VariableSpec::default()
+        };
+        let board = harness.app.current;
+        let set = VariablesSet { board, variables: vec![spec("gap", 8.0), spec("pad", 16.0)], ..VariablesSet::default() };
+        harness.app.dispatch(Command::Variables(VariablesCommand::Set(set))).unwrap();
+    }
+
+    #[test]
+    fn duplicate_copies_the_picked_variables_in_one_step_and_picks_the_copies() {
+        let mut harness = super::super::canvas_tests::Harness::new("variables-duplicate");
+        gap_and_pad(&mut harness);
+        duplicate(&mut harness.app, vec!["gap".into(), "pad".into()]);
+        assert_eq!(harness.app.status, "Duplicated 2 variables");
+        let state = &harness.app.design_ui.variables;
+        assert_eq!(state.selected.iter().map(String::as_str).collect::<Vec<_>>(), ["gap-copy", "pad-copy"]);
+        duplicate(&mut harness.app, vec!["gap".into()]);
+        assert_eq!(harness.app.status, "Duplicated 1 variable");
+        assert!(palette(&mut harness.app).variables.contains_key("gap-copy-2"));
+    }
+
+    #[test]
+    fn import_css_adds_variables_keeps_the_text_when_refused_and_reports_what_it_did() {
+        let mut harness = super::super::canvas_tests::Harness::new("variables-import");
+        harness.app.design_ui.variables.import =
+            Some(ImportDraft { text: ":root { --gap: 8px; --bad name: 1px }".into(), message: None });
+        import_css(&mut harness.app);
+        let draft = harness.app.design_ui.variables.import.as_ref().unwrap();
+        let (is_error, message) = draft.message.clone().unwrap();
+        assert!(!is_error && message.starts_with("imported 1 variables, left out 1"), "{message}");
+        assert!(draft.text.is_empty(), "an imported text is cleared");
+        assert!(palette(&mut harness.app).variables.contains_key("gap"));
+        harness.app.design_ui.variables.import =
+            Some(ImportDraft { text: ":root { --gap: 8px".into(), message: None });
+        import_css(&mut harness.app);
+        let draft = harness.app.design_ui.variables.import.as_ref().unwrap();
+        assert!(draft.message.as_ref().is_some_and(|(is_error, message)| *is_error && message.contains("never closed")));
+        assert!(!draft.text.is_empty(), "a refused text stays to be fixed");
+    }
+
+    #[test]
+    fn a_css_file_bigger_than_the_importer_reads_is_refused_before_it_is_read() {
+        let path = std::env::temp_dir().join(format!("fc-tokens-{}.css", std::process::id()));
+        std::fs::write(&path, ":root { --a: 1px }").unwrap();
+        assert_eq!(read_css(&path).unwrap(), ":root { --a: 1px }");
+        std::fs::write(&path, vec![b'x'; variables::css_import::MAX_CSS_BYTES + 1]).unwrap();
+        let error = read_css(&path).unwrap_err();
+        std::fs::remove_file(&path).unwrap();
+        assert!(error.contains("KB"), "{error}");
+        assert!(read_css(&path).unwrap_err().contains("Could not open"));
     }
 
     #[test]

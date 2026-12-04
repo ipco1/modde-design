@@ -31,6 +31,7 @@ use crate::board_settings::BoardSettings;
 use crate::ids::TemplateId;
 use crate::model::{Document, Id};
 use crate::project_info::{Label, ProjectColor, ProjectFont};
+use crate::variables::{TextStyle, Variable};
 use crate::workspace::{BoardId, BoardKind, Workspace};
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -173,6 +174,16 @@ pub struct TemplateContent {
     pub fonts: Vec<ProjectFont>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub labels: Vec<Label>,
+    /// The Design variables (tokens) the items are bound to, keyed by the modes in `variable_modes`. Applying the
+    /// template adds the ones the project doesn't have by name (`place::merge_variables`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variables: Vec<Variable>,
+    /// The modes the `variables` have values for, in order (the first is the default).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variable_modes: Vec<String>,
+    /// The text styles the items use.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub text_styles: Vec<TextStyle>,
 }
 
 impl TemplateContent {

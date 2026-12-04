@@ -12,7 +12,8 @@ use fc_core::design_tree::{self, DesignApply, DesignCommand, DesignMove, DesignR
 use fc_core::query::BoardView;
 use fc_core::remote::Request;
 use fc_core::variables::{
-    FontReplace, Variable, VariableFromColor, VariableModeSet, VariablesCommand, VariablesSet,
+    CssImport, FontReplace, Variable, VariableDuplicate, VariableFromColor, VariableModeSet, VariablesCommand,
+    VariablesSet,
 };
 use fc_core::{BoardId, Id};
 use schemars::JsonSchema;
@@ -71,6 +72,8 @@ pub(super) fn tools() -> Vec<Tool> {
         kind_tool!("variables_mode_set", Variables, VariablesCommand::ModeSet, VariableModeSet),
         kind_tool!("variables_replace_font", Variables, VariablesCommand::ReplaceFont, FontReplace),
         kind_tool!("variables_from_color", Variables, VariablesCommand::FromColor, VariableFromColor),
+        kind_tool!("variables_duplicate", Variables, VariablesCommand::Duplicate, VariableDuplicate),
+        kind_tool!("variables_import_css", Variables, VariablesCommand::ImportCss, CssImport),
         Tool {
             name: "variables_css",
             desc: Desc::Schema("Writes variables as CSS custom properties."),
@@ -107,6 +110,8 @@ pub(super) fn variables_tool_name(cmd: &VariablesCommand) -> &'static str {
         VariablesCommand::ModeSet(_) => "variables_mode_set",
         VariablesCommand::ReplaceFont(_) => "variables_replace_font",
         VariablesCommand::FromColor(_) => "variables_from_color",
+        VariablesCommand::Duplicate(_) => "variables_duplicate",
+        VariablesCommand::ImportCss(_) => "variables_import_css",
     }
 }
 
@@ -384,7 +389,11 @@ nodes: frames hold children, children are drawn in order (first = bottom layer, 
 `{"board": B, "variables": [{"name": "surface", "values": {"light": "#FFFFFF", "dark": "#18181B"}},
 {"name": "gap", "value": 16}]}`. Reference them anywhere as `"$surface"`. A frame's `mode` ("dark") switches what
 is inside it. Colours are `#rrggbb[aa]`, `rgb(…)`, `hsl(…)` or a CSS name. `variables_from_color` makes a variable
-from a layer's colour and binds the layer; `variables_css` writes variables as CSS custom properties.
+from a layer's colour and binds the layer; `variables_css` writes variables as CSS custom properties and
+`variables_import_css` reads them back (a project's `tokens.css`: `:root` is the first mode, `[data-theme=dark]` or
+`@media (prefers-color-scheme: dark)` another); `variables_duplicate` copies variables. For a web page, the template
+"Web UI kit" (`template_apply` with `{"system": "web_kit"}`) adds button, input, card and nav bar components with
+tokens and text styles.
 
 ## 2. Build with design_apply (a few calls)
 One call holds many operations; it is one undo step and all or nothing. Insert whole subtrees:

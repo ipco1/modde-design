@@ -416,6 +416,9 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Eyedropper in a colour field, and the `I` key (picks a pixel of the window for the selected layers) | — | UI-only: reads screen pixels; the picked colour goes through `design_apply` |
 | Picker's "Create variable" (a colour variable from the layer's colour, bound to it, one undo step) | `variables_from_color` (`board`, `node`, `field` `fill`/`stroke`/`color`, `name`, `collection`) | [x] |
 | Variables window: pick rows (Ctrl and Shift click), "Copy as CSS" (`:root` and `[data-mode]` blocks) | `variables_css` (read; `names`, default every variable) | [x] |
+| Variables window: "Duplicate" the picked variables (name-copy, every mode, one step) | `variables_duplicate` (`names`, `to` for one) | [x] |
+| Variables window: "Import CSS", paste or open a `tokens.css` (`:root` = first mode, `[data-theme=dark]` / `prefers-color-scheme` = another mode; typed, capped, refuses hostile text) | `variables_import_css` (`css`, `collection`; notes list what was left out) | [x] |
+| Template library: "Web UI kit" (button, input, card, nav bar components with tokens and text styles) on a design space | `template_apply` with `{"system": "web_kit"}`; `template_list` | [x] |
 | Paste Design layers into another project: the variables and text styles they are bound to come along, by name; a name the destination has keeps its value | `items_design_paste` (`source_board` is the project it comes from) | [x] |
 | Check tab of the left panel: the `design_check` list (Page or Selection), a row selects its layer | `design_check` (`ids`) | [x] |
 | Text: per-span size and weight (`[word]{size=24 weight=700}`), the link popover (edit or remove a link's address) | `design_apply` `update` `rich_text` (the Markdown dialect, spans and links); `design_read` returns `text.rich_text` for a text with formatting | [x] |

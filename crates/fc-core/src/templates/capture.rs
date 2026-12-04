@@ -5,7 +5,7 @@
 use super::{MAX_TEMPLATE_BOARDS, MAX_TEMPLATE_ITEMS, TemplateBoard, TemplateContent};
 use crate::command::CommandError;
 use crate::model::{Document, Id, Item, ItemKind};
-use crate::workspace::{BoardId, Workspace};
+use crate::workspace::{BoardId, BoardKind, Workspace};
 use std::collections::HashSet;
 
 /// Which items a saved template marks as sample content.
@@ -51,12 +51,21 @@ pub fn capture(
         });
     }
     let info = ws.project_info(board);
-    let content = TemplateContent {
+    // Tokens travel with a design space only: a mood board has no use for the project's variables.
+    let has_design_space = captured.iter().any(|board| board.kind == BoardKind::Design);
+    let mut content = TemplateContent {
         boards: captured,
         colors: info.colors.clone(),
         fonts: info.fonts.clone(),
         labels: info.labels.clone(),
+        ..TemplateContent::default()
     };
+    if has_design_space {
+        // ponytail: only the default collection's variables travel; a collection's modes belong to its project.
+        content.variables = info.variables.iter().filter(|variable| variable.collection.is_none()).cloned().collect();
+        content.variable_modes = crate::variables::modes_of(&info.variable_modes);
+        content.text_styles = info.text_styles.clone();
+    }
     if content.item_count() > MAX_TEMPLATE_ITEMS {
         return Err(CommandError(format!("a template holds at most {MAX_TEMPLATE_ITEMS} cards")));
     }
