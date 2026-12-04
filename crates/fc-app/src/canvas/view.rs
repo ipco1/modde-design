@@ -41,11 +41,10 @@ pub struct ViewState {
     /// Comment threads and the marks on items that have one aren't drawn or clicked (DR10.5.6, canvas menu
     /// "Hide comments", `view_set comments_hidden`). Session only; the threads stay on the board.
     pub are_comments_hidden: bool,
-    /// `C` in a design space asked for the comment tool; the toolbar arms it on its next frame (`toolbar.rs`), which
-    /// is where the egui context lives.
-    pub wants_comment_tool: bool,
     /// The open-comment count of each item, for the pins (comment_pins.rs).
     pub pin_counts: super::comment_pins::PinCounts,
+    /// Comment mode: pins, the open popover and the comment-mode panel (`comment_mode/`).
+    pub comment_mode: super::comment_mode::CommentMode,
     /// The comments panel (I3.7): open or closed, its tab and the thread it shows.
     pub comments_panel: super::comments_panel::PanelState,
     /// The open threads of the board: counts, quoted words and places, for the pins and the marks inside cards

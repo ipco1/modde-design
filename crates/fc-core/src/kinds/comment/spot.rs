@@ -74,8 +74,10 @@ pub fn open_spots(doc: &Document) -> BTreeMap<Id, Vec<SpotMark>> {
     let mut spots: BTreeMap<Id, Vec<SpotMark>> = BTreeMap::new();
     for item in &doc.items {
         let ItemKind::Comment(thread) = &item.kind else { continue };
+        // A pin thread is drawn as a pin of its own, not as a small mark on its item.
         if let Some((target, spot)) = thread.anchored_spot()
             && !thread.is_resolved
+            && !thread.is_pin()
         {
             spots.entry(target).or_default().push(SpotMark { thread: item.id, spot });
         }
@@ -166,6 +168,22 @@ mod tests {
         let mark = |thread: Id, x: f32, y: f32| SpotMark { thread, spot: Spot { x, y } };
         assert_eq!(spots.get(&image), Some(&vec![mark(first, 0.1, 0.2), mark(second, 0.5, 0.5)]));
         assert_eq!(spots.get(&other), Some(&vec![mark(third, 0.0, 1.0)]));
+    }
+
+    #[test]
+    fn a_pin_thread_has_no_mark_on_its_item_and_no_corner_count() {
+        use crate::kinds::comment::{CommentThread, Presentation};
+        use crate::kinds::comment::inbox::pin_info;
+        let mut doc = Document::default();
+        let frame = doc.add_item(ItemKind::Note { text: "Hero".into() }, V2::ZERO, v2(100.0, 100.0));
+        let spot = Some(Spot { x: 0.5, y: 0.5 });
+        let pin = CommentThread { anchor: Some(frame), spot, presentation: Presentation::Pin, ..Default::default() };
+        doc.add_item(ItemKind::Comment(pin), V2::ZERO, v2(1.0, 1.0));
+        let card = CommentThread { anchor: Some(frame), spot, ..Default::default() };
+        let card_id = doc.add_item(ItemKind::Comment(card), V2::ZERO, v2(10.0, 10.0));
+        let marks = open_spots(&doc);
+        assert_eq!(marks.get(&frame).map(|list| list.iter().map(|mark| mark.thread).collect::<Vec<_>>()), Some(vec![card_id]));
+        assert_eq!(pin_info(&doc, 1, &[]).get(&frame).map(|info| info.open), Some(1), "only the card counts");
     }
 
     #[test]

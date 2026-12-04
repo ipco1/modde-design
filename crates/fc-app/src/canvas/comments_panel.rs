@@ -473,7 +473,13 @@ fn run(app: &mut FrankApp, ctx: &egui::Context, action: Action) {
             app.canvas.view.comments_panel.selected = Some((board, thread));
             // A thread on another board of the project: that board opens first, then the camera goes to the card.
             app.open_board(board);
-            super::center_on_item(app, thread);
+            let is_pin = app.doc.item(thread).is_some_and(|item| matches!(&item.kind, ItemKind::Comment(found) if found.is_pin()));
+            if is_pin {
+                // A pin thread opens as its popover, not as a selected card.
+                super::comment_mode::open_pin_thread(app, thread);
+            } else {
+                super::center_on_item(app, thread);
+            }
         }
         Action::Run(command) => {
             // A refusal (someone else's message) goes to the status line.

@@ -266,11 +266,10 @@ pub fn press_key(app: &mut FrankApp, ctx: &egui::Context, tool: Tool) {
         return;
     }
     // ponytail: C is Draft's Line tool and Figma's comment key. A design space has no Line on C, so there the same key
-    // (one catalog entry, `tool.connect`, so Settings keeps a single owner for C) arms the comment tool: the next
-    // click on a layer starts a thread on it. Give it its own catalog entry once the catalog tells Draft and Design
-    // apart.
+    // (one catalog entry, `tool.connect`, so Settings keeps a single owner for C) turns comment mode on or off.
+    // Give it its own catalog entry once the catalog tells Draft and Design apart.
     if tool == Tool::Connect && crate::design::is_design_board(app) {
-        app.canvas.view.wants_comment_tool = true;
+        canvas::comment_mode::toggle(app);
         return;
     }
     if !crate::design::offers_tool(app, tool) {

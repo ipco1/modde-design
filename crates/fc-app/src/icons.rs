@@ -213,6 +213,7 @@ pub enum Icon {
     ArrowBendUpRight,
     // fix-chrome
     ArrowUp,
+    At,
     ChatCenteredText,
     ScribbleLoop,
     // design-layout (typography, auto layout, tool flyouts, rulers)
@@ -513,6 +514,7 @@ icon_table! {
     ArrowBendUpRight => "arrow-bend-up-right",
     // fix-chrome
     ArrowUp => "arrow-up",
+    At => "at",
     ChatCenteredText => "chat-centered-text",
     ScribbleLoop => "scribble-loop",
     TextAlignLeft => "text-align-left",

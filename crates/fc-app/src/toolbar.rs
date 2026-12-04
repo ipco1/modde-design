@@ -90,6 +90,9 @@ pub enum BarSlot {
     Action(&'static ActionInfo),
     /// An item kind's add entry, found in `cards::ADD_ENTRIES` by its label. A click arms it (click to place).
     Add(&'static str),
+    /// The balloon: turns comment mode on or off (`canvas::comment_mode`). Draft's comment card stays in the More
+    /// flyout and the context menu.
+    Comment,
     More,
     Divider,
     /// A Design tool group (kit G-13): a wide button with a caret and a menu (`design/flyouts.rs`).
@@ -111,7 +114,7 @@ pub const BAR: &[BarSlot] = &[
     BarSlot::Tool(Tool::Wall),
     BarSlot::Tool(Tool::Board),
     BarSlot::Tool(Tool::Connect),
-    BarSlot::Add("New comment"),
+    BarSlot::Comment,
     BarSlot::Divider,
     BarSlot::Add(DESIGN_SPACE_ENTRY),
     BarSlot::Divider,
@@ -130,6 +133,7 @@ pub const BAR_COMPACT: &[BarSlot] = &[
     BarSlot::Action(&UPLOAD),
     BarSlot::Add("New to-do list"),
     BarSlot::Add("Add link…"),
+    BarSlot::Comment,
     BarSlot::Add(DESIGN_SPACE_ENTRY),
     BarSlot::Divider,
     BarSlot::More,
@@ -149,7 +153,7 @@ pub const DESIGN_BAR: &[BarSlot] = &[
     BarSlot::Group(&crate::design::flyouts::PEN),
     BarSlot::Group(&crate::design::flyouts::TEXT),
     BarSlot::Divider,
-    BarSlot::Add("New comment"),
+    BarSlot::Comment,
 ];
 
 /// Where the floating islands go on a canvas (screen points). The minimap (`canvas/minimap.rs`) reads it too.
@@ -228,7 +232,7 @@ fn slot_width(slot: BarSlot) -> f32 {
     match slot {
         BarSlot::Divider => DIVIDER_SLOT,
         BarSlot::More | BarSlot::Group(_) => MORE_WIDTH,
-        BarSlot::Tool(_) | BarSlot::Action(_) | BarSlot::Add(_) => theme::TOOL_BUTTON_SIZE,
+        BarSlot::Tool(_) | BarSlot::Action(_) | BarSlot::Add(_) | BarSlot::Comment => theme::TOOL_BUTTON_SIZE,
     }
 }
 
@@ -300,6 +304,7 @@ fn toolbar_buttons(app: &mut FrankApp, ui: &mut Ui, more_id: Id, bar: &'static [
                     toggle_armed(app, ui.ctx(), entry);
                 }
             }
+            BarSlot::Comment => comment_slot(app, ui, rect, id, more_id),
             BarSlot::More => {
                 let button = flyout::MoreButton { rect, id, popup_id: more_id, bar };
                 flyout::more_button(app, ui, button, armed);
@@ -309,6 +314,26 @@ fn toolbar_buttons(app: &mut FrankApp, ui: &mut Ui, more_id: Id, bar: &'static [
         }
     }
 }
+
+/// The balloon button: comment mode on or off. The button is the accent while the mode is on.
+fn comment_slot(app: &mut FrankApp, ui: &Ui, rect: Rect, id: Id, more_id: Id) {
+    let is_active = canvas::comment_mode::is_active(app);
+    let response = ui.interact(rect, id, Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, is_active, COMMENT_NAME));
+    widgets::paint_tool_button(ui, rect, &response, Icon::ChatCircle, is_active, false);
+    let key = crate::design::is_design_board(app).then_some(COMMENT_KEY);
+    tooltip(&response, more_id, COMMENT_NAME, key, Some(COMMENT_HINT));
+    if response.clicked() {
+        disarm(ui.ctx());
+        canvas::comment_mode::toggle(app);
+    }
+}
+
+/// The balloon's tooltip. C turns the mode on in Design; Draft keeps C for Line, so its tooltip names no key there
+/// (the key can be set in Settings).
+const COMMENT_NAME: &str = "Comment";
+const COMMENT_KEY: &str = "C";
+const COMMENT_HINT: &str = "Click to pin a comment, drag to comment on an area. Esc leaves. Shift+C hides every pin.";
 
 /// A tool's button. `can_be_active` is false while an add entry is armed, which borrows the Hand tool.
 fn tool_slot(app: &mut FrankApp, ui: &Ui, rect: Rect, id: Id, info: &ToolInfo, can_be_active: bool, more_id: Id) {
@@ -363,7 +388,7 @@ fn is_on_bar(bar: &[BarSlot], entry: &AddEntry) -> bool {
         BarSlot::Add(label) => *label == entry.label,
         // The More flyout doesn't offer the picker a second time beside the bar's Upload button.
         BarSlot::Action(action) => action.name == UPLOAD.name && entry.label == UPLOAD_ENTRY,
-        BarSlot::Tool(_) | BarSlot::More | BarSlot::Divider | BarSlot::Group(_) => false,
+        BarSlot::Tool(_) | BarSlot::More | BarSlot::Divider | BarSlot::Group(_) | BarSlot::Comment => false,
     })
 }
 
@@ -372,7 +397,7 @@ pub fn is_tool_on_bar(bar: &[BarSlot], tool: Tool) -> bool {
     bar.iter().any(|slot| match slot {
         BarSlot::Tool(on_bar) => *on_bar == tool,
         BarSlot::Group(group) => group.holds(tool),
-        BarSlot::Action(_) | BarSlot::Add(_) | BarSlot::More | BarSlot::Divider => false,
+        BarSlot::Action(_) | BarSlot::Add(_) | BarSlot::Comment | BarSlot::More | BarSlot::Divider => false,
     })
 }
 
@@ -450,11 +475,6 @@ pub fn cancel_placing(ctx: &egui::Context) {
 /// Runs the armed entry at the clicked board point, or cancels it once the user picked another tool (Esc picks
 /// Select) or opened another board. Runs after the canvas, which ignored the click (Hand tool).
 fn place_on_click(app: &mut FrankApp, ctx: &egui::Context) {
-    if std::mem::take(&mut app.canvas.view.wants_comment_tool)
-        && let Some(entry) = add_entry("New comment")
-    {
-        arm(app, ctx, entry);
-    }
     let Some(armed) = placing(ctx) else { return };
     if app.tool != Tool::Hand || app.current != armed.board {
         disarm(ctx);
@@ -676,36 +696,18 @@ mod tests {
     }
 
     #[test]
-    fn design_comment_button_uses_the_existing_comment_placement() {
-        let mut app = test_app("design-comment");
-        let project = app.dispatch(Command::ProjectCreate(fc_core::command::ProjectCreate {
-            name: "Test".into(),
-        })).unwrap().boards[0];
-        let space = app.dispatch(Command::BoardCreate(fc_core::command::BoardCreate {
-            parent: project,
-            name: "Design".into(),
-            kind: fc_core::BoardKind::Design,
-            at: None,
-            wall: None,
-            index: None,
-        })).unwrap().boards[0];
-        app.open_board(space);
-        let comment = DESIGN_BAR.iter().find_map(|slot| match slot {
-            BarSlot::Add("New comment") => add_entry("New comment"),
-            _ => None,
-        }).expect("Design toolbar comment action");
-        let ctx = egui::Context::default();
-        arm(&mut app, &ctx, comment);
-        let point = v2(120.0, 80.0);
-        place_armed(&mut app, &ctx, point);
-        let item = app.doc.items.last().unwrap();
-        assert!(matches!(item.kind, ItemKind::Comment(_)));
-        assert_eq!(item.transform.pos, point);
+    fn both_bars_have_the_comment_balloon_and_the_comment_card_stays_an_add_entry() {
+        for bar in [BAR, BAR_COMPACT, DESIGN_BAR] {
+            assert!(bar.iter().any(|slot| matches!(slot, BarSlot::Comment)), "a bar has no balloon");
+        }
+        let card = add_entry("New comment").expect("Draft's comment card keeps its add entry");
+        assert!(!is_on_bar(BAR, card), "the card is no longer a button, so the More flyout offers it");
+        assert!(flyout_entries(BAR).any(|entry| entry.label == "New comment"));
     }
 
     #[test]
-    fn c_in_a_design_space_arms_the_comment_tool_and_a_click_on_a_layer_anchors_a_thread_to_it() {
-        let mut app = test_app("design-comment-layer");
+    fn c_in_a_design_space_turns_comment_mode_on_and_off_and_in_draft_it_stays_the_line_tool() {
+        let mut app = test_app("design-comment-mode");
         let project = app.dispatch(Command::ProjectCreate(fc_core::command::ProjectCreate {
             name: "Test".into(),
         })).unwrap().boards[0];
@@ -717,32 +719,19 @@ mod tests {
             wall: None,
             index: None,
         })).unwrap().boards[0];
-        app.open_board(space);
-        let create = fc_core::command::ItemCreate {
-            board: space,
-            kind: ItemKind::Ellipse,
-            pos: Some(v2(300.0, 300.0)),
-            size: Some(v2(100.0, 100.0)),
-            name: Some("Moon".into()),
-            wall: None,
-            index: None,
-        };
-        let layer = app.dispatch(Command::ItemCreate(create)).unwrap().items[0];
         let ctx = egui::Context::default();
+        app.open_board(project);
         crate::tool::press_key(&mut app, &ctx, Tool::Connect);
-        place_on_click(&mut app, &ctx);
-        assert!(armed_entry(&ctx).is_some(), "C arms the comment tool");
-        place_armed(&mut app, &ctx, v2(310.0, 310.0));
-        let thread = app.sel.single().expect("the new thread is selected");
-        let ItemKind::Comment(saved) = &app.doc.item(thread).unwrap().kind else { panic!("not a comment") };
-        assert_eq!(saved.anchor, Some(layer));
-        // A click on empty canvas adds a free comment instead.
-        app.canvas.view.wants_comment_tool = true;
-        place_on_click(&mut app, &ctx);
-        place_armed(&mut app, &ctx, v2(-500.0, -500.0));
-        let free = app.sel.single().unwrap();
-        let ItemKind::Comment(saved) = &app.doc.item(free).unwrap().kind else { panic!("not a comment") };
-        assert_eq!(saved.anchor, None);
+        assert_eq!(app.tool, Tool::Connect, "in Draft C is the Line tool");
+        assert!(!canvas::comment_mode::is_active(&app));
+        app.open_board(space);
+        crate::tool::press_key(&mut app, &ctx, Tool::Connect);
+        assert!(canvas::comment_mode::is_active(&app), "C turns comment mode on in Design");
+        crate::tool::press_key(&mut app, &ctx, Tool::Connect);
+        assert!(!canvas::comment_mode::is_active(&app), "and off again");
+        canvas::comment_mode::enter(&mut app);
+        app.set_tool(Tool::Rect);
+        assert!(!canvas::comment_mode::is_active(&app), "picking a tool ends the mode");
     }
 
     #[test]

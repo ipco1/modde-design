@@ -183,7 +183,7 @@ fn a_thread_that_goes_away_closes_its_popover() {
 
 #[test]
 fn the_mention_text_is_split_so_only_the_mentions_take_the_accent() {
-    let job = mention_job("Slower @kiro please", 200.0);
+    let job = mention::mention_job("Slower @kiro please", 200.0, theme::regular(theme::UI_SM), theme::text_primary());
     let accented: Vec<&str> = job
         .sections
         .iter()

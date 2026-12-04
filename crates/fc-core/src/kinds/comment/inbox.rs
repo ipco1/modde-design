@@ -298,15 +298,17 @@ pub struct PinInfo {
     pub has_unread: bool,
 }
 
-/// The pin of each item that exists on the board and has an open thread. Resolved threads and threads whose item is
-/// gone (in the trash) count for nothing; the same rule as `open_counts`, plus the unread mark.
+/// The corner pin of each item that exists on the board and has an open card thread. Resolved threads, pin threads
+/// (they are drawn at their own place) and threads whose item is gone (in the trash) count for nothing; otherwise the
+/// same rule as `open_counts`, plus the unread mark.
 pub fn pin_info(doc: &Document, board: BoardId, reads: &[CommentRead]) -> BTreeMap<Id, PinInfo> {
     let mut pins: BTreeMap<Id, PinInfo> = BTreeMap::new();
     for item in &doc.items {
         let ItemKind::Comment(thread) = &item.kind else {
             continue;
         };
-        let Some(target) = thread.anchor.filter(|_| !thread.is_resolved) else {
+        // A pin thread has its own pin at its place (`comment_mode` in the app), not a count on its item's corner.
+        let Some(target) = thread.anchor.filter(|_| !thread.is_resolved && !thread.is_pin()) else {
             continue;
         };
         let pin = pins.entry(target).or_default();
