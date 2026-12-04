@@ -232,6 +232,11 @@ pub fn paste_text(app: &mut FrankApp, text: &str, at: V2) {
         paste_svg(app, markup, at);
         return;
     }
+    // An invite to a live session opens the Join window instead of becoming a link card.
+    if let Some(invite) = fc_core::deep_link::JoinLink::parse_pasted(text) {
+        crate::collab::ui::prompt_join(app, invite);
+        return;
+    }
     if crate::web::looks_like_url(text) {
         crate::web::add_url(app, text, at);
         return;

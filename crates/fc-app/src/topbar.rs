@@ -150,6 +150,8 @@ enum Action {
     OpenBoard(fc_core::BoardId),
     OpenDocumentTab,
     OpenProject,
+    /// Paste an invite link someone sent (`collab::ui::ask_for_invite`).
+    JoinLiveSession,
     ToggleEditingLock,
     Undo,
     Redo,
@@ -328,6 +330,7 @@ fn logo_menu(app: &mut FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
         });
         submenu(ui, "Open recent", true, |ui| open_recent_rows(app, ui, actions));
         menu_entry(ui, actions, "Open project…", "", Action::OpenProject);
+        menu_entry(ui, actions, "Join live session…", "", Action::JoinLiveSession);
         menu_entry(ui, actions, "Open current board in tab", "", Action::OpenDocumentTab);
         menu_separator(ui);
         ui.add_enabled_ui(can_undo, |ui| {
@@ -712,6 +715,7 @@ fn apply(app: &mut FrankApp, ctx: &egui::Context, action: Action) {
         Action::Redo => app.redo(),
         Action::OpenBoard(board) => app.open_board(board),
         Action::OpenProject => crate::boards::tabs::open_project(app),
+        Action::JoinLiveSession => crate::collab::ui::ask_for_invite(app),
         Action::OpenDocumentTab => {
             let board = app.current;
             crate::boards::tabs::run(app, fc_core::remote::DocumentTabs::Open { board });

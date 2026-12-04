@@ -118,7 +118,7 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool {
             name: "collab_join",
-            desc: Desc::Schema("Live mode only: joins a live room from its invite link (`fc://join?...`) with a name."),
+            desc: Desc::Schema("Live mode only: joins a live room from its invite link (`https://<server>/join/...` or `fc://join?...`) with a name."),
             schema: || schemars::schema_for!(CollabJoin),
             run: join,
         },

@@ -81,6 +81,28 @@ impl JoinLink {
     pub fn to_link(&self) -> String {
         format!("{JOIN_PREFIX}server={}&room={}&invite={}", percent_encode(&self.server), self.room, self.invite)
     }
+
+    /// The invite as a web address, `<server>/join/<room>?invite=<token>`. It is what people send: chats and
+    /// browsers make it clickable (an `fc://` link often isn't), and the page the server shows opens the app.
+    pub fn to_web_link(&self) -> String {
+        format!("{}/join/{}?invite={}", self.server.trim_end_matches('/'), self.room, self.invite)
+    }
+
+    /// A link someone pasted or typed: the `fc://join?…` link or its web form ([`JoinLink::to_web_link`]), with
+    /// spaces around it. Both go through the same checks as [`JoinLink::parse`].
+    pub fn parse_pasted(text: &str) -> Option<JoinLink> {
+        let text = text.trim();
+        if text.len() > MAX_LINK_BYTES {
+            return None;
+        }
+        if text.starts_with(JOIN_PREFIX) {
+            return JoinLink::parse(text);
+        }
+        let (server, rest) = text.rsplit_once("/join/")?;
+        let (room, invite) = rest.split_once("?invite=")?;
+        let candidate = JoinLink { server: server.to_owned(), room: room.to_owned(), invite: invite.to_owned() };
+        JoinLink::parse(&candidate.to_link())
+    }
 }
 
 /// `http://` or `https://`, a host, and nothing a link could use to point somewhere else: no user name, no fragment,
@@ -344,6 +366,40 @@ mod tests {
         for text in refused {
             assert_eq!(DeepLink::parse(text), None, "{text:?}");
         }
+    }
+
+    #[test]
+    fn a_pasted_invite_is_the_fc_link_or_its_web_page_and_nothing_looser() {
+        let link = JoinLink {
+            server: "https://wishlist-greatly.trycloudflare.com".to_owned(),
+            room: "641b1bf5".to_owned(),
+            invite: "80df44ef".to_owned(),
+        };
+        let web = link.to_web_link();
+        assert_eq!(web, "https://wishlist-greatly.trycloudflare.com/join/641b1bf5?invite=80df44ef");
+        assert_eq!(JoinLink::parse_pasted(&format!("  {web}\n")), Some(link.clone()));
+        assert_eq!(JoinLink::parse_pasted(&link.to_link()), Some(link.clone()));
+        // A server under a path keeps it; a local one keeps its port.
+        let under_path = JoinLink::parse_pasted("https://modde.design/eu/join/r1?invite=t1").expect("a web invite");
+        assert_eq!(under_path.server, "https://modde.design/eu");
+        let local = JoinLink::parse_pasted("http://192.168.1.5:8787/join/r1?invite=t1").expect("a local invite");
+        assert_eq!(local.server, "http://192.168.1.5:8787");
+        let refused = [
+            "",
+            "https://a.b/join/r1",
+            "https://a.b/join/r1?invite=",
+            "https://a.b/join/r1?invite=t1&more=1",
+            "https://a.b/join/r1/x?invite=t1",
+            "https://user@a.b/join/r1?invite=t1",
+            "ftp://a.b/join/r1?invite=t1",
+            "a.b/join/r1?invite=t1",
+            "https://a.b/join/r\u{e9}?invite=t1",
+            "https://a.b?q=1/join/r1?invite=t1",
+        ];
+        for text in refused {
+            assert_eq!(JoinLink::parse_pasted(text), None, "{text:?}");
+        }
+        assert_eq!(JoinLink::parse_pasted(&"x".repeat(MAX_LINK_BYTES + 1)), None);
     }
 
     #[test]

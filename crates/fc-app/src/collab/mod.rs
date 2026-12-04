@@ -116,8 +116,9 @@ impl Session {
     pub fn invite_link(&self, role: fc_core::access::Role) -> Option<String> {
         let token = lock(&self.shared.info).invites.get(&role).cloned()?;
         Some(
+            // The web form, which chats and browsers make clickable; its page opens the app with the fc:// link.
             fc_core::deep_link::JoinLink { server: self.file.link_server().to_owned(), room: self.file.room.clone(), invite: token }
-                .to_link(),
+                .to_web_link(),
         )
     }
 

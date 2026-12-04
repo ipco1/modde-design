@@ -8,6 +8,7 @@ use super::host::Host;
 use super::http::{self, MODDE_DESIGN};
 use super::start::{self, Progress, ShareInput, Task};
 use crate::app::FrankApp;
+use crate::i18n::tr;
 use crate::theme;
 use crate::widgets::{self, ButtonKind, ButtonSize};
 use eframe::egui::{self, Id, RichText, Sense, vec2};
@@ -17,6 +18,9 @@ use fc_core::remote::{ShareServer, ShareStart};
 use fc_sync::protocol::{MAX_NAME_CHARS, ServerInfo};
 use std::path::PathBuf;
 use std::sync::Arc;
+
+/// Width of the Join windows' content (paste the link, then name and colour).
+const JOIN_WINDOW_WIDTH: f32 = 420.0;
 
 /// What asking a server who it is has come to.
 #[derive(Default)]
@@ -86,6 +90,8 @@ impl ShareLive {
 /// The Join window: the link waiting for a name, then the task that gets the room.
 #[derive(Default)]
 pub struct JoinFlow {
+    /// The "Join live session…" window where an invite link is pasted, with what is typed so far.
+    pub paste: Option<PastedInvite>,
     pub prompt: Option<JoinPrompt>,
     task: Option<(Task<PathBuf>, Arc<Progress>)>,
     pub error: Option<String>,
@@ -96,6 +102,18 @@ impl JoinFlow {
     pub fn is_running(&self) -> bool {
         self.task.is_some()
     }
+}
+
+/// What the paste window holds: the text and, after Continue, why it isn't an invite link.
+#[derive(Default)]
+pub struct PastedInvite {
+    pub text: String,
+    pub error: Option<String>,
+}
+
+/// Opens the window to paste an invite link (the app menu's "Join live session…").
+pub fn ask_for_invite(app: &mut FrankApp) {
+    app.collab.join.paste = Some(PastedInvite::default());
 }
 
 pub struct JoinPrompt {
@@ -238,7 +256,7 @@ pub fn begin_host(app: &mut FrankApp, ctx: &egui::Context) -> Result<(), String>
     Ok(())
 }
 
-/// Opens the Join window for an invite link (a `fc://join?...` link was opened).
+/// Opens the Join window for an invite link (an `fc://join?...` link was opened, or a link was pasted).
 pub fn prompt_join(app: &mut FrankApp, link: JoinLink) {
     app.collab.join.error = None;
     let name = default_person(app);
@@ -332,6 +350,7 @@ fn poll_join(app: &mut FrankApp) {
 /// The Join window. ponytail: the colour is stored in `.collab.json` but not sent (the protocol has no colour
 /// yet), so others see this person in the colour of their place in the people list.
 pub fn show_join(app: &mut FrankApp, ctx: &egui::Context) {
+    show_paste(app, ctx);
     let busy = app.collab.join.task.as_ref().map(|(_, progress)| progress.text());
     let error = app.collab.join.error.clone();
     let Some(prompt) = app.collab.join.prompt.as_mut() else { return };
@@ -341,7 +360,7 @@ pub fn show_join(app: &mut FrankApp, ctx: &egui::Context) {
         .frame(widgets::modal_frame())
         .backdrop_color(theme::overlay_scrim())
         .show(ctx, |ui| {
-            ui.set_width(420.0);
+            ui.set_width(JOIN_WINDOW_WIDTH);
             ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
             ui.label(RichText::new("Join live session").font(theme::semibold(theme::UI_LG)).color(theme::text_primary()));
             let host = prompt.link.server.split_once("://").map_or(prompt.link.server.as_str(), |(_, rest)| rest);
@@ -392,6 +411,59 @@ pub fn show_join(app: &mut FrankApp, ctx: &egui::Context) {
         let (link, name, color) = (prompt.link.clone(), prompt.name.clone(), color_hex(prompt.color));
         if let Err(error) = begin_join(app, ctx, link, name, Some(color)) {
             app.collab.join.error = Some(error);
+        }
+    }
+}
+
+/// The paste window: an invite link in, the Join window (name and colour) out.
+fn show_paste(app: &mut FrankApp, ctx: &egui::Context) {
+    let Some(paste) = app.collab.join.paste.as_mut() else { return };
+    let mut next = false;
+    let mut cancel = false;
+    let modal = egui::Modal::new(Id::unique("fc-join-paste"))
+        .frame(widgets::modal_frame())
+        .backdrop_color(theme::overlay_scrim())
+        .show(ctx, |ui| {
+            ui.set_width(JOIN_WINDOW_WIDTH);
+            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+            let title = RichText::new(tr("Join live session")).font(theme::semibold(theme::UI_LG));
+            ui.label(title.color(theme::text_primary()));
+            let detail = tr("Paste the invite link someone sent you.");
+            ui.label(RichText::new(detail).font(theme::regular(theme::UI_SM)).color(theme::text_secondary()));
+            let field = egui::TextEdit::singleline(&mut paste.text)
+                .hint_text("https://…/join/…")
+                .char_limit(fc_core::deep_link::MAX_LINK_BYTES)
+                .desired_width(f32::INFINITY);
+            let response = ui.add(field);
+            response.request_focus();
+            let pressed_enter = response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+            if let Some(error) = &paste.error {
+                ui.label(RichText::new(error).font(theme::regular(theme::UI_SM)).color(theme::danger()));
+            }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                ui.add_enabled_ui(!paste.text.trim().is_empty(), |ui| {
+                    let button = widgets::button(ui, ButtonKind::Primary, ButtonSize::Medium, None, "Continue");
+                    next = button.clicked() || pressed_enter;
+                });
+                cancel = widgets::button(ui, ButtonKind::Secondary, ButtonSize::Medium, None, "Cancel").clicked();
+            });
+        });
+    if modal.should_close() || cancel {
+        app.collab.join.paste = None;
+        return;
+    }
+    if !next {
+        return;
+    }
+    match JoinLink::parse_pasted(&paste.text) {
+        Some(link) => {
+            app.collab.join.paste = None;
+            prompt_join(app, link);
+        }
+        None => {
+            let error = tr("That isn't an invite link. It looks like https://…/join/…?invite=…");
+            paste.error = Some(error.to_string());
         }
     }
 }

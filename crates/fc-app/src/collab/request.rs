@@ -8,7 +8,6 @@ use super::{leave, presence};
 use crate::app::FrankApp;
 use eframe::egui;
 use fc_core::access::Role;
-use fc_core::deep_link::DeepLink;
 use fc_core::remote::CollabRequest;
 use fc_sync::protocol::RoomAdmin;
 use serde_json::{Value, json};
@@ -31,8 +30,9 @@ pub fn handle_request(app: &mut FrankApp, ctx: &egui::Context, request: CollabRe
             Ok(json!({ "started": true, "next": "poll collab_status until state is live, or share.error is set" }))
         }
         CollabRequest::Join(join) => {
-            let Some(DeepLink::Join(link)) = DeepLink::parse(join.link.trim()) else {
-                return Err("expected an invite link like fc://join?server=...&room=...&invite=...".to_owned());
+            let Some(link) = fc_core::deep_link::JoinLink::parse_pasted(&join.link) else {
+                return Err("expected an invite link like https://<server>/join/<room>?invite=... or fc://join?..."
+                    .to_owned());
             };
             ui::begin_join(app, ctx, link, join.name, join.color)?;
             Ok(json!({ "started": true, "next": "poll collab_status until state is live, or join.error is set" }))

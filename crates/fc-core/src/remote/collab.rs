@@ -38,10 +38,11 @@ pub struct ShareStart {
     pub project: Option<BoardId>,
 }
 
-/// Joins a room from its invite link (opening an `fc://join?...` link, then choosing a name and a colour).
+/// Joins a room from its invite link (opening or pasting the link, then choosing a name and a colour).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct CollabJoin {
-    /// The invite link, `fc://join?server=...&room=...&invite=...`.
+    /// The invite link: `https://<server>/join/<room>?invite=...` (what Share copies) or
+    /// `fc://join?server=...&room=...&invite=...`.
     pub link: String,
     /// The name others see. At most 64 characters.
     pub name: String,

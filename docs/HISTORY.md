@@ -2,6 +2,20 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-04 · Joining from a pasted link
+- Owner: "¿y cómo me conecto a un proyecto? no hay ningún lado donde colocar fc://join?…". Joining only worked by
+  clicking an `fc://` link (with the system's link handler) or over MCP. Now:
+  - the app menu has **Join live session…**: paste the link, Continue, then the Join window (name, colour);
+  - pasting an invite link on the board opens the Join window instead of making a link card;
+  - Share's invite link (and `collab_invite_link_create`) is the web form `https://<server>/join/<room>?invite=…`,
+    which chats make clickable; fc-server's page there opens the app. Both forms are accepted everywhere
+    (`JoinLink::parse_pasted`, `to_web_link` in `fc-core/src/deep_link.rs`; `collab_join` takes either).
+  Files: `fc-core/src/deep_link.rs`, `fc-core/src/remote/collab.rs` (doc), `fc-app/src/collab/{ui,mod,request}.rs`,
+  `topbar.rs`, `clipboard/mod.rs`, `fc-mcp/src/tools/collab.rs` (description).
+- Flagged: the paste window has no kit frame; it copies the Join window's layout.
+- Verified: clippy clean and tests pass for fc-core, fc-app, fc-mcp (local), including a new hostile-input test for
+  pasted links. Not verified: a person joining from another machine.
+
 ## 2026-12-04 · cloudflared and fc-server ship in the release
 - Owner, on "Install cloudflared to open it to the internet": "cuál es el chiste ??" → "hazlo". The release
   workflow fetches Cloudflare's official `cloudflared` 2026.12.0 for each platform and puts it next to the app,
