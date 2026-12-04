@@ -1,4 +1,4 @@
-//! Tests of the window, General, Appearance, About and Account, and of their preferences (`prefs::patch` and
+//! Tests of the window, General, Appearance, and About, and of their preferences (`prefs::patch` and
 //! `prefs::check` on local values: the shared preferences are global and tests run in parallel).
 
 use super::Section;
@@ -16,7 +16,7 @@ fn the_window_has_its_header_and_close_closes_it() {
     let mut harness = Harness::open_at("header", Section::General);
     let texts = harness.frame(vec![]);
     assert!(shows(&texts, "Settings"), "{texts:?}");
-    assert!(shows(&texts, "Sign in"), "the Account group reads Sign in while signed out");
+    assert!(!shows(&texts, "Sign in"), "there are no accounts: the list has no Sign in");
     let press = egui::Event::Key {
         key: egui::Key::Escape,
         physical_key: None,
@@ -62,14 +62,6 @@ fn about_names_the_app_and_its_licence() {
     for wanted in ["What's new", "Help and documentation", "Report a problem", "Licences"] {
         assert!(shows(&texts, wanted), "{wanted} in {texts:?}");
     }
-}
-
-#[test]
-fn account_says_you_are_not_signed_in() {
-    let mut harness = Harness::open_at("account", Section::Account);
-    let texts = harness.frame(vec![]);
-    assert!(shows(&texts, "You are not signed in"), "{texts:?}");
-    assert!(shows(&texts, "Create an account"));
 }
 
 #[test]

@@ -1,9 +1,9 @@
-//! Settings › Notifications (pen `xK3Sb`): which notices show in the app, a sound, desktop notifications, email.
+//! Settings › Notifications (pen `xK3Sb`): which notices show in the app, a sound, desktop notifications.
 //!
 //! MCP parity: every switch is a preference (`prefs_set`: `notifies_task_reminders`, `notifies_agent_finished`,
 //! `notifies_comments`, `plays_notification_sound`, `shows_desktop_notifications`). "Send a test" is UI-only: it
-//! checks this computer's notifications and changes no shared data. Email needs an account and a server, so its
-//! row is disabled ("Sign in to get email.") and saves nothing.
+//! checks this computer's notifications and changes no shared data. The pen's Email row is left out: the app has
+//! no accounts, so there is no address to send to.
 //!
 //! Where they take effect: `reminders.rs`, which shows every notice (task reminders and assignments, agent
 //! finished, agents' comments), sends it to the desktop and plays the chime.
@@ -11,21 +11,10 @@
 use super::rows;
 use crate::app::FrankApp;
 use crate::toast::{self, Toast};
-use crate::widgets::{self, ButtonKind, ButtonSize, SelectOption};
+use crate::widgets::{self, ButtonKind, ButtonSize};
 use eframe::egui::Ui;
 use fc_core::remote::PrefsSet;
 
-/// Width of the email select (pen: 160 px).
-const SELECT_WIDTH: f32 = 160.0;
-
-/// What email would send, once there are accounts. The row is disabled, so nothing is picked or saved.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum EmailDigest {
-    DailySummary,
-}
-
-const EMAIL_DIGESTS: [SelectOption<'static, EmailDigest>; 1] =
-    [SelectOption { value: EmailDigest::DailySummary, label: "Daily summary" }];
 
 pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     let prefs = crate::prefs::get();
@@ -54,13 +43,6 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     rows::section_title(ui, "On this computer");
     desktop_row(app, ui, prefs.shows_desktop_notifications, &mut set);
 
-    rows::section_title(ui, "Email");
-    ui.add_enabled_ui(false, |ui| {
-        rows::row(ui, "Email me about mentions", "Sign in to get email.", |ui| {
-            let mut digest = EmailDigest::DailySummary;
-            widgets::select(ui, "fc-settings-email-digest", &mut digest, &EMAIL_DIGESTS, SELECT_WIDTH);
-        });
-    });
     super::apply(app, &set);
 }
 

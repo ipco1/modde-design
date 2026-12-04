@@ -81,8 +81,8 @@
   - [ ] 7.1 Host on this computer: `modde-design serve` and the bundled `cloudflared`, invite link from anywhere
     - Built and in the release workflow; waits for CO1
     - _Requirements: 7.1_
-  - [ ] 7.2 Share lists modde.design only when it answers; no disabled option
-    - Built (`topbar/share/live.rs`); the modde.design service itself is not live yet
+  - [x] 7.2 Share offers only Host on this computer (or the configured server); no hosted service, no disabled option
+    - Built (`topbar/share/live.rs`); the modde.design option was removed (owner, 2026-12-04)
     - _Requirements: 7.2_
   - [ ] 7.3 Join from a clicked or pasted invite link (app menu, paste on the board, `collab_join`)
     - Built; waits for CO1

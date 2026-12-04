@@ -21,8 +21,6 @@ pub enum ShareServer {
     /// computer (`collab_host_start`).
     #[default]
     Default,
-    /// modde.design, when it answers.
-    ModdeDesign,
     /// A server started on this computer (and opened to the internet through `cloudflared` when it is installed).
     ThisComputer,
 }

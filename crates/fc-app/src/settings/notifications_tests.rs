@@ -37,10 +37,6 @@ fn the_page_shows_the_pens_rows_in_order() {
         "On this computer",
         "Desktop notifications",
         "Show them even when the app is in the background.",
-        "Email",
-        "Email me about mentions",
-        "Sign in to get email.",
-        "Daily summary",
     ];
     let mut last = 0;
     for label in wanted {
@@ -84,16 +80,6 @@ fn send_a_test_says_it_sent_one() {
     assert!(harness.app.settings.is_open, "the toast doesn't close Settings");
 }
 
-#[test]
-fn the_email_row_is_disabled_until_there_are_accounts() {
-    let mut harness = AppHarness::open_at("notifications-email", Section::Notifications);
-    let select = harness.find("Daily summary");
-    harness.click(select.rect.center());
-    let count = harness.settle().iter().filter(|text| text.text == "Daily summary").count();
-    assert_eq!(count, 1, "no menu opened");
-    assert_eq!(select.color, crate::theme::text_tertiary(), "the select reads as disabled");
-    assert!(!harness.board_was_clicked());
-}
 
 #[test]
 fn the_notification_preferences_patch_and_old_files_keep_the_defaults() {

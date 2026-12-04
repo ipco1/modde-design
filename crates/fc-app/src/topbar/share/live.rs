@@ -8,7 +8,7 @@
 use super::{RowLead, row, section_label};
 use crate::app::FrankApp;
 use crate::collab::shared::lock;
-use crate::collab::ui::{Choice, Probe, Stage};
+use crate::collab::ui::{Probe, Stage};
 use crate::i18n::{tr, trf};
 use crate::icons::Icon;
 use crate::theme;
@@ -19,7 +19,6 @@ use fc_core::ids::PersonId;
 
 /// What a click in the live section asks for; [`apply`] does it with the app.
 pub(super) enum LiveAction {
-    Pick(Choice),
     Start,
     TryAgain,
     LinkRole(Role),
@@ -54,9 +53,6 @@ const OPTION_PADDING_Y: i8 = 12;
 const OPTION_ICON_SIZE: f32 = 20.0;
 /// Between an option's title and its detail line (`Option text`, gap 2).
 const OPTION_TEXT_GAP: f32 = 2.0;
-/// Inner padding of the badge pill (8 across, 2 down).
-const BADGE_PADDING_X: i8 = 8;
-const BADGE_PADDING_Y: i8 = 2;
 /// Space between the parts before a session (`Wc9Zy` gap 16).
 const START_GAP: f32 = 16.0;
 /// Size of the "Live session" title (`Sketch title`, 16 semibold).
@@ -71,11 +67,10 @@ struct ServerOption<'a> {
     icon: Icon,
     title: &'a str,
     detail: &'a str,
-    badge: Option<&'a str>,
     is_picked: bool,
 }
 
-/// Before a session: the title, where the live copy of `project_name` lives (a radio list of servers), Start.
+/// Before a session: the title, where the live copy of `project_name` lives (one server option), Start.
 /// Laid out after `modde ui.pen` frame `Wc9Zy` (Share live sketch).
 fn start(app: &FrankApp, ui: &mut Ui, project_name: &str, actions: &mut Vec<LiveAction>) {
     let share = &app.collab.share;
@@ -86,23 +81,6 @@ fn start(app: &FrankApp, ui: &mut Ui, project_name: &str, actions: &mut Vec<Live
     let note = trf("Where the live copy of “{}” lives", &[&project_name]);
     ui.label(RichText::new(note).font(theme::regular(theme::UI_MD)).color(theme::text_secondary()));
     let busy = share.is_busy();
-    let mut choice = share.choice;
-    // modde.design, listed first, only when it answers.
-    if let Probe::Ready(info) = &share.modde {
-        let option = ServerOption {
-            icon: Icon::Cloud,
-            title: &info.name,
-            detail: "Sign in. Works from anywhere.",
-            badge: Some("Free"),
-            is_picked: choice == Choice::ModdeDesign,
-        };
-        if server_option(ui, &option, !busy).clicked() {
-            actions.push(LiveAction::Pick(Choice::ModdeDesign));
-        }
-    } else {
-        // Without modde.design the only row is the local one, so it is the choice.
-        choice = Choice::ThisComputer;
-    }
     let custom = crate::collab::ui::custom_server();
     let (title, detail, unreachable): (String, String, Option<String>) = match (&share.custom, &custom) {
         (Probe::Ready(info), Some(server)) => (info.name.clone(), format!("Your server at {}", host_of(server)), None),
@@ -120,11 +98,9 @@ fn start(app: &FrankApp, ui: &mut Ui, project_name: &str, actions: &mut Vec<Live
     };
     // A server of your own (reached only through the config key) is a machine elsewhere, not this computer.
     let icon = if custom.is_some() { Icon::HardDrives } else { Icon::Desktop };
-    let is_picked = choice == Choice::ThisComputer;
-    let option = ServerOption { icon, title: &title, detail: &detail, badge: None, is_picked };
-    if server_option(ui, &option, !busy).clicked() {
-        actions.push(LiveAction::Pick(Choice::ThisComputer));
-    }
+    // The only place the live copy can go, so it is always picked.
+    let option = ServerOption { icon, title: &title, detail: &detail, is_picked: true };
+    server_option(ui, &option, !busy);
     ui.horizontal(|ui| {
         if let Some(why) = &unreachable {
             let icon = Some(Icon::ArrowClockwise);
@@ -152,7 +128,7 @@ fn start(app: &FrankApp, ui: &mut Ui, project_name: &str, actions: &mut Vec<Live
     });
 }
 
-/// A server option (`Server option`): radio, icon, title over detail, an optional badge; the picked one has the
+/// A server option (`Server option`): radio, icon, title over detail; the picked one has the
 /// accent edge and tint. The whole row is the click target.
 fn server_option(ui: &mut Ui, option: &ServerOption<'_>, is_enabled: bool) -> egui::Response {
     let fill = if option.is_picked { theme::accent_subtle() } else { egui::Color32::TRANSPARENT };
@@ -165,8 +141,7 @@ fn server_option(ui: &mut Ui, option: &ServerOption<'_>, is_enabled: bool) -> eg
     let shown = frame.show(ui, |ui| {
         let width = ui.available_width();
         ui.set_width(width);
-        let badge_room = option.badge.map_or(0.0, |badge| badge_width(ui, badge) + OPTION_GAP);
-        let text_width = width - (OPTION_ICON_SIZE + OPTION_GAP) * 2.0 - badge_room;
+        let text_width = width - (OPTION_ICON_SIZE + OPTION_GAP) * 2.0;
         let title = RichText::new(option.title).font(theme::medium(theme::UI_LG)).color(theme::text_primary());
         let detail = RichText::new(tr(option.detail)).font(theme::regular(theme::UI_SM));
         let detail = detail.color(theme::text_secondary());
@@ -179,7 +154,7 @@ fn server_option(ui: &mut Ui, option: &ServerOption<'_>, is_enabled: bool) -> eg
         let detail_galley = detail_text.into_galley(ui, wrap, text_width, egui::TextStyle::Body);
         let text_height = title_height + OPTION_TEXT_GAP + detail_galley.size().y;
         let row_height = text_height.max(OPTION_ICON_SIZE);
-        // Radio, icon, text and badge centred on one line, as the kit's `alignItems: center`.
+        // Radio, icon and text centred on one line, as the kit's `alignItems: center`.
         ui.allocate_ui_with_layout(vec2(width, row_height), Layout::left_to_right(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = OPTION_GAP;
             let radio = if option.is_picked { Icon::RadioButton } else { Icon::Circle };
@@ -192,10 +167,6 @@ fn server_option(ui: &mut Ui, option: &ServerOption<'_>, is_enabled: bool) -> eg
                 ui.add(egui::Label::new(title).truncate());
                 ui.add(egui::Label::new(detail).wrap());
             });
-            // The text fills what the badge leaves, so the badge sits at the right edge.
-            if let Some(badge) = option.badge {
-                badge_pill(ui, badge);
-            }
         });
     });
     let rect = shown.response.rect;
@@ -215,26 +186,6 @@ fn option_icon(ui: &mut Ui, icon: Icon, color: egui::Color32) {
     crate::icons::paint(ui.painter(), rect, icon, color);
 }
 
-/// A word in a round pill (`Option badge`). The kit's pill is white on a grey sketch; on the modal's own surface
-/// it takes `bg/pressed` (the "Soon" badge's grey) so it shows in both themes.
-// ponytail: kit colour adapted to the modal's surface; the owner may pick another.
-fn badge_pill(ui: &mut Ui, word: &str) {
-    let galley = badge_galley(ui, word);
-    let padding = vec2(f32::from(BADGE_PADDING_X), f32::from(BADGE_PADDING_Y));
-    // Painted, not framed: a frame in a centred row takes the row's whole height.
-    let (rect, _) = ui.allocate_exact_size(galley.size() + padding * 2.0, egui::Sense::hover());
-    ui.painter().rect_filled(rect, u8::MAX, theme::bg_pressed());
-    ui.painter().galley(rect.min + padding, galley, theme::text_secondary());
-}
-
-fn badge_galley(ui: &Ui, word: &str) -> std::sync::Arc<egui::Galley> {
-    ui.painter().layout_no_wrap(tr(word).to_string(), theme::medium(theme::UI_SM), theme::text_secondary())
-}
-
-/// The pill's whole width, so the option's text can fill the rest.
-fn badge_width(ui: &Ui, word: &str) -> f32 {
-    badge_galley(ui, word).size().x + f32::from(BADGE_PADDING_X) * 2.0
-}
 
 /// The invite link with what it lets people do (`Invite link row`): link icon, the address, "· can edit".
 fn invite_link_row(ui: &mut Ui, link: &str, role: Role, width: f32) {
@@ -366,12 +317,8 @@ pub(super) fn apply(app: &mut FrankApp, ctx: &egui::Context, action: LiveAction)
     use fc_core::remote::ShareStart;
     use fc_sync::protocol::RoomAdmin;
     match action {
-        LiveAction::Pick(choice) => app.collab.share.choice = choice,
         LiveAction::Start => {
-            let server = match app.collab.share.choice {
-                Choice::ModdeDesign => fc_core::remote::ShareServer::ModdeDesign,
-                Choice::ThisComputer => fc_core::remote::ShareServer::Default,
-            };
+            let server = fc_core::remote::ShareServer::Default;
             app.collab.share.stage = Stage::Idle;
             if let Err(error) = crate::collab::ui::begin_share(app, ctx, ShareStart { server, project: None }) {
                 app.collab.share.stage = Stage::Failed(error);

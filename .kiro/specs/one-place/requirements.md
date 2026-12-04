@@ -122,8 +122,8 @@ together instead of sending files.
 
 1. WHEN the host picks Share › Live session › Host on this computer THEN the system SHALL start its own room server
    (`modde-design serve`) and, with the bundled `cloudflared`, give an invite link that works from anywhere.
-2. WHEN modde.design answers THEN the Share window SHALL offer it first; WHEN it doesn't THEN Host on this computer
-   SHALL be the only choice, and no disabled option SHALL show.
+2. The Share window SHALL offer Host on this computer, or the configured server when one is set, and no hosted
+   service or disabled option SHALL show (owner, 2026-12-04: no accounts, no hosted service).
 3. WHEN someone clicks an invite link or pastes it into the app THEN the system SHALL open the Join window (name,
    colour) and join the room.
 4. WHILE people and agents are in a session THE system SHALL show each one's cursor in their colour with their name,

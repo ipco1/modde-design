@@ -1,6 +1,34 @@
 # History of work (newest first)
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
+## 2026-12-04 · Settings: the Account section removed
+- Owner: ship without accounts; Modde is open-source and local, and onboarding's name is what collaborators see.
+  Removed Settings › Account ("Sign in", the disabled Create an account / Sign in page): `settings/account.rs`
+  deleted, `Section::Account` and its group gone from `settings/mod.rs`, its test dropped from `shell_tests.rs`
+  (the header test now checks there is no "Sign in"), its three Spanish strings removed from `i18n/es.tsv`.
+- Then the other account hints: Settings › Notifications loses its disabled Email section (`notifications.rs`,
+  its test and order check); Home's sidebar loses the disabled "Shared with me" row (`dashboard/sidebar.rs`); the
+  Home avatar tooltip reads "{name}, on this computer" (`dashboard/bar.rs`). Their Spanish strings are gone from
+  `es.tsv` ("Email" stays: table columns use it).
+- Then the hosted service (owner: go ahead): Share › Live no longer probes or lists modde.design. Gone:
+  `ShareServer::ModdeDesign` (fc-core `remote/collab.rs`; MCP `collab_share_start` now takes `default` or
+  `this_computer`), `MODDE_DESIGN` (`collab/http.rs`), the `Choice` picker, the probe and the "Free" badge
+  (`collab/ui.rs`, `topbar/share/live.rs`). The Share window shows one server option, always picked. README,
+  `.kiro/steering/product.md` and the `one-place` spec (req. 7.2, design, task 7.2 ticked) updated.
+  `/.well-known/modde` stays: custom servers still answer it.
+- Not touched: `modde ui.pen` (owner: leave it).
+- Verified: `cargo clippy --workspace --all-targets` (only the existing `fc-server` warning); tests pass for
+  fc-app (1 829), fc-core (1 935), fc-mcp (516 + 80). Not run in the app by a person.
+
+## 2026-12-04 · `onboarding` merged into `main`
+- Owner: "fusiónala en el main". `onboarding` (`bc81da42`) merged into `main` after Release 0.1.9 (`53c6f642`), no
+  conflicts. The local drafts of its AGENTS.md entry and `docs/design/onboarding.md` were older copies of the
+  branch's, so the branch's won (backup in `git stash`, "pre-onboarding-merge backup").
+- Verified (local, `cargo-limited.sh`): `clippy --workspace --all-targets` clean apart from the `fc-server` warning
+  already on main; tests pass for fc-core (1 935), fc-mcp (516 + 80) and fc-app (1 831). A first fc-app run failed
+  7 picture-worker tests (`media/space_preview.rs`, `design/layer_fx_tests.rs`, `paint_panel_tests.rs`,
+  `enter_tests.rs`) that passed on the rerun: timing under load, not the merge. The app opened on an empty folder
+  (`/tmp/fc-onboarding`) for the owner. Not pushed.
 
 ## 2026-12-04 · Onboarding built, and no "Frankencanvas" on screen
 - Owner: "construye el onboarding y revisa en donde muestra la app frankencanvas y cámbialo por modde". Branch
@@ -23,6 +51,38 @@ Every agent adds an entry after each session: date, what changed and where, veri
   a click-through of every step and the tips. Headless captures of each step, light and dark
   (`onboarding_captures`, ignored). Not verified: by a person in the app window (the window opened on another
   workspace, so no screenshot was taken).
+
+## 2026-12-04 · `.kiro` and README for Modde: one place for Draft, Design and Motion
+- Owner: "Actualiza el .kiro, mejorando el steering, la specs y actualizando tmb el README.md para que sea de Modde
+  (modde.design) … Draft, Design, Motion all in one … un solo lugar … inspirarse, feedback de amigos, trabajar en
+  equipo y más."
+- `README.md` rewritten for Modde: the one-project flow (Inspire → Design → Animate → Share and back), a section per
+  mode, feedback and teamwork (comments, live sessions, Host on this computer, modde.design, tasks, present,
+  authorship), the agent on the team, download and build, status by scenarios, "Built with Kiro", layout, licences.
+  Every feature named was checked against the code (menu labels, tool names, modules); the MCP config keeps the
+  `frankencanvas` key the app copies. Tool count (392) read from `tools/list` of the built `fc-mcp`.
+- Steering: `product.md` (Modde, the flow table and its rules, feedback and teamwork), `tech.md` (all eight crates,
+  one executable, build limits), `structure.md` (where cross-mode, comments and collaboration code lives, gotchas),
+  new `ui.md` (interface rules from AGENTS.md, loaded for `crates/fc-app/**`).
+- Specs: new `.kiro/specs/one-place/` (requirements, design, tasks) for the seams between modes, feedback, teamwork,
+  the sample project and installing; tasks ticked only where a passed scenario covers them (DA7, DA10, MOA1, MOA2,
+  MOA4). Proposed and flagged as the lead's judgment: "Use board palette" for people (2.2) and scenarios FL1, FL2,
+  CO1 (not yet in `docs/ROADMAP.md`). `kiroween-cut`: intro points at the successor spec, Motion no longer "Soon",
+  "Built" notes on tasks 3 and 4.
+- Custom agent `frankencanvas.json`: prompt names Modde and both specs; hooks build through
+  `scripts/cargo-limited.sh`; the spawn hook lists MOA/MOP/FL/CO scenarios too.
+- `docs/MILESTONES.md` M5: README and third-party credits ticked.
+- Verified: the agent JSON parses and its spawn hook runs. Not verified: Kiro loading the new steering and spec (no
+  Kiro IDE session run); no code changed, so no build.
+
+## 2026-12-04 · Onboarding designed in Pencil
+- Owner: "Haz un diseño de un onboarding de la app en Pencildev". New frame `54 · Onboarding` (`mzJBQ`) in
+  `modde ui.pen`, after `53`: four components (`Onboarding/StepDot`, `ChoiceCard`, `ColorSwatch`, `CoachMark`) and
+  six screens in light and dark (Welcome, Make it yours, Three modes, Connect your agent, Start with the sample
+  project, first board coach marks). Notes and the screen ids: `docs/design/onboarding.md`; PNGs in
+  `docs/design/interfaz/pantallas/onboarding/`.
+- Steps, copy and colours are the lead's judgment; pictures are stock placeholders. No code changed.
+- Verified: layout checks and screenshots of every screen. Not verified: owner review.
 
 ## 2026-12-04 · A variant stays in its component set
 - Owner's screenshot: dragging variants around left the set empty (a 32×32 dashed box) and the variants loose on

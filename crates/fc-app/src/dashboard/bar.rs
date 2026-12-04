@@ -137,11 +137,11 @@ fn notifications(ui: &mut Ui) {
     });
 }
 
-/// The local person's avatar. There are no accounts yet, so it only says who "you" are on this computer.
+/// The local person's avatar: the name set in onboarding, which collaborators see.
 fn user_avatar(app: &FrankApp, ui: &mut Ui) {
     let name = app.ws.people.iter().find(|person| person.id == PersonId::LOCAL).map_or("Me", |person| &person.name);
     let person = widgets::person_avatar(&app.ws.people, PersonId::LOCAL, name);
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(AVATAR_DIAMETER), Sense::hover());
     widgets::paint_avatar(ui.painter(), rect.center(), AVATAR_DIAMETER, &person);
-    response.tooltip(&format!("{name}, on this computer. Accounts are coming soon"));
+    response.tooltip(&format!("{name}, on this computer"));
 }

@@ -1,11 +1,12 @@
 //! The state behind the Share window's "Share live" section and the Join window, and the tasks they start
 //! (collab-server.md §10). Drawing the Share section is `topbar/share/live.rs`; the Join window is here.
 //!
-//! No UI adds a server (owner, 2026-12-03). The Share window offers modde.design when it answers, and "Host on this
-//! computer" or, when `collab_server` / `FRANKENCANVAS_SERVER` is set, that server named by its own `ServerInfo`.
+//! No UI adds a server (owner, 2026-12-03), and there is no hosted service: the app is open source and local
+//! (owner, 2026-12-04). The Share window offers "Host on this computer" or, when `collab_server` /
+//! `FRANKENCANVAS_SERVER` is set, that server named by its own `ServerInfo`.
 
 use super::host::Host;
-use super::http::{self, MODDE_DESIGN};
+use super::http;
 use super::start::{self, Progress, ShareInput, Task};
 use crate::app::FrankApp;
 use crate::i18n::tr;
@@ -32,13 +33,6 @@ pub enum Probe {
     Failed(String),
 }
 
-/// Which row of the Share window is picked.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Choice {
-    ModdeDesign,
-    #[default]
-    ThisComputer,
-}
 
 /// Where Start live session has got to.
 #[derive(Default)]
@@ -53,10 +47,8 @@ pub enum Stage {
 
 #[derive(Default)]
 pub struct ShareLive {
-    pub modde: Probe,
     /// The `collab_server` / `FRANKENCANVAS_SERVER` server, when one is set.
     pub custom: Probe,
-    pub choice: Choice,
     pub stage: Stage,
     /// The role the invite link on screen gives.
     pub link_role: Option<Role>,
@@ -68,7 +60,6 @@ pub struct ShareLive {
 impl ShareLive {
     /// The Share window opened: ask the servers again.
     pub fn reset_probes(&mut self) {
-        self.modde = Probe::NotAsked;
         self.custom = Probe::NotAsked;
     }
 
@@ -131,11 +122,8 @@ fn asking(ctx: &egui::Context, server: String) -> Probe {
     Probe::Asking(Task::spawn(ctx, move || http::server_info(&server)))
 }
 
-/// Asks the servers the Share window may list, once per opening. Called while the window is drawn.
+/// Asks the configured server who it is, once per opening. Called while the window is drawn.
 pub fn probe_servers(share: &mut ShareLive, ctx: &egui::Context) {
-    if matches!(share.modde, Probe::NotAsked) {
-        share.modde = asking(ctx, MODDE_DESIGN.to_owned());
-    }
     if matches!(share.custom, Probe::NotAsked) {
         share.custom = match custom_server() {
             Some(server) => asking(ctx, server),
@@ -195,15 +183,13 @@ pub fn begin_share(app: &mut FrankApp, ctx: &egui::Context, request: ShareStart)
         return Err("a live session is already starting".to_owned());
     }
     let server = match request.server {
-        ShareServer::ModdeDesign => Some(MODDE_DESIGN.to_owned()),
         ShareServer::ThisComputer => None,
         ShareServer::Default => custom_server(),
     };
     app.collab.share.stage = Stage::Idle;
     match server {
         Some(server) => {
-            let token = if request.server == ShareServer::ModdeDesign { None } else { http::custom_admin_token() };
-            upload(app, ctx, server, None, token, request.project);
+            upload(app, ctx, server, None, http::custom_admin_token(), request.project);
         }
         None => {
             let running = app.collab.host.as_mut().and_then(|host| {
@@ -292,7 +278,6 @@ pub fn begin_join(app: &mut FrankApp, ctx: &egui::Context, link: JoinLink, name:
 
 /// Picks up what the worker threads finished.
 pub fn poll_tasks(app: &mut FrankApp, ctx: &egui::Context) {
-    settle(&mut app.collab.share.modde);
     settle(&mut app.collab.share.custom);
     if let Some(task) = &app.collab.share.hosting
         && let Some(result) = task.poll()

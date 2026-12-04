@@ -2,7 +2,7 @@
 //!
 //! A modal over a dimmed board (S-01), opened with `Ctrl+,` or the app menu's "Settings…" (also under
 //! Preferences ›). A 48 px header with the title and Close; under it the list of sections on the left, grouped
-//! Account · App · Connections · Help, and the open section scrolling on the right. Every change applies at once:
+//! App · Connections · Help, and the open section scrolling on the right. Every change applies at once:
 //! there is no Save button.
 //!
 //! Each section is one file with a `show(app, ui)`. The rows are preferences (`prefs.rs`), so MCP parity is
@@ -11,7 +11,6 @@
 //! module doc says.
 
 mod about;
-mod account;
 pub(crate) mod agent;
 pub(crate) mod appearance;
 mod canvas;
@@ -80,7 +79,6 @@ pub const BINDINGS: &[Binding] = &[Binding {
 /// One page of the window, in the order of the list.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Section {
-    Account,
     #[default]
     General,
     Appearance,
@@ -96,10 +94,9 @@ pub enum Section {
 }
 
 impl Section {
-    /// The name in the list. Account reads "Sign in" while nobody is signed in (always, until there is a server).
+    /// The name in the list.
     pub fn label(self) -> &'static str {
         match self {
-            Section::Account => "Sign in",
             Section::General => "General",
             Section::Appearance => "Appearance",
             Section::Canvas => "Canvas",
@@ -117,7 +114,6 @@ impl Section {
     /// The list's icons, as the pen's `Settings/NavItem` instances use them.
     pub fn icon(self) -> Icon {
         match self {
-            Section::Account => Icon::UserCircle,
             Section::General => Icon::Gear,
             Section::Appearance => Icon::Sun,
             Section::Canvas => Icon::DotsNine,
@@ -135,7 +131,6 @@ impl Section {
 
 /// The list on the left: a group title and its sections.
 const GROUPS: &[(&str, &[Section])] = &[
-    ("Account", &[Section::Account]),
     (
         "App",
         &[
@@ -297,7 +292,6 @@ fn content(app: &mut FrankApp, ui: &mut Ui, height: f32) {
 /// The open section's rows.
 fn section_page(app: &mut FrankApp, ui: &mut Ui) {
     match app.settings.section {
-        Section::Account => account::show(app, ui),
         Section::General => general::show(app, ui),
         Section::Appearance => appearance::show(app, ui),
         Section::Canvas => canvas::show(app, ui),

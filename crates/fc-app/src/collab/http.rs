@@ -7,9 +7,6 @@ use fc_core::workspace::Workspace;
 use fc_sync::protocol::{CreateRoom, CreatedRoom, MAX_NAME_CHARS, ServerInfo};
 use std::time::Duration;
 
-/// modde.design, the private service. The Share window lists it only when `<this>/.well-known/modde` answers, so
-/// until the service exists nobody sees it (owner, 2026-12-03; design §15 O1).
-pub const MODDE_DESIGN: &str = "https://modde.design";
 pub const WELL_KNOWN: &str = "/.well-known/modde";
 /// Longest `ServerInfo` the app reads (bytes).
 const MAX_INFO_BYTES: usize = 64 * 1024;
@@ -64,7 +61,7 @@ pub fn create_room(
 }
 
 /// The admin token of a server of your own, for Start live session: `FRANKENCANVAS_SERVER_ADMIN_TOKEN`.
-// ponytail: an environment variable only; a server that hands tokens out (modde.design) will sign people in instead.
+// ponytail: an environment variable only.
 pub fn custom_admin_token() -> Option<String> {
     std::env::var("FRANKENCANVAS_SERVER_ADMIN_TOKEN").ok().filter(|token| !token.trim().is_empty())
 }
@@ -74,7 +71,7 @@ pub fn is_word(text: &str) -> bool {
     !text.is_empty() && text.len() <= 128 && text.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-/// The server a Share window offers besides modde.design: the hidden `collab_server` preference or the
+/// The server a Share window offers instead of this computer: the hidden `collab_server` preference or the
 /// `FRANKENCANVAS_SERVER` variable (the variable wins), when it is a valid address.
 pub fn custom_server() -> Option<String> {
     let from_env = std::env::var("FRANKENCANVAS_SERVER").ok();

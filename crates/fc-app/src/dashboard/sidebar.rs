@@ -1,7 +1,7 @@
-//! Home's sidebar (pen `HomeSidebar`): Recent, All projects, Shared with me, Templates and Trash with their
+//! Home's sidebar (pen `HomeSidebar`): Recent, All projects, Drafts, Templates and Trash with their
 //! counts, the favourite projects, and Settings and Help at the bottom. The open section is in `accent_subtle`.
-//! Shared with me, Settings and Help need things the app doesn't have yet (accounts, a settings screen, a list of
-//! shortcuts), so they are disabled with a "Soon" badge.
+//! The pen's Shared with me is left out: the app has no accounts to share to. Settings and Help need things the app
+//! doesn't have yet (a settings screen, a list of shortcuts), so they are disabled with a "Soon" badge.
 
 use super::{Action, HomeSection, listing};
 use crate::app::FrankApp;
@@ -82,15 +82,6 @@ fn sections(app: &FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
     if row(ui, &drafts, None).clicked() {
         actions.push(Action::ShowSection(HomeSection::Drafts));
     }
-    // ponytail: sharing needs accounts (DR10); the row is disabled with "Soon".
-    let shared = Row {
-        icon: RowIcon::Plain(Icon::Users),
-        label: tr("Shared with me"),
-        trailing: NavTrailing::Soon,
-        is_selected: false,
-        is_enabled: false,
-    };
-    row(ui, &shared, None).tooltip("Projects other people share with you need accounts, coming soon");
     let template_count = SYSTEM_TEMPLATE_COUNT + app.ws.templates.templates.len();
     let templates = section_row(Icon::Layout, tr("Templates"), template_count, section == HomeSection::Templates);
     if row(ui, &templates, None).clicked() {

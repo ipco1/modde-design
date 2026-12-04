@@ -5,7 +5,7 @@ inclusion: always
 # Product: Modde (modde.design)
 
 **Modde** is mood board, design and motion in one place (owner, 2026-12-03: "El nombre de la app es Modde o
-Modde.design"). The domain and the hosted collaboration service are **modde.design**. Code, crates and data folders
+Modde.design"). The domain is **modde.design**; there are no accounts and no hosted service (owner, 2026-12-04). Code, crates and data folders
 still say Frankencanvas, the code name, until the rename lands; every new visible string says Modde.
 
 Kiroween 2026, category **Frankenstein**: Milanote + Storyflow + Pen + Figma, with a pinch of After Effects,
@@ -49,7 +49,7 @@ Priority when two things compete: (1) mood board, (2) story, (3) design tools, (
 | Need | How Modde does it |
 |:--|:--|
 | A friend's opinion | Comment pins on boards, frames and areas (Figma's way: avatar pins, threads, reactions, @, resolve); timed comments in Motion; present mode |
-| Working together | Live sessions: Share › Live session on modde.design (when it answers) or Host on this computer (`modde-design serve` + bundled `cloudflared`); invite links; presence; assets by content hash |
+| Working together | Live sessions: Share › Live session on Host on this computer (`modde-design serve` + bundled `cloudflared`); invite links; presence; assets by content hash |
 | Who did what | Every Command has an author; undo per person; an agent's turn undoes as one step; trash; versions |
 | An agent on the team | MCP parity (skill `mcp-parity`); live through the running app; the agent shows as a collaborator |
 

@@ -95,7 +95,6 @@ Motion is motion design (Figma Motion, Rive), with an After Effects timeline.
   cursors and edits; undo stays per person; images travel by content hash, never as a path on someone's disk.
   - *Host on this computer*: the app runs its own server (`modde-design serve`) and the bundled `cloudflared` opens a
     public link. Nothing to install.
-  - *modde.design*: our hosted service, free until said otherwise. The Share window lists it when it is online.
   - A server of your own: run `fc-server` on a VPS (below) and set `collab_server` in the preferences file or the
     `FRANKENCANVAS_SERVER` environment variable. There is deliberately no screen for it.
 - **Tasks with people**: assign a to-do or a kanban card, set a date, see it in My tasks and the calendar.

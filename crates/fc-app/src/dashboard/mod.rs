@@ -1,5 +1,5 @@
 //! Home (pen `08 · Inicio`, H-01..H-06; DR1.4): the screen that takes the whole window while it is open. Its own
-//! top bar (search, New project, theme, notifications, the user), a sidebar (Recent, All projects, Shared with me,
+//! top bar (search, New project, theme, notifications, the user), a sidebar (Recent, All projects,
 //! Templates, Trash, Favourites) and the projects of the open section as a grid of cards, a list or a kanban by
 //! status, with a status filter and an order. It also holds the project dialogs (new project, details, rename,
 //! move to trash), the project actions the left panel shares, and the empty project's "Start your idea" (D-01).

@@ -36,7 +36,7 @@ frame. Every change is a `Command` with an author, whether it comes from the UI,
 |:--|:--|:--|
 | Comment threads | `CommentThread` with a presentation (pin at a point or an area, tied to the frame under it via `container_at`), messages, reactions, resolved, unread per person; Motion threads carry a `time` (instant or stretch, layer) | `fc-core/src/kinds/comment.rs`, tools `comment_*`, app `canvas/comment_mode/`, `canvas/comments_panel/`, `motion/` |
 | Live session | Clients send Commands to a room; the server orders and broadcasts them; each client's replica applies them in that order. Assets travel by hash | `crates/fc-sync/`, `crates/fc-server/`, app `collab/` |
-| Hosting | modde.design when `/.well-known/modde` answers; Host on this computer runs `modde-design serve` and the bundled `cloudflared`; a self-hosted server only by invite link or config key | app `collab/http.rs`, `collab/host.rs`, `topbar/share/live.rs` |
+| Hosting | Host on this computer runs `modde-design serve` and the bundled `cloudflared`; a self-hosted server only by invite link or config key | app `collab/http.rs`, `collab/host.rs`, `topbar/share/live.rs` |
 | Presence | Cursors in each member's colour with a name; an agent's cursor marks it working | app `collab/presence.rs`, `canvas/agent_cursor.rs` |
 | Authorship | `Author` on every journal entry; undo per author; an agent turn is one transaction | `fc-core/src/journal.rs`, `author.rs`, `history.rs` |
 
@@ -50,7 +50,7 @@ frame. Every change is a `Command` with an author, whether it comes from the UI,
   undo and parity have one source.
 - **Comments are content.** Threads are items in the document, so they sync, undo, show in search and reach MCP
   like everything else.
-- **Show only what works.** The Share window lists modde.design only when it answers; nothing ships disabled.
+- **Show only what works.** No accounts and no hosted service (owner, 2026-12-04); nothing ships disabled.
 - **"Use board palette" is a proposal** (lead's judgment, flagged): today only agents turn a palette into
   variables (DA7). A one-click action for people closes the same seam.
 
