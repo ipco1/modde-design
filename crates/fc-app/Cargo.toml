@@ -36,3 +36,9 @@ async-io = "2"
 # The local time zone offset for due dates and reminders (`clock.rs`): `localtime_r`.
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+# The patched winit (root `Cargo.toml`, `[patch.crates-io]`) reads dropped browser text with `GlobalLock` but its own
+# manifest doesn't turn on `Win32_System_Memory`; asking for it here turns it on for winit too (Cargo merges the
+# features of one version). Drop this with the patch.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.52", features = ["Win32_System_Memory"] }
