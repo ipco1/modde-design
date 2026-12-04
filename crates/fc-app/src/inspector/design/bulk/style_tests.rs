@@ -163,6 +163,6 @@ fn one_width_for_all_sides_replaces_the_width_per_side_and_a_bad_value_refuses_t
     }
     let has_sides = |layer: &&Item| layer.paint.as_ref().is_some_and(|paint| paint.stroke.sides.is_some());
     assert!(!items(&app, &ids).iter().any(has_sides));
-    assert!(all_sides_updates(&layers, "-1").is_err());
-    assert!(side_updates(&layers, 0, "Top", "wide").is_err());
+    assert!(all_sides_updates(&items(&app, &ids), "-1").is_err());
+    assert!(side_updates(&items(&app, &ids), 0, "Top", "wide").is_err());
 }

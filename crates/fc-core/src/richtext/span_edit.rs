@@ -300,7 +300,8 @@ mod tests {
         let (text, selection) = at("a «big» word");
         let edited = set_font_family(&text, selection, Some("Open Sans"));
         assert_eq!(show(&edited), "a «[big]{family=\"Open Sans\"}» word");
-        let style = &parse(&edited.text).blocks[0].content().unwrap()[1].style;
+        let parsed = parse(&edited.text);
+        let style = &parsed.blocks[0].content().unwrap()[1].style;
         assert_eq!(style.font_family.as_deref(), Some("Open Sans"));
         let (inside, inside_selection) = at("a [«big»]{family=\"Open Sans\"} word");
         let again = set_font_family(&inside, inside_selection, Some("Inter"));
@@ -331,7 +332,8 @@ mod tests {
         let (text, selection) = at("a «big» word");
         let edited = set_letter_spacing(&text, selection, Some(-8));
         assert_eq!(show(&edited), "a «[big]{spacing=-8}» word");
-        let style = &parse(&edited.text).blocks[0].content().unwrap()[1].style;
+        let parsed = parse(&edited.text);
+        let style = &parsed.blocks[0].content().unwrap()[1].style;
         assert_eq!(style.letter_spacing, Some(-8));
         assert_eq!(show(&set_letter_spacing(&text, selection, Some(900))), "a «[big]{spacing=200}» word");
         assert_eq!(show(&set_letter_spacing(&edited.text, edited.selection, None)), "a «big» word");

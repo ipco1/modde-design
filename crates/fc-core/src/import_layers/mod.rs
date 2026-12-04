@@ -70,6 +70,7 @@ pub struct LayerTree {
 /// What to import.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
+#[expect(clippy::large_enum_variant, reason = "one source per import; a box would only move the bytes")]
 pub enum LayerSource {
     /// A web page: its HTML, the text of its style sheets (the `<style>` blocks are read from the HTML), and the
     /// address relative links and pictures are measured from.

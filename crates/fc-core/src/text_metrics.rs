@@ -369,6 +369,8 @@ mod tests {
             text: (*text).into(),
             font_size: *font_size,
             weight: *weight,
+            family: None,
+            letter_spacing: None,
         };
         pieces.iter().map(run).collect()
     }

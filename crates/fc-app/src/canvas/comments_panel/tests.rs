@@ -43,7 +43,7 @@ fn note_with_agent_thread(app: &mut FrankApp) -> (Id, Id) {
 fn threads_in(app: &FrankApp, filter: ThreadFilter) -> Vec<Id> {
     let reads = crate::resume::comment_reads(&app.dashboard_ui.resume);
     let query = ThreadQuery { anchor: None, filter };
-    list_threads(&app.doc, app.current, &query, reads)
+    fc_core::kinds::comment::list_threads(&app.doc, app.current, &query, reads)
         .iter()
         .map(|thread| thread.thread)
         .collect()

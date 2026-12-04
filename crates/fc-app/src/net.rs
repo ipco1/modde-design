@@ -57,6 +57,7 @@ pub struct Done {
     pub result: DoneResult,
 }
 
+#[expect(clippy::large_enum_variant, reason = "a handful of results a second at most; boxing adds nothing")]
 pub enum DoneResult {
     /// Apply this command to the card.
     Apply(Command),

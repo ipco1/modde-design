@@ -841,8 +841,7 @@ fn corner(value: &str, units: Units, current: f32) -> f32 {
 }
 
 /// The deviation of `blur(Npx)` in a `filter` value.
-fn blur_of(value: &str) -> f32 {
-    let units = Units { font_size: values::ROOT_FONT_SIZE };
+fn blur_of(value: &str, units: Units) -> f32 {
     for word in split_words(value) {
         if let Some(inner) = values::function_arguments(word, "blur") {
             return pixels(inner, units).unwrap_or(0.0).max(0.0);

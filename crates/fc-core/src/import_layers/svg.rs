@@ -191,7 +191,7 @@ pub(super) fn convert(svg: &str, options: &SvgOptions) -> Result<Converted, Impo
 
 /// The root's own size: `width` and `height` in user units, else the `viewBox`'s, else [`FALLBACK_SIZE`].
 fn natural_size(root: &Element) -> (f32, f32) {
-    let attribute = |name: &str| root.attr(name).and_then(|value| absolute_length(value)).filter(|length| *length > 0.0);
+    let attribute = |name: &str| root.attr(name).and_then(absolute_length).filter(|length| *length > 0.0);
     let box_size = view_box(root).map(|(_, _, width, height)| (width, height));
     match (attribute("width"), attribute("height"), box_size) {
         (Some(width), Some(height), _) => (width, height),
@@ -603,7 +603,9 @@ impl<'a> Converter<'a> {
                     .filter_map(|part| part.parse::<f32>().ok().filter(|number| number.is_finite()))
                     .collect();
                 let mut segments: Vec<Segment> = numbers
-                    .chunks_exact(2)
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
                     .enumerate()
                     .map(|(index, pair)| if index == 0 { Segment::Move(v2(pair[0], pair[1])) } else { Segment::Line(v2(pair[0], pair[1])) })
                     .collect();

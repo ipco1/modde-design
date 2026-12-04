@@ -498,15 +498,6 @@ impl Contour {
         }
         points
     }
-
-    /// The point count a fit would start from.
-    pub fn len(&self) -> usize {
-        self.pieces.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.pieces.is_empty()
-    }
 }
 
 fn cubic_at(piece: &Piece, t: f32) -> V2 {
@@ -630,15 +621,15 @@ pub fn nest(contours: &[Contour]) -> Vec<(usize, Vec<usize>)> {
     };
     let depths: Vec<Vec<usize>> = (0..contours.len()).map(containers).collect();
     let mut groups: Vec<(usize, Vec<usize>)> = Vec::new();
-    for index in 0..contours.len() {
-        if depths[index].len() % 2 == 0 {
+    for (index, depth) in depths.iter().enumerate() {
+        if depth.len().is_multiple_of(2) {
             groups.push((index, Vec::new()));
         }
     }
     for index in 0..contours.len() {
         if depths[index].len() % 2 == 1 {
             // The nearest outer contour: the deepest container that is itself outer.
-            let owner = depths[index].iter().copied().filter(|other| depths[*other].len() % 2 == 0).max_by_key(|other| depths[*other].len());
+            let owner = depths[index].iter().copied().filter(|other| depths[*other].len().is_multiple_of(2)).max_by_key(|other| depths[*other].len());
             if let Some(owner) = owner && let Some(group) = groups.iter_mut().find(|group| group.0 == owner) {
                 group.1.push(index);
             }

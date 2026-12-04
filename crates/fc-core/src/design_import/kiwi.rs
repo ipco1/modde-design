@@ -271,10 +271,10 @@ impl Schema {
         for definition in &self.definitions {
             let mut ids = std::collections::BTreeSet::new();
             for field in &definition.fields {
-                if let FieldType::Defined(index) = field.field_type {
-                    if index >= self.definitions.len() {
-                        return Err(format!("{}.{} names a type that isn't there", definition.name, field.name));
-                    }
+                if let FieldType::Defined(index) = field.field_type
+                    && index >= self.definitions.len()
+                {
+                    return Err(format!("{}.{} names a type that isn't there", definition.name, field.name));
                 }
                 if definition.kind == Kind::Message && (field.value == 0 || !ids.insert(field.value)) {
                     return Err(format!("{} has a field id that is 0 or used twice", definition.name));

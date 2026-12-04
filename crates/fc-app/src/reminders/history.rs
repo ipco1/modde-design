@@ -151,7 +151,7 @@ pub(super) fn show_list(ctx: &egui::Context, history: &mut History) -> Option<No
         None => ctx.content_rect().right_top() + vec2(-COMPACT_MARGIN, COMPACT_TOP),
     };
     let mut choice = None;
-    let area = egui::Area::new(Id::new("fc-notification-list"))
+    let area = egui::Area::new(Id::unique("fc-notification-list"))
         .order(Order::Foreground)
         .pivot(Align2::RIGHT_TOP)
         .fixed_pos(anchor)

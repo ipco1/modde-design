@@ -110,7 +110,7 @@ fn values_are_typed_by_what_they_look_like() {
     assert_eq!(light(&palette, "slow"), VariableValue::Number(400.0));
     assert_eq!(kind("ease"), VariableKind::Easing);
     assert_eq!((kind("font"), light(&palette, "font")), (VariableKind::String, text("\"Inter\", sans-serif")));
-    assert_eq!(light(&palette, "label"), text("a;b}c"), "a quoted `;` and `}` stay in the value");
+    assert_eq!(light(&palette, "label"), text("a;b}c"), "a quoted `;` and `}}` stay in the value");
     assert_eq!(kind("pct"), VariableKind::String);
     assert_eq!(kind("calc"), VariableKind::String);
     assert_eq!((kind("brand-2"), light(&palette, "brand-2")), (VariableKind::Color, text("$brand")));

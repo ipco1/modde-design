@@ -320,6 +320,7 @@ pub fn export_with_assets(
     };
     let react_page = emit::Page { uses_links: react_builder.links_used, url_root: "/", ..page };
     let react_roots: Vec<&Element> = react.roots.iter().collect();
+    let react_css = emit::stylesheet_of(&react_page, &react_roots, react.component_roots);
     Ok(CodeExport {
         html: emit::html_page(&page),
         css: emit::stylesheet(&page),
@@ -328,7 +329,7 @@ pub fn export_with_assets(
         fonts,
         notes: builder.notes,
         size: item.transform.size,
-        react_css: emit::stylesheet_of(&react_page, &react_roots, react.component_roots),
+        react_css,
         react: react.files,
     })
 }

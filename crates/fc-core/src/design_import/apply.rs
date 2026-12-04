@@ -311,10 +311,10 @@ fn component_keys(layers: &[NodeSpec]) -> HashSet<String> {
 
 fn collect_component_keys(layers: &[NodeSpec], keys: &mut HashSet<String>) {
     for layer in layers {
-        if layer.node_type == NodeType::Component {
-            if let Some(key) = &layer.key {
-                keys.insert(key.clone());
-            }
+        if layer.node_type == NodeType::Component
+            && let Some(key) = &layer.key
+        {
+            keys.insert(key.clone());
         }
         collect_component_keys(&layer.children, keys);
     }

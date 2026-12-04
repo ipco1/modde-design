@@ -449,6 +449,7 @@ fn image_of(width: u32, height: u32, pixels: Vec<egui::Color32>) -> egui::ColorI
 }
 
 /// tiny-skia's premultiplied RGBA bytes as egui colours.
+#[expect(clippy::chunks_exact_to_as_chunks, reason = "four bytes a pixel reads plainly as chunks")]
 fn premultiplied(data: &[u8]) -> Vec<egui::Color32> {
     data.chunks_exact(4).map(|p| egui::Color32::from_rgba_premultiplied(p[0], p[1], p[2], p[3])).collect()
 }
@@ -457,6 +458,7 @@ fn premultiplied(data: &[u8]) -> Vec<egui::Color32> {
 /// result is `with` (the backdrop and the blended layer): for each pixel the premultiplied colour and alpha that,
 /// composited source-over onto the backdrop's pixel, give the pixel of `with`. A pixel that didn't change is
 /// transparent, so the picture adds only what the layer changes, and what the canvas drew behind stays.
+#[expect(clippy::chunks_exact_to_as_chunks, reason = "four bytes a pixel reads plainly as chunks")]
 fn backdrop_delta(without: Option<&[u8]>, with: &[u8]) -> Vec<egui::Color32> {
     const NOTHING: [u8; 4] = [0; 4];
     let mut backdrop = without.map(|bytes| bytes.chunks_exact(4));

@@ -73,7 +73,7 @@ fn pasting_svg_or_html_on_a_design_space_builds_layers_and_figma_binary_is_expla
 fn bad_input_is_refused_without_changing_the_board() {
     let mut session = Session::new();
     let board = design_board(&mut session);
-    assert!(session.fail("design_import", json!({ "board": board, "source": { "type": "svg", "svg": "this is not markup" } })).len() > 0);
+    assert!(!session.fail("design_import", json!({ "board": board, "source": { "type": "svg", "svg": "this is not markup" } })).is_empty());
     let error = session.fail("design_import", json!({ "board": board, "source": { "type": "url", "url": "http://127.0.0.1:9/" } }));
     assert!(error.contains("local network") || error.contains("this computer"), "{error}");
     let error = session.fail("design_import", json!({ "board": board, "source": { "type": "file", "path": "/nonexistent/page.html" } }));

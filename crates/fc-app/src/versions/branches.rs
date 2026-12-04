@@ -241,7 +241,7 @@ pub(super) fn show_review(app: &mut FrankApp, ctx: &egui::Context) {
     let mut actions = Vec::new();
     let mut is_open = true;
     egui::Window::new("Review branch")
-        .id(egui::Id::new("fc-branch-review-window"))
+        .id(egui::Id::unique("fc-branch-review-window"))
         .title_bar(false)
         .frame(widgets::modal_frame())
         .collapsible(false)

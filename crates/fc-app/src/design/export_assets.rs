@@ -37,7 +37,7 @@ struct ListState {
 }
 
 fn memory_id() -> egui::Id {
-    egui::Id::new("fc-design-export-assets")
+    egui::Id::unique("fc-design-export-assets")
 }
 
 /// The state for `frame`, with the list made again when the board changed. A new frame starts with the default

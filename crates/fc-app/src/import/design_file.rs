@@ -14,7 +14,7 @@ use crate::toast::{self, Toast};
 use eframe::egui;
 use fc_core::design_import::{self, DesignImport, ImportError};
 use fc_core::design_pages::PagesCommand;
-use fc_core::{BoardId, BoardKind, Command, project};
+use fc_core::{BoardKind, Command, project};
 use std::path::{Path, PathBuf};
 use std::thread::JoinHandle;
 
@@ -27,9 +27,8 @@ pub struct DesignFilesState {
     pending: Vec<PendingFile>,
 }
 
-/// A design file being read on a worker; its pages go to `board` when it is done.
+/// A design file being read on a worker; its pages go to the board named in its `DesignImport` when it is done.
 struct PendingFile {
-    board: BoardId,
     file_name: String,
     worker: JoinHandle<Result<DesignImport, ImportError>>,
 }
@@ -71,7 +70,7 @@ fn start(app: &mut FrankApp, path: PathBuf) {
     match spawned {
         Ok(worker) => {
             app.status = format!("Reading {file_name}…");
-            app.import_ui.design_files.pending.push(PendingFile { board, file_name, worker });
+            app.import_ui.design_files.pending.push(PendingFile { file_name, worker });
         }
         Err(error) => app.status = format!("Could not read {file_name}: {error}"),
     }

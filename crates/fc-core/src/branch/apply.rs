@@ -470,7 +470,7 @@ fn put_listed<T: DeserializeOwned>(
     };
     let Some(info) = ws.board_mut(ctx.root(target)).and_then(|board| board.project.as_mut()) else { return };
     let entries = list(info);
-    let at = entries.iter().position(|entry| is_target(entry));
+    let at = entries.iter().position(&is_target);
     match (new, at) {
         (Some((new, _)), Some(at)) => entries[at] = new,
         (Some((new, index)), None) => entries.insert(index.min(entries.len()), new),

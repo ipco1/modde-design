@@ -434,7 +434,7 @@ impl<'a> Builder<'a> {
         let is_slot_part = |part: &Item| {
             matches!(&part.component, Some(ComponentRole::Part(of)) if doc.item(of.source).is_some_and(is_slot))
         };
-        let slot = react.tree.descendants(instance.id).into_iter().filter_map(|id| doc.item(id)).find(|part| is_slot_part(*part));
+        let slot = react.tree.descendants(instance.id).into_iter().filter_map(|id| doc.item(id)).find(|part| is_slot_part(part));
         let Some(slot) = slot else { return Ok(Vec::new()) };
         let frame = match &slot.kind {
             ItemKind::Frame(frame) => Some(frame),

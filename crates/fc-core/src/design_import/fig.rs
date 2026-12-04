@@ -865,12 +865,12 @@ fn parse_path(bytes: &[u8], geometry: &Geometry) -> Result<ParsedPath, &'static 
     if closed && anchors.len() > 2 {
         // A contour that ends where it began closes on its first point instead of repeating it.
         let first = anchors[0].p;
-        if let Some(last) = anchors.last() {
-            if (last.p - first).length() < SAME_POINT {
-                let incoming = last.incoming;
-                anchors.pop();
-                anchors[0].incoming = incoming;
-            }
+        if let Some(last) = anchors.last()
+            && (last.p - first).length() < SAME_POINT
+        {
+            let incoming = last.incoming;
+            anchors.pop();
+            anchors[0].incoming = incoming;
         }
     }
     if anchors.len() < 2 {
