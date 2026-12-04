@@ -21,7 +21,8 @@
 
 use crate::assets::AssetId;
 use crate::command::{CommandError, Outcome};
-use crate::kinds::{kind_command, wrong_kind};
+use crate::kinds::wrong_kind;
+pub use crate::selection_colors::PaintReplaceColor;
 use crate::math::{V2, v2};
 use crate::model::{Document, Id, ItemKind, Rgba};
 use crate::workspace::BoardId;
@@ -566,10 +567,31 @@ pub fn takes_effects(kind: &ItemKind) -> bool {
     takes_fills(kind) || matches!(kind, ItemKind::Text { .. } | ItemKind::Media { .. } | ItemKind::Group(_))
 }
 
-kind_command!(
-    /// Edits an item's design paint.
-    PaintCommand { Update(PaintUpdate) }
-);
+/// Edits the design paint of an item, or of a whole selection (`ReplaceColor`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum PaintCommand {
+    Update(PaintUpdate),
+    ReplaceColor(PaintReplaceColor),
+}
+
+impl PaintCommand {
+    /// The board the edited items are on.
+    pub fn board(&self) -> BoardId {
+        match self {
+            PaintCommand::Update(update) => update.board,
+            PaintCommand::ReplaceColor(replace) => replace.board,
+        }
+    }
+
+    /// The edited items (a replaced colour's selection, before what is inside it).
+    pub fn items(&self) -> Vec<Id> {
+        match self {
+            PaintCommand::Update(update) => vec![update.item],
+            PaintCommand::ReplaceColor(replace) => replace.items.clone(),
+        }
+    }
+}
 
 /// Sets an item's extra fills and strokes, stroke style, the eyes of its own fill and stroke, effects or blend mode
 /// (Design properties panel: Fill, Stroke and Effects sections). Each list given replaces the old one whole; leave a
@@ -607,7 +629,10 @@ pub struct PaintUpdate {
 }
 
 pub(crate) fn apply(doc: &mut Document, cmd: &PaintCommand) -> Result<Outcome, CommandError> {
-    let PaintCommand::Update(update) = cmd;
+    let update = match cmd {
+        PaintCommand::Update(update) => update,
+        PaintCommand::ReplaceColor(replace) => return crate::selection_colors::apply(doc, replace),
+    };
     let Some(item) = doc.item_mut(update.item) else {
         return Err(CommandError(format!("item {} does not exist on this board", update.item)));
     };

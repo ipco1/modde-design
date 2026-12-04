@@ -112,6 +112,24 @@ pub fn show(app: &mut FrankApp, response: &egui::Response) {
     });
 }
 
+/// The context menu of a row of the Design Layers panel: the one a right-click on that layer on the canvas opens
+/// (`design_layer_menu`), for the selection the row is in. The caller selects the row's layer first. Pasting goes to
+/// the layer's centre, since the pointer is not on the canvas.
+pub fn layer_row_menu(app: &mut FrankApp, response: &egui::Response, layer: Id) {
+    if response.secondary_clicked() {
+        app.canvas.menu_world = app.doc.item(layer).map_or(V2::ZERO, |item| item.transform.pos);
+    }
+    let menu = egui::Popup::context_menu(response).frame(widgets::overlay::menu_frame());
+    menu.style(widgets::overlay::menu_style()).width(MENU_WIDTH).show(|ui| {
+        setup(ui);
+        if crate::present::is_locked(app) {
+            crate::present::locked_menu(app, ui);
+            return;
+        }
+        let _ = design_layer_menu(app, ui);
+    });
+}
+
 /// Paste, Paste special › and Add › with every entry that creates something at `point` (X-01).
 fn add_entries(app: &mut FrankApp, ui: &mut egui::Ui, point: V2) {
     if !crate::design::is_design_board(app) && entry(ui, "Paste", "Ctrl+V") {

@@ -47,6 +47,7 @@ pub mod motion;
 pub mod organisation;
 pub mod origin;
 pub mod paint;
+pub mod selection_colors;
 pub mod projection;
 pub mod patch;
 pub mod people;

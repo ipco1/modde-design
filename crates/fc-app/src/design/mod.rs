@@ -38,6 +38,7 @@ pub mod missing_fonts;
 pub mod overlay;
 pub mod pick;
 pub(crate) mod pixel_preview;
+pub mod rotate_cursor;
 pub mod rulers;
 pub(crate) mod scale;
 pub mod space_list;
@@ -49,6 +50,8 @@ pub mod typefaces;
 pub mod draw_bar;
 pub mod vector_bar;
 pub mod vector_edit;
+#[cfg(test)]
+mod canvas_handles_tests;
 #[cfg(test)]
 mod canvas_tests;
 #[cfg(test)]

@@ -26,6 +26,7 @@ mod design_import_tools;
 mod design_pages;
 mod design_rich_text;
 mod design_selection_bulk;
+mod design_selection_colors;
 mod design_smart_reflow;
 mod design_text_styles;
 mod design_tools;
