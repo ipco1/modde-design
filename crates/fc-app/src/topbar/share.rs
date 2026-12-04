@@ -1,9 +1,8 @@
 //! The Share modal (pen D-11, `Modal/share`), opened by the top bar's Share button.
 //!
-//! It shows what sharing means in a local app today, and only that: who can edit the project (you, and agents over
-//! MCP), the board's stable link to copy (`fc://board/<id>/<slug>`, the one notes and MCP tools understand), and
-//! the MCP config that connects an agent to this project. Invites with roles, the public read-only link and the
-//! embed code need accounts and a server, so they are shown disabled with "Soon".
+//! It shows what sharing does today, and only that (pen `ipgdz`, "Signed out: local sharing"): the live session
+//! (`live.rs`), who can edit the project (you, and agents over MCP), and the MCP config that connects an agent.
+//! Nothing that doesn't work yet is shown, not even disabled: no email invites, public link or embed code (owner).
 //!
 //! Nothing here changes the model; copying goes to the clipboard and says so in a toast.
 
@@ -13,9 +12,9 @@ use crate::app::FrankApp;
 use crate::icons::{self, Icon};
 use crate::theme;
 use crate::toast::{self, Toast};
-use crate::widgets::{self, AvatarPerson, BadgeKind, ButtonKind, ButtonSize, IconButtonSize, TooltipExt};
+use crate::widgets::{self, AvatarPerson, ButtonKind, ButtonSize, IconButtonSize};
 use eframe::egui::{self, Align, Id, Layout, RichText, Ui, Vec2, vec2};
-use crate::i18n::{tr, trf};
+use crate::i18n::tr;
 
 /// Width of the modal's content (the pen's modal is 600 wide with 24 px padding).
 const CONTENT_WIDTH: f32 = 552.0;
@@ -26,14 +25,13 @@ const ROW_GAP: f32 = 12.0;
 const SECTION_GAP: f32 = 16.0;
 /// Room on the right of a row for its trailing control (a role, a button, a badge).
 const TRAILING_WIDTH: f32 = 120.0;
-/// Inner padding of a read-only field (`Input/readonly`).
-const FIELD_PADDING: i8 = 8;
+/// Inner padding of the MCP config's code block.
+const CODE_PADDING: i8 = 12;
 
 /// Whether the modal is open, and what it shows, computed once when it opens.
 pub struct ShareState {
     is_open: bool,
     project_name: String,
-    board_link: String,
     mcp_config: String,
 }
 
@@ -41,7 +39,6 @@ impl ShareState {
     pub const CLOSED: ShareState = ShareState {
         is_open: false,
         project_name: String::new(),
-        board_link: String::new(),
         mcp_config: String::new(),
     };
 
@@ -49,12 +46,10 @@ impl ShareState {
     pub fn open(&mut self, app: &FrankApp) {
         let project = app.ws.path(app.current).first().copied().unwrap_or(app.current);
         let project_name = app.ws.board(project).map(|board| board.name.clone()).unwrap_or_default();
-        let board_name = app.ws.board(app.current).map(|board| board.name.as_str()).unwrap_or_default();
         *self = ShareState {
             is_open: true,
             project_name,
-            board_link: fc_core::board_info::board_link(app.current, board_name),
-            mcp_config: crate::settings::mcp_config(&app.root, crate::settings::ConfigLayout::Indented),
+            mcp_config: crate::settings::mcp_config(&app.root, crate::settings::ConfigLayout::OneLine),
         };
     }
 
@@ -77,7 +72,6 @@ impl Default for ShareState {
 enum Action {
     Live(live::LiveAction),
     Close,
-    CopyLink,
     CopyConfig,
 }
 
@@ -105,17 +99,11 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context, state: &mut ShareState) {
             ui.add_space(SECTION_GAP / 2.0);
             widgets::separator(ui);
             ui.add_space(SECTION_GAP / 2.0);
-            invite_row(ui);
-            ui.add_space(SECTION_GAP / 2.0);
             people_section(ui, &you, &live_note);
             ui.add_space(SECTION_GAP / 2.0);
             widgets::separator(ui);
             ui.add_space(SECTION_GAP / 2.0);
-            link_section(ui, &state.board_link, &mut actions);
-            ui.add_space(SECTION_GAP / 2.0);
             mcp_section(ui, &state.mcp_config, &mut actions);
-            ui.add_space(SECTION_GAP / 2.0);
-            soon_sections(ui);
         });
     if modal.should_close() {
         actions.push(Action::Close);
@@ -125,10 +113,6 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context, state: &mut ShareState) {
         match action {
             Action::Live(action) => live::apply(app, ctx, action),
             Action::Close => state.is_open = false,
-            Action::CopyLink => {
-                ctx.copy_text(state.board_link.clone());
-                toast::push(ctx, Toast::success(trf("Copied {}", &[&state.board_link])));
-            }
             Action::CopyConfig => {
                 ctx.copy_text(state.mcp_config.clone());
                 toast::push(ctx, Toast::success("Copied the MCP config"));
@@ -168,24 +152,8 @@ fn header(ui: &mut Ui, project_name: &str, actions: &mut Vec<Action>) {
     });
 }
 
-/// Invite by email with a role: needs accounts, so disabled.
-// ponytail: invites and roles are DR10.1–DR10.2; they need accounts and a server.
-fn invite_row(ui: &mut Ui) {
-    let reason = "Inviting people needs accounts: coming soon";
-    ui.horizontal(|ui| {
-        ui.add_enabled_ui(false, |ui| {
-            let mut email = String::new();
-            let field = egui::TextEdit::singleline(&mut email).hint_text(tr("Email address")).desired_width(300.0);
-            ui.add(field).tooltip(reason);
-            egui::ComboBox::from_id_salt("fc-share-role").selected_text("Can edit").width(112.0).show_ui(ui, |_| {});
-            widgets::button(ui, ButtonKind::Primary, ButtonSize::Medium, None, "Invite").tooltip(reason);
-        });
-        widgets::badge(ui, BadgeKind::Soon, "Soon").tooltip(reason);
-    });
-}
-
 fn people_section(ui: &mut Ui, you: &(AvatarPerson, String), live_note: &str) {
-    section_label(ui, "People with access");
+    section_label(ui, "Who can edit");
     let (avatar, name) = you;
     row(ui, RowLead::Avatar(avatar), name, "On this computer", |ui| {
         ui.label(RichText::new(tr("Owner")).font(theme::regular(theme::UI_SM)).color(theme::text_secondary()));
@@ -195,55 +163,26 @@ fn people_section(ui: &mut Ui, you: &(AvatarPerson, String), live_note: &str) {
     });
 }
 
-fn link_section(ui: &mut Ui, board_link: &str, actions: &mut Vec<Action>) {
-    let detail = "Opens this board in Modde. Paste it in a note, a document or an agent's prompt.";
-    row(ui, RowLead::Icon(Icon::Link), "Link to this board", detail, |_| {});
-    ui.horizontal(|ui| {
-        ui.add_space(ROW_ICON_SIZE + ROW_GAP - ui.spacing().item_spacing.x);
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if widgets::button(ui, ButtonKind::Secondary, ButtonSize::Medium, Some(Icon::Copy), "Copy link").clicked() {
-                actions.push(Action::CopyLink);
-            }
-            let width = ui.available_width() - f32::from(FIELD_PADDING) * 2.0;
-            read_only_field(ui, board_link, width);
-        });
-    });
-}
-
+/// "Connect an agent": the config in a code block, then what it does and Copy config (pen `ipgdz`).
 fn mcp_section(ui: &mut Ui, mcp_config: &str, actions: &mut Vec<Action>) {
-    let detail = "Add this to your MCP host (Kiro, T3 Code…). Needs fc-mcp on your PATH.";
-    row(ui, RowLead::Icon(Icon::Code), "Connect an agent", detail, |ui| {
-        if widgets::button(ui, ButtonKind::Secondary, ButtonSize::Small, Some(Icon::Copy), "Copy config").clicked() {
-            actions.push(Action::CopyConfig);
-        }
-    });
-    ui.horizontal(|ui| {
-        ui.add_space(ROW_ICON_SIZE + ROW_GAP - ui.spacing().item_spacing.x);
-        egui::Frame::new()
-            .fill(theme::bg_input())
-            .corner_radius(theme::RADIUS_SM)
-            .inner_margin(egui::Margin::same(8))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                let text = RichText::new(mcp_config).font(theme::mono(theme::UI_SM)).color(theme::text_primary());
-                ui.add(egui::Label::new(text).selectable(true));
-            });
-    });
-}
-
-/// The public read-only link and the embed code: need a server, so disabled with "Soon".
-// ponytail: DR10.4 (public link, password, downloads, comments) and DR10.4.6 (embed) need hosting.
-fn soon_sections(ui: &mut Ui) {
-    let public_detail = "Anyone with the link can view this board and its sub-boards.";
-    row(ui, RowLead::Icon(Icon::Globe), "Public read-only link", public_detail, |ui| {
-        ui.add_enabled_ui(false, |ui| {
-            let mut is_public = false;
-            widgets::switch(ui, &mut is_public, "");
+    section_label(ui, "Connect an agent");
+    egui::Frame::new()
+        .fill(theme::bg_input())
+        .corner_radius(theme::RADIUS_SM)
+        .inner_margin(egui::Margin::same(CODE_PADDING))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            let text = RichText::new(mcp_config).font(theme::mono(theme::UI_SM)).color(theme::text_primary());
+            ui.add(egui::Label::new(text).selectable(true).wrap());
         });
-        widgets::badge(ui, BadgeKind::Soon, "Soon").tooltip("Public links need hosting: coming soon");
-    });
-    row(ui, RowLead::Icon(Icon::Code), "Embed code", "Show this board on a web page.", |ui| {
-        widgets::badge(ui, BadgeKind::Soon, "Soon").tooltip("Embedding needs hosting: coming soon");
+    ui.horizontal(|ui| {
+        let note = RichText::new(tr("Agents connect over MCP to this project."));
+        ui.label(note.font(theme::regular(theme::UI_SM)).color(theme::text_secondary()));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if widgets::button(ui, ButtonKind::Secondary, ButtonSize::Medium, None, "Copy config").clicked() {
+                actions.push(Action::CopyConfig);
+            }
+        });
     });
 }
 
@@ -284,21 +223,6 @@ fn row(ui: &mut Ui, lead: RowLead<'_>, title: &str, detail: &str, trailing: impl
     });
 }
 
-/// A one-line field that shows `text` (truncated) and can't be edited (`Input/readonly`).
-fn read_only_field(ui: &mut Ui, text: &str, width: f32) {
-    egui::Frame::new()
-        .fill(theme::bg_input())
-        .corner_radius(theme::RADIUS_SM)
-        .inner_margin(egui::Margin::same(FIELD_PADDING))
-        .show(ui, |ui| {
-            ui.set_width(width);
-            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                let shown = RichText::new(text).font(theme::regular(theme::UI_MD)).color(theme::text_secondary());
-                ui.add(egui::Label::new(shown).truncate()).tooltip(text);
-            });
-        });
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -328,13 +252,13 @@ mod tests {
     }
 
     #[test]
-    fn opening_the_modal_links_the_open_board_and_names_its_project() {
+    fn opening_the_modal_names_the_project_and_holds_its_mcp_config() {
         let dir = std::env::temp_dir().join(format!("fc-share-open-{}", std::process::id()));
         let app = FrankApp::new(Some(dir));
         let mut state = ShareState::CLOSED;
         state.open(&app);
         assert!(state.is_open());
-        assert_eq!(fc_core::board_info::parse_board_link(&state.board_link), Some(app.current));
+        assert!(state.mcp_config.contains("--project"));
         let project = app.ws.path(app.current)[0];
         assert_eq!(state.project_name, app.ws.board(project).unwrap().name);
     }

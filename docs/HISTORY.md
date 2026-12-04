@@ -2,6 +2,17 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-04 · Share shows only what works
+- Owner: "public read only link? quita eso de la UI, embed code tmb … el link to this board quítalo … que tenga
+  coherencia". The Share modal no longer shows the public read-only link, the embed code, the board link
+  (`fc://…`) or the disabled email invite with "Soon" (lead's reading of "coherencia": nothing disabled-for-later
+  stays). Left: Live session, "Who can edit" (you, agents over MCP), and "Connect an agent" as in pen `ipgdz`
+  (the config on one line in a code block, "Agents connect over MCP to this project." and Copy config).
+  `topbar/share.rs`; `ConfigLayout::Indented` is kept for tests until `single-exe` merges (ponytail in
+  `settings/agent.rs`). The board link still lives in Board settings and the board menu.
+- Verified: `clippy -p fc-app --all-targets` clean, `test -p fc-app` passes (local). The app is open on
+  `/tmp/fc-collab-test` for the owner to look at.
+
 ## 2026-12-04 · Share live follows the kit (`Wc9Zy`)
 - Owner: "ajusta ahora en el kit de collab/v1". The Share modal's start state now follows `modde ui.pen` frame
   `Wc9Zy` (Share live sketch, `53 · Collaboration servers`): "Live session" title (16 semibold), "Where the live

@@ -327,9 +327,12 @@ fn code_block(ui: &mut Ui, code: &str) {
 /// How [`mcp_config`] lays out its JSON.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ConfigLayout {
-    /// One key per line, two spaces deep: the Share modal's code block.
+    /// One key per line, two spaces deep. Only the tests use it now that Share shows one line, like the kit.
+    // ponytail: drop this variant (and the layout argument) once the `single-exe` branch is merged, so the two
+    // branches don't conflict over `mcp_config` twice.
+    #[cfg_attr(not(test), expect(dead_code, reason = "kept until single-exe merges, see the ponytail above"))]
     Indented,
-    /// On one line, as Settings › Agent and MCP shows it.
+    /// On one line: Settings › Agent and MCP and the Share modal.
     OneLine,
 }
 
