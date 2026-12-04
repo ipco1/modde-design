@@ -59,6 +59,9 @@ fn view_rows(app: &mut FrankApp, ui: &mut egui::Ui) {
             let kind = if is_on { MenuRowKind::Checked } else { MenuRowKind::Unchecked };
             widgets::menu_row(ui, kind, None, label, shortcut).clicked()
         };
+        if toggle(ui, prefs.shows_rulers, "Rulers", "Shift+R") {
+            crate::design::overlay::toggle_rulers(app);
+        }
         if toggle(ui, prefs.shows_pixel_grid, "Pixel grid", "Ctrl+'") {
             crate::design::overlay::toggle_pixel_grid(app);
         }
@@ -66,7 +69,7 @@ fn view_rows(app: &mut FrankApp, ui: &mut egui::Ui) {
             let set = fc_core::remote::PrefsSet { shows_pixel_preview: Some(!prefs.shows_pixel_preview), ..Default::default() };
             crate::settings::apply(app, &set);
         }
-        if toggle(ui, prefs.shows_design_outlines, "Outlines", "Ctrl+Y") {
+        if toggle(ui, prefs.shows_design_outlines, "Outlines", "Ctrl+Shift+O") {
             crate::design::overlay::toggle_outlines(app);
         }
     }

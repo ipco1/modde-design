@@ -98,7 +98,7 @@ pub struct Linked {
     pub source: Id,
     /// Which node here mirrors which node on the page (node there → node here), so a rebuild keeps ids and the
     /// instances' parts keep their selection.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty", deserialize_with = "crate::int_keys::btree")]
     pub ids: BTreeMap<Id, Id>,
 }
 

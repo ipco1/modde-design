@@ -81,22 +81,27 @@ fn links_follow_refuse_loops_and_unlink() {
     let mut session = Session::new();
     let board = stage(&mut session);
     let keys = json!([{ "time_ms": 0, "value": 1 }, { "time_ms": 1000, "value": 2 }]);
-    session.ok("keys_set", json!({ "board": board, "nodes": ["@a"], "property": "scale", "keys": keys }));
+    session.ok("keys_set", json!({ "board": board, "nodes": ["@a"], "property": "scale_x", "keys": keys }));
     session.ok(
         "link_set",
-        json!({ "board": board, "node": "@b", "property": "opacity", "source": "@a", "source_property": "scale",
+        json!({ "board": board, "node": "@b", "property": "opacity", "source": "@a", "source_property": "scale_x",
                 "multiplier": 0.5 }),
     );
     let read = session.ok("timeline_read", json!({ "board": board, "nodes": ["@b"] }));
     let links = &layer(&read, "B")["links"];
     assert_eq!(links[0]["property"], "opacity");
-    assert_eq!(links[0]["source_property"], "scale");
+    assert_eq!(links[0]["source_property"], "scale_x");
     assert_eq!(links[0]["multiplier"], 0.5);
     let looped = session.fail(
         "link_set",
-        json!({ "board": board, "node": "@a", "property": "scale", "source": "@b", "source_property": "opacity" }),
+        json!({ "board": board, "node": "@a", "property": "scale_x", "source": "@b", "source_property": "opacity" }),
     );
     assert!(looped.contains("chase"), "{looped}");
+    let proportional = session.fail(
+        "link_set",
+        json!({ "board": board, "node": "@b", "property": "scale", "source": "@a", "source_property": "scale_x" }),
+    );
+    assert!(proportional.contains("scale_x and scale_y"), "{proportional}");
     let keyed = session.fail(
         "keys_set",
         json!({ "board": board, "nodes": ["@b"], "property": "opacity", "keys": [{ "time_ms": 0, "value": 1 }] }),

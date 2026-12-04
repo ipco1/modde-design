@@ -17,22 +17,27 @@ Motion. Story plugs into them later.
 
 ## Use it from your agent (MCP)
 
-Every action you can do in the app is also an MCP tool. Point your harness at `fc-mcp`; see
+Every action you can do in the app is also an MCP tool. The app itself is the MCP server: `modde-design mcp` serves MCP over
+stdio without opening a window. Settings › Agent and MCP › Copy config gives the config with the app's full path; see
 [`crates/fc-mcp/README.md`](crates/fc-mcp/README.md). With the app open on the same project you'll see the agent work live.
 
 ```json
-{ "mcpServers": { "frankencanvas": { "command": "/path/to/target/debug/fc-mcp", "args": ["--project", "~/Documents/Frankencanvas"] } } }
+{ "mcpServers": { "frankencanvas": { "command": "/path/to/modde-design", "args": ["mcp", "--project", "~/Documents/Frankencanvas"] } } }
 ```
+
+While developing, `target/debug/fc-mcp` is the same server on its own (same options, without `mcp`).
 
 ## Live collaboration (self-hosted)
 
 Two or more Modde apps can edit one project live. The server is `fc-server`, open source in this repo
 ([`crates/fc-server/README.md`](crates/fc-server/README.md)): run it on a VPS, or let the app start it
-("Host on this computer"; with `cloudflared` installed it opens a public tunnel link). Members join by invite link,
-`fc://join?server=<url>&room=<id>&invite=<token>`. There is deliberately no screen for adding a server: to point the
+("Host on this computer" runs `modde-design serve`, and the `cloudflared` shipped next to the app opens a public
+tunnel link). Members join by invite link, `https://<server>/join/<room>?invite=<token>`: click it, or paste it in
+the app (menu › Join live session…, or on the board). There is deliberately no screen for adding a server: to point the
 app at your own, set `collab_server` in the app's preferences file or the `FRANKENCANVAS_SERVER` environment variable.
 
 ```bash
+modde-design serve --bind 0.0.0.0:7430 --data /srv/modde --admin-token "$(openssl rand -hex 24)"   # same flags
 cargo run -p fc-server -- --bind 0.0.0.0:7430 --data /srv/modde --admin-token "$(openssl rand -hex 24)"
 ```
 

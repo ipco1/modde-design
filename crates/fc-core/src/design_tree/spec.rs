@@ -188,6 +188,12 @@ pub struct ConstraintsValue {
     /// `start` (top), `end` (bottom), `both`, `center` or `scale`.
     #[serde(default)]
     pub vertical: Option<crate::auto_layout::Constraint>,
+    /// What `horizontal` follows: `"frame"` or `{"track": {"guide": 0, "track": 2}}`.
+    #[serde(default)]
+    pub horizontal_reference: Option<crate::auto_layout::ConstraintReference>,
+    /// What `vertical` follows, as `horizontal_reference`.
+    #[serde(default)]
+    pub vertical_reference: Option<crate::auto_layout::ConstraintReference>,
 }
 
 /// Where children sit across the flow (cross axis).
@@ -272,6 +278,11 @@ pub struct NodeProps {
     /// (a stop's `variable` follows a colour variable) and images. The whole list is replaced; `[]` removes them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fills: Option<Vec<crate::paint::Fill>>,
+    /// Strokes over `stroke` / `stroke_width` (the bottom one), bottom to top, each with its own `width` and
+    /// `color` (its alpha is its opacity), as `paint_update` takes them. The top stroke covers the ones below it,
+    /// so a wider one under a narrower one shows its excess. The whole list is replaced; `[]` removes them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strokes: Option<Vec<crate::paint::StrokeLayer>>,
     /// Shadows and blurs, as `paint_update` takes them (a shadow's `variable` follows a colour variable). The whole
     /// list is replaced; `[]` removes them.
     #[serde(default, skip_serializing_if = "Option::is_none")]

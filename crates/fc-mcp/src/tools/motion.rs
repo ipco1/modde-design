@@ -501,9 +501,12 @@ the Design tools (`design_guide`).
 
 ## Values are relative to the design: never compute a coordinate
 - `x`, `y`, `width`, `height`, `radius`: pixels added to the design value (0 = as designed).
-- `scale_x`, `scale_y`: times the design size along the node's own axes, on top of `scale`; `anchor_x`, `anchor_y`:
-  pixels added to the layer's still anchor (see "Anchor point" below).
-- `rotation`: degrees added. `scale`, `opacity`: times the design value (1 = as designed).
+- `scale_x`, `scale_y`: times the design size along the node's own axes; `anchor_x`, `anchor_y`: pixels added to
+  the layer's still anchor (see "Anchor point" below).
+- `scale` is shorthand for `scale_x` and `scale_y` together: `keys_set`, `keys_remove` and the other key tools accept it
+  and work on both axes, and `timeline_read` lists the keys as `scale_x` and `scale_y`. There is no proportional
+  track, and `link_set` takes `scale_x` or `scale_y`, not `scale`.
+- `rotation`: degrees added. `opacity`: times the design value (1 = as designed).
 - `fill`: a colour (`#2563EB`).
 So "slide in from 24 px left" is `x: -24 → 0` on any node, and an entrance's last key is the design itself.
 
@@ -660,8 +663,8 @@ along the curve. `composition_pose_read` (`time_ms: [...]`) gives each node's ce
   pivot (After Effects' Pan Behind), so set the anchor before you animate when you can. `keeps_in_place: false`
   moves only the anchor. `anchor_x` and `anchor_y` keys (pixels, added to the layer's still anchor, `timeline_read`
   shows it as `anchor_x` / `anchor_y`) animate it, and then `layer_anchor_set` writes a key at `at_ms`.
-- `scale_x` and `scale_y` keys (1 = as designed) squash and stretch along the node's own axes, around the anchor, on
-  top of `scale`.
+- `scale_x` and `scale_y` keys (1 = as designed) scale along the node's own axes, around the anchor: equal values
+  scale the node and what is inside it, different ones squash and stretch.
 - `composition_update` `width` and `height` change the composition's pixel size, which is its Design frame's: the
   frame is resized and what is inside follows its constraints or auto layout.
 
@@ -681,8 +684,8 @@ The app shows Position (`x`, `y`), the per-axis scale (`scale_x`, `scale_y`) and
 `anchor_y`) as one row with two values and one key per instant for both axes. That is a view of the same per-axis
 tracks: `keys_set` still takes one property at a time, so key both axes at the instants you want, and a key on one
 axis only is fine. `{"op": "layer_update", "nodes": ["@card"], "separated_dimensions": ["position"]}` shows the
-card's Position as an X row and a Y row instead (After Effects' Separate Dimensions; also `scale` and `anchor`);
-`[]` joins them all again. `timeline_read` lists the separated pairs as `separated_dimensions` on a layer.
+card's Position as an X row and a Y row instead (After Effects' Separate Dimensions; also `scale`, which then shows
+Scale X and Scale Y; the anchor point never separates and is refused); `[]` joins them all again. `timeline_read` lists the separated pairs as `separated_dimensions` on a layer.
 
 ## Motion blur
 Two switches, as in After Effects: the layer's, `{"op": "layer_update", "nodes": ["@ball"], "has_motion_blur": true}`,
@@ -817,8 +820,11 @@ keys, layer ends and markers; `time_grid_set` chooses the frame step (`{"frames"
   "color": "#F25B02"}, {"at": 1, "color": "#B71A43"}]`); `gradient_angle` (degrees added to the design's angle) and
   `image_scale` (× the design's scale of the first image fill) are properties for `keys_set`. `stops_keys_remove`.
   The image fill has no position in the model, so only its scale animates.
+- **Stroke**: `stroke_color` (a colour), `stroke_opacity` (× the stroke's opacity, 0–1) and `stroke_width` (pixels added
+  to its weight) are properties for `keys_set`. They act on the node's first painted stroke (its own, else the bottom
+  one of `paint_update` `strokes`); the Lottie export leaves them out and says so.
 - **Links (pick whip)**: `link_set` makes `property` of `node` follow `source_property` of `source` × `multiplier` +
-  `offset` (`{"node": "Shadow", "property": "opacity", "source": "Card", "source_property": "scale"}`). Loops are
+  `offset` (`{"node": "Shadow", "property": "opacity", "source": "Card", "source_property": "scale_x"}`). Loops are
   refused, a linked property takes no keys, and `link_remove` breaks the link leaving the value at `time_ms` as a
   key (`keep: false`: nothing). `timeline_read` lists a layer's `links`.
 - **Saved styles**: `saved_style_save` turns a node's keys (`start_ms`/`end_ms`, `properties`) into a named style of

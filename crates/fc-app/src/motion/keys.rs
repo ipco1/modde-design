@@ -142,7 +142,7 @@ pub const BINDINGS: &[Binding] = &[
     bind!(MotionLayers, "motion.previous_blend_mode", "Previous blend mode",
         |app| layer_columns::cycle_blend(app, -1), key(SHIFT, Key::Minus)),
     bind!(MotionLayers, "motion.rename_layer", "Rename the layer",
-        layer_columns::begin_rename_selected, key(NONE, Key::Enter)),
+        rename_or_finish_pen, key(NONE, Key::Enter)),
     bind!(MotionLayers, "motion.toggle_selected_eyes", "Show or hide the selected layers",
         layer_columns::toggle_eye_of_selected, key(COMMAND_ALT_SHIFT, Key::V)),
     bind!(MotionTimeline, "motion.switches_and_modes", "Switches and modes columns",
@@ -173,7 +173,7 @@ pub const BINDINGS: &[Binding] = &[
     bind!(MotionProperties, "motion.reveal_add_position", "Show position too",
         |app| reveal(app, &[Property::X, Property::Y], Reveal::Add), key(SHIFT, Key::P)),
     bind!(MotionProperties, "motion.reveal_add_scale", "Show scale too",
-        |app| reveal(app, &[Property::Scale], Reveal::Add), key(SHIFT, Key::S)),
+        |app| reveal(app, &[Property::ScaleX, Property::ScaleY], Reveal::Add), key(SHIFT, Key::S)),
     bind!(MotionProperties, "motion.reveal_add_rotation", "Show rotation too",
         |app| reveal(app, &[Property::Rotation], Reveal::Add), key(SHIFT, Key::R)),
     bind!(MotionProperties, "motion.reveal_add_opacity", "Show opacity too",
@@ -192,7 +192,7 @@ pub const BINDINGS: &[Binding] = &[
     bind!(MotionProperties, "motion.key_position", "Add or remove a position key",
         |app| edit::toggle_selected_keys(app, &[Property::X, Property::Y]), key(ALT_SHIFT, Key::P)),
     bind!(MotionProperties, "motion.key_scale", "Add or remove a scale key",
-        |app| edit::toggle_selected_keys(app, &[Property::Scale]), key(ALT_SHIFT, Key::S)),
+        |app| edit::toggle_selected_keys(app, &[Property::ScaleX, Property::ScaleY]), key(ALT_SHIFT, Key::S)),
     bind!(MotionProperties, "motion.key_rotation", "Add or remove a rotation key",
         |app| edit::toggle_selected_keys(app, &[Property::Rotation]), key(ALT_SHIFT, Key::R)),
     bind!(MotionProperties, "motion.key_opacity", "Add or remove an opacity key",
@@ -634,7 +634,7 @@ fn press_s(app: &mut FrankApp) {
     if is_double_press(app, timeline::RevealPress::Scale) {
         reveal_selected(app);
     } else {
-        reveal(app, &[Property::Scale], Reveal::Only);
+        reveal(app, &[Property::ScaleX, Property::ScaleY], Reveal::Only);
     }
 }
 
@@ -765,7 +765,18 @@ fn select_all_keys(app: &mut FrankApp) {
     app.motion_ui.timeline.selected_keys = keys;
 }
 
+/// Enter ends the pen path in progress; otherwise it renames the selected layer.
+fn rename_or_finish_pen(app: &mut FrankApp) {
+    if !super::create_tools::finish_pen_on_enter(app) {
+        layer_columns::begin_rename_selected(app);
+    }
+}
+
 fn deselect_all(app: &mut FrankApp) {
+    // Escape first ends the pen path in progress (as Design's); the next one deselects.
+    if super::create_tools::finish_pen_on_escape(app) {
+        return;
+    }
     // Escape closes an open marker popover first, without a change (as Figma's popovers).
     if timeline::markers::close_popover(app) || super::comments::close(app) {
         return;

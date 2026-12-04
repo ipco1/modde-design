@@ -49,7 +49,7 @@ impl ShareState {
         *self = ShareState {
             is_open: true,
             project_name,
-            mcp_config: crate::settings::mcp_config(&app.root, crate::settings::ConfigLayout::OneLine),
+            mcp_config: crate::settings::mcp_config(&app.root),
         };
     }
 
@@ -229,26 +229,20 @@ mod tests {
     use std::path::Path;
 
     #[test]
-    fn the_mcp_config_runs_fc_mcp_on_the_absolute_project_folder_in_both_layouts() {
-        use crate::settings::{ConfigLayout, mcp_config};
-        // Already absolute on each system, so the config carries it as it is; the quotes, the line break and (on
-        // Windows) the backslashes must come out escaped and parse back.
+    fn the_mcp_config_runs_the_app_in_mcp_mode_on_the_absolute_project_folder_on_one_line() {
+        use crate::settings::mcp_config_for;
+        // Already absolute on each system, so the config carries them as they are; the quotes, the line break and
+        // (on Windows) the backslashes must come out escaped and parse back.
         #[cfg(unix)]
-        let path = "/tmp/fc-share \"quoted\"\nline";
+        let (executable, path) = ("/opt/Modde \"app\"/modde-design", "/tmp/fc-share \"quoted\"\nline");
         #[cfg(windows)]
-        let path = "C:\\tmp\\fc-share \"quoted\"\nline";
-        let root = Path::new(path);
-        let indented = mcp_config(root, ConfigLayout::Indented);
-        let one_line = mcp_config(root, ConfigLayout::OneLine);
-        assert!(indented.lines().count() > 1);
-        assert_eq!(one_line.lines().count(), 1);
-        for config in [indented, one_line] {
-            let parsed: serde_json::Value = serde_json::from_str(&config).unwrap();
-            let server = &parsed["mcpServers"]["frankencanvas"];
-            assert_eq!(server["command"], "fc-mcp");
-            assert_eq!(server["args"][0], "--project");
-            assert_eq!(server["args"][1], path);
-        }
+        let (executable, path) = ("C:\\Modde \"app\"\\modde-design.exe", "C:\\tmp\\fc-share \"quoted\"\nline");
+        let config = mcp_config_for(Path::new(executable), Path::new(path));
+        assert_eq!(config.lines().count(), 1);
+        let parsed: serde_json::Value = serde_json::from_str(&config).unwrap();
+        let server = &parsed["mcpServers"]["frankencanvas"];
+        assert_eq!(server["command"], executable);
+        assert_eq!(server["args"], serde_json::json!(["mcp", "--project", path]));
     }
 
     #[test]

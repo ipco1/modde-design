@@ -628,16 +628,15 @@ fn an_open_layer_lists_its_groups_and_a_group_opens_to_every_property_animated_o
         shown(&rows),
         vec![
             Property::X,
-            Property::Scale,
+            Property::ScaleX,
             Property::Rotation,
             Property::AnchorX,
-            Property::ScaleX,
             Property::Opacity,
             Property::Visibility,
             Property::Radius,
             Property::Blur,
         ],
-        "the transform properties show, with no keys; Position, Scale X/Y and Anchor are one row each (MO9.4)"
+        "the transform properties show, with no keys; Position, Scale and Anchor are one row each (MO9.4)"
     );
 }
 
@@ -676,41 +675,42 @@ fn separate_dimensions_splits_a_row_into_x_and_y_rows_and_unifying_joins_them_ag
     let transform = |rows: Vec<Property>| rows.into_iter().filter(|p| !matches!(p, Property::Opacity | Property::Radius | Property::Blur | Property::Visibility)).collect::<Vec<_>>();
     assert_eq!(
         transform(property_rows_of(&mut harness, badge)),
-        vec![Property::X, Property::Scale, Property::Rotation, Property::AnchorX, Property::ScaleX]
+        vec![Property::X, Property::ScaleX, Property::Rotation, Property::AnchorX]
     );
     separate(&mut harness, badge, DimensionPair::Position, true);
     assert!(harness.composition().layer(badge).unwrap().is_separated(DimensionPair::Position));
     assert_eq!(
         transform(property_rows_of(&mut harness, badge)),
-        vec![Property::X, Property::Y, Property::Scale, Property::Rotation, Property::AnchorX, Property::ScaleX],
+        vec![Property::X, Property::Y, Property::ScaleX, Property::Rotation, Property::AnchorX],
         "only Position split"
     );
     separate(&mut harness, badge, DimensionPair::Scale, true);
-    separate(&mut harness, badge, DimensionPair::Anchor, true);
     assert_eq!(
         transform(property_rows_of(&mut harness, badge)),
-        vec![
-            Property::X,
-            Property::Y,
-            Property::Scale,
-            Property::Rotation,
-            Property::AnchorX,
-            Property::AnchorY,
-            Property::ScaleX,
-            Property::ScaleY,
-        ]
+        vec![Property::X, Property::Y, Property::ScaleX, Property::ScaleY, Property::Rotation, Property::AnchorX],
+        "a split Scale is Scale X and Scale Y, with no proportional Scale row"
     );
     separate(&mut harness, badge, DimensionPair::Position, false);
     let layer = harness.composition().layer(badge).unwrap();
-    assert_eq!(layer.separated, vec![DimensionPair::Scale, DimensionPair::Anchor], "the others stay split");
+    assert_eq!(layer.separated, vec![DimensionPair::Scale], "the other stays split");
     assert!(!property_rows_of(&mut harness, badge).contains(&Property::Y));
+}
+
+#[test]
+fn the_anchor_point_stays_one_row_and_asking_to_separate_it_changes_nothing() {
+    let mut harness = animated("separate-anchor");
+    let badge = open_transform(&mut harness);
+    separate(&mut harness, badge, DimensionPair::Anchor, true);
+    assert!(harness.composition().layer(badge).unwrap().separated.is_empty(), "the core refused it");
+    assert!(property_rows_of(&mut harness, badge).contains(&Property::AnchorX));
+    assert!(!property_rows_of(&mut harness, badge).contains(&Property::AnchorY));
 }
 
 #[test]
 fn separating_is_one_undo_step_and_undo_unifies_again() {
     let mut harness = animated("separate-undo");
     let badge = open_transform(&mut harness);
-    separate(&mut harness, badge, DimensionPair::Anchor, true);
+    separate(&mut harness, badge, DimensionPair::Scale, true);
     harness.app.undo();
     harness.frame(vec![]);
     assert!(harness.composition().layer(badge).unwrap().separated.is_empty());
@@ -721,11 +721,11 @@ fn a_separated_row_stays_separated_for_the_p_s_and_a_shortcuts() {
     let mut harness = animated("separate-reveal");
     let badge = harness.id("badge");
     harness.app.sel.set(badge);
-    harness.press(Key::A, Modifiers::NONE);
-    assert_eq!(harness.app.motion_ui.timeline.revealed[&badge], vec![Property::AnchorX, Property::AnchorY]);
-    assert_eq!(property_rows_of(&mut harness, badge), vec![Property::AnchorX], "A shows the one Anchor Point row");
-    separate(&mut harness, badge, DimensionPair::Anchor, true);
-    assert_eq!(property_rows_of(&mut harness, badge), vec![Property::AnchorX, Property::AnchorY], "split: two rows");
+    harness.press(Key::S, Modifiers::NONE);
+    assert_eq!(harness.app.motion_ui.timeline.revealed[&badge], vec![Property::ScaleX, Property::ScaleY]);
+    assert_eq!(property_rows_of(&mut harness, badge), vec![Property::ScaleX], "S shows the one Scale row");
+    separate(&mut harness, badge, DimensionPair::Scale, true);
+    assert_eq!(property_rows_of(&mut harness, badge), vec![Property::ScaleX, Property::ScaleY], "split: two rows");
 }
 
 #[test]
@@ -877,7 +877,7 @@ fn s_shows_the_scale_and_ss_the_properties_of_the_selected_keys() {
     harness.app.sel.set(badge);
     harness.app.motion_ui.timeline.selected_keys = vec![key(badge, Property::Opacity, 0.0)];
     harness.press(Key::S, Modifiers::NONE);
-    assert_eq!(harness.app.motion_ui.timeline.revealed[&badge], vec![Property::Scale]);
+    assert_eq!(harness.app.motion_ui.timeline.revealed[&badge], vec![Property::ScaleX, Property::ScaleY]);
     harness.press(Key::S, Modifiers::NONE);
     assert_eq!(harness.app.motion_ui.timeline.revealed[&badge], vec![Property::Opacity], "SS: the selected keys'");
 }

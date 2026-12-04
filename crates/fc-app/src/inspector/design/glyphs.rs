@@ -123,3 +123,28 @@ pub(in crate::inspector) fn dash_dashed(painter: &Painter, rect: Rect, color: Co
         painter.hline(start..=start + step * 1.0, area.center().y, Stroke::new(2.0, color));
     }
 }
+
+/// The kit's `↦` on the horizontal padding field: an arrow that starts at a bar on the left.
+pub(in crate::inspector) fn pad_horizontal(painter: &Painter, rect: Rect, color: Color32) {
+    let area = rect.shrink(3.0);
+    let middle = area.center().y;
+    painter.vline(area.left(), area.y_range(), stroke(color));
+    let tip = pos2(area.right(), middle);
+    line(painter, vec![pos2(area.left(), middle), tip], color);
+    let wings = vec![pos2(tip.x - ARROW_HEAD, middle - ARROW_HEAD), tip, pos2(tip.x - ARROW_HEAD, middle + ARROW_HEAD)];
+    line(painter, wings, color);
+}
+
+/// The kit's `↧` on the vertical padding field: an arrow that starts at a bar on top.
+pub(in crate::inspector) fn pad_vertical(painter: &Painter, rect: Rect, color: Color32) {
+    let area = rect.shrink(3.0);
+    let middle = area.center().x;
+    painter.hline(area.x_range(), area.top(), stroke(color));
+    let tip = pos2(middle, area.bottom());
+    line(painter, vec![pos2(middle, area.top()), tip], color);
+    let wings = vec![pos2(middle - ARROW_HEAD, tip.y - ARROW_HEAD), tip, pos2(middle + ARROW_HEAD, tip.y - ARROW_HEAD)];
+    line(painter, wings, color);
+}
+
+/// How far an arrow head's wings reach back and to the side.
+const ARROW_HEAD: f32 = 2.5;

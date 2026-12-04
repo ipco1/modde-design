@@ -1,8 +1,8 @@
-//! Host on this computer (collab-server.md §10): starts `fc-server` as a child process and, when `cloudflared` is
-//! installed, a quick tunnel for a public `https://` link. Without it, the link works on the local network.
+//! Host on this computer (collab-server.md §10): starts the room server (this executable as `modde-design serve`,
+//! the same server as `fc-server`) as a child process and, with `cloudflared` (shipped next to the app), a quick
+//! tunnel for a public `https://` link. Without it, the link works on the local network.
 //!
-//! `fc-server` is found next to the app (`fc_core::bundled::program`, so `target/debug/fc-server` in a dev build),
-//! bound to a free port, and prints one JSON line on stdout with the address it listens on ([`parse_server_line`]).
+//! The server is bound to a free port and prints one JSON line on stdout with the address it listens on ([`parse_server_line`]).
 //! `cloudflared tunnel --url <address>` prints the public address among its log lines on stderr
 //! ([`parse_tunnel_url`]). Both stop when the session ends, when the app quits ([`Drop`]), or when told to.
 //! // ponytail: a crash of the app leaves the two processes running; give them a pipe to die with later.
@@ -45,12 +45,12 @@ impl Host {
             .stderr(Stdio::inherit())
             .stdin(Stdio::piped())
             .spawn()
-            .map_err(|error| format!("could not start fc-server ({error}); build it with `cargo build -p fc-server`"))?;
-        let lines = lines_of(server.stdout.take().ok_or("fc-server has no output")?);
+            .map_err(|error| format!("could not start the room server ({error})"))?;
+        let lines = lines_of(server.stdout.take().ok_or("the room server has no output")?);
         let stdin = server.stdin.take();
         let Some(listening) = first_match(&lines, SERVER_START_TIMEOUT, parse_server_line) else {
             let _ = server.kill();
-            return Err("fc-server didn't say where it listens".to_owned());
+            return Err("the room server didn't say where it listens".to_owned());
         };
         let admin_token = listening.admin_token.clone();
         let port = listening.port;
@@ -102,10 +102,11 @@ impl Drop for Host {
     }
 }
 
-/// The command that starts the server. The only place that knows its flags.
+/// The command that starts the server: this executable as `serve` (`main.rs`). The only place that knows its flags.
 fn server_command(data_dir: &Path, bind: &str) -> Command {
-    let mut command = fc_core::bundled::command("fc-server");
-    command.arg("--bind").arg(bind).arg("--data").arg(data_dir).arg("--exit-when-stdin-closes");
+    let executable = std::env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from("modde-design"));
+    let mut command = fc_core::bundled::hidden(executable);
+    command.arg("serve").arg("--bind").arg(bind).arg("--data").arg(data_dir).arg("--exit-when-stdin-closes");
     command
 }
 

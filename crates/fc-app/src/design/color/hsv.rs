@@ -33,12 +33,6 @@ impl Hsv {
         let [red, green, blue, _] = Hsv { alpha: 1.0, ..self }.to_rgba().0;
         Color32::from_rgb(red, green, blue)
     }
-
-    /// The colour with its opacity, for a knob.
-    pub fn color32(self) -> Color32 {
-        let [red, green, blue, alpha] = self.to_rgba().0;
-        Color32::from_rgba_unmultiplied(red, green, blue, alpha)
-    }
 }
 
 #[cfg(test)]

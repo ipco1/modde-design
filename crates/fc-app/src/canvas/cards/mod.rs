@@ -315,6 +315,12 @@ impl CardView<'_> {
         Stroke::new(style.stroke_width * self.geo.scale, color(self.themed(style.stroke), self.geo.opacity))
     }
 
+    /// One stroke of the item's stack as painted: its own weight scaled with the zoom, its colour themed and faded
+    /// by the item's opacity.
+    pub fn stroke_of(&self, layer: fc_core::paint::StrokeLayer) -> Stroke {
+        Stroke::new(layer.width * self.geo.scale, color(self.themed(layer.color), self.geo.opacity))
+    }
+
     /// The item's text colour, readable on its fill in the active theme (`paint::ink`).
     pub fn text_color(&self) -> Color32 {
         if self.has_literal_colors {

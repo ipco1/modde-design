@@ -25,6 +25,17 @@ const SCALES: [f32; 4] = [1.0, 1.25, 1.5, 2.0];
 struct Panel {
     ctx: egui::Context,
     app: FrankApp,
+    /// Every piece of text the last frame painted.
+    texts: Vec<String>,
+}
+
+/// The text of every text shape in `shape`, nested ones included.
+fn collect_texts(shape: &egui::Shape, texts: &mut Vec<String>) {
+    match shape {
+        egui::Shape::Text(text) => texts.push(text.galley.text().to_owned()),
+        egui::Shape::Vec(shapes) => shapes.iter().for_each(|inner| collect_texts(inner, texts)),
+        _ => {}
+    }
 }
 
 impl Panel {
@@ -46,7 +57,7 @@ impl Panel {
         app.show_inspector = true;
         let ctx = egui::Context::default();
         theme::apply(&ctx);
-        Panel { ctx, app }
+        Panel { ctx, app, texts: Vec::new() }
     }
 
     fn create(&mut self, kind: ItemKind, pos: fc_core::V2, size: fc_core::V2) -> Id {
@@ -75,6 +86,7 @@ impl Panel {
                 ..Default::default()
             };
             let app = &mut self.app;
+            self.texts.clear();
             let mut output = self.ctx.run_ui(input, |ui| {
                 let panel = egui::Panel::right("inspector")
                     .resizable(false)
@@ -87,6 +99,9 @@ impl Panel {
                 rects = (panel.response.rect, panel.inner);
             });
             output.textures_delta.clear(); // no renderer in tests
+            for clipped in &output.shapes {
+                collect_texts(&clipped.shape, &mut self.texts);
+            }
         }
         (rects.0, rects.1, overflow::found(&self.ctx))
     }
@@ -145,6 +160,7 @@ fn loaded_rectangle(panel: &mut Panel) -> Id {
         effects: Some(effects),
         stroke: Some(stroke),
         blend: Some(fc_core::paint::BlendMode::ColorDodge),
+        ..Default::default()
     };
     panel.app.dispatch(Command::Paint(PaintCommand::Update(update))).unwrap();
     let corners = fc_core::corners::CornerRadiiUpdate { top_left: Some(12.0), top_right: Some(0.0), ..Default::default() };
@@ -167,11 +183,36 @@ fn the_column_is_216_wide_and_two_fields_share_it_as_the_kit_does() {
 
 #[test]
 fn a_quarter_turn_stays_between_zero_and_a_full_turn() {
+    use super::Turn::{Clockwise, CounterClockwise};
     let quarter = std::f32::consts::FRAC_PI_2;
-    assert!((super::turned_a_quarter(0.0) - quarter).abs() < 1e-6);
+    assert!((super::turned_a_quarter(0.0, Clockwise) - quarter).abs() < 1e-6);
     let is_zero = |turn: f32| turn < 1e-4 || std::f32::consts::TAU - turn < 1e-4;
-    assert!(is_zero(super::turned_a_quarter(3.0 * quarter)), "a full turn is no turn");
-    assert!(is_zero(super::turned_a_quarter(-quarter)));
+    assert!(is_zero(super::turned_a_quarter(3.0 * quarter, Clockwise)), "a full turn is no turn");
+    assert!(is_zero(super::turned_a_quarter(-quarter, Clockwise)));
+    assert!((super::turned_a_quarter(0.0, CounterClockwise) - 3.0 * quarter).abs() < 1e-5);
+    assert!(is_zero(super::turned_a_quarter(quarter, CounterClockwise)));
+}
+
+#[test]
+fn the_position_row_turns_both_ways_then_flips_in_the_kits_order() {
+    use super::Turn::{Clockwise, CounterClockwise};
+    let icons: Vec<_> = super::QUARTER_TURNS.iter().map(|(turn, icon, _)| (*turn, *icon)).collect();
+    assert_eq!(
+        icons,
+        vec![(Clockwise, crate::icons::Icon::ArrowArcRight), (CounterClockwise, crate::icons::Icon::ArrowArcLeft)]
+    );
+}
+
+#[test]
+fn turning_a_layer_counterclockwise_sends_the_rotation_item_transform_takes() {
+    let mut panel = Panel::new("turn");
+    let rect = panel.create(ItemKind::Rect { radius: 0.0 }, v2(0.0, 0.0), v2(80.0, 40.0));
+    let board = panel.app.current;
+    let rotation = Some(super::turned_a_quarter(0.0, super::Turn::CounterClockwise));
+    let turn = command::ItemTransform { board, item: rect, rotation, ..Default::default() };
+    panel.app.dispatch(Command::ItemTransform(turn)).unwrap();
+    let turned = panel.app.doc.item(rect).unwrap().transform.rotation;
+    assert!((turned.to_degrees() - 270.0).abs() < 1e-3, "a quarter turn back is 270 degrees: {turned}");
 }
 
 #[test]
@@ -191,6 +232,7 @@ fn text_a_polygon_and_an_empty_selection_fit_the_column() {
     );
     let star = panel.create(ItemKind::Polygon(Polygon::star()), v2(300.0, 0.0), v2(100.0, 100.0));
     panel.assert_fits("a text label", &[text]);
+    assert!(panel.texts.iter().any(|painted| painted == "fi"), "the OpenType button is on the Text title");
     panel.assert_fits("a star", &[star]);
     panel.assert_fits("two layers", &[text, star]);
     panel.assert_fits("nothing selected", &[]);
@@ -222,4 +264,149 @@ fn a_frame_without_auto_layout_shows_its_constraints_and_presets_folded() {
     panel.design_apply(child, NodeProps { radius: Some(NumberValue::Number(4.0)), ..Default::default() });
     panel.assert_fits("a plain frame", &[frame]);
     panel.assert_fits("a rectangle in a plain frame", &[child]);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Kit match: Component, Layout, Typography, Position actions, track constraints
+// ---------------------------------------------------------------------------------------------------------------
+
+/// What a segmented row of icons measures in the 216 point column, as the kit's `Props/*` rows have them.
+fn segmented_width(kind: widgets::SegmentedKind, count: usize) -> f32 {
+    use widgets::{Segment, SegmentContent};
+    let ctx = egui::Context::default();
+    theme::apply(&ctx);
+    let mut width = 0.0;
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let segments: Vec<Segment<'_, usize>> = (0..count)
+            .map(|index| Segment::new(index, SegmentContent::Icon(crate::icons::Icon::ArrowRight, "Option")))
+            .collect();
+        let mut current = 0;
+        width = widgets::segmented_as(ui, kind, &mut current, &segments).rect.width();
+    });
+    output.textures_delta.clear(); // no renderer in tests
+    width
+}
+
+#[test]
+fn the_panels_segments_are_32_wide_and_2_apart_so_four_make_138_and_three_make_104() {
+    assert_eq!(segmented_width(widgets::SegmentedKind::Props, 4), 138.0, "direction and resizing: 4 × 32 + 3 × 2 + 4");
+    assert_eq!(segmented_width(widgets::SegmentedKind::Props, 3), 104.0, "alignment: 3 × 32 + 2 × 2 + 4");
+    assert_eq!(segmented_width(widgets::SegmentedKind::Control, 3), 88.0, "the other rows keep their 28");
+}
+
+#[test]
+fn an_instances_header_has_go_to_main_reset_and_detach_and_a_linked_copy_cannot_detach() {
+    use super::component::{InstanceButton, instance_buttons};
+    let order = |buttons: Vec<(InstanceButton, _)>| buttons.into_iter().map(|(button, _)| button).collect::<Vec<_>>();
+    // The first button is the rightmost, so these read Go to main, Reset, Detach from the left.
+    assert_eq!(
+        order(instance_buttons(true, true, true)),
+        [InstanceButton::Detach, InstanceButton::ResetChanges, InstanceButton::GoToMain]
+    );
+    assert_eq!(
+        order(instance_buttons(false, true, true)),
+        [InstanceButton::ResetChanges, InstanceButton::GoToMain],
+        "a copy of a component of another page has no detach"
+    );
+    let buttons = instance_buttons(true, false, false);
+    assert!(!buttons[1].1.is_enabled, "nothing to reset until something is overridden");
+    assert!(!buttons[2].1.is_enabled, "a missing main has nothing to go to");
+    assert!(buttons[0].1.is_enabled);
+}
+
+#[test]
+fn a_main_component_a_set_and_an_instance_fit_the_column() {
+    let mut panel = Panel::new("components");
+    let ops = serde_json::json!([
+        { "op": "insert", "node": { "type": "frame", "key": "button", "layout": "horizontal", "children": [
+            { "type": "text", "name": "label", "text": "Button" } ] } },
+        { "op": "component_create", "node": "@button" },
+        { "op": "insert", "node": { "type": "instance", "key": "copy", "component": "@button" } },
+    ]);
+    let apply: DesignApply =
+        serde_json::from_value(serde_json::json!({ "board": panel.app.current, "ops": ops })).unwrap();
+    let names = panel.app.dispatch(Command::Design(DesignCommand::Apply(apply))).unwrap().names;
+    panel.assert_fits("a main component", &[names["button"]]);
+    panel.assert_fits("an instance", &[names["copy"]]);
+}
+
+#[test]
+fn a_frame_without_auto_layout_shows_fixed_and_fit_on_every_layer_that_nothing_lays_out() {
+    let mut panel = Panel::new("resting-sizing");
+    let frame = panel.create(ItemKind::Frame(Frame::default()), v2(0.0, 0.0), v2(400.0, 300.0));
+    let text = panel.create(ItemKind::Text { text: "Hi".into(), font_size: 16.0 }, v2(0.0, 0.0), v2(40.0, 20.0));
+    panel.assert_fits("a plain frame", &[frame]);
+    panel.assert_fits("a text label", &[text]);
+}
+
+/// A 1200 wide frame with a twelve column guide and a four row guide, and a rect inside it bound to a band of each.
+fn frame_with_a_bound_child(panel: &mut Panel) -> (Id, Id) {
+    use fc_core::auto_layout::{Constraint, ConstraintReference};
+    use fc_core::layout_guides::{GuideKind, LayoutGuide};
+    let frame = panel.create(ItemKind::Frame(Frame::default()), v2(0.0, 0.0), v2(1200.0, 800.0));
+    let child = panel.create(ItemKind::Rect { radius: 0.0 }, v2(-500.0, -300.0), v2(40.0, 40.0));
+    let guides = vec![
+        LayoutGuide::default(),
+        LayoutGuide { kind: GuideKind::Rows, count: 4, ..LayoutGuide::default() },
+    ];
+    panel.design_apply(frame, NodeProps { guides: Some(guides), ..Default::default() });
+    let board = panel.app.current;
+    let bind = LayoutChild {
+        board,
+        item: child,
+        horizontal: Some(Constraint::Center),
+        horizontal_reference: Some(ConstraintReference::Track { guide: 0, track: 3 }),
+        vertical_reference: Some(ConstraintReference::Track { guide: 1, track: 1 }),
+        ..Default::default()
+    };
+    panel.app.dispatch(Command::Layout(LayoutCommand::Child(bind))).unwrap();
+    (frame, child)
+}
+
+#[test]
+fn a_child_bound_to_guide_bands_fits_the_column_with_its_reference_rows() {
+    let mut panel = Panel::new("bound-constraints");
+    let (frame, child) = frame_with_a_bound_child(&mut panel);
+    panel.assert_fits("a frame with guides", &[frame]);
+    panel.assert_fits("a child bound to a column and a row", &[child]);
+    let shown = |text: &str| panel.texts.iter().any(|painted| painted == text);
+    assert!(shown("Constraints"), "its own section, not a folded one: {:?}", panel.texts);
+    assert!(shown("Horizontal reference") && shown("Vertical reference"));
+    assert!(shown("Columns 1") && shown("Column 4"), "the bound column reads by name: {:?}", panel.texts);
+    assert!(shown("Rows 1") && shown("Row 2"));
+    assert!(shown("Choose Frame to remove a binding."));
+}
+
+#[test]
+fn the_reference_rows_offer_the_frame_and_only_the_stretching_guides_of_their_axis() {
+    use super::layout::{Axis, Reference};
+    use fc_core::auto_layout::ConstraintReference;
+    use fc_core::layout_guides::{GuideAlignment, GuideKind, LayoutGuide};
+    let guides = vec![
+        LayoutGuide::default(),
+        LayoutGuide { kind: GuideKind::Rows, count: 4, ..LayoutGuide::default() },
+        LayoutGuide { alignment: GuideAlignment::Center, ..LayoutGuide::default() },
+        LayoutGuide { count: 3, ..LayoutGuide::default() },
+    ];
+    let columns = Reference::new(Axis::Horizontal, &guides, ConstraintReference::Track { guide: 3, track: 2 });
+    let names: Vec<&str> = columns.guides.iter().map(|(_, name)| name.as_str()).collect();
+    assert_eq!(names, ["Columns 1", "Columns 3"], "the fixed-size guide is left out, the rows guide is another axis");
+    assert_eq!(columns.bound, Some((3, 2)));
+    assert_eq!(columns.band_names(3), ["Column 1", "Column 2", "Column 3"]);
+    let rows = Reference::new(Axis::Vertical, &guides, ConstraintReference::Frame);
+    assert_eq!(rows.guides, [(1, "Rows 1".to_owned())]);
+    assert_eq!(rows.bound, None);
+    assert_eq!(rows.band_names(1), ["Row 1", "Row 2", "Row 3", "Row 4"]);
+}
+
+#[test]
+fn a_binding_the_guides_no_longer_back_reads_as_the_frame() {
+    use super::layout::{Axis, Reference};
+    use fc_core::auto_layout::ConstraintReference;
+    use fc_core::layout_guides::LayoutGuide;
+    let guides = vec![LayoutGuide { count: 2, ..LayoutGuide::default() }];
+    let stale = |guide, track| Reference::new(Axis::Horizontal, &guides, ConstraintReference::Track { guide, track });
+    assert!(stale(0, 1).is_bound());
+    assert!(!stale(0, 2).is_bound(), "the guide has two bands now");
+    assert!(!stale(5, 0).is_bound(), "the guide is gone");
 }

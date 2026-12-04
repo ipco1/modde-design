@@ -1348,6 +1348,7 @@ dependencies = [
  "emojis",
  "fc-core",
  "fc-fonts",
+ "fc-mcp",
  "fc-net",
  "fc-render",
  "fc-server",

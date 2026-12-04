@@ -175,19 +175,36 @@ fn inset_column_at<R>(
 /// wide, 4 apart, the last one flush with the column's right edge). The first action ends up rightmost. Returns the
 /// buttons' responses in the order given. `is_on` paints a button as switched on (a blend mode that isn't normal).
 pub fn section_header_with(ui: &mut Ui, title: &str, actions: &[HeaderAction<'_>]) -> Vec<Response> {
+    section_header_titled(ui, title, theme::text_primary(), actions)
+}
+
+/// [`section_header_with`] with the title in `color` (the component section's name is violet, kit `Props/Component`).
+pub fn section_header_titled(
+    ui: &mut Ui,
+    title: &str,
+    color: egui::Color32,
+    actions: &[HeaderAction<'_>],
+) -> Vec<Response> {
     let title = crate::i18n::tr(title);
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), super::SECTION_HEADER_HEIGHT), Sense::hover());
     let painter = ui.painter();
     let text_pos = pos2(rect.left(), rect.center().y);
-    painter.text(text_pos, Align2::LEFT_CENTER, title, theme::semibold(theme::UI_SM), theme::text_primary());
+    painter.text(text_pos, Align2::LEFT_CENTER, title, theme::semibold(theme::UI_SM), color);
     let mut responses = Vec::with_capacity(actions.len());
     let mut right = rect.right();
     for action in actions {
         let center = pos2(right - theme::ICON_BUTTON_SIZE / 2.0, rect.center().y);
         let button_rect = Rect::from_center_size(center, Vec2::splat(theme::ICON_BUTTON_SIZE));
         let mut child = ui.new_child(UiBuilder::new().max_rect(button_rect));
-        let response = super::icon_button(&mut child, action.icon, super::IconButtonSize::Small, action.is_on, action.tooltip);
-        responses.push(response);
+        child.add_enabled_ui(action.is_enabled, |ui| {
+            let response = match action.content {
+                HeaderContent::Icon(icon) => {
+                    super::icon_button(ui, icon, super::IconButtonSize::Small, action.is_on, action.tooltip)
+                }
+                HeaderContent::Word(word) => word_button(ui, word, action.is_on, action.tooltip),
+            };
+            responses.push(response);
+        });
         right -= theme::ICON_BUTTON_SIZE + HEADER_ACTION_GAP;
     }
     responses
@@ -195,18 +212,35 @@ pub fn section_header_with(ui: &mut Ui, title: &str, actions: &[HeaderAction<'_>
 
 /// Gap between a section header's buttons.
 const HEADER_ACTION_GAP: f32 = 4.0;
+/// Size of the letters of a header button that shows a word (the kit's "fi").
+const WORD_BUTTON_TEXT: f32 = theme::UI_XS;
 
-/// One icon button of a section header.
+/// What a header button shows.
+#[derive(Clone, Copy, Debug)]
+enum HeaderContent<'a> {
+    Icon(Icon),
+    /// Letters in the icon's place, for what Phosphor has no icon for (`fi`, OpenType features).
+    Word(&'a str),
+}
+
+/// One button of a section header.
 #[derive(Clone, Copy, Debug)]
 pub struct HeaderAction<'a> {
-    pub icon: Icon,
+    content: HeaderContent<'a>,
     pub tooltip: &'a str,
     pub is_on: bool,
+    /// A disabled button still shows its tooltip, which says why.
+    pub is_enabled: bool,
 }
 
 impl<'a> HeaderAction<'a> {
     pub const fn new(icon: Icon, tooltip: &'a str) -> Self {
-        Self { icon, tooltip, is_on: false }
+        Self { content: HeaderContent::Icon(icon), tooltip, is_on: false, is_enabled: true }
+    }
+
+    /// A button that shows `word` instead of an icon.
+    pub const fn word(word: &'a str, tooltip: &'a str) -> Self {
+        Self { content: HeaderContent::Word(word), tooltip, is_on: false, is_enabled: true }
     }
 
     /// The button painted as switched on.
@@ -214,6 +248,41 @@ impl<'a> HeaderAction<'a> {
         self.is_on = is_on;
         self
     }
+
+    /// The button greyed out and not clickable when `is_enabled` is false.
+    pub const fn enabled(mut self, is_enabled: bool) -> Self {
+        self.is_enabled = is_enabled;
+        self
+    }
+}
+
+/// A 24 point button with `word` in `icon/default` where an icon button has its icon: the same fill on hover, press
+/// and `is_on`, the same focus ring.
+fn word_button(ui: &mut Ui, word: &str, is_on: bool, tooltip: &str) -> Response {
+    let tooltip = crate::i18n::tr(tooltip);
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(theme::ICON_BUTTON_SIZE), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), is_on, tooltip));
+    if ui.is_rect_visible(rect) {
+        let palette = theme::palette();
+        let is_enabled = ui.is_enabled();
+        let fill = match (is_enabled, is_on) {
+            (false, _) => egui::Color32::TRANSPARENT,
+            (true, true) => palette.accent,
+            (true, false) if response.is_pointer_button_down_on() => palette.bg_pressed,
+            (true, false) if response.hovered() => palette.bg_hover,
+            (true, false) => egui::Color32::TRANSPARENT,
+        };
+        ui.painter().rect_filled(rect, theme::RADIUS_SM, fill);
+        focus_ring(ui, &response, rect, theme::RADIUS_SM);
+        let color = match (is_enabled, is_on) {
+            (false, _) => palette.icon_disabled,
+            (true, true) => palette.icon_on_accent,
+            (true, false) => palette.icon_default,
+        };
+        let font = theme::medium(WORD_BUTTON_TEXT);
+        ui.painter().text(rect.center(), Align2::CENTER_CENTER, word, font, color);
+    }
+    response.tooltip(tooltip)
 }
 
 /// How far the sections of a panel went past their columns while a test ran (points), to fail a test on a row that

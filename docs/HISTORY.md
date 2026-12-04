@@ -2,6 +2,18 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-04 · One executable on collab/v1: `modde-design`, with `mcp` and `serve`
+- Owner: the main executable is `modde-design`, and the zip carries only it (plus ffmpeg and cloudflared).
+  `single-exe` merged into `collab/v1` (it brings `main` up to the `modde` rename). `[[bin]]` is `modde-design`
+  (`crates/fc-app/Cargo.toml`); `modde-design serve [flags]` runs the room server through `fc_server::run_cli`
+  (`fc-server/src/cli.rs`, moved out of its `main.rs`), and Host on this computer starts the app's own executable
+  as `serve` instead of looking for `fc-server` (`collab/host.rs`). The release packages only `modde-design`.
+- `mcp_config` lost its two layouts (one line only; `ConfigLayout` gone, as its ponytail said).
+- `host_schemas` budget 995 000 → 1 005 000 bytes: the collab tools and the Design work together are 1 003 KB.
+- Verified (local, crate by crate with `-j 3`: a workspace test run was OOM-killed at the 8 GB cap): clippy clean on
+  the workspace; tests pass for fc-core, fc-server, fc-mcp and fc-app, including the new `modde-design serve` test
+  (listening line, clean exit when stdin closes). Not verified: Windows (GUI-subsystem `serve` and `mcp` over pipes).
+
 ## 2026-12-04 · Joining from a pasted link
 - Owner: "¿y cómo me conecto a un proyecto? no hay ningún lado donde colocar fc://join?…". Joining only worked by
   clicking an `fc://` link (with the system's link handler) or over MCP. Now:
@@ -55,6 +67,297 @@ Every agent adds an entry after each session: date, what changed and where, veri
 - Verified: `clippy -p fc-app --all-targets` clean, `test -p fc-app` passes (local `cargo-limited.sh`: the remote
   builders' AWS session had expired). Looked at headless captures of the modal (light with and without
   modde.design, dark) from a throwaway test, not committed. Not verified: a person clicking through it in the app.
+## 2026-12-04 · One executable: `modde mcp` is the MCP server (branch `single-exe`)
+- Owner: one file instead of `modde` + `fc-mcp`, step 1 of 3 (`modde serve` comes when collaboration joins `main`,
+  then a new Windows zip). `modde mcp [options]` runs the MCP server over stdio and exits when stdin closes; it is
+  decided first in `main`, before the window, the `fc://` link handover and the crash dialog
+  (`crates/fc-app/src/main.rs`). The stdio loop moved from `fc-mcp/src/main.rs` to `fc_mcp::run_stdio`
+  (`fc-mcp/src/stdio.rs`); `fc-mcp` still builds for development and calls it.
+- Copy config (Settings › Agent and MCP, Share › Connect an agent) now names the app's own path
+  (`std::env::current_exe`) with `"args": ["mcp", "--project", <folder>]`, so nothing has to be on `PATH` and the
+  server is always the app's version (`settings/agent.rs`). The Share hint no longer says "Needs fc-mcp on your PATH".
+- Release workflow builds `-p fc-app` and packages only `modde` (+ ffmpeg). Docs: `README.md`, `fc-mcp/README.md`,
+  mcp-parity skill.
+- Verified (remote builder): `clippy --workspace --all-targets` clean, `test --workspace` passes, including the new
+  `fc-app/tests/mcp_mode.rs` (`modde mcp` answers `initialize` over stdio and exits 0; a bad argument exits 2 with
+  the error on stderr). Not verified: Windows. `modde.exe` is a GUI-subsystem program in release, so an agent
+  launching `modde.exe mcp` over pipes must be tried on a Windows PC. Not built for Windows here.
+
+## 2026-12-04 · The app's executable is `modde`
+- Owner: "en PID, Windows y Mac salen como frankencanvas.exe, pásalos a modde.exe, solo eso". `crates/fc-app/Cargo.toml`
+  `[[bin]] name = "modde"`, so the process is `modde.exe` on Windows and `modde` on macOS and Linux. The release
+  workflow packages `target/release/modde` (`.github/workflows/ci.yml`); the local builder script downloads `modde`
+  (and still `frankencanvas` for older checkouts). Doc paths updated (`fc-mcp/README.md`, `mcp_host_check.py`,
+  `T6-files-presence.md`, the link handler test).
+- Kept on purpose: the MCP config key `"frankencanvas"`, data folders (`~/.config/frankencanvas`) and the release
+  archive names, so existing configs and preferences keep working.
+- Verified: remote `test -p fc-app link_handler` (the test binary is `modde-…`), 10 passed. Not verified: a release
+  build on GitHub with the new name.
+
+## 2026-12-04 · Motion viewer: a faded frame fades what is inside it
+A payment checkout animated over MCP (board "Payment checkout", composition *Checkout*) rendered right in
+`composition_frame_render` but broke in the app's viewer: frames keyed to opacity 0 (success panel, spinner, "Paid"
+state) still showed their children. The pose fades only a node's own opacity; the export nests `<g opacity>`, the
+viewer painted flat. `motion/viewer.rs` now multiplies each node's opacity by its tree ancestors'
+(`inherited_opacity`) and skips nodes at 0. Verified: remote `test -p fc-app inherited_opacity` (new test), `clippy
+-p fc-app --all-targets` clean in the file, build in `target/remote-linux-viewerfix/`. Not verified: by hand in the
+app (needs a restart on that build). Found, not fixed: inserting or moving a node under a frame drawn on top of it
+re-parents it into that frame by geometry (also on reload), ignoring `parent`; the MCP config points at a stale
+`target/debug/fc-mcp` (no `scale_x`); nested frames get a white fill by default.
+
+## 2026-12-04 · QA Modde v0.1.5, second list: two Kiro agents, merged into `main` (lead)
+Owner: "revisa lo que ya está hecho y solo procede con arreglar lo que falta". Done items, skipped ones and the two
+tracks: `docs/agents/qa-0.1.5b.md`. Two Sonnet 5.5 (high) agents on Kiro SEIS, remote builds only.
+- Track G (`t3/design-selection-resize-rotation-fixes`, 44842409): Selection colors section (core
+  `selection_colors.rs`, `PaintCommand::ReplaceColor`, MCP `paint_replace_color` and `selection_colors_read`, panel
+  `inspector/design/selection_colors.rs`); a Hug auto layout resized by a handle turns the dragged axes Fixed
+  (`command.rs`); right-click on a Layers row opens the canvas layer menu (`canvas::menu::layer_row_menu`); rotate
+  cursor outside corners (`design/rotate_cursor.rs`, painted, flagged); turning a frame or group turns its content and
+  auto layout lays out in the turned frame's axes (`design::keys::set_rotation_command`, `auto_layout/reflow.rs`).
+- Track H (`t3/fix-motion-design-qa-bugs`, d31cc083): timeline bars, keys and markers clip to 0..duration; key glyphs
+  show in/out interpolation by halves as After Effects (`timeline/key_glyph.rs`); trim paths keeps the fill and
+  dashes the stroke (`motion/looks.rs`, flagged for the owner, Rive's way); the viewer's right-click opens a layer
+  menu with Comment here (`canvas::menu::motion_layer_menu`); a new Design text's placeholder no longer wraps one
+  letter per line and the full text bar hides while creating; a text corner drag resizes the box and keeps the font
+  (`canvas/drag.rs`), the Scale tool (K) still scales it.
+- Lead: merged both on `qa/0.1.5b-merge` over the design-kit-match merges (conflicts in `design/layers.rs`,
+  `inspector/design.rs` quarter turns, MCP tool lists); shortened the two new tools' docs and raised the tools/list
+  budget to 995 000 (991 KB).
+- Verified on the remote builder: `clippy --workspace --all-targets` clean, `test --workspace --no-fail-fast` 4 270
+  passed, 0 failed. Not verified: nobody has used any of it in the app.
+- Pending: "Comportamiento de los comentarios" has no description (asked to the owner); colour picker fill types came
+  with the design-kit-match track 4 merge.
+
+## 2026-12-04 · Design as the kit (`KELfE`): five tracks, merged into `main` at `e31bc42`
+Owner: "Tiene que ser igual o mejor que lo que sale en Node ID: KELfE." An audit by code reading found 2 of 26
+pieces matching. Five Kiro Sonnet 5.5 (high) agents, one track each from `docs/agents/design-kit-match.md`, remote
+builds only, the .pen read only; one more agent merged them (1, 3, 2, 4, 5), fast-forwarded into `main`.
+- Track 1, canvas marks: frame title (medium, blue selected, violet with a diamond for components), 8 handles of 6 px
+  and a radius-2 size label, measure lines with end bars, smart guides with X ticks, auto layout bands at 12 %/20 %
+  with value badges inside, rulers at 9 px with `border/strong` ticks. Token `measure_red`; dark
+  `selection_component` #A866FF; `theme::legible_on` / `label_fill` darken kit colours only as far as 4.5:1 needs
+  (white labels on #0D99FF are 3.0:1 in the kit).
+- Track 2, left panel: layer rows on the kit's grid (16 px caret, `lock-simple`, `bezier-curve`, medium selected
+  name, `selection_component_subtle`), page rows with a check, Assets as 108×92 tiles with thumbnails from the
+  frame-preview worker. Lock and eye stay visible while on (the kit shows them only on hover). Dark
+  `text_component` #BFA0FF (contrast).
+- Track 3, floating bars: Toolbar/VectorEdit over the edited path (Move, Pen, Bend, Cut, Lasso, Done; Paint bucket,
+  two mirroring modes off with a reason), new `vector_cut` command and tool, multi-point selection; Toolbar/Draw for
+  Design (brush picker Ink/Marker, weight, colour; Points off); vector points round, blue, square handles.
+- Track 4, popovers: colour picker header (Custom, Variables, close X), fill-type row and the shared gradient bar in
+  the popover, format as a select with an inline list, capsule tracks, Recent colours; effect menu dark with icons,
+  3D/Perspective rows with a Beta badge. Noise, Texture, Glass not built (no model).
+- Track 5, right panel: Component header (violet main name, Go to main, Reset, Detach icon buttons), Layout with the
+  kit's own icons and ↦/↧ glyphs, Fixed/Fit on every layer, Typography Styles button and 4-segment resize, rotate
+  counterclockwise; B12.4 constraints bound to a stretching layout-guide band (`ConstraintReference`, MCP
+  `layout_child` / `design_apply`). OpenType button shown disabled (the text engine can't draw features).
+- Integration: one `LockSimple`, one `Target`; the vector bar now clears the size label; `tools/list` trimmed back
+  under its 990000-byte budget.
+- Verified (remote builders): `clippy --workspace --all-targets` 0 warnings; `test --workspace --no-fail-fast` 4225
+  passed, 0 failed. Not verified: nobody has looked at any of it next to `KELfE` (light and dark). Open: ruler-guide
+  constraints (owner decision), separate in/out handles and a scatter stroke for the off buttons, effect styles.
+
+## 2026-12-04 · Design components: behaviour spec for the rebuild
+- Owner: users say Design's components lack too much. Reviewed the current core (`fc-core/src/components.rs`,
+  `design_tree/apply/components/`): overrides are a name-path patch map on the instance root, only 13 fields are
+  kept from non-Design commands, a value set back stays an override, and every command rebuilds every instance.
+- New `docs/design/components-spec.md`: the model (overrides kept on each part as groups), how overrides are
+  recorded (before/after diff, cleared when equal to the main), what is refused inside an instance, dirty sync with
+  a value fast path checked against a full rebuild, variants and properties, swap, reset, detach, push to main,
+  restore main, slots, UI after the kit, migration, targets with numbers, 30 acceptance tests, scenario DP-W2.
+- Not built; nothing compiled.
+
+## 2026-12-04 · Colour picker gets a Recent row (Pencil)
+- Owner's screenshot (Figma's colour picker with "On this page" and "Recent"). `modde ui.pen`, component
+  `Popover/ColorPicker` (`Q1s3ak`): new section `Recent colors` under `Page colors`, label "Recent" and a row of
+  20 px swatches, same style and tokens as the page swatches, no divider between them. The four sample swatches
+  (orange, teal, pastel-1, charcoal) are invented. The G-07 screens (`VbTaR`, `GikKE`) pick it up through their
+  instances; the popover grows to 468 px and still fits.
+- Verified: screenshots of the component and G-07. Not done: the app's picker (`color_picker.rs`) has no Recent
+  row yet.
+
+## 2026-12-04 · Motion property fields stop at their key limits
+- Owner's screenshot: dragging Trim end below 0 % stacked toasts "op 1 (keys_set): trim_end keys go from 0 to 100,
+  not -41". The properties panel's `DragValue` had no range, so a scrub past the end sent keys the core refuses.
+- `fc-app/src/motion/properties.rs`: `property_line` gives each field the property's `limits()` seen through the
+  row's `shown` (`shown_range`), and clamps the stored value with `edit::keys::clamped` as a backstop. Applies to
+  every Motion property line (trim, opacity, scale, blur, angle, image scale…), not only trim.
+- Verified: remote `clippy -p fc-app --all-targets` clean, `test -p fc-app motion::properties` 7 passed. Not verified:
+  the drag by hand in the app.
+
+## 2026-12-04 · workspace.json with number-keyed maps refused to open
+- Owner's screenshot (Windows): "Could not open … workspace.json: invalid type: string "2", expected u64". JSON
+  writes map keys as strings; inside an internally tagged enum (`ComponentRole` `tag = "role"`, `Trashed`
+  `tag = "type"`) serde buffers the value and a `u64` key no longer parses. Hit by a main component inserted from
+  another page (`Linked::ids`); the same trap waited for deleted frames with auto layout (`Frame::children`), deleted
+  tables (`TableRow::cells`/`styles`) and deleted branches (`BranchIds`) in the trash.
+- New `fc-core/src/int_keys.rs`: `deserialize_with = "crate::int_keys::btree"` reads number or string keys. Applied
+  to those maps (and `TableRowAdd::cells`); id newtypes get `From<u64>` (`ids.rs`). The saved format is unchanged,
+  so the owner's file opens with the new build as it is.
+- Verified: `test -p fc-core` (1781 pass, 4 new in `int_keys`), `clippy -p fc-core --all-targets` clean. Not
+  verified: the owner's own file (on the Windows machine).
+## 2026-12-04 · QA Modde v0.1.5: the open bugs, six Kiro agents, merged on `qa/0.1.5-merge` (lead)
+Owner: "omite los arreglados y procede los que no están arreglados, usa kiro sonnet 5.5 high y compilador remoto".
+Six Sonnet 5.5 (high) agents on Kiro SEIS, one worktree each (brief `docs/agents/qa-0.1.5.md`); their own entries
+follow below. Skipped as already fixed on `main`: Open in Design, no new folders, the panel cut off, unified rows.
+"Design mode · Problema 1" has no description: asked to the owner.
+- Merged A (timeline values), B (layer tree), C (fills and strokes), D (panel link, page browser), E (breadcrumb),
+  F (Motion pen) on `qa/0.1.5-merge`, in a separate worktree because another session had uncommitted work in the
+  main checkout (`properties.rs` trim limits, `int_keys.rs`). Conflicts: `Property::ALL` (A drops `scale`, C adds
+  three stroke properties: 22), `Property::axes` gets the stroke arms, the mcp-parity inventory.
+- Lead fixes: `motion/design_base.rs` reads the first stroke's weight so the timeline shows `stroke_width` as the
+  absolute weight and `stroke_opacity` in per cent (`timeline/dimensions.rs`); the Motion pen's Escape now ends the
+  path and keeps it, as Design's and Figma's (the brief said cancel; `create_tools::finish_pen_on_escape`, test
+  `escape_ends_the_path_as_in_design_and_a_second_escape_deselects`).
+- Verified on the remote builder: `clippy --workspace --all-targets` clean, `test --workspace` 4 125 passed, 0
+  failed. Not verified: nobody has used any of it in the app.
+- Owner decisions pending: every layer shows every property group (Trim path, Gradient on a rectangle too); Motion
+  stroke keys animate only the first stroke; the browser's file headers when a project has two design files.
+
+## 2026-12-04 · QA Modde v0.1.5, track E: breadcrumb in Design and Motion (`t3/design-motion-breadcrumbs`)
+- Owner QA: the top bar read "Haunted demo (v0.1) / Diseño 1 / Page 1" with the file and the page in one crumb and no
+  frame. In Design and Motion it now reads **Project / File / Page / Frame** (`breadcrumb.rs`, four crumbs).
+  - Project and file are boards with their own icon and colour. A file that is itself the project has no separate
+    project crumb. Boards between the project and the file (Draft boards) are not listed; "Back to Draft" and Up
+    still reach them.
+  - Page: glyph `FileText`; a click lists the file's pages (open one checked) and opens the one picked.
+  - Frame: glyph `Hash` (the Frame tool's icon). In Design it is the innermost frame around the first selected item
+    (the item itself if it is a frame); no frame, no crumb. In Motion it is the open composition's frame. A click
+    selects it and zooms to it (`canvas::fit_world`); in Motion it refits the viewer. No Command: view and selection
+    only.
+  - Draft's path is unchanged (board icons, drop-to-nest, Up). `fit_crumbs` and the "…" menu work with four crumbs;
+    the menu now lists names verbatim (they were run through the translator before).
+- Tests: `breadcrumb::tests` (the crumb list for a first page, a second page, with and without a frame, a Draft board,
+  the file's first page after a page move, frame lookup from a selection, four long crumbs in `fit_crumbs`).
+- Verified: `check -p fc-app` and `test -p fc-app breadcrumb` on the remote builder. Not verified: running the app
+  (no person has used the new crumbs yet); in Motion the frame crumb's refit was not exercised by hand.
+- ponytail: an unnamed frame shows as "Frame"; the page and frame glyphs are not in the Pencil kit as breadcrumb
+  components (the kit has no four-crumb bar), they reuse the layers panel icons.
+## 2026-12-04 · QA v0.1.5, track F: the Pen in Motion made nothing
+Owner's QA item 11: "the Pen shows the path while drawing but neither the stroke nor the element is created".
+- **Cause.** A double-click did make the path (the headless test already passed). Everything else that ends a path in
+  Design lost the points in Motion: Escape ran `deselect_all`, which reset the tool, and `paint_pending` dropped the
+  points of any path whose tool wasn't the Pen; picking another tool did the same; Enter went to "rename layer". The
+  points also lived in `app.canvas.pen`, Draft's and Design's state. I could not reproduce a failing double-click, so
+  if the owner still sees one with the mouse that is a separate cause.
+- **Fix** (`motion/create_tools.rs`, `viewer.rs`, `keys.rs`). The points live in the viewer's own `PenDraft` (with the
+  frame they were drawn for). Enter, a double-click, a click on the first point (closes) or another tool make the path
+  (two points or more; the new tool stays picked). Escape drops the waiting points, a second Escape leaves the tool.
+  The path is a Design node in the composition's frame: when its centre falls outside the frame it is moved in with
+  `design_apply` `move` in the same gesture, then selected and started at the playhead. A refusal from the command
+  reaches the status line (toast).
+- **Tests.** `motion/pen_tests.rs` (double-click, Enter, closing, tool switch with 2 points and with 1, Escape twice,
+  a path beside the frame, a draft from another composition) and `fc-mcp/tests/core_tools.rs`
+  `a_path_drawn_in_a_frame_is_its_child_and_one_beside_it_moves_in_with_design_apply` (`path_create` over a frame
+  makes a child; beside it, `design_apply` `move` with `parent`). No new Command: `PathCreate` has no `parent`, an
+  agent uses the geometry or a `move`, as for rectangles.
+- Verified: `test -p fc-app motion::` (285 ok) and the MCP test on the remote builder. Not verified: the app with a
+  real mouse, workspace clippy and tests (the lead runs them at the end).
+## 2026-12-04 · QA v0.1.5, track B: Motion layer tree (children and paths open into their properties)
+- **Cause (both bugs).** The timeline drew a layer's chevron only when the layer had children or a `TimeLayer` in the
+  composition, and a `TimeLayer` exists only after a key or a trim. A child of an auto layout (or any unkeyed layer
+  that holds nothing) and a pen path drawn at 0 s had neither, so nothing opened them. The rows, the property groups
+  and the key tools already worked for any node (`push_groups`, `keys_set`).
+- **Fix** (`fc-app/src/motion/timeline/rows.rs`): every layer row has its chevron, and `Row::Layer` lost its
+  `has_children` field. A layer opens into Transform, Size, Appearance, Fill, Trim path and Gradient wherever it
+  sits (inside an auto layout, a group, a frame, a path). Stroke groups are track C's.
+- **Auto layout judgment** (`ponytail` in `fc-core/src/motion/evaluate.rs`): a child's `x` and `y` keys are offsets
+  on top of the place the layout gave it, and the layout is not run again while playing, so siblings don't reflow.
+  This is what the evaluator already did (a test now states it); it matches After Effects and Figma Motion's
+  transform-over-layout. A child's own keys add to its parent's, and what it holds moves with it.
+- **MCP.** No new Command or tool: `keys_set`, `keys_move`, `timeline_read` take any node id or path inside the
+  frame; the core tests drive a child through `motion_apply`.
+- **Tests.** `fc-core/src/motion/child_layer_tests.rs` (child offset, siblings and frame stay put, nested keys add,
+  fade/scale/turn on a child, a pen path moved into the frame takes keys) and
+  `fc-app/src/motion/child_layers_tests.rs` (click the chevron of an unkeyed child and of a pen path, groups appear;
+  a key made on the child's Position row animates it and the posed board shows the offset). The three app tests
+  fail without the `rows.rs` change.
+- Verified on the remote builder: the new tests. Not verified: a person using it in the app (the screen shot of
+  image3/image13 was not reproduced by eye).
+## 2026-12-04 · QA v0.1.5 track D: Motion panel link button and the browser's pages
+- **Position and Scale link button** (`motion/properties.rs`, `properties/transform_rows.rs`). Scale is one line, X and
+  Y in per cent (`scale_x`, `scale_y`), with no proportional Scale row and no separate "Scale X / Y" lines. Position
+  and Scale end with a Phosphor `link` / `link-break` button (Figma's W / H button); Anchor and Size have none.
+  The button is the timeline's `TimeLayer.separated` flag (runs `RowAction::SeparateDimensions`), so the panel and
+  the timeline's "Separate dimensions" are one truth: linked = unified row, unlinked = X and Y rows. A linked Scale
+  edit keeps the X to Y ratio (`edit::set_proportional_scale`, both keys in one undo step, capped at `MAX_SCALE`);
+  a linked Position edit goes through `set_pair_value` like the timeline's unified row; unlinked edits one axis.
+  The line keeps one diamond. The fields of these lines clip their text to 52 points (`clipped_drag_value`) so a
+  long value can't widen the 240 point panel.
+- **Browser pages** (`motion/browser.rs`, `browser/list.rs`). PAGES lists the pages of each design file
+  (`design_pages::read`, "Page 1") instead of the file's name; FRAMES says "Frames · Page 1" (`open_page_name`).
+  With two or more design files each file's name heads its pages; with one there is no header.
+- Tests: `properties/tests.rs` (link button only on Position and Scale, same flag as the timeline, proportional and
+  unlinked Scale, zero and cap, linked Position keys), `browser_tests.rs` (page names, a second page, two files).
+- MCP parity: no new command. The link is `layer_update` `separated_dimensions`; the ratio is two `keys_set`.
+  Inventory rows added in the mcp-parity skill.
+- Verified: remote `check`, `clippy --workspace --all-targets` (no warnings), `test --workspace` (all pass), including
+  the panel-width tests. Not verified: the app was not run, so the look of the link button and the tightness of the
+  52 point fields need a person.
+## 2026-12-04 · QA 0.1.5, track A: Motion timeline values (branch `t3/motion-timeline-fixes`)
+Owner's QA list "QA Modde v0.1.5" (`docs/agents/qa-0.1.5.md`), four bugs of the timeline.
+- **One Scale row.** The proportional `scale` is shorthand for `scale_x` and `scale_y`: `keys_set`, `keys_paste`,
+  the pick of `keys_remove`, `keys_move`..., `keys_quantize`, `timeline_read` and `keys_copy` filters, saved style
+  properties and the quick styles (scale in, bounce) write or match both axes, and no track holds `scale`
+  (`Property::axes`, `Property::covers`, `motion/legacy_scale.rs`). `Property::ALL` has 19 properties. The timeline
+  lists Position, Scale, Rotation, Anchor Point (`groups.rs`); separated, Scale X and Scale Y. The unified row is
+  called "Scale". Old files: `Timeline::settle_legacy` runs when a workspace or a board file loads (and on the
+  trash): a `scale` track with no axis keys is copied to both axes (exact); with axis keys it becomes the product at
+  every key instant of either track (linear between them, a little different where the easings differed); a link
+  on `scale` becomes links on both axes and a link that follows `scale` follows `scale_x`. `link_set` refuses
+  `scale` and says to use the axes. Equal `scale_x` and `scale_y` scale the node and what is inside it (as the
+  viewer's drag preview already did), different ones stretch the boxes (`evaluate::Carry::of`).
+- **Anchor Point never separates.** `DimensionPair::can_separate`; `TimeLayer::is_separated(Anchor)` is false,
+  `layer_update` refuses `anchor` ("anchor never separates"), loading drops it from `separated`, the row's menu has
+  no "Separate dimensions" entry (`layer_edit::property_menu_rows`).
+- **Values did not seem to scrub.** The drag worked (a key for Scale, Rotation..., a Design edit for Position,
+  Rotation, Opacity and Size on a layer with no keys) but the cell showed the key relative to the design, which
+  stays 0 / 100 % after a Design edit, so the number never moved. The cells now show the number a person reads
+  (position in the frame, angle, opacity in per cent, anchor from the layer's edge; `motion/design_base.rs`, the
+  same maps as the properties panel) and take it back as typed.
+- **Out of range values.** Cells stop at the property's range (`DragValue::range`) and clamp what they send; the
+  one builder of every UI key (`edit::keys_set`) clamps with `Property::clamp` (a non finite number becomes the
+  design), so the panel, the cells, the graph editor and the viewer handles raise no "opacity keys go from 0 to 1"
+  toast. The core and MCP still refuse bad values.
+- MCP: `scale` keeps working on every key tool; tool text says so (`fc-mcp/src/tools/motion.rs`).
+- Tests: fc-core `motion/legacy_scale_tests.rs` (old tracks, links, anchor, `Document::from_json`, shorthand,
+  refusals), `dimension_tests.rs`; fc-app `motion/timeline_values_tests.rs` (drag unified, second value, separated,
+  plain row, opacity and scale clamps, shown number), `timeline_tests.rs` (rows, Anchor stays one row); fc-mcp
+  `motion_layer_tools.rs`, `motion_looks_tools.rs`, `motion_tools.rs`.
+- Verified on the remote builder: `clippy --workspace --all-targets` (no warnings), `test --workspace` (all pass).
+  Not verified: by hand in the app (nobody dragged a cell with a mouse).
+- For the lead: the properties panel (`properties.rs` ROWS) still has its proportional "Scale" row on
+  `Property::Scale`; track D replaces it. Its `Base` duplicates `design_base::DesignBase`.
+## 2026-12-04 · QA v0.1.5, track C: fills and strokes (eye, minus, stacked strokes, Motion keys)
+Owner QA list, bugs 1 to 4 of track C (Sonnet agent, remote builds, branch `t3/design-stroke-layers`, not merged).
+- **Eye and minus on every fill and stroke row** (`inspector/design.rs` `fill_section`, `design_paint/strokes.rs`,
+  `design/tokens.rs` `color_row`). The shape's own fill is now a row with an eye and a minus (a removed one leaves only
+  the fills over it; a text's colour keeps its single row). The eye keeps the colour in `Paint::hidden_fill` /
+  `hidden_stroke` and makes `style.fill` / `style.stroke` transparent meanwhile, so no renderer needed a check
+  (`paint::set_eye`; `variables::resolve` writes a bound colour into the kept one while hidden). Remove is
+  `item_style` with a transparent fill or a stroke width of 0, which also drops a variable binding and a hidden colour.
+- **Several strokes** (`fc-core/src/paint.rs`): `Paint::strokes: Vec<StrokeLayer>` (colour, weight, `is_visible`) over
+  the item's own stroke (`style.stroke`, the bottom one), `serde(default)`, so old files load with none and no file
+  version change. Readers: `paint::strokes` (painted, bottom first), `stroke_rows` (what the panel lists),
+  `widest_stroke`, `stroke_outset`. `PaintUpdate` gets `strokes`, `is_fill_visible`, `is_stroke_visible`;
+  `design_apply` takes `strokes`; `design_read` shows them in `style.paint`. Panel: one row per stroke, top first, a
+  weight field and Move up/down under each when there are several, and the shared position, dashes, ends and joins
+  once. A lone first stroke keeps the old layout. `stack_commands` turns the edited stack into one `item_style` and
+  one `paint_update`.
+- **Stacked drawing everywhere**: canvas (`vector_paint.rs`, one offset line per stroke, so Motion's viewer too),
+  SVG (`export/svg/paint.rs`, one element per stroke; the outside mask now carries its own `x/y/width/height`, since
+  resvg's default mask region cut strokes wider than 10 % of the shape; the export's bounds follow the stroke's
+  alignment), the raster and `design_render` through it, Lottie (one stroke shape per layer, top first), code export
+  (box-shadow rings, top first). Board pictures draw the top stroke only.
+- **Motion**: `stroke_color`, `stroke_opacity`, `stroke_width` properties (`motion/composition.rs`, `evaluate.rs`
+  `restyle_stroke`), a Stroke group in the timeline (`timeline/groups.rs`) and a Stroke section in the properties
+  panel (`properties/stroke_rows.rs`). They act on the first painted stroke only.
+- Tests: `paint::tests` (6 new), `export::svg::paint::tests::stacked_strokes...`, `motion::stroke_tests`,
+  `inspector::design_paint::strokes::tests` (4), `design::canvas_tests` (draw smoke), `fc-mcp/tests/design_strokes_tools.rs`
+  (4; one renders and checks the blue excess outside the red stroke). `tools/list` budget raised to 990 000 bytes.
+- Verified: `clippy --workspace --all-targets` with no warnings, `test --workspace --no-fail-fast` all green.
+  Not verified: the app was not run (remote builder, no display), so the panel layout and the canvas look need a
+  person; the Lottie export does not animate stroke keys (the exporter lists them as left out).
 
 ## 2026-12-04 · Release v0.1.7, macOS only
 - Owner: "haz un release solo de mac para la última con los últimos commits". Workspace version 0.1.6 → 0.1.7

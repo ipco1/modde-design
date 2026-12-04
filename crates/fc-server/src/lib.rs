@@ -15,12 +15,14 @@
 
 pub mod assets;
 pub mod auth;
+mod cli;
 pub mod config;
 mod http;
 mod hub;
 mod room_task;
 pub mod store;
 
+pub use cli::run_cli;
 use fc_sync::protocol::{Listening, PROTOCOL_VERSION};
 use std::io;
 use std::net::SocketAddr;

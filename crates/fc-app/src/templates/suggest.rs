@@ -92,6 +92,8 @@ pub(super) fn is_shown(app: &FrankApp) -> bool {
     let state = &app.templates_ui;
     app.ws.templates.suggests_templates
         && app.doc.items.is_empty()
+        // A design space starts from G-01's frame presets (`design::empty`), not from Draft's templates.
+        && !crate::design::is_design_board(app)
         && !state.dismissed.contains(&app.current)
         && state.preview.is_none()
         && state.library.is_none()

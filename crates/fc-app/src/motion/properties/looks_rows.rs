@@ -252,7 +252,7 @@ fn link_form(app: &mut FrankApp, ui: &mut Ui, node: Id) {
                 node,
                 property,
                 source: None,
-                source_property: Property::Scale,
+                source_property: Property::ScaleX,
                 multiplier: 1.0,
                 offset: 0.0,
             });

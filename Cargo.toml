@@ -10,8 +10,9 @@ members = [
     "crates/fc-sync",
     "crates/fc-server",
 ]
-# Plain `cargo run` opens the canvas. fc-mcp is started by the user's harness, not by hand, and talks to the
-# running app over `<project>/.frankencanvas.sock`. Use `--workspace` to build, test or lint every crate.
+# Plain `cargo run` opens the canvas. The MCP server (`modde-design mcp`, or `fc-mcp` while developing) is started by
+# the user's harness, not by hand, and talks to the running app over `<project>/.frankencanvas.sock`. Use
+# `--workspace` to build, test or lint every crate.
 default-members = ["crates/fc-app"]
 
 [workspace.package]
@@ -25,6 +26,7 @@ fc-net = { path = "crates/fc-net" }
 fc-fonts = { path = "crates/fc-fonts" }
 fc-render = { path = "crates/fc-render" }
 fc-sync = { path = "crates/fc-sync" }
+fc-mcp = { path = "crates/fc-mcp" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 schemars = "1"

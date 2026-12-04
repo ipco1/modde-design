@@ -25,11 +25,12 @@ mod grid;
 mod layout;
 mod panel;
 pub(super) mod rows;
+mod selection_colors;
 mod smart;
 #[cfg(test)]
 mod tests;
 mod text;
-mod tokens;
+pub(super) mod tokens;
 
 use crate::app::FrankApp;
 use crate::canvas::{self, arrange_menu::{ALIGN_CHOICES, Targets}};
@@ -57,8 +58,6 @@ const MIN_SIZE: f32 = 1.0;
 const MAX_SIZE: f32 = 100_000.0;
 const MAX_STROKE_WIDTH: f32 = 200.0;
 const MAX_RADIUS: f32 = 10_000.0;
-/// A new stroke's colour: near-black, Figma's default for an added stroke.
-const NEW_STROKE_COLOR: fc_core::Rgba = fc_core::Rgba::rgb(0, 0, 0);
 /// The hint of the fields that take an expression.
 const EXPRESSION_TIP: &str = "Enter a value or an expression, for example 10*2 or 50%";
 
@@ -133,6 +132,7 @@ fn selection_panel(app: &mut FrankApp, ui: &mut egui::Ui) {
     component::combine_section(app, ui);
     smart::section_for(app, ui);
     super::design_paint::selection_sections(app, ui);
+    selection_colors::section_for(app, ui);
     export_section(app, ui);
     if let Some(edge) = aligned {
         let command = targets.align(app.current, edge);
@@ -176,19 +176,25 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
             layout::auto_layout_rows(ui, &item, board, remove.clicked(), &mut commands);
         });
     }
+    if let Some(parent) = parent.as_ref()
+        && layout::has_constraints(&item, Some(parent))
+    {
+        section(ui, "Constraints", |ui| layout::constraint_rows(ui, &item, parent, board, &mut commands));
+    }
     super::design_paint::shape_sections(app, ui, &item);
     if let ItemKind::Text { font_size, .. } = item.kind {
-        section(ui, "Text", |ui| text::text_rows(ui, &item, font_size, board, &project_fonts, &mut commands));
+        text::text_section(ui, &item, font_size, (&tokens, &project_fonts), &mut commands);
     }
     appearance_section(ui, &item, board, &mut commands);
     fill_section(app, ui, &item, &tokens, &mut commands);
     if !matches!(item.kind, ItemKind::Text { .. } | ItemKind::Group(_) | ItemKind::Icon(_)) {
-        stroke_section(ui, &item, &tokens, &mut commands);
+        super::design_paint::strokes::stroke_section(ui, &item, &tokens, &mut commands);
     }
     for command in std::mem::take(&mut commands) {
         canvas::emit(app, command);
     }
     super::design_paint::effects_sections(app, ui, &item);
+    selection_colors::section_for(app, ui);
     if let ItemKind::Icon(icon) = &item.kind {
         let mut wants_picker = false;
         section(ui, "Icon", |ui| {
@@ -211,29 +217,22 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
     }
     export_section(app, ui);
     super::design_paint::projection_export(app, ui, &item);
-    folded_sections(app, ui, &item, parent.as_ref(), &tokens, &mut commands);
+    folded_sections(app, ui, &item, &tokens, &mut commands);
     for command in commands {
         canvas::emit(app, command);
     }
     flip_if_asked(app, wants_flip);
 }
 
-/// What the kit has no place for, folded at the end: the constraints of a layer the frame doesn't lay out, a frame's
-/// size presets and variable mode, a vector's actions.
+/// What the kit has no place for, folded at the end: a frame's size presets and variable mode, a vector's actions.
 fn folded_sections(
     app: &mut FrankApp,
     ui: &mut egui::Ui,
     item: &Item,
-    parent: Option<&fc_core::kinds::Frame>,
     tokens: &TokenContext<'_>,
     commands: &mut Vec<Command>,
 ) {
     let board = tokens.board;
-    if let Some(parent) = parent
-        && layout::has_constraints(item, Some(parent))
-    {
-        folded_section(ui, "Constraints", |ui| layout::constraint_rows(ui, item, parent, board, commands));
-    }
     if let ItemKind::Frame(data) = &item.kind {
         folded_section(ui, "Frame", |ui| {
             preset_rows(ui, item, board, commands);
@@ -267,7 +266,7 @@ fn frame_box(app: &mut FrankApp, id: Id) -> Option<fc_core::Aabb> {
     app.doc.item(frame).map(|found| found.transform.aabb())
 }
 
-fn style(board: BoardId, item: Id) -> ItemStyle {
+pub(super) fn style(board: BoardId, item: Id) -> ItemStyle {
     ItemStyle { board, item, ..Default::default() }
 }
 
@@ -316,13 +315,14 @@ fn position_rows(
         let width = rows::half(ui);
         let field = rows::Num::glyph(glyphs::angle).suffix("°").tip("Rotation in degrees");
         if rows::number(ui, ("fc-design-rotation", item.id), &mut degrees, &field, width) {
-            let rotation = Some(degrees.to_radians());
-            commands.push(Command::ItemTransform(ItemTransform { rotation, ..transform(board, item.id) }));
+            commands.push(design::keys::set_rotation_command(board, item, degrees.to_radians()));
         }
         rows::button_group(ui, |ui| {
-            if rows::icon_button(ui, Icon::ArrowClockwise, "Rotate 90°", false) {
-                let rotation = Some(turned_a_quarter(item.transform.rotation));
-                commands.push(Command::ItemTransform(ItemTransform { rotation, ..transform(board, item.id) }));
+            for (turn, icon, tooltip) in QUARTER_TURNS {
+                if rows::icon_button(ui, icon, tooltip, false) {
+                    let rotation = turned_a_quarter(item.transform.rotation, turn);
+                    commands.push(design::keys::set_rotation_command(board, item, rotation));
+                }
             }
             if rows::icon_button(ui, Icon::FlipHorizontal, "Flip horizontal (Shift+H)", false) {
                 *wants_flip = Some(FlipAxis::Horizontal);
@@ -334,9 +334,27 @@ fn position_rows(
     });
 }
 
-/// A rotation turned a quarter clockwise, kept between nothing and a full turn (radians).
-fn turned_a_quarter(rotation: f32) -> f32 {
-    (rotation + std::f32::consts::FRAC_PI_2).rem_euclid(std::f32::consts::TAU)
+/// Which way a quarter turn goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Turn {
+    Clockwise,
+    CounterClockwise,
+}
+
+/// The two turn buttons of the Position section, in the kit's order (`Position actions`).
+const QUARTER_TURNS: [(Turn, Icon, &str); 2] = [
+    (Turn::Clockwise, Icon::ArrowArcRight, "Rotate 90° clockwise"),
+    (Turn::CounterClockwise, Icon::ArrowArcLeft, "Rotate 90° counterclockwise"),
+];
+
+/// A rotation turned a quarter, kept between nothing and a full turn (radians). It is the `rotation` the layer's
+/// `item_transform` takes, so an agent turns a layer the same way.
+fn turned_a_quarter(rotation: f32, turn: Turn) -> f32 {
+    let quarter = match turn {
+        Turn::Clockwise => std::f32::consts::FRAC_PI_2,
+        Turn::CounterClockwise => -std::f32::consts::FRAC_PI_2,
+    };
+    (rotation + quarter).rem_euclid(std::f32::consts::TAU)
 }
 
 /// The centre that puts an item's box of `size` against `edge` of `frame`.
@@ -448,47 +466,40 @@ fn fill_section(
     section_with_actions(ui, "Fill", &actions, |ui, responses| {
         let bound = tokens::bound_name(item, token);
         tokens::variable_list(&responses[1], item, token, color, bound.as_deref(), tokens, commands);
-        let row = tokens::color_row(ui, item, token, color, tokens, (&mut *commands, false));
-        if let Some(picked) = row.picked {
-            let update = if is_text {
-                ItemStyle { text_color: Some(picked), ..style(board, item.id) }
+        // A shape's own fill is a row of its own, with its eye and minus; a removed one leaves only the fills over
+        // it. A text's colour is its fill and has neither.
+        let own_fill = if is_text { Some((color, true)) } else { fc_core::paint::first_fill(item) };
+        if let Some((own_color, is_visible)) = own_fill {
+            let buttons = if is_text {
+                rows::PaintButtons::default()
             } else {
-                ItemStyle { fill: Some(picked), ..style(board, item.id) }
+                rows::PaintButtons { eye: Some(is_visible), can_remove: true }
             };
-            commands.push(Command::ItemStyle(update));
+            let row = tokens::color_row(ui, item, token, own_color, tokens, (&mut *commands, buttons));
+            if row.is_eye_clicked {
+                let update = fc_core::paint::PaintUpdate {
+                    board,
+                    item: item.id,
+                    is_fill_visible: Some(!is_visible),
+                    ..Default::default()
+                };
+                commands.push(Command::Paint(fc_core::paint::PaintCommand::Update(update)));
+            }
+            if row.is_remove_clicked {
+                commands.push(Command::ItemStyle(ItemStyle { fill: Some(fc_core::Rgba::TRANSPARENT), ..style(board, item.id) }));
+            }
+            if let Some(picked) = row.picked {
+                let update = if is_text {
+                    ItemStyle { text_color: Some(picked), ..style(board, item.id) }
+                } else {
+                    ItemStyle { fill: Some(picked), ..style(board, item.id) }
+                };
+                commands.push(Command::ItemStyle(update));
+            }
         }
         if takes_fills(&item.kind) || is_text {
             super::design_paint::extra_fills(app, ui, item, &responses[0], commands);
         }
-    });
-}
-
-/// The Stroke section. Without a stroke it is only its title and a "+" (as Figma's), which adds a 1 px stroke in
-/// the text colour; with one, its colour row (with the minus that removes it), weight, position, dashes, ends and
-/// joins.
-fn stroke_section(ui: &mut egui::Ui, item: &Item, tokens: &TokenContext<'_>, commands: &mut Vec<Command>) {
-    let board = tokens.board;
-    let has_stroke = item.style.stroke_width > 0.0 && item.style.stroke.0[3] > 0;
-    if !has_stroke {
-        section_with_action(ui, "Stroke", (Icon::Plus, "Add a stroke"), |_, add| {
-            if add.clicked() {
-                let stroke = Some(NEW_STROKE_COLOR);
-                let update = ItemStyle { stroke, stroke_width: Some(1.0), ..style(board, item.id) };
-                commands.push(Command::ItemStyle(update));
-            }
-        });
-        return;
-    }
-    section(ui, "Stroke", |ui| {
-        let row = tokens::color_row(ui, item, ColorToken::Stroke, item.style.stroke, tokens, (&mut *commands, true));
-        if row.is_remove_clicked {
-            commands.push(Command::ItemStyle(ItemStyle { stroke_width: Some(0.0), ..style(board, item.id) }));
-            return;
-        }
-        if let Some(stroke) = row.picked {
-            commands.push(Command::ItemStyle(ItemStyle { stroke: Some(stroke), ..style(board, item.id) }));
-        }
-        super::design_paint::stroke_details(ui, item, board, commands);
     });
 }
 

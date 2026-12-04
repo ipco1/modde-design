@@ -26,6 +26,7 @@ pub mod create_tools;
 pub mod browser;
 pub mod comments;
 pub mod curve_editor;
+pub mod design_base;
 pub mod velocity_dialog;
 pub mod edit;
 pub mod handles;
@@ -62,6 +63,8 @@ mod looks_tests;
 #[cfg(test)]
 mod anchor_viewer_tests;
 #[cfg(test)]
+mod pen_tests;
+#[cfg(test)]
 mod component_tests;
 #[cfg(test)]
 mod path_tests;
@@ -84,11 +87,21 @@ mod timing_tests;
 #[cfg(test)]
 mod timeline_tests;
 #[cfg(test)]
+mod timeline_clip_tests;
+#[cfg(test)]
+mod key_shape_tests;
+#[cfg(test)]
+mod viewer_menu_tests;
+#[cfg(test)]
+mod child_layers_tests;
+#[cfg(test)]
 mod keys_layers_tests;
 #[cfg(test)]
 mod curves_tests;
 #[cfg(test)]
 mod timeline_p1_tests;
+#[cfg(test)]
+mod timeline_values_tests;
 #[cfg(test)]
 mod keys_tests;
 #[cfg(test)]

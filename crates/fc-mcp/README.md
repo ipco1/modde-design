@@ -11,6 +11,17 @@ description is that struct's doc comment.
 
 ## Build and run
 
+The app's own executable runs the same server: `modde-design mcp [options]` takes every option below and never opens a
+window. Releases ship only `modde-design` (`modde-design.exe` on Windows), and Settings › Agent and MCP (or Share › Connect an
+agent) copies a config that names the app's full path, so nothing has to be on `$PATH`:
+
+```json
+{ "mcpServers": { "frankencanvas": { "command": "C:\\Program Files\\Modde\\modde-design.exe", "args": ["mcp", "--project", "C:\\Users\\me\\Documents\\Frankencanvas"] } } }
+```
+
+`fc-mcp` is the same server on its own, for development and for machines without the app. The examples below use it;
+with a release, put the app's path as `command` and `"mcp"` first in `args`.
+
 ```bash
 cargo build --release -p fc-mcp          # → target/release/fc-mcp
 cargo install --path crates/fc-mcp       # or put it on $PATH as `fc-mcp`
@@ -188,13 +199,13 @@ a different working folder) and checks what hosts rely on: the handshake for eac
 ids, a tool list every host can load (names, one object per schema, no broken `$ref`), the errors a host expects,
 CRLF lines and pipelined requests, an agent's working session (a project, 120 notes, paged reads, an import, a render,
 a file read, undo), the limits and idempotency keys over the wire, a busy project, a killed server, and a 65 MB line.
-`--app target/debug/frankencanvas` also opens the app on a throwaway project in a folder deeper than a socket address
+`--app target/debug/modde-design` also opens the app on a throwaway project in a folder deeper than a socket address
 allows, runs a live session (a batch import, paging, undo), and ends the app with SIGTERM: an app that closes on the
 signal must leave the socket removed and the last change saved, and one that is ended on the spot must start again
 over the dead socket file. It keeps the app's preferences in a throwaway home, so it leaves nothing in yours.
 
 ```bash
-python3 scripts/scenarios/mcp_host_check.py --server target/debug/fc-mcp --app target/debug/frankencanvas --big
+python3 scripts/scenarios/mcp_host_check.py --server target/debug/fc-mcp --app target/debug/modde-design --big
 ```
 
 Tried by hand on 2026-12-03, with real hosts and a throwaway project:
@@ -562,7 +573,10 @@ grid auto layout: `gap` between columns, `row_gap` between rows; children take `
 `grid_column` / `grid_row` (from 0) and `cell_align_x` / `cell_align_y`, and `"fill"` takes the cell. A frame's
 `guides` (`[{"kind": "columns", "count": 12, "gutter": 20, "margin": 32}]`, also `rows` and `grid`) are layout
 guides shown in the app. `constraints` (`{"horizontal": "end"}`) apply to children of frames without auto layout
-and to `absolute` children of frames with it.
+and to `absolute` children of frames with it. A constraint can follow a band of a layout guide instead of the
+frame (`{"horizontal": "center", "horizontal_reference": {"track": {"guide": 0, "track": 2}}}` keeps the child
+centred in the third column of the frame's first `columns` guide; `"frame"` removes the binding). Horizontal
+references take a stretching `columns` guide and vertical ones a `rows` guide; `layout_child` takes the same fields.
 
 **Transforms.** `flip` (`{"nodes": […], "axis": "horizontal"}`), `resize` (`{"nodes", "from", "to"}`, world boxes)
 and `rotate` (`{"nodes", "center", "angle"}` in radians) are the multi-selection gestures (Shift+H/V, the

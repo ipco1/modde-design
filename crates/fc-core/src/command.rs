@@ -19,6 +19,8 @@
 //! Each args struct is also the JSON input schema of its MCP tool (doc comments become descriptions).
 
 use crate::arrange::{self, ArrangeCommand};
+use crate::auto_layout::FrameSizing;
+use crate::kinds::frame::Frame;
 use crate::author::Stamp;
 use crate::board::{self, BoardCommand};
 use crate::color::ColorRef;
@@ -764,7 +766,7 @@ impl Command {
             RulerGuide(_) => Vec::new(),
             Group(c) => c.items().to_vec(),
             Polygon(c) => vec![c.item()],
-            Paint(c) => vec![c.item()],
+            Paint(c) => c.items(),
             Vector(c) => c.items(),
             Design(c) => c.items(),
             ProjectCreate(_) | BoardCreate(_) | BoardRename(_) | BoardDelete(_) | BoardMove(_) | ItemCreate(_)
@@ -1042,6 +1044,16 @@ fn apply_doc(
                 }
                 let it = doc.item_mut(c.item).expect("checked");
                 it.transform.size = size;
+                // Sizing a frame by hand ends hugging on the axes that changed (Figma: a Hug side you drag becomes
+                // Fixed), or the layout would hand the old size back.
+                if let ItemKind::Frame(Frame { layout: Some(layout), .. }) = &mut it.kind {
+                    if size.x != old.x {
+                        layout.width = FrameSizing::Fixed;
+                    }
+                    if size.y != old.y {
+                        layout.height = FrameSizing::Fixed;
+                    }
+                }
                 if c.scale_content {
                     let k = v2(size.x / old.x.max(1e-3), size.y / old.y.max(1e-3));
                     match &mut it.kind {
@@ -1109,6 +1121,22 @@ fn apply_doc(
             }
             if let Some(v) = c.text_color {
                 st.text_color = v;
+            }
+            // A colour set on purpose shows, and a width of 0 removes the stroke: neither keeps a hidden colour.
+            let is_stroke_removed = c.stroke_width.is_some_and(|width| width <= 0.0);
+            crate::paint::forget_hidden(styled, c.fill.is_some(), c.stroke.is_some() || is_stroke_removed);
+            // No fill or no stroke can't follow a variable: the binding would paint the colour back.
+            if let Some(tokens) = &mut styled.tokens {
+                if c.fill.is_some_and(|fill| fill.0[3] == 0) {
+                    tokens.fill = None;
+                }
+                if is_stroke_removed {
+                    tokens.stroke = None;
+                    tokens.stroke_width = None;
+                }
+            }
+            if styled.tokens.as_ref().is_some_and(|tokens| tokens.is_empty()) {
+                styled.tokens = None;
             }
             Ok(Outcome::default())
         }

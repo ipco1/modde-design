@@ -8,7 +8,7 @@
 use crate::app::FrankApp;
 use crate::icons::Icon;
 use crate::theme;
-use crate::widgets::panel::{Column, HeaderAction, section_header_with};
+use crate::widgets::panel::{Column, HeaderAction, section_header_titled, section_header_with};
 use crate::widgets::{self, ButtonKind};
 use eframe::egui::{self, Id, Response, Ui, vec2};
 
@@ -69,6 +69,20 @@ pub(in crate::inspector) fn section_with_actions<R>(
 ) -> R {
     in_column(ui, title, |ui| {
         let responses = section_header_with(ui, title, actions);
+        add(ui, &responses)
+    })
+}
+
+/// A section whose title is `color` (a component's name is violet) with icon buttons on the right, the first
+/// rightmost. `add` gets the buttons' responses in the order given.
+pub(in crate::inspector) fn titled_section<R>(
+    ui: &mut Ui,
+    title: (&str, egui::Color32),
+    actions: &[HeaderAction<'_>],
+    add: impl FnOnce(&mut Ui, &[Response]) -> R,
+) -> R {
+    in_column(ui, title.0, |ui| {
+        let responses = section_header_titled(ui, title.0, title.1, actions);
         add(ui, &responses)
     })
 }

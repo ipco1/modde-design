@@ -379,7 +379,7 @@ pub fn add_transform_keys(app: &mut FrankApp) {
     }
     let time_ms = app.motion_ui.playhead_ms;
     for node in nodes {
-        for property in [Property::X, Property::Y, Property::Scale, Property::Rotation, Property::Opacity] {
+        for property in [Property::X, Property::Y, Property::ScaleX, Property::ScaleY, Property::Rotation, Property::Opacity] {
             if !edit::has_key_at(&composition, node, property, time_ms) {
                 edit::toggle_key(app, node, property);
             }

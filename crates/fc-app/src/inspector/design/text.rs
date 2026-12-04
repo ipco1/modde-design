@@ -1,17 +1,23 @@
-//! The Text section of a Design text label (kit G-05): the font family (the font picker), the weight and the size,
-//! line height and letter spacing, horizontal and vertical alignment, and the resizing mode. What the kit's "…" button
-//! holds (italic, case, paragraph spacing, most lines) opens from the same button here. The text's colour is the first
-//! row of the Fill section, as the kit has it.
+//! The Text section of a Design text label (kit G-05, `Props/Typography`): the title with the Styles and OpenType
+//! buttons, the font family (the font picker), the weight and the size, line height and letter spacing, horizontal
+//! and vertical alignment, and the resizing mode. What the kit's fourth resizing segment, "…", holds (italic, case,
+//! paragraph spacing, most lines) opens from that segment. The text's colour is the first row of the Fill section, as
+//! the kit has it.
 //!
 //! Family and weight go through `item_style`, the size through `item_update`, everything else through
 //! `text_typography` (`fc_core::typography`). Switching to auto height or fixed keeps the box the label has now.
 
+use super::panel::section_with_actions;
 use super::rows::{self, Num};
 use super::style;
+use super::tokens::TokenContext;
 use crate::design::font_picker;
 use crate::icons::Icon;
-use crate::widgets::{self, Segment, SegmentContent, SelectOption};
+use crate::widgets::panel::HeaderAction;
+use crate::widgets::{self, MenuRowKind, Segment, SegmentContent, SegmentedKind, SelectOption};
 use eframe::egui::Ui;
+use fc_core::design_tree::apply::UpdateOp;
+use fc_core::design_tree::{DesignApply, DesignCommand, DesignOp, NodeProps, NodeRef};
 use fc_core::command::{ItemStyle, ItemUpdate};
 use fc_core::project_info::ProjectFont;
 use fc_core::typeface::DEFAULT_WEIGHT;
@@ -35,15 +41,25 @@ const ALIGNS: [(TextAlign, Icon, &str); 4] = [
     (TextAlign::Justify, Icon::TextAlignJustify, "Justify"),
 ];
 const VERTICAL_ALIGNS: [(VerticalAlign, Icon, &str); 3] = [
-    (VerticalAlign::Top, Icon::AlignTop, "Align top (fixed size)"),
-    (VerticalAlign::Middle, Icon::AlignCenterVertical, "Align middle (fixed size)"),
-    (VerticalAlign::Bottom, Icon::AlignBottom, "Align bottom (fixed size)"),
+    (VerticalAlign::Top, Icon::AlignTopSimple, "Align top (fixed size)"),
+    (VerticalAlign::Middle, Icon::AlignCenterVerticalSimple, "Align middle (fixed size)"),
+    (VerticalAlign::Bottom, Icon::AlignBottomSimple, "Align bottom (fixed size)"),
 ];
 const RESIZES: [(TextResize, Icon, &str); 3] = [
     (TextResize::AutoWidth, Icon::ArrowsHorizontal, "Auto width"),
     (TextResize::AutoHeight, Icon::ArrowsVertical, "Auto height"),
     (TextResize::Fixed, Icon::FrameCorners, "Fixed size"),
 ];
+/// What the fourth segment of the resizing row is: a mode, or the button that opens the rest of the type settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ResizeChoice {
+    Mode(TextResize),
+    More,
+}
+
+/// The tooltip of the OpenType button, which has nothing to open yet.
+const OPEN_TYPE_TOOLTIP: &str = "OpenType features (not supported yet)";
+
 const CASES: [SelectOption<'static, TextCase>; 4] = [
     SelectOption { value: TextCase::Original, label: "As typed" },
     SelectOption { value: TextCase::Upper, label: "UPPER CASE" },
@@ -53,6 +69,55 @@ const CASES: [SelectOption<'static, TextCase>; 4] = [
 
 fn typography_update(board: BoardId, item: &Item) -> TextTypography {
     TextTypography { board, item: item.id, ..Default::default() }
+}
+
+/// The Text section: its title with the Styles and OpenType buttons, then the rows.
+pub(super) fn text_section(
+    ui: &mut Ui,
+    item: &Item,
+    font_size: f32,
+    (context, project_fonts): (&TokenContext<'_>, &[ProjectFont]),
+    commands: &mut Vec<Command>,
+) {
+    // The first action is the rightmost: OpenType, then Styles.
+    // ponytail: the model has no OpenType features (ligatures, small caps, tabular figures) and the text engine can't
+    // draw them, so the button is the kit's and stays off. Build the popover when the engine can.
+    let actions = [
+        HeaderAction::word("fi", OPEN_TYPE_TOOLTIP).enabled(false),
+        HeaderAction::new(Icon::TextAa, "Text styles"),
+    ];
+    section_with_actions(ui, "Text", &actions, |ui, responses| {
+        let picked = super::super::popover(&responses[1], |ui| styles_menu(ui, item, context));
+        if let Some(Some(props)) = picked {
+            let op = DesignOp::Update(UpdateOp { node: NodeRef::Id(item.id), props });
+            let apply = DesignApply { board: context.board, ops: vec![op] };
+            commands.push(Command::Design(DesignCommand::Apply(apply)));
+        }
+        text_rows(ui, item, font_size, context.board, project_fonts, commands);
+    });
+}
+
+/// The project's text styles to apply to the label, with a check on the one it follows. Returns the update for the
+/// one picked (`""` takes the label off its style, keeping what it looks like now).
+fn styles_menu(ui: &mut Ui, item: &Item, context: &TokenContext<'_>) -> Option<NodeProps> {
+    let mut names: Vec<&str> = context.palette.text_styles.keys().map(String::as_str).collect();
+    names.sort_unstable();
+    if names.is_empty() {
+        super::hint(ui, "No text styles yet. Make one from a label in the Assets tab.");
+        return None;
+    }
+    let current = item.tokens.as_ref().and_then(|tokens| tokens.text_style.as_deref());
+    let mut picked = None;
+    for name in names {
+        let kind = if current == Some(name) { MenuRowKind::Checked } else { MenuRowKind::Default };
+        if widgets::menu_row_verbatim(ui, kind, None, name, "").clicked() {
+            picked = Some(name.to_owned());
+        }
+    }
+    if current.is_some() && widgets::menu_row(ui, MenuRowKind::Default, None, "Detach style", "").clicked() {
+        picked = Some(String::new());
+    }
+    picked.map(|text_style| NodeProps { text_style: Some(text_style), ..NodeProps::default() })
 }
 
 /// `choices` as the icon segments of a segmented control.
@@ -87,7 +152,7 @@ pub(super) fn text_rows(
         }
     });
     spacing_row(ui, item, board, commands);
-    alignment_row(ui, item, board, commands);
+    alignment_rows(ui, item, board, commands);
     resize_row(ui, item, board, commands);
 }
 
@@ -141,33 +206,47 @@ fn spacing_row(ui: &mut Ui, item: &Item, board: BoardId, commands: &mut Vec<Comm
     });
 }
 
-/// Horizontal alignment and vertical alignment, two segmented controls.
-fn alignment_row(ui: &mut Ui, item: &Item, board: BoardId, commands: &mut Vec<Command>) {
+/// Horizontal alignment, then vertical alignment, two segmented controls of the panel's 32 point segments.
+/// The kit puts three and three side by side; Justify is a fourth horizontal choice, and four plus three don't fit
+/// one 216 point row, so the vertical one goes on a row of its own.
+fn alignment_rows(ui: &mut Ui, item: &Item, board: BoardId, commands: &mut Vec<Command>) {
     let typography = item.typeface.as_ref().map(|typeface| typeface.typography.clone()).unwrap_or_default();
     let (mut align, mut vertical) = (typography.align, typography.vertical_align);
     rows::row(ui, |ui| {
-        if widgets::segmented(ui, &mut align, &icon_segments(&ALIGNS)).changed() {
+        if widgets::segmented_as(ui, SegmentedKind::Props, &mut align, &icon_segments(&ALIGNS)).changed() {
             let update = TextTypography { align: Some(align), ..typography_update(board, item) };
             commands.push(Command::TextTypography(update));
         }
-        if widgets::segmented(ui, &mut vertical, &icon_segments(&VERTICAL_ALIGNS)).changed() {
+    });
+    rows::row(ui, |ui| {
+        let segments = icon_segments(&VERTICAL_ALIGNS);
+        if widgets::segmented_as(ui, SegmentedKind::Props, &mut vertical, &segments).changed() {
             let update = TextTypography { vertical_align: Some(vertical), ..typography_update(board, item) };
             commands.push(Command::TextTypography(update));
         }
     });
 }
 
-/// The resizing mode, and the "…" button with the rest of the typography.
+/// The resizing mode, and "…", the fourth segment, that opens the rest of the typography.
 fn resize_row(ui: &mut Ui, item: &Item, board: BoardId, commands: &mut Vec<Command>) {
     let typography = item.typeface.as_ref().map(|typeface| typeface.typography.clone()).unwrap_or_default();
-    let mut resize = typography.resize;
+    let mut segments: Vec<Segment<'_, ResizeChoice>> = RESIZES
+        .iter()
+        .map(|(mode, icon, tooltip)| Segment::new(ResizeChoice::Mode(*mode), SegmentContent::Icon(*icon, tooltip)))
+        .collect();
+    segments.push(Segment::new(ResizeChoice::More, SegmentContent::Icon(Icon::DotsThreeOutline, "More type settings")));
+    let mut choice = ResizeChoice::Mode(typography.resize);
     rows::row(ui, |ui| {
-        if widgets::segmented(ui, &mut resize, &icon_segments(&RESIZES)).changed() {
+        let response = widgets::segmented_as(ui, SegmentedKind::Props, &mut choice, &segments);
+        // The fourth segment is never the chosen one: it opens the popover and the mode stays as it was.
+        let is_more_clicked = response.changed() && choice == ResizeChoice::More;
+        if let ResizeChoice::Mode(resize) = choice
+            && response.changed()
+        {
             let update = TextTypography { resize: Some(resize), ..typography_update(board, item) };
             commands.push(Command::TextTypography(update));
         }
-        let more = widgets::icon_button(ui, Icon::DotsThree, widgets::IconButtonSize::Small, false, "More type settings");
-        super::super::popover(&more, |ui| more_rows(ui, item, board, commands));
+        super::super::popover_when(&response, is_more_clicked, |ui| more_rows(ui, item, board, commands));
     });
 }
 

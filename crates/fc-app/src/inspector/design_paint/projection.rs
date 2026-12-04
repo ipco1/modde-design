@@ -10,25 +10,75 @@ use fc_core::projection::{self, MAX_DEPTH, MAX_DISTANCE, MAX_ROTATION_DEG, MIN_D
 use fc_core::{BoardId, Command, Id, Item, assets, project};
 use std::ops::RangeInclusive;
 
+/// What the effect menu offers beside the effects: the two 3D settings of a layer (kit `icon/effect/transform-3d`
+/// and `icon/effect/perspective`), each checked while the layer has it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum DepthChoice {
+    Transform3d,
+    Perspective,
+}
+
+impl DepthChoice {
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            DepthChoice::Transform3d => "3D transform",
+            DepthChoice::Perspective => "Perspective",
+        }
+    }
+
+    pub(super) fn icon(self) -> Icon {
+        match self {
+            DepthChoice::Transform3d => Icon::Cube,
+            DepthChoice::Perspective => Icon::Perspective,
+        }
+    }
+}
+
+/// The 3D rows of the effect menu for `item`, each with whether the layer already has it. A layer that can't have
+/// 3D gets none; Perspective is the scene root's (`owns_depth`).
+pub(super) fn depth_choices(item: &Item, owns_depth: bool) -> Vec<(DepthChoice, bool)> {
+    if !projection::supports(item) {
+        return Vec::new();
+    }
+    let mut choices = vec![(DepthChoice::Transform3d, item.projection.is_some())];
+    if owns_depth {
+        let has_camera = item.projection.is_some_and(|settings| settings.distance.is_some());
+        choices.push((DepthChoice::Perspective, has_camera));
+    }
+    choices
+}
+
+/// The command a click on a 3D row sends: it adds the setting, or removes it when the row is checked.
+fn depth_command(choice: DepthChoice, is_on: bool, item: &Item, board: BoardId) -> Command {
+    let mut settings = item.projection.unwrap_or_default();
+    match (choice, is_on) {
+        (DepthChoice::Transform3d, true) => return update(board, item.id, None),
+        (DepthChoice::Transform3d, false) => {}
+        (DepthChoice::Perspective, true) => settings.distance = None,
+        // ponytail: derive a starting camera distance from the layer's size; the mock's 800 px is not a default.
+        (DepthChoice::Perspective, false) => {
+            settings.distance = Some((item.transform.size.length() * 1.5).clamp(MIN_DISTANCE, MAX_DISTANCE));
+        }
+    }
+    update(board, item.id, Some(settings))
+}
+
+/// The 3D rows in the dark effect menu: icon, name and the Beta badge, a check while the layer has the setting.
 pub(super) fn add_choices(
     ui: &mut egui::Ui, item: &Item, board: BoardId, owns_depth: bool, commands: &mut Vec<Command>,
 ) {
-    if !projection::supports(item) {
-        return;
-    }
-    // ponytail: use the existing effects popup with a text marker until the shared Beta badge is available.
-    if item.projection.is_none() && ui.button("3D transform · Beta").clicked() {
-        commands.push(update(board, item.id, Some(Projection::default())));
-        ui.close();
-    }
-    let mut settings = item.projection.unwrap_or_default();
-    if owns_depth && settings.distance.is_none() && ui.button("Perspective · Beta").clicked() {
-        // ponytail: derive a starting camera distance from the layer's size; the mock's 800 px is not a default.
-        settings.distance = Some((item.transform.size.length() * 1.5).clamp(MIN_DISTANCE, MAX_DISTANCE));
-        commands.push(update(board, item.id, Some(settings)));
-        ui.close();
+    for (choice, is_on) in depth_choices(item, owns_depth) {
+        let kind = if is_on { widgets::MenuRowKind::Checked } else { widgets::MenuRowKind::Unchecked };
+        let row = widgets::overlay::icon_row(ui, kind, choice.icon(), choice.label(), Some(BETA));
+        if row.clicked() {
+            commands.push(depth_command(choice, is_on, item, board));
+            ui.close();
+        }
     }
 }
+
+/// The badge text of the 3D rows (`Badge/beta`).
+pub(super) const BETA: &str = "Beta";
 
 pub(super) fn sections(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mut Vec<Command>) {
     let Some(mut settings) = item.projection else { return };
@@ -130,4 +180,54 @@ pub(super) fn export_section(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
         Ok(skipped) => format!("Exported {}. Left out {} unsupported layers.", path.display(), skipped.len()),
         Err(error) => format!("Could not export {}: {error}", path.display()),
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fc_core::{Document, ItemKind, v2};
+
+    fn rect_item() -> Item {
+        let mut doc = Document::default();
+        let id = doc.add_item(ItemKind::Rect { radius: 0.0 }, v2(0.0, 0.0), v2(100.0, 50.0));
+        doc.item(id).unwrap().clone()
+    }
+
+    #[test]
+    fn a_layer_without_3d_offers_both_rows_unchecked_and_a_nested_one_only_the_transform() {
+        let item = rect_item();
+        let both = [(DepthChoice::Transform3d, false), (DepthChoice::Perspective, false)];
+        assert_eq!(depth_choices(&item, true), both);
+        assert_eq!(depth_choices(&item, false), [(DepthChoice::Transform3d, false)]);
+    }
+
+    #[test]
+    fn a_layer_with_3d_shows_its_rows_checked_and_a_click_on_a_checked_row_removes_it() {
+        let mut item = rect_item();
+        item.projection = Some(Projection { distance: Some(800.0), ..Projection::default() });
+        assert_eq!(
+            depth_choices(&item, true),
+            [(DepthChoice::Transform3d, true), (DepthChoice::Perspective, true)]
+        );
+        let board = BoardId::default();
+        let removed_camera = depth_command(DepthChoice::Perspective, true, &item, board);
+        let removed_all = depth_command(DepthChoice::Transform3d, true, &item, board);
+        assert_eq!(removed_all, update(board, item.id, None));
+        let mut without_camera = item.projection.unwrap();
+        without_camera.distance = None;
+        assert_eq!(removed_camera, update(board, item.id, Some(without_camera)));
+    }
+
+    #[test]
+    fn adding_perspective_derives_a_camera_distance_from_the_layer_size() {
+        let item = rect_item();
+        let board = BoardId::default();
+        let Command::Design(DesignCommand::Apply(apply)) = depth_command(DepthChoice::Perspective, false, &item, board)
+        else {
+            panic!("a design command")
+        };
+        let DesignOp::Update(op) = &apply.ops[0] else { panic!("an update") };
+        let distance = op.props.projection.unwrap().unwrap().distance.unwrap();
+        assert!((MIN_DISTANCE..=MAX_DISTANCE).contains(&distance));
+    }
 }

@@ -201,13 +201,13 @@ pub struct TableRow {
     #[serde(default)]
     pub id: RowId,
     /// Cell text by column id. A missing column is an empty cell.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::int_keys::btree")]
     pub cells: BTreeMap<ColumnId, String>,
     /// The page item opened from this row (DR5.14.6).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page: Option<Id>,
     /// Alignment and fill of cells that have their own, by column id.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty", deserialize_with = "crate::int_keys::btree")]
     pub styles: BTreeMap<ColumnId, CellStyle>,
 }
 
@@ -507,7 +507,7 @@ pub struct TableRowAdd {
     #[serde(default)]
     pub index: Option<usize>,
     /// Cell text by column id, in each column's stored form (see `table_cell_set`).
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::int_keys::btree")]
     pub cells: BTreeMap<ColumnId, String>,
 }
 

@@ -17,6 +17,7 @@ use super::super::edit::{self, KeyRef, LayerEnd};
 use super::columns::{Column, Layout};
 use super::dimensions;
 use super::groups::{self, PropertyGroup};
+use super::key_glyph::{key_shape, paint_key_shape};
 use super::switches;
 use super::summary::{self, is_key_selected, shown_time};
 use super::{TimelineState, reorder, select, snap};
@@ -25,14 +26,13 @@ use crate::icons::{self, Icon};
 use crate::theme;
 use eframe::egui::{self, Align2, Color32, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
 use fc_core::motion::composition::{Composition, DimensionPair, KeyValue, Property, TimeLayer};
-use fc_core::motion::easing::Interpolation;
 use fc_core::{Document, Id, ItemKind};
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
 pub const ROW_HEIGHT: f32 = 28.0;
 /// Indent per nesting level in the name column (points).
-pub(super) const INDENT: f32 = 16.0;
+pub(crate) const INDENT: f32 = 16.0;
 /// Where the list's columns start (points from the list's left edge), as in the pen.
 const EYE_X: f32 = 18.0;
 const SOLO_X: f32 = 42.0;
@@ -78,7 +78,7 @@ pub enum Part {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Row {
-    Layer { node: Id, depth: usize, number: usize, has_children: bool },
+    Layer { node: Id, depth: usize, number: usize },
     /// A group of an open layer's properties (Transform, Size…), with the keys of all of them on its row.
     Group { node: Id, depth: usize, group: PropertyGroup },
     Property { node: Id, depth: usize, property: Property },
@@ -259,7 +259,7 @@ fn push_layer(rows: &mut Vec<Row>, scene: &Scene<'_>, node: Id, depth: usize, nu
         return;
     }
     let inside = children.get(&node).cloned().unwrap_or_default();
-    rows.push(Row::Layer { node, depth, number, has_children: !inside.is_empty() });
+    rows.push(Row::Layer { node, depth, number });
     // A search opens the layers around its matches; it doesn't open their properties.
     let is_open = timeline.expanded.contains(&node);
     match timeline.revealed.get(&node) {
@@ -496,8 +496,8 @@ fn paint_row(app: &FrankApp, ui: &mut Ui, row: &Row, rect: Rect, composition: &C
     }
     painter.hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, theme::border_subtle()));
     match row {
-        Row::Layer { node, depth, number, has_children } => {
-            layer_list(app, ui, list, &layout, *node, *depth, *number, *has_children, events);
+        Row::Layer { node, depth, number } => {
+            layer_list(app, ui, list, &layout, *node, *depth, *number, events);
             if part == Part::Both {
                 layer_time(app, ui, time, composition, *node, *number, events);
             }
@@ -518,7 +518,7 @@ fn paint_row(app: &FrankApp, ui: &mut Ui, row: &Row, rect: Rect, composition: &C
 }
 
 #[expect(clippy::too_many_arguments, reason = "one row's cells; a struct would only rename the same values")]
-fn layer_list(app: &FrankApp, ui: &mut Ui, list: Rect, layout: &Layout, node: Id, depth: usize, number: usize, has_children: bool, events: &mut Vec<RowEvent>) {
+fn layer_list(app: &FrankApp, ui: &mut Ui, list: Rect, layout: &Layout, node: Id, depth: usize, number: usize, events: &mut Vec<RowEvent>) {
     let Some(item) = app.doc.item(node) else { return };
     let center_y = list.center().y;
     let switch = |ui: &mut Ui, x: f32, icon: Icon, is_on: bool, tooltip: &str, salt: &str| {
@@ -554,15 +554,15 @@ fn layer_list(app: &FrankApp, ui: &mut Ui, list: Rect, layout: &Layout, node: Id
         painter.text(pos2(list.left() + NUMBER_X, center_y), Align2::LEFT_CENTER, number.to_string(), theme::regular(theme::UI_XS), theme::text_secondary());
     }
     let indent = NAME_X + depth as f32 * INDENT;
-    if has_children || super::super::composition(app).and_then(|composition| composition.layer(node)).is_some() {
-        // The kit's chevron: 12 points wide from the column's left edge.
-        let caret_rect = Rect::from_center_size(pos2(list.left() + indent + 6.0, center_y), Vec2::splat(14.0));
-        let is_open = app.motion_ui.timeline.expanded.contains(&node);
-        let caret = ui.interact(caret_rect, ui.scope_id().with(("open", node)), Sense::click());
-        icons::paint(ui.painter(), caret_rect, if is_open { Icon::CaretDown } else { Icon::CaretRight }, theme::icon_secondary());
-        if caret.clicked() {
-            events.push(RowEvent::ToggleOpen(node));
-        }
+    // Every layer opens, keyed or not: a layer gets its property groups (and a key on any of them) the moment a
+    // person asks, wherever it sits in the tree (inside an auto layout, a group or a path).
+    // The kit's chevron: 12 points wide from the column's left edge.
+    let caret_rect = Rect::from_center_size(pos2(list.left() + indent + 6.0, center_y), Vec2::splat(14.0));
+    let is_open = app.motion_ui.timeline.expanded.contains(&node);
+    let caret = ui.interact(caret_rect, ui.scope_id().with(("open", node)), Sense::click());
+    icons::paint(ui.painter(), caret_rect, if is_open { Icon::CaretDown } else { Icon::CaretRight }, theme::icon_secondary());
+    if caret.clicked() {
+        events.push(RowEvent::ToggleOpen(node));
     }
     let name_rect = Rect::from_min_max(pos2(list.left() + indent + 14.0, list.top()), pos2(list.left() + layout.name_right() - 8.0, list.bottom()));
     let is_renaming = app.motion_ui.timeline.renaming.as_ref().is_some_and(|(renaming, _)| *renaming == node);
@@ -734,23 +734,32 @@ fn dragged_span(drag: Option<&TimeDrag>, node: Id, span: (f32, f32), shown_ms: f
     (start, end)
 }
 
+/// The bar of a layer shown from `start_ms` to `end_ms` in its row's time area `time`, before the composition's ends
+/// cut it (`TimelineState::composition_clip`).
+pub fn bar_rect(timeline: &super::TimelineState, time: Rect, start_ms: f32, end_ms: f32) -> Rect {
+    Rect::from_min_max(pos2(timeline.x_of(start_ms), time.top() + BAR_INSET), pos2(timeline.x_of(end_ms), time.bottom() - BAR_INSET))
+}
+
 fn layer_time(app: &FrankApp, ui: &mut Ui, time: Rect, composition: &Composition, node: Id, number: usize, events: &mut Vec<RowEvent>) {
     let timeline = &app.motion_ui.timeline;
     let layer = composition.layer(node);
     let span = bar_span(layer, composition.duration_ms);
     let (start, end) = dragged_span(timeline.drag.as_ref(), node, span, timeline.shown_delta_ms);
-    let bar = Rect::from_min_max(pos2(timeline.x_of(start), time.top() + BAR_INSET), pos2(timeline.x_of(end), time.bottom() - BAR_INSET));
+    let bar = bar_rect(timeline, time, start, end);
     let (_, fill, selected_fill) = label(number.max(1));
     let is_selected = app.sel.items.contains(&node);
-    let painter = ui.painter().with_clip_rect(time);
-    painter.rect_filled(bar, 0.0, if is_selected { selected_fill } else { fill });
+    // The bar shows only inside the composition: a layer dragged to start before 0 s (or end after the last frame)
+    // is cut at the ruler's ends instead of drawing over the empty lead-in.
+    let visible = timeline.composition_clip(time, composition.duration_ms, 0.0);
+    let painter = ui.painter().with_clip_rect(visible);
+    painter.rect_filled(bar.intersect(visible), 0.0, if is_selected { selected_fill } else { fill });
     // A closed layer shows all its keys on its bar (MO9.3.1).
     let summary = layer.filter(|_| !timeline.expanded.contains(&node) && !timeline.revealed.contains_key(&node));
     if summary.is_some() {
         summary::paint_summary(app, ui, time, composition, node, &Property::ALL, events);
     }
     if let Some(inherited) = super::super::component::inherited(&app.doc, composition, node) {
-        super::super::component::paint_strip(app, ui, time, &inherited);
+        super::super::component::paint_strip(app, ui, visible, &inherited);
     }
     let mut marker_events = Vec::new();
     super::markers::layer(app, ui, time, composition, node, &mut marker_events);
@@ -758,7 +767,7 @@ fn layer_time(app: &FrankApp, ui: &mut Ui, time: Rect, composition: &Composition
     // Blank space beside the bar: a click clears the key selection, a drag draws a rectangle (MO10.3).
     let background = ui.interact(time, ui.scope_id().with(("layer-time", node)), Sense::click_and_drag());
     blank_gesture(ui, &background, events);
-    let response = ui.interact(bar.intersect(time), ui.scope_id().with(("bar", node)), Sense::click_and_drag());
+    let response = ui.interact(bar.intersect(visible), ui.scope_id().with(("bar", node)), Sense::click_and_drag());
     let part_at = |pointer: egui::Pos2| {
         if (pointer.x - bar.left()).abs() <= BAR_EDGE {
             BarPart::In
@@ -876,7 +885,7 @@ fn property_list(app: &FrankApp, ui: &mut Ui, list: Rect, composition: &Composit
     };
     let painter = ui.painter();
     painter.text(pos2(x, center_y), Align2::LEFT_CENTER, label, theme::regular(theme::UI_SM), theme::text_primary());
-    if property == Property::Fill {
+    if property.takes_color() {
         if let KeyValue::Color(color) = edit::current_value(app, composition, node, property, time_ms) {
             let text = fc_core::design_tree::hex(color);
             painter.text(pos2(x + 72.0, center_y), Align2::LEFT_CENTER, text, theme::regular(theme::UI_SM), theme::accent_text());
@@ -921,38 +930,9 @@ pub fn label_of(property: Property) -> &'static str {
         Property::GradientAngle => "Gradient angle",
         Property::ImageScale => "Image scale",
         Property::Visibility => "Visibility",
-    }
-}
-
-/// How a key looks: a square holds, a circle eases (bezier or spring), a diamond is linear (pen U85jN).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum KeyShape {
-    Linear,
-    Eased,
-    Hold,
-}
-
-pub(super) fn key_shape(key: &fc_core::motion::composition::Key) -> KeyShape {
-    if key.ease_out == Interpolation::Hold {
-        return KeyShape::Hold;
-    }
-    let is_curve = |side: Interpolation| matches!(side, Interpolation::Bezier(_) | Interpolation::Spring(_) | Interpolation::Steps(_));
-    let is_eased = is_curve(key.ease_in) || is_curve(key.ease_out);
-    if is_eased { KeyShape::Eased } else { KeyShape::Linear }
-}
-
-pub(super) fn paint_key_shape(painter: &egui::Painter, center: egui::Pos2, half: f32, shape: KeyShape, color: Color32) {
-    match shape {
-        KeyShape::Hold => {
-            painter.rect_filled(Rect::from_center_size(center, Vec2::splat(half * 1.6)), 1.0, color);
-        }
-        KeyShape::Eased => {
-            painter.circle_filled(center, half * 0.9, color);
-        }
-        KeyShape::Linear => {
-            let points = vec![center + vec2(0.0, -half), center + vec2(half, 0.0), center + vec2(0.0, half), center + vec2(-half, 0.0)];
-            painter.add(egui::Shape::convex_polygon(points, color, Stroke::NONE));
-        }
+        Property::StrokeColor => "Stroke color",
+        Property::StrokeOpacity => "Stroke opacity",
+        Property::StrokeWidth => "Stroke weight",
     }
 }
 
@@ -972,7 +952,7 @@ fn property_time(app: &FrankApp, ui: &mut Ui, time: Rect, composition: &Composit
         blank_gesture(ui, &background, events);
     }
     let Some(layer) = composition.layer(node) else { return };
-    let painter = ui.painter().with_clip_rect(time);
+    let painter = ui.painter().with_clip_rect(timeline.composition_clip(time, composition.duration_ms, KEY_HALF + 1.0));
     for &property in &properties {
         let Some(track) = layer.track(property) else { continue };
         for key in &track.keys {

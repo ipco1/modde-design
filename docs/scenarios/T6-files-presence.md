@@ -30,7 +30,7 @@ through its separately configured access. The lock belongs to the window, not th
 
 On Windows, run the approved `remote-cargo.ps1` with
 `--out target\remote-win-design-ab-t6 build --target x86_64-pc-windows-gnu -p fc-mcp -p fc-app`.
-Set `FC_MCP` and `FC_APP` to the downloaded `fc-mcp.exe` and `frankencanvas.exe` and run
+Set `FC_MCP` and `FC_APP` to the downloaded `fc-mcp.exe` and `modde-design.exe` and run
 `python scripts\scenarios\design_files_presence.py`. The script creates an isolated project. It does not
 register an OS protocol or simulate human interaction. `--drafts-only` runs the independent offline
 filing and Windows writer-lease slices. The optional `--headless-fixture` accepts the Windows

@@ -97,8 +97,9 @@ fn the_hue_track_turns_the_colour_and_keeps_its_opacity() {
     let start = Rgba([255, 0, 0, 128]);
     frame(&ctx, Vec::new(), &picker, start);
     let track = surface::drawn_rect(&ctx, "hue");
-    // A third of the way along the hue track is green.
-    let green = Pos2::new(track.left() + track.width() / 3.0, track.center().y);
+    // A third of the way along the hue track (the knob's travel stops one knob radius inside each end) is green.
+    let travel = track.width() - 12.0;
+    let green = Pos2::new(track.left() + 6.0 + travel / 3.0, track.center().y);
     let picked = expect_color(press_at(&ctx, &picker, start, green));
     assert!(picked.0[1] > 240 && picked.0[0] < 20 && picked.0[2] < 20, "{picked:?}");
     assert_eq!(picked.0[3], 128);
@@ -182,8 +183,8 @@ fn the_variables_tab_lists_colour_variables_and_a_click_picks_one() {
     let memory = Memory { tab: PickerTab::Variables, ..Memory::new(color) };
     ctx.data_mut(|data| data.insert_temp(picker.id, memory));
     let (_, placed) = frame(&ctx, Vec::new(), &picker, color);
-    // Below the tab bar, whose tabs would switch back to Custom.
-    let picked = scan_left_edge(&ctx, &picker, color, placed.origin, placed.origin.y + 36.0, |_| true);
+    // Below the header, whose tabs would switch back to Custom.
+    let picked = scan_left_edge(&ctx, &picker, color, placed.origin, placed.origin.y + 48.0, |_| true);
     assert_eq!(picked, Some(Picked::Variable("brand".into())));
 }
 
@@ -196,4 +197,125 @@ fn a_picker_without_variables_shows_the_custom_tab_even_if_it_was_left_on_variab
     frame(&ctx, Vec::new(), &picker, color);
     let memory = ctx.data(|data| data.get_temp::<Memory>(picker.id)).unwrap();
     assert!(memory.tab == PickerTab::Custom);
+}
+
+/// One frame of the fill picker. Returns the fill it chose.
+fn fill_frame(ctx: &egui::Context, events: Vec<Event>, picker: &PickerContext<'_>, fill: &FillKind) -> Option<FillKind> {
+    let input = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)), events, ..Default::default() };
+    let mut chosen = None;
+    let mut output = ctx.run_ui(input, |ui| {
+        ui.set_width(240.0);
+        chosen = show_fill(ui, picker, fill);
+    });
+    output.textures_delta.clear(); // no renderer in tests
+    chosen
+}
+
+/// Presses and releases at `pos` over the fill picker; what it chose on either frame.
+fn press_fill_at(ctx: &egui::Context, picker: &PickerContext<'_>, fill: &FillKind, pos: Pos2) -> Option<FillKind> {
+    fill_frame(ctx, vec![Event::PointerMoved(pos)], picker, fill);
+    let pressed = fill_frame(ctx, vec![press(pos, true)], picker, fill);
+    let released = fill_frame(ctx, vec![press(pos, false)], picker, fill);
+    pressed.or(released)
+}
+
+fn two_stops() -> FillKind {
+    use fc_core::paint::GradientStop;
+    let stops = vec![GradientStop::new(0.0, Rgba::rgb(255, 0, 0)), GradientStop::new(1.0, Rgba::rgb(0, 0, 255))];
+    FillKind::Linear { angle_degrees: 90.0, stops }
+}
+
+#[test]
+fn the_header_has_a_custom_tab_and_a_close_button_even_without_variables() {
+    let ctx = egui::Context::default();
+    let picker = context(&[], None);
+    let color = Rgba::rgb(1, 2, 3);
+    frame(&ctx, Vec::new(), &picker, color);
+    let close = surface::drawn_rect(&ctx, "close");
+    assert_eq!(close.size(), vec2(24.0, 24.0), "IconButton/24");
+    let square = surface::drawn_rect(&ctx, "square");
+    assert!(close.bottom() < square.top(), "the header is above the square");
+    // Pressing the close button chooses no colour.
+    assert_eq!(press_at(&ctx, &picker, color, close.center()), None);
+}
+
+#[test]
+fn the_format_list_opens_inline_and_picking_rgb_keeps_the_picker_open() {
+    let ctx = egui::Context::default();
+    let picker = context(&[], None);
+    let color = Rgba::rgb(240, 140, 46);
+    frame(&ctx, Vec::new(), &picker, color);
+    let select = surface::drawn_rect(&ctx, "format");
+    assert_eq!(select.width(), 72.0, "the kit's Format select");
+    press_at(&ctx, &picker, color, select.center());
+    frame(&ctx, Vec::new(), &picker, color);
+    let memory = ctx.data(|data| data.get_temp::<Memory>(picker.id)).unwrap();
+    assert!(memory.is_format_open);
+    let rgb = surface::drawn_rect(&ctx, "RGB");
+    assert!(rgb.top() >= select.bottom(), "the list is under the select, inside the picker");
+    press_at(&ctx, &picker, color, rgb.center());
+    frame(&ctx, Vec::new(), &picker, color);
+    let memory = ctx.data(|data| data.get_temp::<Memory>(picker.id)).unwrap();
+    assert!(memory.format == ColorFormat::Rgb);
+    assert!(!memory.is_format_open);
+}
+
+#[test]
+fn a_fill_picker_turns_a_solid_into_a_gradient_from_its_colour() {
+    let ctx = egui::Context::default();
+    let picker = context(&[], None);
+    let solid = FillKind::Solid { color: Rgba::rgb(10, 20, 30) };
+    fill_frame(&ctx, Vec::new(), &picker, &solid);
+    let linear = surface::drawn_rect(&ctx, "Linear gradient");
+    let chosen = press_fill_at(&ctx, &picker, &solid, linear.center());
+    let Some(FillKind::Linear { stops, .. }) = chosen else { panic!("expected a linear gradient, got {chosen:?}") };
+    assert_eq!(stops[0].color, Rgba::rgb(10, 20, 30));
+    assert_eq!(stops.len(), 2);
+}
+
+#[test]
+fn a_fill_picker_edits_the_selected_stop_only() {
+    let ctx = egui::Context::default();
+    let picker = context(&[], None);
+    let gradient = two_stops();
+    fill_frame(&ctx, Vec::new(), &picker, &gradient);
+    let square = surface::drawn_rect(&ctx, "square").center();
+    let chosen = press_fill_at(&ctx, &picker, &gradient, square);
+    let Some(FillKind::Linear { stops, .. }) = chosen else { panic!("expected the gradient back, got {chosen:?}") };
+    assert_ne!(stops[0].color, Rgba::rgb(255, 0, 0), "the first stop is the selected one and took the new colour");
+    assert_eq!(stops[1].color, Rgba::rgb(0, 0, 255));
+}
+
+#[test]
+fn an_untouched_fill_picker_chooses_nothing() {
+    let ctx = egui::Context::default();
+    let picker = context(&[], None);
+    let gradient = two_stops();
+    assert_eq!(fill_frame(&ctx, Vec::new(), &picker, &gradient), None);
+    assert_eq!(fill_frame(&ctx, Vec::new(), &picker, &gradient), None);
+}
+
+#[test]
+fn a_colour_chosen_on_the_square_lands_in_recent_once_the_pointer_is_up() {
+    let ctx = egui::Context::default();
+    let picker = context(&[], None);
+    let red = Rgba::rgb(255, 0, 0);
+    frame(&ctx, Vec::new(), &picker, red);
+    assert!(recent::current(&ctx).is_empty());
+    let square = surface::drawn_rect(&ctx, "square").center();
+    let picked = expect_color(press_at(&ctx, &picker, red, square));
+    frame(&ctx, Vec::new(), &picker, picked);
+    assert_eq!(recent::current(&ctx).first(), Some(&picked));
+}
+
+#[test]
+fn a_track_is_a_capsule_whose_ends_close_to_a_point_and_whose_knob_stays_inside() {
+    let rect = Rect::from_min_size(Pos2::new(10.0, 20.0), vec2(100.0, 10.0));
+    let mesh = surface::capsule_mesh_for_test(rect);
+    let (first, last) = (mesh.vertices[0], mesh.vertices[mesh.vertices.len() - 1]);
+    assert_eq!(first.pos.y, rect.center().y, "the left end starts as a point");
+    assert_eq!(last.pos.y, rect.center().y, "the right end ends as a point");
+    let tallest = mesh.vertices.iter().map(|vertex| vertex.pos.y).fold(f32::MAX, f32::min);
+    assert_eq!(tallest, rect.top());
+    assert!(mesh.vertices.iter().all(|vertex| rect.expand(0.01).contains(vertex.pos)));
 }

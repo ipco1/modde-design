@@ -1,7 +1,11 @@
 //! Applied after every board command (`command.rs`): membership of frames with auto layout, then layout inside
 //! out for hug sizes and outside in for places and fill sizes, then constraints of frames that changed size.
 
-use super::{AutoLayout, ChildLayout, FlowChild, FrameSizing, MIN_ITEM_SIZE, Sizing, arrange, constrain};
+use super::{
+    AutoLayout, ChildLayout, Constraint, ConstraintReference, FlowChild, FrameSizing, MIN_ITEM_SIZE, Sizing, arrange,
+    constrain, track,
+};
+use crate::layout_guides::{GuideKind, LayoutGuide};
 use crate::design_tree::apply::FittedFrames;
 use crate::kinds::frame::{self, Frame};
 use crate::math::{Aabb, V2, v2};
@@ -246,9 +250,18 @@ fn hug_frame(doc: &mut Document, parents: &HashMap<Id, Id>, frame_id: Id) {
     set_box_keeping_corner(doc, frame_id, arranged.frame_size);
 }
 
+/// Gives an item a new size and keeps its top-left corner where it is. On a turned item the corner is the turned one:
+/// the box grows along its own axes.
 fn set_box_keeping_corner(doc: &mut Document, id: Id, size: V2) {
     let Some(item) = doc.item_mut(id) else { return };
     if item.transform.size == size {
+        return;
+    }
+    if item.transform.rotation != 0.0 {
+        let rotation = item.transform.rotation;
+        let corner = item.transform.pos + (item.transform.size * -0.5).rotate(rotation);
+        item.transform.size = size;
+        item.transform.pos = corner + (size * 0.5).rotate(rotation);
         return;
     }
     let corner = item.transform.pos - item.transform.size * 0.5;
@@ -256,28 +269,51 @@ fn set_box_keeping_corner(doc: &mut Document, id: Id, size: V2) {
     item.transform.pos = corner + size * 0.5;
 }
 
+/// The box a frame lays its content out in, in world units. A turned frame's content is laid out in the frame's own
+/// axes (see [`lay_out_frame`]), so its box here is the one before the turn, the one `Before` noted.
+fn layout_box(transform: &crate::model::Transform) -> Aabb {
+    if transform.rotation == 0.0 {
+        return transform.aabb();
+    }
+    Aabb { min: transform.pos - transform.size * 0.5, max: transform.pos + transform.size * 0.5 }
+}
+
 /// Lays out one frame's children: by its auto layout, or by their constraints when the frame changed size, or
 /// along with it when it moved (moved by an outer layout, since the user's moves are followed already).
 fn lay_out_frame(doc: &mut Document, parents: &HashMap<Id, Id>, before: &Before, frame_id: Id) {
     let members = children_of(doc, parents, frame_id);
     let Some(item) = doc.item(frame_id) else { return };
-    let frame_box = item.transform.aabb();
+    let frame_box = layout_box(&item.transform);
     if let Some(layout) = effective_layout(doc, parents, frame_id, Pass::Place) {
         let Some(data) = frame_data(doc, frame_id) else { return };
         let children = flow_children(doc, data, &members);
         let arranged = arrange(item.transform.size, &layout, &children);
+        // The frame's top-left corner, which stays put: on a turned frame the corner of its own axes, and the
+        // children go where the same offsets lead from it along those axes (they turn with the frame as one piece).
+        let rotation = item.transform.rotation;
+        let corner = if rotation == 0.0 {
+            frame_box.min
+        } else {
+            item.transform.pos + (item.transform.size * -0.5).rotate(rotation)
+        };
         set_box_keeping_corner(doc, frame_id, arranged.frame_size);
-        let corner = frame_box.min;
         let mut absolute = Vec::new();
         for (member, placed) in members.iter().zip(arranged.boxes) {
             let Some(placed) = placed else {
                 absolute.push(*member);
                 continue;
             };
-            place_item(doc, *member, Aabb { min: corner + placed.min, max: corner + placed.max });
+            let in_world = if rotation == 0.0 {
+                Aabb { min: corner + placed.min, max: corner + placed.max }
+            } else {
+                let center = corner + ((placed.min + placed.max) * 0.5).rotate(rotation);
+                let half = (placed.max - placed.min) * 0.5;
+                Aabb { min: center - half, max: center + half }
+            };
+            place_item(doc, *member, in_world);
         }
         // Children left out of the flow follow their constraints, as in a frame without auto layout.
-        let laid_out_box = doc.item(frame_id).map_or(frame_box, |item| item.transform.aabb());
+        let laid_out_box = doc.item(frame_id).map_or(frame_box, |item| layout_box(&item.transform));
         follow_constraints(doc, before, frame_id, &absolute, laid_out_box);
         return;
     }
@@ -301,6 +337,7 @@ fn follow_constraints(doc: &mut Document, before: &Before, frame_id: Id, members
     let Some(data) = frame_data(doc, frame_id) else { return };
     let settings: Vec<(Id, ChildLayout)> =
         members.iter().map(|member| (*member, data.children.get(member).copied().unwrap_or_default())).collect();
+    let guides = data.guides.clone();
     for (member, child) in settings {
         let Some(child_item) = doc.item(member) else { continue };
         let Some((pos, size)) = before.was(member).or_else(|| before.created.get(&member).copied()) else { continue };
@@ -316,24 +353,51 @@ fn follow_constraints(doc: &mut Document, before: &Before, frame_id: Id, members
             continue;
         }
         let bounds = Aabb { min: pos - size * 0.5, max: pos + size * 0.5 };
-        let (left, right) = constrain(
-            child.constraints.horizontal,
-            (old_box.min.x, old_box.max.x),
-            (frame_box.min.x, frame_box.max.x),
-            bounds.min.x,
-            bounds.max.x,
-        );
-        let (top, bottom) = constrain(
-            child.constraints.vertical,
-            (old_box.min.y, old_box.max.y),
-            (frame_box.min.y, frame_box.max.y),
-            bounds.min.y,
-            bounds.max.y,
-        );
+        let constraints = child.constraints;
+        let horizontal = Axis {
+            constraint: constraints.horizontal,
+            reference: (&guides, GuideKind::Columns, constraints.horizontal_reference),
+            old: (old_box.min.x, old_box.max.x),
+            new: (frame_box.min.x, frame_box.max.x),
+        };
+        let vertical = Axis {
+            constraint: constraints.vertical,
+            reference: (&guides, GuideKind::Rows, constraints.vertical_reference),
+            old: (old_box.min.y, old_box.max.y),
+            new: (frame_box.min.y, frame_box.max.y),
+        };
+        let (left, right) = horizontal.follow(bounds.min.x, bounds.max.x);
+        let (top, bottom) = vertical.follow(bounds.min.y, bounds.max.y);
         place_item(doc, member, Aabb { min: v2(left, top), max: v2(right, bottom) });
     }
 }
 
+
+/// One axis of a frame that was resized, and how a child follows it.
+struct Axis<'a> {
+    constraint: Constraint,
+    /// The frame's layout guides, the kind of guide this axis takes, and what the child is bound to.
+    reference: (&'a [LayoutGuide], GuideKind, ConstraintReference),
+    /// The frame's edges on this axis before and after.
+    old: (f32, f32),
+    new: (f32, f32),
+}
+
+impl Axis<'_> {
+    /// Where a child's span `[start, end]` goes. Bound to a band of a layout guide, the band's edges before and
+    /// after stand in for the frame's, so the child keeps its place in the band (B12.4).
+    fn follow(&self, start: f32, end: f32) -> (f32, f32) {
+        let (guides, kind, reference) = self.reference;
+        let band = |(min, max): (f32, f32)| {
+            let length = max - min;
+            track::span(guides, kind, reference, length).map(|(from, to)| (min + from, min + to))
+        };
+        match (band(self.old), band(self.new)) {
+            (Some(old), Some(new)) => constrain(self.constraint, old, new, start, end),
+            _ => constrain(self.constraint, self.old, self.new, start, end),
+        }
+    }
+}
 
 /// Puts an item in a box. Pen paths keep their size (their points would need scaling) and are only moved.
 fn place_item(doc: &mut Document, id: Id, placed: Aabb) {

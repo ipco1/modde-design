@@ -55,7 +55,7 @@ jobs:
       - name: System libraries for egui/winit
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
-      - run: cargo build --release --workspace --locked
+      - run: cargo build --release -p fc-app --locked
       # ffmpeg, ffprobe and ffplay ship next to the app (found first by `fc_core::bundled::program`), so users
       # don't install them. GPL builds, shipped as separate programs with their licence and source link.
       - name: Fetch ffmpeg
@@ -103,8 +103,9 @@ jobs:
           dir=frankencanvas-${{ matrix.name }}
           mkdir "$dir"
           ext=""; [ "$RUNNER_OS" = Windows ] && ext=.exe
-          # fc-server is what "Host on this computer" starts (`collab/host.rs`).
-          cp target/release/frankencanvas$ext target/release/fc-mcp$ext target/release/fc-server$ext README.md LICENSE "$dir/"
+          # One program: `modde-design mcp` is the MCP server and `modde-design serve` the room server that
+          # "Host on this computer" starts, so neither fc-mcp nor fc-server is shipped.
+          cp target/release/modde-design$ext README.md LICENSE "$dir/"
           cp ffmpeg-bin/* "$dir/"
           cp docs/FFMPEG-NOTICE.md docs/CLOUDFLARED-NOTICE.md "$dir/"
           if [ "$RUNNER_OS" = Windows ]; then 7z a "$dir.zip" "$dir"; else tar czf "$dir.tar.gz" "$dir"; fi

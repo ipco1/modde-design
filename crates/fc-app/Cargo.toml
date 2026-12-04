@@ -6,7 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "frankencanvas"
+name = "modde-design"
 path = "src/main.rs"
 
 [dependencies]
@@ -22,6 +22,11 @@ ureq = { version = "3.5", default-features = false, features = ["rustls"] }
 blake3.workspace = true
 # Design rasters and composition exports (MP4, GIF, PNG sequence), shared by the app and the MCP server.
 fc-render.workspace = true
+# The MCP server, run by the same executable as `modde-design mcp ...` (`main.rs`), so the zip ships one program.
+fc-mcp.workspace = true
+# The room server, run by the same executable as `modde-design serve ...` ("Host on this computer"); the end-to-end
+# test of `collab/` also starts it in this process.
+fc-server = { path = "../fc-server" }
 eframe.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -52,6 +57,4 @@ windows-sys = { version = "0.52", features = ["Win32_System_Memory"] }
 
 [dev-dependencies]
 tempfile.workspace = true
-# The end-to-end test of `collab/` starts the real server in this process.
-fc-server = { path = "../fc-server" }
 tokio.workspace = true

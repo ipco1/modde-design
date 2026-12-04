@@ -25,18 +25,24 @@ use fc_core::kinds::group::GroupUngroup;
 use fc_core::kinds::polygon::{MAX_CORNERS, MAX_STAR_RATIO, MIN_CORNERS, MIN_STAR_RATIO, PolygonUpdate};
 use fc_core::kinds::{GroupCommand, PolygonCommand};
 use fc_core::paint::{
-    BlendMode, Effect, EffectKind, Paint, PaintCommand, PaintUpdate, Shadow, StrokeAlign, StrokeCap, StrokeJoin,
+    BlendMode, Effect, EffectKind, Paint, PaintCommand, PaintUpdate, StrokeAlign, StrokeCap, StrokeJoin,
     StrokeStyle, takes_effects, takes_fills,
 };
 use fc_core::vector::{BooleanOp, VectorCommand, VectorFlatten, VectorOutline};
 use fc_core::{BoardId, Command, Item, ItemKind};
 
+mod effect_menu;
+mod fill_picker;
 mod fills;
 mod gradient_bar;
 mod projection;
+pub(super) mod strokes;
 mod variable_color;
 
 pub(super) use fills::{extra_fills, fill_list, new_fill_choices};
+/// What the colour picker's popover shares with the Fill section (`design/color/fill_types.rs`).
+pub(crate) use fills::{FillType, convert};
+pub(crate) use gradient_bar::gradient_bar;
 pub(super) use variable_color::PaintVariables;
 use variable_color::color_or_variable_row;
 
@@ -241,24 +247,11 @@ enum Dashing {
 /// shape that takes no fills (a bare line) has is its weight.
 pub(super) fn stroke_details(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mut Vec<Command>) {
     let has_style = takes_fills(&item.kind);
-    let paint = item.paint.clone().unwrap_or_default();
-    let mut style: StrokeStyle = paint.stroke.clone();
+    let mut style: StrokeStyle = item.paint.as_ref().map(|paint| paint.stroke.clone()).unwrap_or_default();
     let mut is_changed = false;
-    let align = style.align.unwrap_or(fc_core::vector::default_align(&item.kind));
-    let is_closed = !matches!(item.kind, ItemKind::Path { closed: false, .. });
     corners::weight_row(ui, item, board, commands, |ui, width| {
-        if !(has_style && is_closed) {
-            return;
-        }
-        let options = [
-            SelectOption { value: StrokeAlign::Inside, label: "Inside" },
-            SelectOption { value: StrokeAlign::Center, label: "Center" },
-            SelectOption { value: StrokeAlign::Outside, label: "Outside" },
-        ];
-        let mut picked = align;
-        if widgets::select(ui, ("fc-design-stroke-align", item.id), &mut picked, &options, width).changed() {
-            style.align = Some(picked);
-            is_changed = true;
+        if has_style {
+            is_changed |= position_select(ui, item, &mut style, width);
         }
     });
     if has_style {
@@ -268,6 +261,40 @@ pub(super) fn stroke_details(ui: &mut egui::Ui, item: &Item, board: BoardId, com
         let update = PaintUpdate { stroke: Some(style), ..paint_update(board, item) };
         commands.push(Command::Paint(PaintCommand::Update(update)));
     }
+}
+
+/// What every stroke of a stack shares: the position select and the dashes, ends and joins. Each stroke's weight is
+/// in its own row (`strokes.rs`).
+pub(super) fn stroke_shared_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mut Vec<Command>) {
+    let mut style: StrokeStyle = item.paint.as_ref().map(|paint| paint.stroke.clone()).unwrap_or_default();
+    let mut is_changed = rows::row(ui, |ui| {
+        let width = rows::half(ui);
+        position_select(ui, item, &mut style, width)
+    });
+    is_changed |= line_rows(ui, item, &mut style);
+    if is_changed {
+        let update = PaintUpdate { stroke: Some(style), ..paint_update(board, item) };
+        commands.push(Command::Paint(PaintCommand::Update(update)));
+    }
+}
+
+/// The select for where the strokes sit on the outline (an open path has only its centre). Returns whether it changed.
+fn position_select(ui: &mut egui::Ui, item: &Item, style: &mut StrokeStyle, width: f32) -> bool {
+    let is_closed = !matches!(item.kind, ItemKind::Path { closed: false, .. });
+    if !is_closed {
+        return false;
+    }
+    let options = [
+        SelectOption { value: StrokeAlign::Inside, label: "Inside" },
+        SelectOption { value: StrokeAlign::Center, label: "Center" },
+        SelectOption { value: StrokeAlign::Outside, label: "Outside" },
+    ];
+    let mut picked = style.align.unwrap_or(fc_core::vector::default_align(&item.kind));
+    if !widgets::select(ui, ("fc-design-stroke-align", item.id), &mut picked, &options, width).changed() {
+        return false;
+    }
+    style.align = Some(picked);
+    true
 }
 
 /// Dash, ends and joins; returns whether the style changed.
@@ -363,22 +390,11 @@ fn effects_section(
     section_with_action(ui, "Effects", (Icon::Plus, "Add an effect"), |ui, add| {
         let mut effects = paint.effects.clone();
         let mut is_changed = false;
-        menu_popup(add, |ui| {
-            let choices = [
-                ("Drop shadow", EffectKind::DropShadow(Shadow::new_drop())),
-                ("Inner shadow", EffectKind::InnerShadow(Shadow::new_drop())),
-                ("Layer blur", EffectKind::LayerBlur { radius: NEW_BLUR }),
-                ("Background blur", EffectKind::BackgroundBlur { radius: NEW_BLUR }),
-            ];
-            for (label, kind) in choices {
-                if takes_effects(&item.kind) && widgets::menu_row(ui, MenuRowKind::Default, None, label, "").clicked() {
-                    effects.push(Effect { kind, is_visible: true });
-                    is_changed = true;
-                    ui.close();
-                }
-            }
-            projection::add_choices(ui, item, board, owns_depth, commands);
-        });
+        let menu = (board, owns_depth, takes_effects(&item.kind));
+        if let Some(choice) = effect_menu::show(add, item, menu, commands) {
+            effects.push(choice.new_effect());
+            is_changed = true;
+        }
         if effects.is_empty() {
             hint(ui, "Shadows and blurs.");
         }
@@ -409,12 +425,8 @@ pub(super) fn effect_rows(
     context: &PaintVariables<'_>,
 ) -> bool {
     let mut is_changed = false;
-    let (icon, title) = match effect.kind {
-        EffectKind::DropShadow(_) => (Icon::Copy, "Drop shadow"),
-        EffectKind::InnerShadow(_) => (Icon::Square, "Inner shadow"),
-        EffectKind::LayerBlur { .. } => (Icon::DropHalf, "Layer blur"),
-        EffectKind::BackgroundBlur { .. } => (Icon::DotsNine, "Background blur"),
-    };
+    let choice = effect_menu::EffectChoice::of(&effect.kind);
+    let (icon, title) = (choice.icon(), choice.label());
     let buttons = PaintButtons { eye: Some(effect.is_visible), can_remove: true };
     let row = rows::field_row(ui, buttons, |ui, width| rows::label_field(ui, icon, title, width));
     if row.is_eye_clicked {

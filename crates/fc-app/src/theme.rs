@@ -182,6 +182,10 @@ tokens!(
     selection_component,
     /// Component and instance names.
     text_component,
+    /// Measurements, smart guides, auto layout bands (`measure/red`).
+    measure_red,
+    /// A selected component or instance row (`selection/component-subtle`).
+    selection_component_subtle,
 );
 
 /// Default hairline (`border/default`).
@@ -223,6 +227,51 @@ pub const UI_LG: f32 = 14.0;
 /// Canvas heading size (pen `font/canvas-h2`), world units.
 pub const CANVAS_H2: f32 = 18.0;
 
+
+// ---------------------------------------------------------------------------------------------------------------
+// Legibility of canvas marks
+// ---------------------------------------------------------------------------------------------------------------
+
+/// The contrast WCAG asks of small text.
+pub const MIN_TEXT_CONTRAST: f32 = 4.5;
+
+/// Share of the way to black or white each step of [`legible_on`] takes.
+const LEGIBLE_STEP: f32 = 0.03;
+
+fn relative_luminance(color: Color32) -> f32 {
+    let channel = |value: u8| {
+        let value = f32::from(value) / 255.0;
+        if value <= 0.03928 { value / 12.92 } else { ((value + 0.055) / 1.055).powf(2.4) }
+    };
+    0.2126 * channel(color.r()) + 0.7152 * channel(color.g()) + 0.0722 * channel(color.b())
+}
+
+/// WCAG contrast ratio of two opaque colours.
+pub fn contrast_ratio(a: Color32, b: Color32) -> f32 {
+    let (first, second) = (relative_luminance(a), relative_luminance(b));
+    (first.max(second) + 0.05) / (first.min(second) + 0.05)
+}
+
+/// `color` moved toward black (when `surface` is lighter than it) or toward white (when darker), just far enough
+/// to reach [`MIN_TEXT_CONTRAST`] against `surface`; unchanged when it already does. The canvas marks use it
+/// where the kit's colour fails 4.5:1: the label fills under white text and the selected frame's title (the
+/// kit's blue `#0D99FF` is 3:1 against white).
+pub fn legible_on(color: Color32, surface: Color32) -> Color32 {
+    let target = if relative_luminance(surface) > relative_luminance(color) { Color32::BLACK } else { Color32::WHITE };
+    let mut legible = color;
+    for _ in 0..40 {
+        if contrast_ratio(legible, surface) >= MIN_TEXT_CONTRAST {
+            break;
+        }
+        legible = legible.lerp_to_gamma(target, LEGIBLE_STEP);
+    }
+    legible
+}
+
+/// The fill of a mark's value label under white text: the kit's colour, darkened only as far as 4.5:1 needs.
+pub fn label_fill(kit_color: Color32) -> Color32 {
+    legible_on(kit_color, text_on_accent())
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Content colours
@@ -271,5 +320,34 @@ mod tests {
         assert_eq!(bg_canvas(), DARK.bg_canvas);
         set_mode(&ctx, ThemeMode::Light);
         assert_eq!(bg_canvas(), LIGHT.bg_canvas);
+    }
+
+    #[test]
+    fn legible_on_darkens_on_a_light_surface_and_leaves_a_passing_colour_alone() {
+        let blue = Color32::from_rgb(0x0D, 0x99, 0xFF);
+        assert!(contrast_ratio(blue, Color32::WHITE) < MIN_TEXT_CONTRAST, "the kit's blue fails on white");
+        let darker = legible_on(blue, Color32::WHITE);
+        assert!(contrast_ratio(darker, Color32::WHITE) >= MIN_TEXT_CONTRAST);
+        assert!(darker.g() < blue.g());
+        assert_eq!(legible_on(Color32::BLACK, Color32::WHITE), Color32::BLACK);
+    }
+
+    #[test]
+    fn legible_on_lightens_on_a_dark_surface() {
+        let dark_violet = Color32::from_rgb(0x30, 0x10, 0x60);
+        let surface = Color32::from_rgb(0x1E, 0x1E, 0x1E);
+        assert!(contrast_ratio(dark_violet, surface) < MIN_TEXT_CONTRAST);
+        let lighter = legible_on(dark_violet, surface);
+        assert!(contrast_ratio(lighter, surface) >= MIN_TEXT_CONTRAST);
+        assert!(lighter.b() > dark_violet.b());
+    }
+
+    #[test]
+    fn the_measure_red_is_the_kits_in_both_themes() {
+        let ctx = egui::Context::default();
+        set_mode(&ctx, ThemeMode::Light);
+        assert_eq!(measure_red(), Color32::from_rgb(0xF2, 0x48, 0x22));
+        set_mode(&ctx, ThemeMode::Dark);
+        assert_eq!(measure_red(), Color32::from_rgb(0xFF, 0x6A, 0x4D));
     }
 }

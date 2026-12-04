@@ -144,6 +144,9 @@ pub struct Prefs {
     pub snaps_to_pixels: bool,
     #[serde(default = "is_on")]
     pub shows_pixel_grid: bool,
+    /// Design's rulers on the canvas's top and left edges. Off by default; View › Rulers or Shift+R turns them on.
+    #[serde(default)]
+    pub shows_rulers: bool,
     #[serde(default)]
     pub shows_pixel_preview: bool,
     #[serde(default)]
@@ -314,6 +317,7 @@ impl Default for Prefs {
             snaps_to_items: true,
             snaps_to_pixels: false,
             shows_pixel_grid: true,
+            shows_rulers: false,
             shows_pixel_preview: false,
             shows_design_outlines: false,
             highlights_design_layers: true,
@@ -674,6 +678,7 @@ pub(crate) fn patch(prefs: &mut Prefs, set: &fc_core::remote::PrefsSet) {
     fc_core::patch::set(&mut prefs.snaps_to_items, &set.snaps_to_items);
     fc_core::patch::set(&mut prefs.snaps_to_pixels, &set.snaps_to_pixels);
     fc_core::patch::set(&mut prefs.shows_pixel_grid, &set.shows_pixel_grid);
+    fc_core::patch::set(&mut prefs.shows_rulers, &set.shows_rulers);
     fc_core::patch::set(&mut prefs.shows_pixel_preview, &set.shows_pixel_preview);
     fc_core::patch::set(&mut prefs.shows_design_outlines, &set.shows_design_outlines);
     fc_core::patch::set(&mut prefs.highlights_design_layers, &set.highlights_design_layers);

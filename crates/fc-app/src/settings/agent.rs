@@ -281,7 +281,7 @@ fn empty_block(ui: &mut Ui, text: &str) {
 
 /// "Connect another agent": what to do, Copy config, and the config itself.
 fn config_block(app: &FrankApp, ui: &mut Ui) {
-    let config = mcp_config(&app.root, ConfigLayout::OneLine);
+    let config = mcp_config(&app.root);
     ui.add_space(CONFIG_PADDING_Y);
     let head_height = NAME_LINE_HEIGHT + TEXT_GAP + DETAIL_LINE_HEIGHT;
     let width = ui.available_width();
@@ -324,34 +324,33 @@ fn code_block(ui: &mut Ui, code: &str) {
     ui.painter().galley(rect.min + vec2(CODE_PADDING, CODE_PADDING), galley, theme::text_primary());
 }
 
-/// How [`mcp_config`] lays out its JSON.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ConfigLayout {
-    /// One key per line, two spaces deep. Only the tests use it now that Share shows one line, like the kit.
-    // ponytail: drop this variant (and the layout argument) once the `single-exe` branch is merged, so the two
-    // branches don't conflict over `mcp_config` twice.
-    #[cfg_attr(not(test), expect(dead_code, reason = "kept until single-exe merges, see the ponytail above"))]
-    Indented,
-    /// On one line: Settings › Agent and MCP and the Share modal.
-    OneLine,
+/// The MCP host config, on one line, that runs this executable's MCP server (`modde-design mcp`) on this project.
+/// It is valid JSON, so it pastes as it is into `.kiro/settings/mcp.json` and the like.
+pub(crate) fn mcp_config(root: &std::path::Path) -> String {
+    // The app's own path, so the host needs nothing on its PATH and always runs the app's version of the server.
+    let executable = std::env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from(EXECUTABLE_NAME));
+    mcp_config_for(&executable, root)
 }
 
-/// The MCP host config that runs `fc-mcp` on this project. Either layout is valid JSON, so it pastes as it is into
-/// `.kiro/settings/mcp.json` and the like.
-pub(crate) fn mcp_config(root: &std::path::Path, layout: ConfigLayout) -> String {
+/// The executable's name, for the rare system that can't tell a process its own path.
+const EXECUTABLE_NAME: &str = "modde-design";
+
+/// [`mcp_config`] with the executable given, so tests can pick paths that need escaping.
+pub(crate) fn mcp_config_for(executable: &std::path::Path, root: &std::path::Path) -> String {
     // An absolute path, so the config works whatever folder the host starts in.
     let project = std::path::absolute(root).unwrap_or_else(|_| root.to_path_buf());
-    // Written by hand so "command" comes before "args", as in every host's docs; the path is escaped by serde.
-    let project_json = serde_json::to_string(&project.display().to_string()).expect("a string always serializes");
-    let indented = format!(
-        "{{\n  \"mcpServers\": {{\n    \"frankencanvas\": {{\n      \"command\": \"fc-mcp\",\n      \
-         \"args\": [\"--project\", {project_json}]\n    }}\n  }}\n}}"
-    );
-    match layout {
-        ConfigLayout::Indented => indented,
-        // serde escapes line breaks inside the path, so every line break here is the layout's.
-        ConfigLayout::OneLine => indented.lines().map(str::trim_start).collect::<Vec<_>>().join(" "),
-    }
+    // Written by hand so "command" comes before "args", as in every host's docs; serde escapes the paths, line
+    // breaks included, so the config stays on one line.
+    let command_json = json_string(&executable.display().to_string());
+    let project_json = json_string(&project.display().to_string());
+    format!(
+        "{{ \"mcpServers\": {{ \"frankencanvas\": {{ \"command\": {command_json}, \
+         \"args\": [\"mcp\", \"--project\", {project_json}] }} }} }}"
+    )
+}
+
+fn json_string(text: &str) -> String {
+    serde_json::to_string(text).expect("a string always serializes")
 }
 
 #[cfg(test)]

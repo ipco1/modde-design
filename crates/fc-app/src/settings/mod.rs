@@ -33,7 +33,9 @@ pub(crate) mod tests;
 mod i18n_coverage_tests;
 pub(crate) mod updates;
 
-pub(crate) use agent::{ConfigLayout, mcp_config};
+pub(crate) use agent::mcp_config;
+#[cfg(test)]
+pub(crate) use agent::mcp_config_for;
 
 use crate::app::FrankApp;
 use crate::icons::Icon;

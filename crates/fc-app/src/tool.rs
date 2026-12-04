@@ -261,6 +261,10 @@ pub struct DraggedTool(pub Tool);
 /// (N adds a note where the pointer is, and opens it for typing). Otherwise the key picks the tool. Either way it
 /// cancels a card armed from the toolbar for click to place, even H, whose tool the armed card borrows.
 pub fn press_key(app: &mut FrankApp, ctx: &egui::Context, tool: Tool) {
+    // While a path's points are edited, V and P pick the vector bar's Move and Pen instead.
+    if crate::design::vector_edit::pick_tool_with_key(app, tool) {
+        return;
+    }
     // ponytail: C is Draft's Line tool and Figma's comment key. A design space has no Line on C, so there the same key
     // (one catalog entry, `tool.connect`, so Settings keeps a single owner for C) arms the comment tool: the next
     // click on a layer starts a thread on it. Give it its own catalog entry once the catalog tells Draft and Design

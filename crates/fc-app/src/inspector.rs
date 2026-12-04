@@ -19,7 +19,7 @@
 mod bench;
 mod board;
 mod design;
-mod design_paint;
+pub(crate) mod design_paint;
 mod item;
 mod organise;
 mod selection;
@@ -146,7 +146,15 @@ fn menu_popup(button: &egui::Response, content: impl FnOnce(&mut egui::Ui)) {
 /// A popover under `button` that stays open while the user works inside it (a text field, a picker). Returns
 /// what `content` returned while it is open.
 fn popover<R>(button: &egui::Response, content: impl FnOnce(&mut egui::Ui) -> R) -> Option<R> {
-    let shown = egui::Popup::from_toggle_button_response(button)
+    popover_when(button, button.clicked(), content)
+}
+
+/// [`popover`] for a button that is one part of a larger control (a segment of a row of them): `anchor` is the whole
+/// control and `is_clicked` says whether the part that opens the popover was.
+fn popover_when<R>(anchor: &egui::Response, is_clicked: bool, content: impl FnOnce(&mut egui::Ui) -> R) -> Option<R> {
+    let toggle = is_clicked.then_some(egui::SetOpenCommand::Toggle);
+    let shown = egui::Popup::from_response(anchor)
+        .open_memory(toggle)
         .frame(widgets::menu_frame().inner_margin(Margin::same(8)))
         .width(POPOVER_WIDTH)
         .align(RectAlign::BOTTOM_END)

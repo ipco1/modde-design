@@ -1,13 +1,14 @@
 //! The extra fills under the Fill section (kit G-03, G-07): the list of solid colours, gradients and images that
 //! paint over the item's own fill. Each fill is a paint row (swatch, hex or kind, opacity %, eye, minus; a click on a
-//! solid fill opens the colour picker) with its settings under it: the kind picker and the opacity, Order buttons that
+//! colour fill opens the colour picker, with its fill types and gradient bar) with its settings under it: the kind picker and the opacity, Order buttons that
 //! move a fill up or down a list of several, and, for a gradient, its bar, the selected stop's colour, place and a
 //! remove button.
 //!
 //! The widgets edit a copy of the list and push one `paint_update` per change (each list replaced whole).
 
 use super::gradient_bar::{gradient_bar, move_stop, remove_stop};
-use super::variable_color::{PaintVariables, color_or_variable_row, color_picker};
+use super::fill_picker::fill_picker;
+use super::variable_color::{PaintVariables, color_or_variable_row};
 use super::{hint, menu_popup, paint_update};
 use crate::app::FrankApp;
 use crate::design;
@@ -32,7 +33,7 @@ const NEW_LINEAR_ANGLE: f32 = 90.0;
 
 /// What a fill is, for the kind picker.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum FillType {
+pub(crate) enum FillType {
     Solid,
     Linear,
     Radial,
@@ -42,9 +43,9 @@ enum FillType {
 
 impl FillType {
     /// The kinds the picker offers; an image fill keeps its own rows.
-    const PICKABLE: [FillType; 4] = [FillType::Solid, FillType::Linear, FillType::Radial, FillType::Angular];
+    pub(crate) const PICKABLE: [FillType; 4] = [FillType::Solid, FillType::Linear, FillType::Radial, FillType::Angular];
 
-    fn of(kind: &FillKind) -> FillType {
+    pub(crate) fn of(kind: &FillKind) -> FillType {
         match kind {
             FillKind::Solid { .. } => FillType::Solid,
             FillKind::Linear { .. } => FillType::Linear,
@@ -54,7 +55,7 @@ impl FillType {
         }
     }
 
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             FillType::Solid => "Solid",
             FillType::Linear => "Linear",
@@ -67,7 +68,7 @@ impl FillType {
 
 /// `kind` as another type: gradients keep their stops, a solid colour becomes a gradient from it to white, and a
 /// gradient turned solid takes its first stop's colour. An image is left alone.
-fn convert(kind: &FillKind, to: FillType) -> FillKind {
+pub(crate) fn convert(kind: &FillKind, to: FillType) -> FillKind {
     let stops = match kind {
         FillKind::Solid { color } => {
             vec![GradientStop::new(0.0, *color), GradientStop::new(1.0, GRADIENT_END)]
@@ -246,10 +247,11 @@ impl FillRow<'_> {
         if row.is_remove_clicked {
             *removed = Some(self.index);
         }
-        if let FillKind::Solid { color } = &mut fill.kind
-            && let Some(picked) = color_picker(&row.field, *color)
+        // Every colour fill opens the picker with its type row and gradient bar; an image has no colour to pick.
+        if !matches!(fill.kind, FillKind::Image { .. })
+            && let Some(edited) = fill_picker(&row.field, &fill.kind)
         {
-            *color = picked;
+            fill.kind = edited;
             is_changed = true;
         }
         is_changed

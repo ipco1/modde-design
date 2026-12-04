@@ -48,8 +48,10 @@ viewport feedback, such as hover-to-play. Default to exposing it.
 - Errors are tool results with `isError: true` and a plain message, such as "board 12 does not exist". Never panic.
 - Harness config example for users (Kiro `.kiro/settings/mcp.json`, T3/ACP clients similar):
   ```json
-  { "mcpServers": { "frankencanvas": { "command": "fc-mcp", "args": ["--project", "~/Documents/Frankencanvas"] } } }
+  { "mcpServers": { "frankencanvas": { "command": "/path/to/modde-design", "args": ["mcp", "--project", "~/Documents/Frankencanvas"] } } }
   ```
+  The app's executable serves MCP as `modde-design mcp` (releases ship only it); `fc-mcp` is the same server on its own,
+  for development (drop `"mcp"` from `args`).
 
 ## How to add or change a feature (checklist)
 
@@ -193,7 +195,10 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Rectangle, Ellipse, Polygon, Star, Text tools in the viewer | `item_create` (+ `layer_timing_update` for the in point) | [x] |
 | Line tool (drag) and Pen (G, clicks) in the viewer (MO2.2) | `path_create` (+ `layer_timing_update` for the in point) | [x] |
 | Anchor point tool (Y), the panel's Anchor X and Y, double-click to reset (MO2.1.4) | `layer_anchor_set` (`x`, `y` in frame pixels, `is_centered`, `at_ms`, `keeps_in_place`); `anchor_x` / `anchor_y` keys through `keys_set` | [x] |
-| Scale handles in the viewer (per axis, Shift proportional), the panel's Scale X and Y (MO4.2, MO9.1) | `keys_set` `scale_x`, `scale_y`, `scale` | [x] |
+| Stroke group in the timeline and the panel's Stroke section: colour, opacity and weight keys of the first stroke | `keys_set` `stroke_color`, `stroke_opacity`, `stroke_width` | [x] |
+| Scale handles in the viewer (per axis, Shift proportional), the panel's Scale X and Y (MO4.2, MO9.1) | `keys_set` `scale_x`, `scale_y`; `scale` is shorthand for both axes (no proportional track) | [x] |
+| The panel's link button on Position and Scale (Figma's W / H button): linked is the unified row in the timeline, unlinked the separated X and Y rows; linked Scale edits keep the X to Y ratio | `layer_update` `separated_dimensions` (`position`, `scale`; the same flag as the timeline's "Separate dimensions"); the ratio is two `keys_set` calls | [x] |
+| Motion browser's pages column: the pages of each design file ("Page 1"), the frames column follows the open page | `design_pages_read` (pages), `board_open` (live), `composition_list` | [x] navigation only |
 | Ctrl+handle resize, the panel's Width and Height (MO4.2, MO6.3) | `keys_set` `width`, `height`, `x`, `y` when animated; `design_apply` `resize` / `update` at rest | [x] |
 | The composition's pixel size in the panel (MO1.4) | `composition_update` `width`, `height` (resizes the Design frame) | [x] |
 | Holding a tool's key keeps the tool only while it is down (MO2.1) | — | UI-only: tool choice is view state |
@@ -371,8 +376,11 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Group, Use as mask, Ungroup (Ctrl+G, Ctrl+Alt+M, Ctrl+Shift+G, properties panel) | `group_create` (`is_mask`), `group_ungroup` | [x] |
 | Click picks a group, double-click enters it | — | UI-only: which item a click selects (`selection_set` selects members directly) |
 | Polygon and Star tools (Y, J); corners, star, ratio | `item_create` (kind `{"Polygon": {"corners": 5, "star_ratio": 0.38}}`), `polygon_update` | [x] |
+| Fill and Stroke rows: eye and minus on the shape's own fill and stroke; "+" adds a stroke over the others, each with its own weight, order buttons | `paint_update` (`strokes`, `is_fill_visible`, `is_stroke_visible`), `item_style` (a transparent `fill`, a `stroke_width` of 0 removes), `design_apply` `strokes` | [x] |
 | Fills (solid, linear, radial, image), stroke position, dashes, caps, joins, effects (shadows, blurs), blend | `paint_update` | [x] |
 | Vector edit: move points and handles, add, delete, corner/smooth (double-click a path) | `vector_edit` (the whole point list) | [x] |
+| Vector edit bar: Cut (X) a path at a point (a closed path opens, an open one splits in two); Pen adds points at the end and closes; Lasso selects points (view state); Bend is the corner/smooth toggle | `vector_cut` (`index`), `vector_edit` | [x] |
+| Design draw bar (Move, Pen, Brush, Pencil, brush picker, weight, colour): drawn strokes are drawing strokes | `drawing_stroke_add` (`tool`, `color`, `width`) | [x] |
 | Flatten (Ctrl+E), Outline stroke (Ctrl+Shift+O), Boolean union/subtract/intersect/exclude | `vector_flatten`, `vector_outline`, `vector_boolean` | [x] |
 
 ### Design v2: the node tree (agent-first, 2026-11-27)

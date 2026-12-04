@@ -27,6 +27,7 @@ mod text_encoding;
 pub mod media;
 pub mod native_host;
 
+mod stdio;
 pub mod store;
 pub mod toolset;
 pub mod tools;
@@ -43,6 +44,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 pub use media::{MediaFile, MediaImport};
+pub use stdio::run_stdio;
 pub use tools::tool_name;
 
 /// Protocol versions we speak, newest first.

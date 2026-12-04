@@ -59,6 +59,9 @@ pub fn handle(app: &mut FrankApp, ui: &egui::Ui, response: &egui::Response, rect
             ui.ctx().set_cursor_icon(super::handles::resize_cursor(app, id, sign));
         }
     }
+    if crate::design::is_design_board(app) {
+        crate::design::rotate_cursor::show(app, ui.ctx(), screen, rect);
+    }
 
     if response.drag_started_by(PointerButton::Primary) {
         let origin = ui.input(|i| i.pointer.press_origin()).unwrap_or(screen);

@@ -106,7 +106,8 @@ impl Run<'_> {
         let is_in_range = |time_ms: f32| start.is_none_or(|start| time_ms >= start) && end.is_none_or(|end| time_ms <= end);
         let mut tracks: Vec<CopiedTrack> = Vec::new();
         for track in &layer.tracks {
-            let wanted = save.properties.as_ref().is_none_or(|wanted| wanted.contains(&track.property));
+            let is_listed = |wanted: &Vec<Property>| wanted.iter().any(|property| property.covers(track.property));
+            let wanted = save.properties.as_ref().is_none_or(is_listed);
             let keys: Vec<_> =
                 track.keys.iter().filter(|key| is_in_range(key.time_ms + layer.offset_ms)).cloned().collect();
             if wanted && !keys.is_empty() {

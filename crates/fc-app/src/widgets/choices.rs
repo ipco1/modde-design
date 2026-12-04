@@ -30,6 +30,10 @@ const SETTINGS_SEGMENT_GAP: f32 = 2.0;
 const SEGMENTED_TRACK_RADIUS: u8 = theme::RADIUS_MD;
 /// Width of an icon-only segment.
 const ICON_SEGMENT_WIDTH: f32 = 28.0;
+/// The properties panel's rows (pen `Props/Layout` direction, `Props/Typography` align and resize): a segment is 32
+/// wide and 2 px from the next, so four of them are 138 wide in the 216 column.
+const PROPS_SEGMENT_WIDTH: f32 = 32.0;
+const PROPS_SEGMENT_GAP: f32 = 2.0;
 /// Height of the top bar's mode switcher track (`ModeSwitcher`).
 const MODE_SWITCHER_HEIGHT: f32 = 28.0;
 /// Gap between a segment's icon, its word and its "Soon" badge.
@@ -244,19 +248,22 @@ pub enum SegmentedKind {
     /// The Settings window's rows (pen `50 · Settings`): 24 tall, 11 px Medium text, segments 2 px apart, the
     /// chosen one on `bg/panel`.
     Settings,
+    /// The Design properties panel's rows (pen `Props/*`): 24 tall, segments 32 wide and 2 px apart, the chosen one
+    /// raised like `Control`'s.
+    Props,
 }
 
 impl SegmentedKind {
     fn track_height(self) -> f32 {
         match self {
-            SegmentedKind::Control | SegmentedKind::Settings => SEGMENT_HEIGHT,
+            SegmentedKind::Control | SegmentedKind::Settings | SegmentedKind::Props => SEGMENT_HEIGHT,
             SegmentedKind::ModeSwitcher => MODE_SWITCHER_HEIGHT,
         }
     }
 
     fn font(self) -> egui::FontId {
         match self {
-            SegmentedKind::Control => theme::medium(theme::UI_SM),
+            SegmentedKind::Control | SegmentedKind::Props => theme::medium(theme::UI_SM),
             SegmentedKind::ModeSwitcher => theme::medium(theme::UI_MD),
             SegmentedKind::Settings => theme::medium(theme::UI_XS),
         }
@@ -265,13 +272,14 @@ impl SegmentedKind {
     fn icon_segment_width(self) -> f32 {
         match self {
             SegmentedKind::Control | SegmentedKind::Settings => ICON_SEGMENT_WIDTH,
+            SegmentedKind::Props => PROPS_SEGMENT_WIDTH,
             SegmentedKind::ModeSwitcher => self.track_height() - SEGMENT_INSET * 2.0,
         }
     }
 
     fn padding_x(self) -> f32 {
         match self {
-            SegmentedKind::Control | SegmentedKind::ModeSwitcher => SEGMENT_PADDING_X,
+            SegmentedKind::Control | SegmentedKind::ModeSwitcher | SegmentedKind::Props => SEGMENT_PADDING_X,
             SegmentedKind::Settings => SETTINGS_SEGMENT_PADDING_X,
         }
     }
@@ -281,12 +289,15 @@ impl SegmentedKind {
         match self {
             SegmentedKind::Control | SegmentedKind::ModeSwitcher => 0.0,
             SegmentedKind::Settings => SETTINGS_SEGMENT_GAP,
+            SegmentedKind::Props => PROPS_SEGMENT_GAP,
         }
     }
 
     fn selected_fill(self, palette: &theme::Palette) -> Color32 {
         match self {
-            SegmentedKind::Control | SegmentedKind::ModeSwitcher => selected_segment_fill(palette),
+            SegmentedKind::Control | SegmentedKind::ModeSwitcher | SegmentedKind::Props => {
+                selected_segment_fill(palette)
+            }
             SegmentedKind::Settings => palette.bg_panel,
         }
     }
@@ -386,9 +397,11 @@ fn paint_segment<T>(
     let icon_color = match (is_available, is_selected, kind) {
         (false, false, _) => palette.icon_disabled,
         (_, true, SegmentedKind::ModeSwitcher) => segment.chosen_icon.unwrap_or(palette.accent),
-        (_, true, SegmentedKind::Control | SegmentedKind::Settings) => palette.text_primary,
+        (_, true, SegmentedKind::Control | SegmentedKind::Settings | SegmentedKind::Props) => palette.text_primary,
         (true, false, SegmentedKind::ModeSwitcher) => palette.icon_default,
-        (true, false, SegmentedKind::Control | SegmentedKind::Settings) => palette.text_secondary,
+        (true, false, SegmentedKind::Control | SegmentedKind::Settings | SegmentedKind::Props) => {
+            palette.text_secondary
+        }
     };
     let text_left = match segment.content {
         SegmentContent::Icon(icon, _) => {

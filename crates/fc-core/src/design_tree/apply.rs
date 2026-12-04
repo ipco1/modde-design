@@ -958,7 +958,8 @@ impl Run<'_> {
         if super::layout_props::has_child_props(props) {
             let Some(frame) = parent_frame else { return Err("grid cells and constraints need a parent frame".into()) };
             if let Some(ItemKind::Frame(data)) = self.doc.item_mut(frame).map(|item| &mut item.kind) {
-                super::layout_props::set_child(data.children.entry(id).or_default(), props);
+                let settings = data.children.entry(id).or_default();
+                super::layout_props::set_child(settings, &data.guides, props)?;
             }
         }
         if delta != V2::ZERO {
@@ -1286,17 +1287,22 @@ fn set_style(item: &mut Item, props: &NodeProps, palette: &Palette) -> Result<()
         let (rgba, variable) = color(fill, palette)?;
         item.style.fill = rgba;
         tokens(item).fill = variable;
+        crate::paint::forget_hidden(item, true, false);
     }
     if let Some(stroke) = &props.stroke {
         let (rgba, variable) = color(stroke, palette)?;
         item.style.stroke = rgba;
         tokens(item).stroke = variable;
+        crate::paint::forget_hidden(item, false, true);
         if item.style.stroke_width == 0.0 && props.stroke_width.is_none() {
             item.style.stroke_width = 1.0;
         }
     }
     if let Some(fills) = &props.fills {
         crate::paint::set_fills(item, fills).map_err(|error| error.0)?;
+    }
+    if let Some(strokes) = &props.strokes {
+        crate::paint::set_strokes(item, strokes).map_err(|error| error.0)?;
     }
     if let Some(effects) = &props.effects {
         crate::paint::set_effects(item, effects).map_err(|error| error.0)?;

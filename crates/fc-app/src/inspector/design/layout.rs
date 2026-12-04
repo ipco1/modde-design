@@ -5,25 +5,30 @@
 //!   auto layout" button on its title (a child's "Ignore auto layout" toggle sits there too);
 //! - the **Auto layout** section of a frame that has it: direction, the 3 × 3 alignment box with the gap and the
 //!   distribution, padding, a grid's tracks, a wrapped layout's row gap, and "Clip content";
-//! - the **Constraints** of a layer the frame doesn't lay out, in a folded section (the kit has no screen for them).
+//! - the **Constraints** of a layer the frame doesn't lay out: how it follows its frame, and the layout guide band it
+//!   is measured against (kit `Track constraints`).
 //!
 //! Every change is a `layout_*` command (`fc_core::auto_layout`), `item_transform` for the size, or `frame_update`
 //! for clipping; the layout itself is applied by the command.
 
 use super::panel::{ROW_GAP, hint, section_with_actions};
+use super::glyphs;
 use super::rows::{self, Num};
 use super::{MAX_SIZE, MIN_SIZE};
 use crate::design;
 use crate::icons::Icon;
 use crate::theme;
 use crate::widgets::panel::HeaderAction;
-use crate::widgets::{self, ButtonKind, ButtonSize, Segment, SegmentContent, SelectOption};
+use crate::widgets::{
+    self, ButtonKind, ButtonSize, Segment, SegmentContent, SegmentedKind, SelectOption, TooltipExt,
+};
 use eframe::egui::{self, Rect, Sense, Ui, vec2};
 use fc_core::auto_layout::{
-    AutoLayout, ChildLayout, Constraint, Direction, Distribution, FrameSizing, GAP_RANGE, LayoutChild, LayoutCommand,
-    LayoutRemove, LayoutSet, PADDING_RANGE, PaddingUpdate, Place, Sizing,
+    AutoLayout, ChildLayout, Constraint, ConstraintReference, Direction, Distribution, FrameSizing, GAP_RANGE,
+    LayoutChild, LayoutCommand, LayoutRemove, LayoutSet, PADDING_RANGE, PaddingUpdate, Place, Sizing,
 };
 use fc_core::command::ItemTransform;
+use fc_core::layout_guides::{GuideAlignment, GuideKind, LayoutGuide};
 use fc_core::kinds::frame::FrameUpdate;
 use fc_core::kinds::{Frame, FrameCommand};
 use fc_core::typography::{TextResize, TextTypography};
@@ -39,8 +44,11 @@ const DIRECTIONS: [(Direction, Icon, &str); 4] = [
 const PLACES: [Place; 3] = [Place::Start, Place::Center, Place::End];
 /// Side of one cell of the alignment box (kit: 24, so the box is 72).
 const ALIGN_CELL: f32 = 24.0;
-/// The bar that marks the chosen cell of the alignment box.
-const ALIGN_BAR: egui::Vec2 = vec2(12.0, 3.0);
+/// The three bars that mark the chosen cell of the alignment box (kit `Props/Layout/auto`: 14, 10 and 12 wide, 2 high
+/// and 2 apart, as lines of text).
+const ALIGN_BARS: [f32; 3] = [14.0, 10.0, 12.0];
+const ALIGN_BAR_HEIGHT: f32 = 2.0;
+const ALIGN_BAR_GAP: f32 = 2.0;
 const DISTRIBUTIONS: [SelectOption<'static, Distribution>; 4] = [
     SelectOption { value: Distribution::Packed, label: "Packed" },
     SelectOption { value: Distribution::SpaceBetween, label: "Space between" },
@@ -107,7 +115,7 @@ pub(super) fn layout_section(
     let mut actions = Vec::new();
     if matches!(&item.kind, ItemKind::Frame(frame) if frame.layout.is_none()) {
         kinds.push(TitleAction::AddAutoLayout);
-        actions.push(HeaderAction::new(Icon::Layout, "Add auto layout (Shift+A)"));
+        actions.push(HeaderAction::new(Icon::AutoLayout, "Add auto layout (Shift+A)"));
     }
     if is_in_layout {
         kinds.push(TitleAction::IgnoreAutoLayout);
@@ -128,8 +136,13 @@ pub(super) fn layout_section(
             }
         }
         size_rows(ui, item, board, commands);
+        let has_own_layout = matches!(&item.kind, ItemKind::Frame(Frame { layout: Some(_), .. }));
+        let is_laid_out = parent.is_some_and(|parent| parent.layout.is_some());
         if let ItemKind::Frame(Frame { layout: Some(layout), .. }) = &item.kind {
             frame_sizing_row(ui, item, layout, board, commands);
+        }
+        if !has_own_layout && !is_laid_out {
+            resting_sizing_row(ui, item);
         }
         if let Some(parent) = parent.filter(|parent| parent.layout.is_some()) {
             child_sizing_row(ui, item, &child, board, commands);
@@ -165,12 +178,9 @@ pub(super) fn size_rows(ui: &mut Ui, item: &Item, board: BoardId, commands: &mut
         if rows::number(ui, ("fc-design-height", item.id), &mut size.y, &field("H"), width) {
             changed.y = 1.0;
         }
-        let (icon, tooltip) = if is_locked {
-            (Icon::Lock, "Unlock the width to height ratio")
-        } else {
-            (Icon::LockSimpleOpen, "Lock the width to height ratio")
-        };
-        wants_toggle = rows::icon_button(ui, icon, tooltip, is_locked);
+        // The kit's button is a closed lock either way; the accent fill says the ratio is locked.
+        let tooltip = if is_locked { "Unlock the width to height ratio" } else { "Lock the width to height ratio" };
+        wants_toggle = rows::icon_button(ui, Icon::LockSimple, tooltip, is_locked);
     });
     if wants_toggle {
         ui.data_mut(|data| data.insert_temp(lock_id, !is_locked));
@@ -213,6 +223,31 @@ fn frame_sizing_row(ui: &mut Ui, frame: &Item, layout: &AutoLayout, board: Board
     });
 }
 
+/// The sizing selects of a layer that nothing lays out (kit `Props/Layout`: Fixed and Fit are always there). They show
+/// what the layer does now and can't be changed: only a frame with auto layout hugs, and only a child of one fills.
+/// A text label that sizes itself to its text reads Fit (its Text section changes that).
+fn resting_sizing_row(ui: &mut Ui, item: &Item) {
+    let (is_width_fit, is_height_fit) = match item.kind {
+        ItemKind::Text { .. } => match item.typeface.as_ref().map(|typeface| typeface.typography.resize) {
+            Some(TextResize::AutoWidth) | None => (true, true),
+            Some(TextResize::AutoHeight) => (false, true),
+            Some(TextResize::Fixed) => (false, false),
+        },
+        _ => (false, false),
+    };
+    rows::row(ui, |ui| {
+        let width = rows::half(ui);
+        ui.add_enabled_ui(false, |ui| {
+            let sizing = |is_fit| if is_fit { FrameSizing::Hug } else { FrameSizing::Fixed };
+            let (mut horizontal, mut vertical) = (sizing(is_width_fit), sizing(is_height_fit));
+            widgets::select(ui, ("fc-resting-width", item.id), &mut horizontal, &FRAME_SIZINGS, width);
+            widgets::select(ui, ("fc-resting-height", item.id), &mut vertical, &FRAME_SIZINGS, width);
+        })
+        .response
+        .tooltip("Turn on auto layout to size to the content, or put the layer in a frame that has it.");
+    });
+}
+
 /// Fixed, Fit or Fill of a child of a frame with auto layout, across and along.
 fn child_sizing_row(ui: &mut Ui, item: &Item, child: &ChildLayout, board: BoardId, commands: &mut Vec<Command>) {
     let update = || LayoutChild { board, item: item.id, ..Default::default() };
@@ -245,7 +280,7 @@ fn limit_rows(ui: &mut Ui, item: &Item, child: &ChildLayout, board: BoardId, com
         .any(|limit| limit.is_some_and(|value| value > 0.0));
     let is_open = has_limit || ui.data(|data| data.get_temp::<bool>(open_id)).unwrap_or(false);
     if !is_open {
-        if widgets::button(ui, ButtonKind::Ghost, ButtonSize::Small, None, "+ Min and max").clicked() {
+        if widgets::button(ui, ButtonKind::Ghost, ButtonSize::Small, Some(Icon::Plus), "Min and max").clicked() {
             ui.data_mut(|data| data.insert_temp(open_id, true));
         }
         return;
@@ -277,7 +312,7 @@ fn limit_rows(ui: &mut Ui, item: &Item, child: &ChildLayout, board: BoardId, com
             }
         });
     }
-    if widgets::button(ui, ButtonKind::Ghost, ButtonSize::Small, None, "- Min and max").clicked() {
+    if widgets::button(ui, ButtonKind::Ghost, ButtonSize::Small, Some(Icon::Minus), "Min and max").clicked() {
         ui.data_mut(|data| data.insert_temp(open_id, false));
         let update = LayoutChild {
             board,
@@ -351,7 +386,7 @@ fn direction_row(ui: &mut Ui, frame: &Item, layout: &AutoLayout, board: BoardId,
         .collect();
     let mut direction = layout.direction;
     rows::row(ui, |ui| {
-        if widgets::segmented(ui, &mut direction, &segments).changed() {
+        if widgets::segmented_as(ui, SegmentedKind::Props, &mut direction, &segments).changed() {
             if direction == Direction::Grid && layout.columns.is_empty() {
                 let columns = Some(fc_core::design_tree::spec::TracksValue::Count(super::grid::NEW_GRID_COLUMNS));
                 let props = fc_core::design_tree::spec::NodeProps { columns, ..Default::default() };
@@ -416,7 +451,7 @@ fn alignment_box(ui: &mut Ui, layout: &AutoLayout, board: BoardId, frame: &Item,
             let color = if is_chosen { theme::accent() } else { theme::text_secondary() };
             let painter = ui.painter();
             if is_chosen {
-                painter.rect_filled(Rect::from_center_size(cell.center(), ALIGN_BAR), 1.5, color);
+                paint_alignment_bars(painter, cell, color);
             } else {
                 painter.circle_filled(cell.center(), 1.5, color);
             }
@@ -425,6 +460,18 @@ fn alignment_box(ui: &mut Ui, layout: &AutoLayout, board: BoardId, frame: &Item,
                 push(commands, LayoutCommand::Set(update));
             }
         }
+    }
+}
+
+/// The chosen cell's mark: three bars of different lengths, left-aligned, centred as a block in the cell.
+fn paint_alignment_bars(painter: &egui::Painter, cell: Rect, color: egui::Color32) {
+    let block_height = ALIGN_BARS.len() as f32 * ALIGN_BAR_HEIGHT + (ALIGN_BARS.len() - 1) as f32 * ALIGN_BAR_GAP;
+    let left = cell.center().x - ALIGN_BARS[0] / 2.0;
+    let mut top = cell.center().y - block_height / 2.0;
+    for width in ALIGN_BARS {
+        let bar = Rect::from_min_size(egui::pos2(left, top), vec2(width, ALIGN_BAR_HEIGHT));
+        painter.rect_filled(bar, 1.0, color);
+        top += ALIGN_BAR_HEIGHT + ALIGN_BAR_GAP;
     }
 }
 
@@ -454,7 +501,7 @@ fn padding_rows(ui: &mut Ui, layout: &AutoLayout, board: BoardId, frame: &Item, 
                     }
                 }
                 if line == 0 {
-                    wants_toggle = rows::icon_button(ui, Icon::BoundingBox, tooltip, true);
+                    wants_toggle = rows::icon_button(ui, Icon::PaddingIndividual, tooltip, true);
                 }
             });
         }
@@ -462,16 +509,16 @@ fn padding_rows(ui: &mut Ui, layout: &AutoLayout, board: BoardId, frame: &Item, 
         rows::row(ui, |ui| {
             let width = rows::half_with_button(ui);
             let mut horizontal = padding.left;
-            let field = Num::text("Pad X").range(PADDING_RANGE).tip("Left and right padding");
+            let field = Num::glyph(glyphs::pad_horizontal).range(PADDING_RANGE).tip("Left and right padding");
             if rows::number(ui, ("fc-layout-pad-x", frame.id), &mut horizontal, &field, width) {
                 commands.push(update(PaddingUpdate { left: Some(horizontal), right: Some(horizontal), ..Default::default() }));
             }
             let mut vertical = padding.top;
-            let field = Num::text("Pad Y").range(PADDING_RANGE).tip("Top and bottom padding");
+            let field = Num::glyph(glyphs::pad_vertical).range(PADDING_RANGE).tip("Top and bottom padding");
             if rows::number(ui, ("fc-layout-pad-y", frame.id), &mut vertical, &field, width) {
                 commands.push(update(PaddingUpdate { top: Some(vertical), bottom: Some(vertical), ..Default::default() }));
             }
-            wants_toggle = rows::icon_button(ui, Icon::BoundingBox, tooltip, false);
+            wants_toggle = rows::icon_button(ui, Icon::PaddingIndividual, tooltip, false);
         });
     }
     if !wants_toggle {
@@ -512,7 +559,8 @@ pub(super) fn has_constraints(item: &Item, parent: Option<&Frame>) -> bool {
     parent.layout.is_none() || child.is_absolute
 }
 
-/// Left / right / both / centre / scale and top / bottom / … for a layer placed by hand.
+/// How a layer placed by hand follows its frame (left / right / both / centre / scale, top / bottom / …), and for a
+/// frame with layout guides, the band it is measured against on each axis (kit `Track constraints`).
 pub(super) fn constraint_rows(ui: &mut Ui, item: &Item, parent: &Frame, board: BoardId, commands: &mut Vec<Command>) {
     let child = parent.children.get(&item.id).copied().unwrap_or_default();
     let update = || LayoutChild { board, item: item.id, ..Default::default() };
@@ -529,5 +577,151 @@ pub(super) fn constraint_rows(ui: &mut Ui, item: &Item, parent: &Frame, board: B
             push(commands, LayoutCommand::Child(LayoutChild { vertical: Some(vertical), ..update() }));
         }
     });
-    hint(ui, "How it follows the frame when the frame is resized.");
+    let horizontal = Reference::new(Axis::Horizontal, &parent.guides, child.constraints.horizontal_reference);
+    let vertical = Reference::new(Axis::Vertical, &parent.guides, child.constraints.vertical_reference);
+    for reference in [&horizontal, &vertical].into_iter().filter(|reference| !reference.guides.is_empty()) {
+        if let Some(picked) = reference_rows(ui, item, reference) {
+            let update = match reference.axis {
+                Axis::Horizontal => LayoutChild { horizontal_reference: Some(picked), ..update() },
+                Axis::Vertical => LayoutChild { vertical_reference: Some(picked), ..update() },
+            };
+            push(commands, LayoutCommand::Child(update));
+        }
+    }
+    let has_guides = !horizontal.guides.is_empty() || !vertical.guides.is_empty();
+    let is_bound = horizontal.is_bound() || vertical.is_bound();
+    if is_bound {
+        hint(ui, "Choose Frame to remove a binding.");
+    } else if has_guides {
+        hint(ui, "Pick a guide to follow one of its columns or rows instead of the frame.");
+    } else {
+        hint(ui, "How it follows the frame when the frame is resized.");
+    }
+}
+
+/// The two ways a constraint runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Axis {
+    Horizontal,
+    Vertical,
+}
+
+impl Axis {
+    /// The guide an axis takes bands from.
+    fn guide_kind(self) -> GuideKind {
+        match self {
+            Axis::Horizontal => GuideKind::Columns,
+            Axis::Vertical => GuideKind::Rows,
+        }
+    }
+
+    /// The word a band of this axis's guides goes by.
+    fn band_word(self) -> &'static str {
+        match self {
+            Axis::Horizontal => "Column",
+            Axis::Vertical => "Row",
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Axis::Horizontal => "Horizontal",
+            Axis::Vertical => "Vertical",
+        }
+    }
+}
+
+/// What the reference rows of one axis offer and show now.
+#[derive(Debug, PartialEq)]
+pub(super) struct Reference {
+    axis: Axis,
+    /// The guides a constraint on this axis can follow: their position in the frame's `guides` and their name
+    /// ("Columns 1", "Rows 2": the number counts guides of that kind). Guides that don't stretch with the frame, and
+    /// guides of the other kind, aren't offered.
+    pub guides: Vec<(u16, String)>,
+    /// The bound guide and band, if one that is still offered; a binding the guides no longer back reads as the frame.
+    pub bound: Option<(u16, u16)>,
+    /// How many bands each offered guide has, by the same position.
+    bands: Vec<(u16, u16)>,
+}
+
+impl Reference {
+    pub(super) fn new(axis: Axis, guides: &[LayoutGuide], current: ConstraintReference) -> Self {
+        let kind = axis.guide_kind();
+        let mut offered = Vec::new();
+        let mut bands = Vec::new();
+        let same_kind = guides.iter().enumerate().filter(|(_, guide)| guide.kind == kind);
+        for (ordinal, (position, guide)) in same_kind.enumerate() {
+            if guide.alignment != GuideAlignment::Stretch {
+                continue;
+            }
+            let position = as_u16(position);
+            let plural = if kind == GuideKind::Columns { "Columns" } else { "Rows" };
+            offered.push((position, format!("{plural} {}", ordinal + 1)));
+            bands.push((position, guide.count));
+        }
+        let bound = match current {
+            ConstraintReference::Track { guide, track } => {
+                bands.iter().find(|(position, count)| *position == guide && track < *count).map(|_| (guide, track))
+            }
+            ConstraintReference::Frame => None,
+        };
+        Reference { axis, guides: offered, bound, bands }
+    }
+
+    pub(super) fn is_bound(&self) -> bool {
+        self.bound.is_some()
+    }
+
+    /// The names of the bands of guide `position`: "Column 1" to "Column 12".
+    pub(super) fn band_names(&self, position: u16) -> Vec<String> {
+        let count = self.bands.iter().find(|(guide, _)| *guide == position).map_or(0, |(_, count)| *count);
+        (1..=count).map(|number| format!("{} {number}", self.axis.band_word())).collect()
+    }
+}
+
+/// The reference rows of one axis: a label, then the guide to follow ("Frame" for none) and its band. Returns the
+/// reference the user picked.
+fn reference_rows(ui: &mut Ui, item: &Item, reference: &Reference) -> Option<ConstraintReference> {
+    hint(ui, &format!("{} reference", reference.axis.name()));
+    // Option 0 is the frame; the guides follow, valued by their position in the frame's list plus one.
+    let mut options = vec![SelectOption { value: 0_usize, label: "Frame" }];
+    options.extend(reference.guides.iter().map(|(position, name)| SelectOption {
+        value: usize::from(*position) + 1,
+        label: name.as_str(),
+    }));
+    let mut guide = reference.bound.map_or(0, |(position, _)| usize::from(position) + 1);
+    let mut track = reference.bound.map_or(0, |(_, track)| usize::from(track));
+    let mut picked = None;
+    rows::row(ui, |ui| {
+        let width = rows::half(ui);
+        let id = ("fc-constraint-guide", item.id, reference.axis.name());
+        if widgets::select(ui, id, &mut guide, &options, width).changed() {
+            picked = Some(match guide.checked_sub(1) {
+                Some(position) => ConstraintReference::Track { guide: as_u16(position), track: 0 },
+                None => ConstraintReference::Frame,
+            });
+        }
+        // With the frame as the reference there is no band to pick; the field stays as a disabled placeholder.
+        let bands = guide.checked_sub(1).map(|position| reference.band_names(as_u16(position))).unwrap_or_default();
+        let mut band_options: Vec<SelectOption<'_, usize>> =
+            bands.iter().enumerate().map(|(index, name)| SelectOption { value: index, label: name }).collect();
+        if band_options.is_empty() {
+            band_options.push(SelectOption { value: 0, label: "—" });
+        }
+        let id = ("fc-constraint-band", item.id, reference.axis.name());
+        let is_changed = ui
+            .add_enabled_ui(!bands.is_empty(), |ui| widgets::select(ui, id, &mut track, &band_options, width).changed())
+            .inner;
+        if is_changed && let Some(position) = guide.checked_sub(1) {
+            picked = Some(ConstraintReference::Track { guide: as_u16(position), track: as_u16(track) });
+        }
+    });
+    picked
+}
+
+/// A guide or band position as the model stores it. Frames have at most 16 guides of at most 1 000 bands, so the
+/// clamp never changes a real one.
+fn as_u16(value: usize) -> u16 {
+    u16::try_from(value).unwrap_or(u16::MAX)
 }

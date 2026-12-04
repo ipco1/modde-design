@@ -1,12 +1,13 @@
 //! The properties panel at the pen's width: whatever it shows, nothing is wider than its column and the panel stays
 //! 240 points (a row too wide used to widen it into the viewer, which then painted over its left side).
 
+use super::transform_rows::{self, ANCHOR_ROWS, Link, SCALE_ROWS, SIZE_ROWS};
 use super::{DiamondState, Row, ROWS, line_state, output_open_id, seconds_label};
 use crate::motion::edit;
 use crate::motion::tests::Harness;
 use eframe::egui;
 use fc_core::motion::apply::CompositionUpdate;
-use fc_core::motion::composition::Property;
+use fc_core::motion::composition::{DimensionPair, KeyValue, Property};
 use fc_core::motion::output::{FitMode, FixedSize};
 use fc_core::ItemKind;
 use serde_json::json;
@@ -217,4 +218,107 @@ fn scrolled_to_the_bottom_the_last_section_is_whole() {
 
 fn scroll_note_id() -> egui::Id {
     egui::Id::unique("motion-props-scroll")
+}
+
+fn number_at(harness: &Harness, node: fc_core::Id, property: Property) -> f32 {
+    match edit::current_value(&harness.app, harness.composition(), node, property, 0.0) {
+        KeyValue::Number(number) => number,
+        KeyValue::Color(_) => panic!("{property:?} is a number"),
+    }
+}
+
+fn link_of(harness: &Harness, node: fc_core::Id, pair: DimensionPair) -> Link {
+    Link::of(harness.composition(), node, pair)
+}
+
+#[test]
+fn only_position_and_scale_have_a_link_button() {
+    let position: [&Row; 2] = [&ROWS[0], &ROWS[1]];
+    let scale: [&Row; 2] = [&SCALE_ROWS[0], &SCALE_ROWS[1]];
+    let anchor: [&Row; 2] = [&ANCHOR_ROWS[0], &ANCHOR_ROWS[1]];
+    let size: [&Row; 2] = [&SIZE_ROWS[0], &SIZE_ROWS[1]];
+    assert_eq!(transform_rows::linkable_pair(&position), Some(DimensionPair::Position));
+    assert_eq!(transform_rows::linkable_pair(&scale), Some(DimensionPair::Scale));
+    assert_eq!(transform_rows::linkable_pair(&anchor), None, "the anchor point never separates");
+    assert_eq!(transform_rows::linkable_pair(&size), None);
+    assert_eq!(transform_rows::linkable_pair(&[&ROWS[2]]), None, "a single field has nothing to link");
+    assert_eq!(transform_rows::linkable_pair(&[&ROWS[0], &SCALE_ROWS[1]]), None, "two halves of different pairs");
+}
+
+#[test]
+fn the_scale_line_writes_the_axes_and_the_proportional_scale_has_no_row() {
+    assert_eq!([SCALE_ROWS[0].property, SCALE_ROWS[1].property], [Property::ScaleX, Property::ScaleY]);
+    assert!(ROWS.iter().all(|row| row.property != Property::Scale), "no proportional Scale row in the panel");
+}
+
+#[test]
+fn the_link_button_is_the_timelines_separate_dimensions_flag() {
+    let mut harness = Harness::new("props-link");
+    let badge = harness.id("badge");
+    let link = link_of(&harness, badge, DimensionPair::Scale);
+    assert!(link.is_linked, "a layer opens unified, so linked");
+    transform_rows::toggle_link(&mut harness.app, badge, link);
+    assert!(harness.composition().layer(badge).unwrap().is_separated(DimensionPair::Scale), "unlinked is separated");
+    assert!(!link_of(&harness, badge, DimensionPair::Scale).is_linked);
+    assert!(link_of(&harness, badge, DimensionPair::Position).is_linked, "the other pairs stay as they were");
+    let unlinked = link_of(&harness, badge, DimensionPair::Scale);
+    transform_rows::toggle_link(&mut harness.app, badge, unlinked);
+    assert!(harness.composition().layer(badge).unwrap().separated.is_empty(), "linking joins the rows again");
+}
+
+fn typed(value: f32) -> edit::Change {
+    edit::Change { key: KeyValue::Number(value), design_step: None }
+}
+
+#[test]
+fn a_linked_scale_edit_moves_both_axes_by_the_same_factor() {
+    let mut harness = Harness::new("props-scale-linked");
+    let badge = harness.id("badge");
+    edit::set_value(&mut harness.app, badge, Property::ScaleY, typed(0.5));
+    harness.app.commit_history();
+    let link = Some(link_of(&harness, badge, DimensionPair::Scale));
+    transform_rows::write_change(&mut harness.app, badge, Property::ScaleX, typed(2.0), link);
+    assert_eq!(number_at(&harness, badge, Property::ScaleX), 2.0);
+    assert_eq!(number_at(&harness, badge, Property::ScaleY), 1.0, "0.5 doubled, so the ratio holds");
+    harness.app.commit_history();
+    harness.app.undo();
+    assert_eq!(number_at(&harness, badge, Property::ScaleX), 1.0);
+    assert_eq!(number_at(&harness, badge, Property::ScaleY), 0.5);
+}
+
+#[test]
+fn an_unlinked_scale_edit_changes_its_own_axis_only() {
+    let mut harness = Harness::new("props-scale-unlinked");
+    let badge = harness.id("badge");
+    let link = link_of(&harness, badge, DimensionPair::Scale);
+    transform_rows::toggle_link(&mut harness.app, badge, link);
+    let link = Some(link_of(&harness, badge, DimensionPair::Scale));
+    transform_rows::write_change(&mut harness.app, badge, Property::ScaleX, typed(2.0), link);
+    assert_eq!(number_at(&harness, badge, Property::ScaleX), 2.0);
+    assert_eq!(number_at(&harness, badge, Property::ScaleY), 1.0, "Y stays");
+}
+
+#[test]
+fn a_linked_scale_from_zero_gives_both_axes_the_typed_value_and_stays_within_the_limit() {
+    let mut harness = Harness::new("props-scale-zero");
+    let badge = harness.id("badge");
+    edit::set_value(&mut harness.app, badge, Property::ScaleX, typed(0.0));
+    let link = Some(link_of(&harness, badge, DimensionPair::Scale));
+    transform_rows::write_change(&mut harness.app, badge, Property::ScaleX, typed(1.5), link);
+    assert_eq!(number_at(&harness, badge, Property::ScaleY), 1.5, "no ratio to keep from 0");
+    edit::set_value(&mut harness.app, badge, Property::ScaleY, typed(80.0));
+    let link = Some(link_of(&harness, badge, DimensionPair::Scale));
+    transform_rows::write_change(&mut harness.app, badge, Property::ScaleX, typed(3.0), link);
+    assert_eq!(number_at(&harness, badge, Property::ScaleY), fc_core::motion::composition::MAX_SCALE);
+}
+
+#[test]
+fn a_linked_position_edit_keeps_one_key_at_an_instant_for_both_axes() {
+    let mut harness = Harness::new("props-position-linked");
+    let badge = harness.id("badge");
+    edit::toggle_key(&mut harness.app, badge, Property::X);
+    let link = Some(link_of(&harness, badge, DimensionPair::Position));
+    transform_rows::write_change(&mut harness.app, badge, Property::X, typed(30.0), link);
+    assert!(edit::has_key_at(harness.composition(), badge, Property::Y, 0.0), "Y got its key beside X's");
+    assert_eq!(number_at(&harness, badge, Property::X), 30.0);
 }

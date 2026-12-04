@@ -2,11 +2,12 @@
 
 use super::arrange::main;
 use super::{
-    AutoLayout, ChildLayout, Constraint, DEFAULT_GAP, Direction, Distribution, FrameSizing, GAP_RANGE, MAX_WRAP_ITEMS,
-    PADDING_RANGE, Padding, Place, Sizing,
+    AutoLayout, ChildLayout, Constraint, ConstraintReference, DEFAULT_GAP, Direction, Distribution, FrameSizing,
+    GAP_RANGE, MAX_WRAP_ITEMS, PADDING_RANGE, Padding, Place, Sizing,
 };
 use crate::command::{CommandError, Outcome};
 use crate::kinds::frame::{self, Frame};
+use crate::layout_guides::GuideKind;
 use crate::math::{Aabb, V2};
 use crate::model::{Document, Id, ItemKind};
 use crate::workspace::BoardId;
@@ -141,6 +142,10 @@ pub struct LayoutChild {
     /// The same down: `start` (top), `end` (bottom), `both`, `center` or `scale`.
     #[serde(default)]
     pub vertical: Option<Constraint>,
+    /// What `horizontal` follows: `"frame"`, or `{"track": {"guide": 0, "track": 2}}` for a band of a guide.
+    pub horizontal_reference: Option<ConstraintReference>,
+    /// What `vertical` follows: `"frame"`, or a band of a stretching `rows` guide.
+    pub vertical_reference: Option<ConstraintReference>,
 }
 
 /// Wraps items in a new frame with auto layout (Shift+A on a selection that isn't one frame). The frame hugs
@@ -266,6 +271,13 @@ fn layout_child(doc: &mut Document, update: &LayoutChild) -> Result<Outcome, Com
         return Err(CommandError(format!("item {} isn't inside a frame", update.item)));
     };
     let data = frame_of(doc, frame_id)?;
+    // Checked before anything changes, so a refused reference leaves the child as it was.
+    if let Some(reference) = update.horizontal_reference {
+        super::track::check(&data.guides, GuideKind::Columns, reference).map_err(CommandError)?;
+    }
+    if let Some(reference) = update.vertical_reference {
+        super::track::check(&data.guides, GuideKind::Rows, reference).map_err(CommandError)?;
+    }
     let child = data.children.entry(update.item).or_default();
     if let Some(width) = update.width {
         child.width = width;
@@ -287,6 +299,12 @@ fn layout_child(doc: &mut Document, update: &LayoutChild) -> Result<Outcome, Com
     }
     if let Some(vertical) = update.vertical {
         child.constraints.vertical = vertical;
+    }
+    if let Some(reference) = update.horizontal_reference {
+        child.constraints.horizontal_reference = reference;
+    }
+    if let Some(reference) = update.vertical_reference {
+        child.constraints.vertical_reference = reference;
     }
     Ok(Outcome::default())
 }

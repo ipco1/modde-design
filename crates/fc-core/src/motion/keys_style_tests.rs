@@ -168,8 +168,11 @@ fn rotate_bounce_and_blur_styles_end_as_designed() {
     assert_eq!(keys_of(&ws, board, screen_id, names["sidebar"], Property::Blur), [(0.0, 8.0), (400.0, 0.0)]);
     let composition = doc(&ws, board).timeline.composition(screen_id).unwrap();
     let card = composition.layers[1].node;
-    assert_eq!(keys_of(&ws, board, screen_id, card, Property::Scale), [(0.0, 0.5), (500.0, 1.0)]);
-    let scale = composition.layer(card).unwrap().track(Property::Scale).unwrap();
+    for axis in [Property::ScaleX, Property::ScaleY] {
+        assert_eq!(keys_of(&ws, board, screen_id, card, axis), [(0.0, 0.5), (500.0, 1.0)], "{axis:?}");
+    }
+    assert!(composition.layer(card).unwrap().track(Property::Scale).is_none(), "no track holds the proportional scale");
+    let scale = composition.layer(card).unwrap().track(Property::ScaleX).unwrap();
     assert_eq!(Easing::of_sides(scale.keys[0].ease_out, scale.keys[1].ease_in), Easing::Preset(EasingPreset::SpringBouncy));
     assert!(pose_at(doc(&ws, board), composition, 1_000.0).is_at_rest(), "the last frame is the design");
 }
@@ -224,7 +227,7 @@ fn a_chained_style_starts_where_the_nodes_keys_end() {
     motion(&mut ws, board, ops).unwrap();
     let screen_id = names["screen"];
     assert_eq!(keys_of(&ws, board, screen_id, names["sidebar"], Property::Rotation), [(400.0, -20.0), (700.0, 0.0)]);
-    assert_eq!(keys_of(&ws, board, screen_id, names["logo"], Property::Scale)[0].0, 700.0, "no keys yet: start_ms");
+    assert_eq!(keys_of(&ws, board, screen_id, names["logo"], Property::ScaleX)[0].0, 700.0, "no keys yet: start_ms");
 }
 
 #[test]

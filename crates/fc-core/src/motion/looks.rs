@@ -286,13 +286,82 @@ pub fn is_untrimmed(start: f32, end: f32, offset: f32) -> bool {
     start <= 0.0 && end >= 100.0 && offset == 0.0
 }
 
+/// An outline kept whole, with the stretch that stays drawn written as a dash pattern.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DashedTrim {
+    /// The whole outline: a closed one starts where the stretch starts, so the pattern needs no empty first dash.
+    pub points: Vec<PathPoint>,
+    pub is_closed: bool,
+    /// Dash and gap lengths along the outline; empty when the stretch covers all of it.
+    pub dashes: Vec<f32>,
+}
+
+/// Like [`trim`], but the outline stays whole and the stretch is a dash pattern on it, so a fill under the stroke
+/// keeps its whole shape (Rive: trim is a stroke property). `None` when nothing is drawn.
+pub fn trim_as_dashes(points: &[PathPoint], is_closed: bool, start: f32, end: f32, offset: f32) -> Option<DashedTrim> {
+    let (a, b) = ((start + offset) / 100.0, (end + offset) / 100.0);
+    let (low, high) = (a.min(b), a.max(b));
+    let line = Polyline::of(points, is_closed);
+    let total = line.total();
+    if high - low <= 1e-5 || total <= 0.0 {
+        return None;
+    }
+    let whole = |points: &[PathPoint]| DashedTrim { points: points.to_vec(), is_closed, dashes: Vec::new() };
+    if is_closed {
+        if high - low >= 1.0 - 1e-5 {
+            return Some(whole(points));
+        }
+        let begin = low.rem_euclid(1.0) * total;
+        let length = (high - low) * total;
+        let mut run = line.slice(begin, total);
+        run.extend(line.slice(0.0, begin).into_iter().skip(1));
+        run.dedup_by(|next, kept| (*next - *kept).length() < SAME_POINT);
+        if run.len() > 1 && (run[0] - run[run.len() - 1]).length() < SAME_POINT {
+            run.pop();
+        }
+        let outline = run.into_iter().map(|p| PathPoint { p, handle: V2::ZERO }).collect();
+        return Some(DashedTrim { points: outline, is_closed, dashes: vec![length, total - length] });
+    }
+    let (low, high) = (low.clamp(0.0, 1.0), high.clamp(0.0, 1.0));
+    if high - low <= 1e-5 {
+        return None;
+    }
+    if low <= 1e-5 && high >= 1.0 - 1e-5 {
+        return Some(whole(points));
+    }
+    let (begin, length) = (low * total, (high - low) * total);
+    // An open outline can't turn to start at the stretch, so the pattern opens with an empty dash.
+    let dashes = if begin <= SAME_POINT { vec![length, total - length] } else { vec![0.0, begin, length, total - begin - length] };
+    Some(DashedTrim { points: points.to_vec(), is_closed, dashes })
+}
+
+/// Points closer than this (world units) are the same.
+const SAME_POINT: f32 = 1e-4;
+
+/// Whether a fill shows under the item's stroke: its own colour or a fill layer, with its eye on.
+fn has_visible_fill(item: &Item) -> bool {
+    let own = paint::first_fill(item).is_some_and(|(_, is_visible)| is_visible);
+    own || item.paint.as_ref().is_some_and(|paint| paint.fills.iter().any(|fill| fill.is_visible))
+}
+
 /// Trims `item`'s outline (a path, rectangle, ellipse or polygon; a frame holds content and isn't trimmed). An
 /// outline with nothing left hides the node.
+///
+/// A shape with a visible fill keeps its whole fill and only the stroke is cut (a dash pattern on the whole closed
+/// outline), whatever the trim is: QA 0.1.5b H3 lost the fill when the outline became an open path.
+// ponytail: decision of the lead for the owner to confirm: as Rive, trim is a stroke property, so the fill stays
+// whole. The cut is a dash pattern, so it replaces dashes the stroke had, and a per-side border (`sides`) is cut as
+// before, with the fill lost.
 pub fn apply_trim(item: &mut Item, start: f32, end: f32, offset: f32) {
     if is_untrimmed(start, end, offset) || matches!(item.kind, ItemKind::Frame(_)) {
         return;
     }
     let Some((points, is_closed)) = crate::vector::shape_points(item) else { return };
+    let has_sides = item.paint.as_ref().is_some_and(|paint| paint.stroke.sides.is_some());
+    if has_visible_fill(item) && !has_sides {
+        trim_stroke_only(item, &points, is_closed, (start, end, offset));
+        return;
+    }
     match trim(&points, is_closed, start, end, offset) {
         Some(kept) => {
             let still_whole = is_closed && kept.len() == points.len() && kept == points;
@@ -302,6 +371,27 @@ pub fn apply_trim(item: &mut Item, start: f32, end: f32, offset: f32) {
         }
         None => item.is_hidden = true,
     }
+}
+
+/// The fill stays, the stroke is the stretch (see [`apply_trim`]).
+fn trim_stroke_only(item: &mut Item, points: &[PathPoint], is_closed: bool, (start, end, offset): (f32, f32, f32)) {
+    let Some(trimmed) = trim_as_dashes(points, is_closed, start, end, offset) else {
+        // Nothing of the stroke is drawn; the fill is.
+        item.style.stroke_width = 0.0;
+        if let Some(paint) = &mut item.paint {
+            paint.strokes.clear();
+        }
+        return;
+    };
+    if trimmed.dashes.is_empty() {
+        return;
+    }
+    // The outline becomes a path, whose stroke sits on the line unless told otherwise: keep it where the shape's was.
+    let align = item.paint.as_ref().and_then(|paint| paint.stroke.align).unwrap_or(crate::vector::default_align(&item.kind));
+    let stroke = &mut item.paint.get_or_insert_with(Default::default).stroke;
+    stroke.align = Some(align);
+    stroke.dashes = trimmed.dashes;
+    item.kind = ItemKind::Path { points: trimmed.points, closed: trimmed.is_closed };
 }
 
 // ------------------------------------------------------------------ writing onto the posed node

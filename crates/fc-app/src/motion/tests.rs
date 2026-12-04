@@ -74,6 +74,11 @@ impl Harness {
 
     /// One frame of the Motion screen with `events`.
     pub fn frame(&mut self, events: Vec<egui::Event>) {
+        self.frame_texts(events);
+    }
+
+    /// One frame like [`Harness::frame`], returning every text the frame painted (menu rows, labels), in paint order.
+    pub fn frame_texts(&mut self, events: Vec<egui::Event>) -> Vec<String> {
         self.time_secs += 1.0 / 60.0;
         let input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, SCREEN)),
@@ -90,6 +95,11 @@ impl Harness {
             super::lightbox::show(app, ui.ctx());
         });
         output.textures_delta.clear();
+        let mut texts = Vec::new();
+        for clipped in &output.shapes {
+            collect_texts(&clipped.shape, &mut texts);
+        }
+        texts
     }
 
     pub fn press(&mut self, key: Key, modifiers: Modifiers) {
@@ -205,7 +215,7 @@ fn alt_shift_p_sets_position_keys_on_the_selection_and_the_add_keys_button_sets_
     assert_eq!(harness.key_times(badge, Property::Y), vec![0.0]);
     super::seek(&mut harness.app, 1_000.0);
     super::bars::add_transform_keys(&mut harness.app);
-    for property in [Property::X, Property::Y, Property::Scale, Property::Rotation, Property::Opacity] {
+    for property in [Property::X, Property::Y, Property::ScaleX, Property::ScaleY, Property::Rotation, Property::Opacity] {
         assert!(harness.key_times(badge, property).contains(&1_000.0), "{property:?}");
     }
 }
@@ -718,4 +728,12 @@ fn motion_frame_bench() {
     let total_ms = started.elapsed().as_secs_f32() * 1_000.0 / frames as f32;
     println!("motion bench: {nodes} nodes in the frame, {layers} animated layers");
     println!("  pose per frame {:.2} ms, whole Motion screen per frame {total_ms:.2} ms (dev build, headless)", pose_ms / frames as f32);
+}
+
+fn collect_texts(shape: &egui::Shape, texts: &mut Vec<String>) {
+    match shape {
+        egui::Shape::Text(text) => texts.push(text.galley.text().to_owned()),
+        egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| collect_texts(shape, texts)),
+        _ => {}
+    }
 }

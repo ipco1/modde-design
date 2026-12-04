@@ -8,7 +8,10 @@ use eframe::egui::{self, Color32, Mesh, Pos2, Rect, Sense, Shape, Stroke, Ui, po
 /// Height of the square and of the tracks (screen points); the kit's G-07 sizes.
 pub(super) const SQUARE_HEIGHT: f32 = 160.0;
 const TRACK_HEIGHT: f32 = 10.0;
-/// Diameter of the knob on the square and on the tracks.
+/// Columns in each half-round end of a track, and the least space between two columns (screen points).
+const CAP_STEPS: usize = 6;
+const MIN_COLUMN_GAP: f32 = 0.01;
+/// Diameter of the knob on the square and on the tracks (the kit's 12 px `Knob` and `Picker`).
 const KNOB_DIAMETER: f32 = 12.0;
 /// The square is a grid of this many cells a side, so the bilinear blend of its corners stays exact enough.
 const SQUARE_CELLS: usize = 8;
@@ -41,7 +44,7 @@ pub(super) fn saturation_value(ui: &mut Ui, hsv: &mut Hsv) -> bool {
     is_changed
 }
 
-/// The hue track. Returns whether the user changed `hsv.hue`.
+/// The hue track (kit `Hue`, a capsule). Returns whether the user changed `hsv.hue`.
 pub(super) fn hue(ui: &mut Ui, hsv: &mut Hsv) -> bool {
     let (rect, response) = track(ui);
     note_rect(ui, "hue", rect);
@@ -51,50 +54,44 @@ pub(super) fn hue(ui: &mut Ui, hsv: &mut Hsv) -> bool {
         is_changed = true;
     }
     if ui.is_rect_visible(rect) {
-        let mut mesh = Mesh::default();
-        for step in 0..=HUE_STOPS {
-            let fraction = step as f32 / HUE_STOPS as f32;
-            let color = Hsv { hue: fraction, saturation: 1.0, value: 1.0, alpha: 1.0 }.opaque();
-            let x = rect.left() + fraction * rect.width();
-            push_column(&mut mesh, x, rect, color, color);
-        }
-        paint_mesh(ui, rect, mesh);
-        let knob_color = Hsv { hue: hsv.hue, saturation: 1.0, value: 1.0, alpha: 1.0 }.opaque();
-        paint_knob(ui, pos2(rect.left() + hsv.hue * rect.width(), rect.center().y), knob_color);
+        let corners: Vec<f32> = (0..=HUE_STOPS).map(|step| step as f32 / HUE_STOPS as f32).collect();
+        let hue_at = |fraction: f32| Hsv { hue: fraction, saturation: 1.0, value: 1.0, alpha: 1.0 }.opaque();
+        ui.painter().add(Shape::mesh(capsule_mesh(rect, &corners, hue_at)));
+        paint_track_knob(ui, rect, hsv.hue);
     }
     is_changed
 }
 
-/// The opacity track, from clear to the colour. Returns whether the user changed `hsv.alpha`.
+/// The opacity track, from clear to the colour (kit `Opacity`: a capsule with a hairline). Returns whether the user
+/// changed `hsv.alpha`.
 pub(super) fn opacity(ui: &mut Ui, hsv: &mut Hsv) -> bool {
     let (rect, response) = track(ui);
+    note_rect(ui, "opacity", rect);
     let mut is_changed = false;
     if let Some(fraction) = dragged_fraction(&response, rect) {
         hsv.alpha = fraction;
         is_changed = true;
     }
     if ui.is_rect_visible(rect) {
-        crate::widgets::paint_checkerboard(ui.painter(), rect);
         let solid = hsv.opaque();
         let [red, green, blue, _] = solid.to_array();
-        let clear = Color32::from_rgba_unmultiplied(red, green, blue, 0);
-        let mut mesh = Mesh::default();
-        push_column(&mut mesh, rect.left(), rect, clear, clear);
-        push_column(&mut mesh, rect.right(), rect, solid, solid);
-        paint_mesh(ui, rect, mesh);
-        paint_knob(ui, pos2(rect.left() + hsv.alpha * rect.width(), rect.center().y), hsv.color32());
+        let alpha_at = |fraction: f32| Color32::from_rgba_unmultiplied(red, green, blue, (fraction * 255.0).round() as u8);
+        ui.painter().add(Shape::mesh(capsule_mesh(rect, &[], alpha_at)));
+        let outline = Stroke::new(1.0, theme::border());
+        ui.painter().rect_stroke(rect, rect.height() / 2.0, outline, egui::StrokeKind::Inside);
+        paint_track_knob(ui, rect, hsv.alpha);
     }
     is_changed
 }
 
 /// Remembers where a control was drawn, so a test can press on it. Nothing outside tests.
 #[cfg(test)]
-fn note_rect(ui: &Ui, name: &'static str, rect: Rect) {
+pub(super) fn note_rect(ui: &Ui, name: &'static str, rect: Rect) {
     ui.data_mut(|data| data.insert_temp(egui::Id::unique(("fc-picker-test-rect", name)), rect));
 }
 
 #[cfg(not(test))]
-fn note_rect(_ui: &Ui, _name: &'static str, _rect: Rect) {}
+pub(super) fn note_rect(_ui: &Ui, _name: &'static str, _rect: Rect) {}
 
 /// Where the control `name` ("square", "hue") was drawn last.
 #[cfg(test)]
@@ -108,13 +105,70 @@ fn track(ui: &mut Ui) -> (Rect, egui::Response) {
     ui.allocate_exact_size(size, Sense::click_and_drag())
 }
 
-/// Where along `rect` (0–1) the pointer holds the track, while it is down on it.
+/// Where along the track (0–1) the pointer holds it, while it is down on it. The knob's centre runs from one knob
+/// radius inside the left end to one inside the right end, so the knob never leaves the capsule.
 fn dragged_fraction(response: &egui::Response, rect: Rect) -> Option<f32> {
     if !response.is_pointer_button_down_on() {
         return None;
     }
     let pointer = response.interact_pointer_pos()?;
-    Some(((pointer.x - rect.left()) / rect.width()).clamp(0.0, 1.0))
+    let travel = knob_travel(rect);
+    Some(((pointer.x - travel.start) / (travel.end - travel.start)).clamp(0.0, 1.0))
+}
+
+/// The x range the centre of a track's knob moves along.
+fn knob_travel(rect: Rect) -> std::ops::Range<f32> {
+    let inset = KNOB_DIAMETER / 2.0;
+    (rect.left() + inset)..(rect.right() - inset)
+}
+
+/// A track's knob (kit `Knob`): white with a 1 px `border/strong` edge and a hairline of shadow, at `fraction`.
+fn paint_track_knob(ui: &Ui, rect: Rect, fraction: f32) {
+    let travel = knob_travel(rect);
+    let center = pos2(travel.start + fraction * (travel.end - travel.start), rect.center().y);
+    let radius = KNOB_DIAMETER / 2.0;
+    let painter = ui.painter();
+    let shadow = Stroke::new(KNOB_SHADOW_WIDTH, Color32::from_black_alpha(40));
+    painter.circle_stroke(center, radius + KNOB_SHADOW_WIDTH / 2.0, shadow);
+    painter.circle_filled(center, radius, Color32::WHITE);
+    painter.circle_stroke(center, radius, Stroke::new(1.0, theme::border_strong()));
+}
+
+/// A capsule's mesh as the hue track builds it, for the tests.
+#[cfg(test)]
+pub(super) fn capsule_mesh_for_test(rect: Rect) -> Mesh {
+    capsule_mesh(rect, &[], |_| Color32::WHITE)
+}
+
+/// A horizontal capsule (a bar with half-round ends, kit radius 999) as one mesh. `color_at` gives the colour at a
+/// fraction (0–1) of its length; `breaks` are the fractions where that colour bends, so the straight blend between
+/// two columns stays exact. The ends are built from [`CAP_STEPS`] columns each, following the half circle.
+fn capsule_mesh(rect: Rect, breaks: &[f32], color_at: impl Fn(f32) -> Color32) -> Mesh {
+    let width = rect.width();
+    let radius = rect.height() / 2.0;
+    let mut offsets: Vec<f32> = Vec::with_capacity(2 * (CAP_STEPS + 1) + breaks.len());
+    for step in 0..=CAP_STEPS {
+        offsets.push(radius * step as f32 / CAP_STEPS as f32);
+        offsets.push(width - radius + radius * step as f32 / CAP_STEPS as f32);
+    }
+    offsets.extend(breaks.iter().map(|fraction| fraction * width));
+    offsets.sort_by(f32::total_cmp);
+    offsets.dedup_by(|a, b| (*a - *b).abs() < MIN_COLUMN_GAP);
+    let mut mesh = Mesh::default();
+    for offset in offsets {
+        let reach = if offset < radius {
+            radius - offset
+        } else if offset > width - radius {
+            offset - (width - radius)
+        } else {
+            0.0
+        };
+        let half_height = (radius * radius - reach * reach).max(0.0).sqrt();
+        let color = color_at((offset / width).clamp(0.0, 1.0));
+        let x = rect.left() + offset;
+        push_column(&mut mesh, x, rect.center().y - half_height, rect.center().y + half_height, color);
+    }
+    mesh
 }
 
 fn paint_square(ui: &Ui, rect: Rect, hue: f32) {
@@ -139,11 +193,11 @@ fn paint_square(ui: &Ui, rect: Rect, hue: f32) {
     paint_mesh(ui, rect, mesh);
 }
 
-/// Two vertices at `x`, top and bottom, joined to the previous column when there is one.
-fn push_column(mesh: &mut Mesh, x: f32, rect: Rect, top: Color32, bottom: Color32) {
+/// Two vertices at `x`, from `top` to `bottom`, joined to the previous column when there is one.
+fn push_column(mesh: &mut Mesh, x: f32, top: f32, bottom: f32, color: Color32) {
     let first = mesh.vertices.len() as u32;
-    mesh.colored_vertex(pos2(x, rect.top()), top);
-    mesh.colored_vertex(pos2(x, rect.bottom()), bottom);
+    mesh.colored_vertex(pos2(x, top), color);
+    mesh.colored_vertex(pos2(x, bottom), color);
     if first >= 2 {
         mesh.add_triangle(first - 2, first - 1, first);
         mesh.add_triangle(first - 1, first + 1, first);

@@ -1,7 +1,8 @@
 //! Smart guides in a design space, after Figma: a moved layer snaps its edges and centre to its siblings' and to
 //! its parent frame's, and snaps to equal spacing (the gap to a neighbour matches a gap between two siblings, or
 //! the layer sits halfway between two). A resized layer's moving edges snap to the same lines. The guides are
-//! drawn in the measurement red with the matched gaps' values (kit G-12).
+//! drawn in the measurement red with the matched gaps' values (kit G-12, `Canvas/SmartGuide`: a hairline from box
+//! to box with a small X on each matched corner).
 //!
 //! Ruler guides and visible tracks of the parent frame are snap lines too, for moves and resizes.
 //!
@@ -14,7 +15,7 @@ use crate::app::FrankApp;
 use crate::canvas::drag::Drag;
 use crate::canvas::snap::{Axis, Guide};
 use crate::theme;
-use eframe::egui::{Align2, Painter, Rect, Stroke, pos2, vec2};
+use eframe::egui::{Align2, Painter, Pos2, Rect, Stroke, pos2, vec2};
 use fc_core::layout_guides::{GuideKind, LayoutGuide, tracks};
 use fc_core::ruler_guides::GuideAxis;
 use fc_core::{Aabb, Document, Id, ItemKind, V2, v2};
@@ -26,12 +27,12 @@ mod geometry;
 const SNAP_DISTANCE: f32 = 6.0;
 /// Lines and gaps this close (screen points) count as matched and get a guide.
 const MATCH_DISTANCE: f32 = 0.5;
-/// Guides run this far past the boxes they join (screen points).
-const OVERHANG: f32 = 6.0;
+/// Half the side of the X drawn on a matched point of an alignment guide (screen points; the kit's 6 pt X).
+const X_TICK_HALF: f32 = 3.0;
 /// The outline of the frame a moved layer will be dropped in (screen points).
 const DROP_FRAME_WIDTH: f32 = 1.5;
-/// Size of the end ticks of a spacing guide (screen points).
-const TICK: f32 = 4.0;
+/// Half the length of the bar across each end of a spacing guide (screen points; the kit's measure bars are 12).
+const TICK: f32 = 6.0;
 /// The gap value's label: height, text inset (screen points).
 const LABEL_HEIGHT: f32 = 16.0;
 const LABEL_PADDING_X: f32 = 4.0;
@@ -162,14 +163,20 @@ pub fn paint(app: &FrankApp, painter: &Painter, rect: Rect) {
     let targets = targets(app, item);
     let tolerance = MATCH_DISTANCE / app.canvas.cam.zoom;
     let cam = app.canvas.cam;
-    let stroke = Stroke::new(1.0, theme::danger());
-    let overhang = OVERHANG / cam.zoom;
+    let stroke = Stroke::new(1.0, theme::measure_red());
     for guide in alignment_guides(moved, &targets, tolerance) {
         let (start, end) = match guide.axis {
-            Axis::X => (v2(guide.at, guide.from - overhang), v2(guide.at, guide.to + overhang)),
-            Axis::Y => (v2(guide.from - overhang, guide.at), v2(guide.to + overhang, guide.at)),
+            Axis::X => (v2(guide.at, guide.from), v2(guide.at, guide.to)),
+            Axis::Y => (v2(guide.from, guide.at), v2(guide.to, guide.at)),
         };
         painter.line_segment([cam.to_screen(rect, start), cam.to_screen(rect, end)], stroke);
+        for across in x_tick_positions(moved, &targets, &guide, tolerance) {
+            let point = match guide.axis {
+                Axis::X => v2(guide.at, across),
+                Axis::Y => v2(across, guide.at),
+            };
+            paint_x_tick(painter, cam.to_screen(rect, point), stroke);
+        }
     }
     if matches!(app.canvas.drag(), Drag::Move { .. }) {
         for gap in spacing_guides(moved, &targets.siblings, tolerance) {
@@ -177,6 +184,31 @@ pub fn paint(app: &FrankApp, painter: &Painter, rect: Rect) {
         }
         paint_drop_frame(app, painter, rect, found.frame);
     }
+}
+
+/// Where along `guide` its X ticks go, in world units on the other axis: the two ends of every box the guide
+/// runs along (the moved layer, its siblings and its parent), as the kit's `Canvas/SmartGuide` marks them.
+fn x_tick_positions(moved: Aabb, targets: &Targets, guide: &Guide, tolerance: f32) -> Vec<f32> {
+    let across = match guide.axis {
+        Axis::X => Axis::Y,
+        Axis::Y => Axis::X,
+    };
+    let mut positions: Vec<f32> = std::iter::once(&moved)
+        .chain(targets.boxes())
+        .filter(|bounds| lines(**bounds, guide.axis).iter().any(|line| (line - guide.at).abs() <= tolerance))
+        .flat_map(|bounds| [component(bounds.min, across), component(bounds.max, across)])
+        .collect();
+    positions.sort_by(f32::total_cmp);
+    positions.dedup_by(|a, b| (*a - *b).abs() <= tolerance);
+    positions
+}
+
+/// A small X centred on `center`, 6 pt across (kit `Tick`).
+fn paint_x_tick(painter: &Painter, center: Pos2, stroke: Stroke) {
+    let half = vec2(X_TICK_HALF, X_TICK_HALF);
+    let mirrored = vec2(X_TICK_HALF, -X_TICK_HALF);
+    painter.line_segment([center - half, center + half], stroke);
+    painter.line_segment([center - mirrored, center + mirrored], stroke);
 }
 
 /// The frame a moved layer is in now (it joins the frame under its centre as it moves, `kinds/frame.rs`): a
@@ -207,11 +239,12 @@ fn paint_gap(app: &FrankApp, painter: &Painter, rect: Rect, gap: Gap, stroke: St
     }
     // ponytail: one short string per guide per frame while dragging; there are a handful at most.
     let text = super::handles::number(gap.to - gap.from);
-    let galley = painter.layout_no_wrap(text, theme::medium(theme::UI_XS), theme::text_on_accent());
+    let galley = painter.layout_no_wrap(text, theme::semibold(theme::UI_XS), theme::text_on_accent());
     let size = vec2(galley.size().x + LABEL_PADDING_X * 2.0, LABEL_HEIGHT);
     let middle = screen_start + (screen_end - screen_start) * 0.5;
     let label = Align2::CENTER_CENTER.anchor_size(middle, size);
-    painter.rect_filled(label, theme::RADIUS_SM, theme::danger());
+    // ponytail: darker than the kit's `measure/red` so the white text passes 4.5:1 (`theme::label_fill`).
+    painter.rect_filled(label, theme::RADIUS_XS, theme::label_fill(theme::measure_red()));
     let text_pos = pos2(label.min.x + LABEL_PADDING_X, label.center().y - galley.size().y * 0.5);
     painter.galley(text_pos, galley, theme::text_on_accent());
 }
@@ -501,6 +534,28 @@ mod tests {
 
     fn bounds(min: (f32, f32), max: (f32, f32)) -> Aabb {
         Aabb { min: v2(min.0, min.1), max: v2(max.0, max.1) }
+    }
+
+    #[test]
+    fn a_guide_gets_an_x_on_every_matched_box_end_as_in_the_kit() {
+        // The kit's `Canvas/SmartGuide`: A spans x 0..70, the moved B spans 120..200, both start at y 20.
+        let sibling = bounds((0.0, 20.0), (70.0, 70.0));
+        let moved = bounds((120.0, 20.0), (200.0, 100.0));
+        let targets = Targets { siblings: vec![sibling], ..Targets::default() };
+        let guides = alignment_guides(moved, &targets, 0.5);
+        let guide = guides.iter().find(|guide| guide.axis == Axis::Y && guide.at == 20.0).expect("the top edges match");
+        assert_eq!((guide.from, guide.to), (0.0, 200.0));
+        assert_eq!(x_tick_positions(moved, &targets, guide, 0.5), vec![0.0, 70.0, 120.0, 200.0]);
+    }
+
+    #[test]
+    fn a_box_that_does_not_sit_on_the_line_gets_no_x() {
+        let on_line = bounds((0.0, 20.0), (70.0, 70.0));
+        let off_line = bounds((300.0, 40.0), (340.0, 90.0));
+        let moved = bounds((120.0, 20.0), (200.0, 100.0));
+        let targets = Targets { siblings: vec![on_line, off_line], ..Targets::default() };
+        let guide = Guide { axis: Axis::Y, at: 20.0, from: 0.0, to: 200.0 };
+        assert_eq!(x_tick_positions(moved, &targets, &guide, 0.5), vec![0.0, 70.0, 120.0, 200.0]);
     }
 
     #[test]

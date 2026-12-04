@@ -152,6 +152,56 @@ cargo clippy --workspace --all-targets
 
 ## 3. Owner feedback log (newest first)
 
+- **2026-12-04 (one executable, modde-design)**
+  - "El compilado se sigue llamando fc-x, que sea el principal modde-design" → "modde-design sí": the app's
+    executable is `modde-design` (`modde-design.exe` on Windows; this replaces "modde.exe" from earlier the same
+    day), and it is the only program in the release besides ffmpeg and cloudflared: `modde-design mcp` is the MCP
+    server and `modde-design serve` the room server. `fc-mcp` and `fc-server` still build for development and VPSs.
+  - Share shows only what works: no public read-only link, embed code, board link or disabled invite ("que tenga
+    coherencia"). `cloudflared` ships with the app; nothing asks the user to install it.
+
+- **2026-12-04 (QA Modde v0.1.5, second list)**
+  - "Este es el nuevo QA file. Revisa lo que ya está hecho y solo procede con arreglar lo que falta." Done items
+    and the open bugs: `docs/agents/qa-0.1.5b.md`. Two Sonnet 5.5 (high) agents on Kiro SEIS (the standing limit
+    of two), remote builds only.
+  - Trim paths: the fill stays whole and the trim cuts the stroke, as in Rive (lead's reading of "the fill
+    disappears"; flagged for the owner).
+  - Text in Design: dragging a corner resizes the text box; the scale tool (K) scales the text. Rotating an auto
+    layout frame turns its children with it. A Hug auto layout can be resized from its corners.
+
+- **2026-12-04 (Design as the kit, five agents)**
+  - "Tiene que ser igual o mejor que lo que sale en Node ID: KELfE. Spawnea agents de sonnet y compila remote."
+    Design mode must match `05 · Design components` (`KELfE`) or improve on it, and an improvement must be argued
+    and flagged. Five Sonnet 5.5 (high) agents on provider Kiro SEIS, one track each from
+    `docs/agents/design-kit-match.md`, remote builds only. This replaces "at most two" for this job.
+
+- **2026-12-04 (Design components)**
+  - "Nuestro sistema de components en design nos están dando feedback que carece demasiado y es muy malo, hasta el
+    punto de borrarlo." Not deleted: its core (overrides, sync) is rebuilt from our own behaviour spec,
+    `docs/design/components-spec.md`. No outside code, tests or file structure are copied, and no reference project
+    is named in any file.
+  - "Empieza a armarlo así mismo porque el actual está malo, spawnea sonnet 5.5 high": one Sonnet 5.5 (high) agent
+    on provider Kiro SEIS builds the spec's core (C1–C7, C9), remote builds only (`docs/agents/components-rebuild.md`).
+    The UI (section 8) follows once it lands.
+
+- **2026-12-04 (collaboration up to cloudflared, two agents)**
+  - "Spawnea 2 agentes de sonnet 5.5 high para que hagan hasta el nivel de cloudflared p2p y ya después hacemos lo
+    de modde.design service en unas horas." Two Sonnet 5.5 (high) agents on provider Isaac, from `collab/v1`: one
+    builds the server (`fc-server`) and the slice 1 review fixes, the other the app side (Share live, Join, presence,
+    Host on this computer with `cloudflared`, `collab_*` tools). New dependencies for this (tokio, axum, tungstenite)
+    are approved. The modde.design service comes after.
+
+- **2026-12-04 (QA Modde v0.1.5, six Kiro agents)**
+  - QA list "QA Modde v0.1.5" (brief `docs/agents/qa-0.1.5.md`). "Hay bugs de esa lista arreglados, omite esos y
+    procede los que no están arreglados. Usa kiro sonnet 5.5 high y compilador remoto." Six Sonnet 5.5 (high)
+    agents on provider Kiro SEIS, one track each (the sixth for the Motion pen), remote builds only. This replaces "at most two" for this job.
+  - Motion: only the unified Scale row (X and Y together); separated, just Scale X and Scale Y. No proportional
+    Scale row beside them (answers "one or two Scale rows", 2026-12-04). Anchor Point never separates.
+  - Motion's properties panel: Position and Scale unified with a link/unlink button, like Figma's W/H in Layout.
+  - Design and Motion: several strokes per shape, like Figma, stacked (the top one covers the one below; a wider
+    lower stroke shows its excess), each with its own weight. Fills and strokes have an eye and a minus per row.
+  - Breadcrumb in Design and Motion: Project / File / Page / Selected frame.
+
 - **2026-12-04 (Motion P1, seven agents)**
   - "Haz esto [the Motion P1 list: curves, viewer, timeline, what can be animated, output, shortcuts, timed
     comments], 1 agente para cada uno … compila remoto también." Seven Sonnet 5.5 (high) agents on provider Isaac,

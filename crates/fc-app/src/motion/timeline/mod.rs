@@ -14,6 +14,7 @@ mod footer;
 pub mod graph;
 pub mod groups;
 pub mod header;
+pub mod key_glyph;
 pub mod key_time;
 pub mod graph_curves;
 pub mod markers;
@@ -128,6 +129,15 @@ impl TimelineState {
     /// The x of composition time `time_ms` in the time area.
     pub fn x_of(&self, time_ms: f32) -> f32 {
         self.area.0.left() + TIME_ORIGIN + (time_ms - self.scroll_ms) * self.px_per_ms
+    }
+
+    /// `time` (a row's time area) cut to the composition's 0..`duration_ms`, `margin` points past each end so a key or
+    /// a flag at the very start or end stays whole. Every bar, key and marker of the layer rows paints inside it, so
+    /// nothing shows before 0 s or after the end whatever a layer's in point, offset or the zoom is.
+    pub fn composition_clip(&self, time: Rect, duration_ms: f32, margin: f32) -> Rect {
+        let left = self.x_of(0.0) - margin;
+        let right = self.x_of(duration_ms) + margin;
+        Rect::from_min_max(pos2(time.left().max(left), time.top()), pos2(time.right().min(right), time.bottom()))
     }
 
     /// The composition time at `x`.

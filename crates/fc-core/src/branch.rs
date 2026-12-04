@@ -124,10 +124,15 @@ pub struct Pending {
 /// The ids main's entities got in the branch: main → branch, as the copy made them.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct BranchIds {
+    #[serde(deserialize_with = "crate::int_keys::btree")]
     pub boards: BTreeMap<u64, u64>,
+    #[serde(deserialize_with = "crate::int_keys::btree")]
     pub colors: BTreeMap<u64, u64>,
+    #[serde(deserialize_with = "crate::int_keys::btree")]
     pub fonts: BTreeMap<u64, u64>,
+    #[serde(deserialize_with = "crate::int_keys::btree")]
     pub labels: BTreeMap<u64, u64>,
+    #[serde(deserialize_with = "crate::int_keys::btree")]
     pub sync_groups: BTreeMap<u64, u64>,
 }
 
