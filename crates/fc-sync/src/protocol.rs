@@ -319,8 +319,9 @@ pub struct Welcome {
     pub capabilities: Capabilities,
     pub start: WelcomeStart,
     /// The highest `local_seq` of this replica that the room has applied. After a [`WelcomeStart::Snapshot`] the
-    /// replica calls [`crate::replica::Replica::drop_applied`] with it before `reset`, so a submit the room already
-    /// has is not applied twice.
+    /// replica calls [`crate::replica::Replica::drop_applied`] with it after every welcome (before `reset` when there
+    /// is a snapshot), so a submit the room already has is not applied twice and a restarted app keeps counting
+    /// its `local_seq` from where the room last saw it.
     #[serde(default)]
     pub applied_local_seq: u64,
 }

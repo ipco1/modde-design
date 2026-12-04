@@ -391,6 +391,7 @@ async fn two_members_edit_live_and_both_replicas_end_with_the_same_hash() {
     let dir = tempfile::tempdir().unwrap();
     let server = start_in(dir.path(), |_| {}).await;
     let (_, board, mut owner, mut guest) = owner_and_guest(&server, Role::Editor).await;
+    owner.pump_until(|member| member.members.len() == 2).await;
     assert!(owner.members.iter().any(|member| member.name == "Gus"), "the owner is told who joined");
     guest.pump_until(|member| member.members.len() == 2).await;
     assert!(guest.members.iter().all(|member| member.is_online));

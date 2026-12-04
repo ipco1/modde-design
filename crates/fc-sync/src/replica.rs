@@ -192,9 +192,12 @@ impl Replica {
     }
 
     /// Forgets pending submits up to `local_seq`: the room says it already applied them (`Welcome::applied_local_seq`).
-    /// Call it before [`Replica::reset`] when a welcome brings a snapshot.
+    /// Call it after every welcome, before [`Replica::reset`] when the welcome brings a snapshot. It also moves this
+    /// replica's next `local_seq` past `local_seq`, so a replica made new for a device that joined before (the app was
+    /// restarted) never reuses a number the room has seen, which the room would ignore as a repeat.
     pub fn drop_applied(&mut self, local_seq: u64) {
         self.pending.retain(|pending| pending.submit.local_seq > local_seq);
+        self.next_local_seq = self.next_local_seq.max(local_seq + 1);
     }
 
     /// Replaces the whole copy (a new snapshot from the server after a long absence or a hash mismatch), and replays
