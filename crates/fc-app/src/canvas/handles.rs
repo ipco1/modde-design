@@ -10,7 +10,7 @@ use crate::app::FrankApp;
 use crate::theme;
 use crate::tool::Tool;
 use super::paint::knob_fill;
-use eframe::egui::{CursorIcon, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2, vec2};
+use eframe::egui::{Color32, CursorIcon, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2, vec2};
 use fc_core::place::{ResizeRule, resize_rule};
 use fc_core::{Aabb, Id, Item, Transform, V2, v2};
 use std::collections::HashSet;
@@ -30,7 +30,9 @@ const SELECTION_BOX_MARGIN: f32 = 4.0;
 const CORNER_SIDE: f32 = 8.0;
 /// Edge handles need the item to be at least this big on screen both ways: a shorter side would put its handle on
 /// its corners' handles, and a thinner item would put the handle over the middle that a drag moves it by.
-const MIN_EDGE_HANDLE_SIDE: f32 = 28.0;
+pub(crate) const MIN_EDGE_HANDLE_SIDE: f32 = 28.0;
+/// Side of a Design handle (screen points): the kit's `Canvas/Selection` handles are 6 pt squares (Draft's are 8).
+pub(crate) const DESIGN_HANDLE_SIDE: f32 = 6.0;
 /// What each corner handle resizes by, in [`Handles::corners`] order (the sign `Drag::Resize` reads: per axis -1 the
 /// left or top side, 1 the right or bottom, 0 an axis that stays).
 const CORNER_SIGNS: [V2; 4] = [v2(-1.0, -1.0), v2(1.0, -1.0), v2(1.0, 1.0), v2(-1.0, 1.0)];
@@ -240,6 +242,13 @@ fn paint_count_tag(painter: &Painter, outline: Rect, count: usize) {
     // The accent, not the selection blue: white text on #0D99FF is under 4.5:1.
     painter.rect_filled(tag, theme::RADIUS_SM, theme::accent());
     painter.galley(tag.center() - galley.size() * 0.5, galley, theme::text_on_accent());
+}
+
+/// One Design handle (a corner or the middle of a side): the kit's 6 pt white square with a 1 pt outline in the
+/// selection colour of the layer (blue, violet for a component).
+pub(crate) fn paint_design_handle(painter: &Painter, position: Pos2, outline: Color32) {
+    let square = Rect::from_center_size(position, Vec2::splat(DESIGN_HANDLE_SIDE));
+    painter.rect(square, 0.0, knob_fill(), Stroke::new(1.0, outline), StrokeKind::Inside);
 }
 
 /// One corner handle: the pen's 8 pt white square with a selection-blue outline.

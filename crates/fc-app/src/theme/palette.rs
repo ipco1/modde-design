@@ -91,6 +91,9 @@ pub struct Palette {
     pub selection_component: Color32,
     /// Names of components and instances in the layers panel and the properties panel (≥ 4.5:1 on the panels).
     pub text_component: Color32,
+    /// Measurements, smart guides, and the padding and gap bands of auto layout (pen `measure/red`, kit
+    /// `Canvas/Measure`, `Canvas/SmartGuide`, `Canvas/AutoLayoutOverlay`).
+    pub measure_red: Color32,
     pub shadow_sm: Color32,
     pub shadow_md: Color32,
     pub shadow_lg: Color32,
@@ -176,6 +179,7 @@ pub const LIGHT: Palette = Palette {
     selection_component: rgb(0x9747FF),
     // ponytail: a darker violet so component names pass 4.5:1 as text; not a pen variable.
     text_component: rgb(0x7C3AED),
+    measure_red: rgb(0xF24822),
     // ponytail: shadow colours guessed (the pen names sm/md/lg offsets and blurs; alpha read off the exports).
     shadow_sm: rgba(0x00000014),
     shadow_md: rgba(0x0000001F),
@@ -245,8 +249,10 @@ pub const DARK: Palette = Palette {
     mode_design: rgb(0xFF7A2E),
     mode_motion: rgb(0xE0456E),
     selection_box: rgb(0x0D99FF),
-    selection_component: rgb(0x9747FF),
+    // The kit's dark `selection/component` is lighter than the light one.
+    selection_component: rgb(0xA866FF),
     text_component: rgb(0xB794FF),
+    measure_red: rgb(0xFF6A4D),
     shadow_sm: rgba(0x00000052),
     shadow_md: rgba(0x00000066),
     shadow_lg: rgba(0x0000007A),
