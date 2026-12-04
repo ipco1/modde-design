@@ -85,7 +85,9 @@ pub(super) fn main_rows(
                     })));
                 }
             });
-            if let Some(new_value) = commit_field_focused(ui, ("fc-variant-value", item.id, name), value, width, wants_focus) {
+            if let Some(new_value) =
+                commit_field_focused(ui, ("fc-variant-value", item.id, name), value, width, wants_focus)
+            {
                 let values = BTreeMap::from([(name.clone(), new_value)]);
                 actions.push(op(fc_core::design_tree::DesignOp::VariantSet(VariantSetOp {
                     node: node.clone(),
@@ -121,11 +123,16 @@ fn values_label(values: &BTreeMap<String, String>) -> String {
 /// The "Default" row of a set: which variant a new instance shows. Picking another moves it to the top left.
 pub(super) fn default_row(ui: &mut egui::Ui, doc: &Document, set: &Item, actions: &mut Vec<Action>) {
     let variants = variants_of(doc, set.id);
-    let Some((first, values)) = variants.first() else { return };
+    let Some((first, values)) = variants.first() else {
+        return;
+    };
     let labels: Vec<String> = variants.iter().map(|(_, values)| values_label(values)).collect();
     let mut picked = 0;
-    let options: Vec<SelectOption<'_, usize>> =
-        labels.iter().enumerate().map(|(index, label)| SelectOption { value: index, label }).collect();
+    let options: Vec<SelectOption<'_, usize>> = labels
+        .iter()
+        .enumerate()
+        .map(|(index, label)| SelectOption { value: index, label })
+        .collect();
     let _ = first;
     let is_changed = widgets::property_row(ui, "Default", |ui| {
         widgets::select(ui, ("fc-default-variant", set.id), &mut picked, &options, FIELD_WIDTH).changed()
@@ -212,7 +219,12 @@ fn variant_property_row(
     if is_renaming {
         if let Some(new_name) = commit_field(ui, ("fc-variant-property-name", set, name), name, FIELD_WIDTH) {
             ui.data_mut(|data| data.insert_temp(renaming, false));
-            let rename = VariantRenameOp { node: NodeRef::Id(set), property: name.to_owned(), to: Some(new_name), values: BTreeMap::new() };
+            let rename = VariantRenameOp {
+                node: NodeRef::Id(set),
+                property: name.to_owned(),
+                to: Some(new_name),
+                values: BTreeMap::new(),
+            };
             actions.push(op(fc_core::design_tree::DesignOp::VariantRename(rename)));
         }
         return;
@@ -227,33 +239,54 @@ fn variant_property_row(
     let diamond = handle.translate(vec2(theme::ICON_SIZE + ROW_GAP / 2.0, 0.0));
     icons::paint(painter, diamond, Icon::Diamond, theme::selection_component());
     let name_at = egui::pos2(diamond.right() + ROW_GAP, rect.center().y);
-    painter.text(name_at, Align2::LEFT_CENTER, name, theme::regular(theme::UI_SM), theme::text_primary());
+    painter.text(
+        name_at,
+        Align2::LEFT_CENTER,
+        name,
+        theme::regular(theme::UI_SM),
+        theme::text_primary(),
+    );
     let more_rect = egui::Rect::from_center_size(
         egui::pos2(rect.right() - theme::ICON_BUTTON_SIZE / 2.0, rect.center().y),
         egui::Vec2::splat(theme::ICON_BUTTON_SIZE),
     );
     let count = format!("{value_count} {}", if value_count == 1 { "value" } else { "values" });
     let count_at = egui::pos2(more_rect.left() - ROW_GAP / 2.0, rect.center().y);
-    painter.text(count_at, Align2::RIGHT_CENTER, count, theme::regular(theme::UI_SM), theme::text_secondary());
+    painter.text(
+        count_at,
+        Align2::RIGHT_CENTER,
+        count,
+        theme::regular(theme::UI_SM),
+        theme::text_secondary(),
+    );
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(more_rect));
-    let more = widgets::icon_button(&mut child, Icon::DotsThree, widgets::IconButtonSize::Small, false, "More");
-    egui::Popup::menu(&more).frame(widgets::overlay::menu_frame()).width(176.0).show(|ui| {
-        if widgets::menu_row(ui, MenuRowKind::Default, None, "Rename property", "").clicked() {
-            ui.data_mut(|data| data.insert_temp(renaming, true));
-            ui.close();
-        }
-        if widgets::menu_row(ui, MenuRowKind::Danger, None, "Delete property", "").clicked() {
-            actions.push(op_for_all(variants, |id| {
-                fc_core::design_tree::DesignOp::VariantSet(VariantSetOp {
-                    node: NodeRef::Id(id),
-                    values: BTreeMap::new(),
-                    remove: vec![name.to_owned()],
-                    make_default: false,
-                })
-            }));
-            ui.close();
-        }
-    });
+    let more = widgets::icon_button(
+        &mut child,
+        Icon::DotsThree,
+        widgets::IconButtonSize::Small,
+        false,
+        "More",
+    );
+    egui::Popup::menu(&more)
+        .frame(widgets::overlay::menu_frame())
+        .width(176.0)
+        .show(|ui| {
+            if widgets::menu_row(ui, MenuRowKind::Default, None, "Rename property", "").clicked() {
+                ui.data_mut(|data| data.insert_temp(renaming, true));
+                ui.close();
+            }
+            if widgets::menu_row(ui, MenuRowKind::Danger, None, "Delete property", "").clicked() {
+                actions.push(op_for_all(variants, |id| {
+                    fc_core::design_tree::DesignOp::VariantSet(VariantSetOp {
+                        node: NodeRef::Id(id),
+                        values: BTreeMap::new(),
+                        remove: vec![name.to_owned()],
+                        make_default: false,
+                    })
+                }));
+                ui.close();
+            }
+        });
 }
 
 /// "2 variants are Type=primary, State=hover. Rename one so instances can pick it.", for the first repeated
@@ -263,7 +296,10 @@ fn duplicate_warning(variants: &[(Id, BTreeMap<String, String>)]) -> Option<Stri
         let repeats = variants.iter().skip(index).filter(|(_, other)| other == values).count();
         if repeats > 1 {
             let combination: Vec<String> = values.iter().map(|(name, value)| format!("{name}={value}")).collect();
-            return Some(format!("{repeats} variants are {}. Rename one so instances can pick it.", combination.join(", ")));
+            return Some(format!(
+                "{repeats} variants are {}. Rename one so instances can pick it.",
+                combination.join(", ")
+            ));
         }
     }
     None
@@ -273,12 +309,24 @@ fn duplicate_warning(variants: &[(Id, BTreeMap<String, String>)]) -> Option<Stri
 fn warning(ui: &mut egui::Ui, text: &str) {
     let width = ui.available_width();
     let wrap = width - 2.0 * ROW_INSET - theme::ICON_SIZE - ROW_GAP;
-    let galley = ui.painter().layout(text.to_owned(), theme::regular(theme::UI_SM), theme::text_primary(), wrap);
+    let galley = ui.painter().layout(
+        text.to_owned(),
+        theme::regular(theme::UI_SM),
+        theme::text_primary(),
+        wrap,
+    );
     let (rect, _) = ui.allocate_exact_size(vec2(width, galley.size().y + 2.0 * ROW_INSET), Sense::hover());
     ui.painter().rect_filled(rect, theme::RADIUS_MD, theme::bg_input());
-    let icon_rect = egui::Rect::from_min_size(rect.min + vec2(ROW_INSET, ROW_INSET), egui::Vec2::splat(theme::ICON_SIZE));
+    let icon_rect = egui::Rect::from_min_size(
+        rect.min + vec2(ROW_INSET, ROW_INSET),
+        egui::Vec2::splat(theme::ICON_SIZE),
+    );
     icons::paint(ui.painter(), icon_rect, Icon::Warning, theme::warning());
-    ui.painter().galley(egui::pos2(icon_rect.right() + ROW_GAP, rect.top() + ROW_INSET), galley, theme::text_primary());
+    ui.painter().galley(
+        egui::pos2(icon_rect.right() + ROW_GAP, rect.top() + ROW_INSET),
+        galley,
+        theme::text_primary(),
+    );
 }
 
 fn is_in_set(doc: &Document, item: &Item) -> bool {

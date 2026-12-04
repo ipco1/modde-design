@@ -54,7 +54,10 @@ pub(super) fn part_section(doc: &Document, ui: &mut egui::Ui, item: &Item, actio
         return;
     }
     section(ui, "Slot", |ui| {
-        hint(ui, "This instance's own content goes here. The slot's layout and style follow the main component.");
+        hint(
+            ui,
+            "This instance's own content goes here. The slot's layout and style follow the main component.",
+        );
         let anchor = ui.next_widget_position();
         if wide_button(ui, "Fill slot…", true) {
             let at = anchor - egui::vec2(crate::theme::PANEL_RIGHT_WIDTH + 256.0, 0.0);
@@ -66,4 +69,3 @@ pub(super) fn part_section(doc: &Document, ui: &mut egui::Ui, item: &Item, actio
         }
     });
 }
-

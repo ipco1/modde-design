@@ -59,35 +59,50 @@ fn cached_home(ctx: &egui::Context, doc: &Document, revision: u64, node: Id) -> 
 
 /// The property of `kind` that drives the layer at `path`.
 fn bound<'a>(definitions: &'a [ComponentProperty], path: &str, kind: PropertyKind) -> Option<&'a ComponentProperty> {
-    definitions.iter().find(|definition| definition.kind == kind && definition.target == path)
+    definitions
+        .iter()
+        .find(|definition| definition.kind == kind && definition.target == path)
 }
 
 /// The section for a layer inside a main. Nothing elsewhere.
-pub(super) fn section_for(
-    doc: &Document,
-    revision: u64,
-    ui: &mut egui::Ui,
-    item: &Item,
-    actions: &mut Vec<Action>,
-) {
+pub(super) fn section_for(doc: &Document, revision: u64, ui: &mut egui::Ui, item: &Item, actions: &mut Vec<Action>) {
     match &item.component {
-        Some(components::ComponentRole::Main(_) | components::ComponentRole::Set(_) | components::ComponentRole::Part(_)) => {
+        Some(
+            components::ComponentRole::Main(_) | components::ComponentRole::Set(_) | components::ComponentRole::Part(_),
+        ) => {
             return;
         }
         // A nested instance of an instance is that instance's part: its swap belongs to the outer instance.
         Some(components::ComponentRole::Instance(inner)) if inner.source.is_some() => return,
         Some(components::ComponentRole::Instance(_)) | None => {}
     }
-    let Some(home) = cached_home(&ui.ctx().clone(), doc, revision, item.id) else { return };
+    let Some(home) = cached_home(&ui.ctx().clone(), doc, revision, item.id) else {
+        return;
+    };
     let definitions = components::definitions(doc, home.main);
     section(ui, "Component property", |ui| {
-        let layer = Layer { item, node: NodeRef::Id(item.id), path: home.path.as_str(), definitions: &definitions };
+        let layer = Layer {
+            item,
+            node: NodeRef::Id(item.id),
+            path: home.path.as_str(),
+            definitions: &definitions,
+        };
         if let ItemKind::Text { .. } = item.kind {
             property_row(ui, &layer, ("Text", PropertyKind::Text, BindField::Text), actions);
         }
-        property_row(ui, &layer, ("Visible", PropertyKind::Boolean, BindField::Visible), actions);
+        property_row(
+            ui,
+            &layer,
+            ("Visible", PropertyKind::Boolean, BindField::Visible),
+            actions,
+        );
         if components::instance(item).is_some() {
-            property_row(ui, &layer, ("Swap", PropertyKind::InstanceSwap, BindField::Swap), actions);
+            property_row(
+                ui,
+                &layer,
+                ("Swap", PropertyKind::InstanceSwap, BindField::Swap),
+                actions,
+            );
         }
         slot_rows(doc, ui, item, actions);
     });
@@ -95,7 +110,11 @@ pub(super) fn section_for(
 
 /// A property for a field, not yet made: the layer's name, or "Visible"/"Swap" text when it has none, made unique.
 fn free_name(definitions: &[ComponentProperty], wanted: &str) -> String {
-    let base = if wanted.trim().is_empty() { "Property" } else { wanted.trim() };
+    let base = if wanted.trim().is_empty() {
+        "Property"
+    } else {
+        wanted.trim()
+    };
     let numbered = (2..).map(|number| format!("{base} {number}"));
     std::iter::once(base.to_owned())
         .chain(numbered)
@@ -119,7 +138,12 @@ fn property_row(ui: &mut egui::Ui, layer: &Layer<'_>, (label, kind, field): Fiel
     let (item, definitions, node) = (layer.item, layer.definitions, &layer.node);
     let current = bound(definitions, layer.path, kind);
     let bind = |property: String, unbind: bool| {
-        Action::Op(Box::new(DesignOp::PropertyBind(PropertyBindOp { node: node.clone(), field, property, unbind })))
+        Action::Op(Box::new(DesignOp::PropertyBind(PropertyBindOp {
+            node: node.clone(),
+            field,
+            property,
+            unbind,
+        })))
     };
     widgets::property_row(ui, label, |ui| match current {
         Some(definition) => {
@@ -141,9 +165,19 @@ fn property_row(ui: &mut egui::Ui, layer: &Layer<'_>, (label, kind, field): Fiel
                     }
                 }
             });
-            let create = widgets::icon_button(ui, Icon::PlusCircle, widgets::IconButtonSize::Small, false, "Create property");
+            let create = widgets::icon_button(
+                ui,
+                Icon::PlusCircle,
+                widgets::IconButtonSize::Small,
+                false,
+                "Create property",
+            );
             if create.clicked() {
-                let wanted = if kind == PropertyKind::Text { item.name.as_str() } else { label };
+                let wanted = if kind == PropertyKind::Text {
+                    item.name.as_str()
+                } else {
+                    label
+                };
                 actions.push(bind(free_name(definitions, wanted), false));
             }
         }
@@ -156,7 +190,13 @@ fn chip(ui: &mut egui::Ui, text: &str, icon: Icon, tooltip: &str) -> bool {
     let painter = ui.painter();
     painter.rect_filled(rect, theme::RADIUS_MD, theme::selection_component_subtle());
     let text_at = egui::pos2(rect.left() + 8.0, rect.center().y);
-    painter.text(text_at, Align2::LEFT_CENTER, text, theme::regular(theme::UI_SM), theme::text_component());
+    painter.text(
+        text_at,
+        Align2::LEFT_CENTER,
+        text,
+        theme::regular(theme::UI_SM),
+        theme::text_component(),
+    );
     let icon_rect = egui::Rect::from_center_size(
         egui::pos2(rect.right() - 12.0, rect.center().y),
         egui::Vec2::splat(theme::ICON_SIZE),
@@ -173,7 +213,14 @@ fn slot_rows(doc: &Document, ui: &mut egui::Ui, item: &Item, actions: &mut Vec<A
     }
     let node = NodeRef::Id(item.id);
     if frame.slot {
-        let slot_op = |slot| Action::Op(Box::new(DesignOp::Slot(SlotOp { node: node.clone(), slot: Some(slot), children: None, preferred: None })));
+        let slot_op = |slot| {
+            Action::Op(Box::new(DesignOp::Slot(SlotOp {
+                node: node.clone(),
+                slot: Some(slot),
+                children: None,
+                preferred: None,
+            })))
+        };
         if chip(ui, &format!("Slot · {}", item.name), Icon::X, "Remove slot") {
             actions.push(slot_op(false));
         }
@@ -205,6 +252,14 @@ fn slot_rows(doc: &Document, ui: &mut egui::Ui, item: &Item, actions: &mut Vec<A
 
 /// "Icon, Badge", or "None": the preferred components as the field shows them.
 fn preferred_label(doc: &Document, preferred: &[Id]) -> String {
-    let names: Vec<&str> = preferred.iter().filter_map(|id| doc.item(*id)).map(|item| item.name.as_str()).collect();
-    if names.is_empty() { "None".to_owned() } else { names.join(", ") }
+    let names: Vec<&str> = preferred
+        .iter()
+        .filter_map(|id| doc.item(*id))
+        .map(|item| item.name.as_str())
+        .collect();
+    if names.is_empty() {
+        "None".to_owned()
+    } else {
+        names.join(", ")
+    }
 }

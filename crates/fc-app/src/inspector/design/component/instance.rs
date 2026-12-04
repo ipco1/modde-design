@@ -25,30 +25,45 @@ use std::collections::BTreeMap;
 
 /// The panel of a layer inside an instance (kit "Layer in instance"): its way back to the main and to the instance,
 /// and what it changed on itself with a reset for each.
-pub(in crate::inspector::design) fn part_panel(app: &mut FrankApp, ui: &mut egui::Ui, item: &fc_core::Item, source: Id) {
+pub(in crate::inspector::design) fn part_panel(
+    app: &mut FrankApp,
+    ui: &mut egui::Ui,
+    item: &fc_core::Item,
+    source: Id,
+) {
     let changes = actions::own_changes(item);
     let buttons = [
-        widgets::panel::HeaderAction::new(Icon::ArrowCounterClockwise, "Reset changes on this layer").enabled(!changes.is_empty()),
+        widgets::panel::HeaderAction::new(Icon::ArrowCounterClockwise, "Reset changes on this layer")
+            .enabled(!changes.is_empty()),
         widgets::panel::HeaderAction::new(Icon::Diamond, "Select instance"),
         widgets::panel::HeaderAction::new(Icon::Target, "Go to main component"),
     ];
     let mut todos = Vec::new();
-    titled_section(ui, ("Inside an instance", theme::text_primary()), &buttons, |ui, responses| {
-        if responses[0].clicked() {
-            todos.push(Todo::Reset { node: item.id, groups: None, properties: None });
-        }
-        if responses[1].clicked() {
-            todos.push(Todo::SelectInstance(item.id));
-        }
-        if responses[2].clicked() {
-            todos.push(Todo::GoToSource(source));
-        }
-        hint(ui, "Changes here are kept as overrides of the instance.");
-        if !changes.is_empty() {
-            let total = changes.len();
-            changes_list(ui, &changes, total, &mut todos);
-        }
-    });
+    titled_section(
+        ui,
+        ("Inside an instance", theme::text_primary()),
+        &buttons,
+        |ui, responses| {
+            if responses[0].clicked() {
+                todos.push(Todo::Reset {
+                    node: item.id,
+                    groups: None,
+                    properties: None,
+                });
+            }
+            if responses[1].clicked() {
+                todos.push(Todo::SelectInstance(item.id));
+            }
+            if responses[2].clicked() {
+                todos.push(Todo::GoToSource(source));
+            }
+            hint(ui, "Changes here are kept as overrides of the instance.");
+            if !changes.is_empty() {
+                let total = changes.len();
+                changes_list(ui, &changes, total, &mut todos);
+            }
+        },
+    );
     run(app, &[item.id], todos);
 }
 
@@ -93,7 +108,11 @@ struct Shared {
 enum Todo {
     GoToSource(Id),
     SelectInstance(Id),
-    Reset { node: Id, groups: Option<Vec<Group>>, properties: Option<Vec<String>> },
+    Reset {
+        node: Id,
+        groups: Option<Vec<Group>>,
+        properties: Option<Vec<String>>,
+    },
     ResetAll,
     Push,
     SelectAll,
@@ -109,8 +128,14 @@ enum Todo {
 /// The instance panel for one or several placed instances.
 pub(in crate::inspector::design) fn panel(app: &mut FrankApp, ui: &mut egui::Ui, instances: &[Id]) {
     crate::design::assets::refresh_library_pages(app);
-    let Some(shared) = Shared::gather(&app.doc, instances) else { return };
-    let changes = if instances.len() == 1 { cached_changes(app, ui.ctx(), instances[0]) } else { (Vec::new(), 0) };
+    let Some(shared) = Shared::gather(&app.doc, instances) else {
+        return;
+    };
+    let changes = if instances.len() == 1 {
+        cached_changes(app, ui.ctx(), instances[0])
+    } else {
+        (Vec::new(), 0)
+    };
     let mut todos = Vec::new();
     let buttons = instance_buttons(
         shared.can_detach,
@@ -127,8 +152,16 @@ pub(in crate::inspector::design) fn panel(app: &mut FrankApp, ui: &mut egui::Ui,
         .map(|(button, _)| *button)
         .filter(|button| !shared.is_main_missing || *button == InstanceButton::More)
         .collect();
-    let name = if instances.len() > 1 { format!("{} instances", instances.len()) } else { shared.main_label.clone() };
-    let title = if shared.is_main_missing { (name.as_str(), theme::text_primary()) } else { title(&name) };
+    let name = if instances.len() > 1 {
+        format!("{} instances", instances.len())
+    } else {
+        shared.main_label.clone()
+    };
+    let title = if shared.is_main_missing {
+        (name.as_str(), theme::text_primary())
+    } else {
+        title(&name)
+    };
     titled_section(ui, title, &header, |ui, responses| {
         for (button, response) in shown.iter().zip(responses) {
             handle_header_button(ui, *button, response, &shared, &mut todos);
@@ -158,7 +191,8 @@ impl Shared {
         } else if let Some(main) = doc.item(first_main) {
             actions::main_label(doc, main)
         } else {
-            doc.item(instances[0]).map_or_else(String::new, |item| item.name.clone())
+            doc.item(instances[0])
+                .map_or_else(String::new, |item| item.name.clone())
         };
         Some(Shared {
             instances: instances.to_vec(),
@@ -166,9 +200,21 @@ impl Shared {
             is_main_mixed,
             is_main_missing,
             has_changes: instances.iter().any(|id| components::has_changes(doc, *id)),
-            can_detach: instances.iter().all(|id| doc.item(*id).and_then(components::instance).is_some_and(|i| i.source.is_none())),
-            variants: if is_main_missing { Vec::new() } else { variant_rows(doc, instances) },
-            properties: if is_main_missing { Vec::new() } else { property_rows(doc, instances) },
+            can_detach: instances.iter().all(|id| {
+                doc.item(*id)
+                    .and_then(components::instance)
+                    .is_some_and(|i| i.source.is_none())
+            }),
+            variants: if is_main_missing {
+                Vec::new()
+            } else {
+                variant_rows(doc, instances)
+            },
+            properties: if is_main_missing {
+                Vec::new()
+            } else {
+                property_rows(doc, instances)
+            },
         })
     }
 }
@@ -177,7 +223,9 @@ impl Shared {
 fn variant_rows(doc: &Document, instances: &[Id]) -> Vec<VariantRow> {
     let per_instance: Vec<BTreeMap<String, (Vec<String>, String)>> =
         instances.iter().map(|id| variants_of(doc, *id)).collect();
-    let Some(first) = per_instance.first() else { return Vec::new() };
+    let Some(first) = per_instance.first() else {
+        return Vec::new();
+    };
     let mut rows = Vec::new();
     for name in first.keys() {
         if !per_instance.iter().all(|other| other.contains_key(name)) {
@@ -193,7 +241,11 @@ fn variant_rows(doc: &Document, instances: &[Id]) -> Vec<VariantRow> {
         }
         let value = &first[name].1;
         let is_same = per_instance.iter().all(|other| other[name].1 == *value);
-        rows.push(VariantRow { name: name.clone(), options, value: is_same.then(|| value.clone()) });
+        rows.push(VariantRow {
+            name: name.clone(),
+            options,
+            value: is_same.then(|| value.clone()),
+        });
     }
     rows
 }
@@ -201,16 +253,30 @@ fn variant_rows(doc: &Document, instances: &[Id]) -> Vec<VariantRow> {
 /// One instance's variant properties: each with the values its set's variants have, and the instance's own.
 fn variants_of(doc: &Document, instance: Id) -> BTreeMap<String, (Vec<String>, String)> {
     let mut found: BTreeMap<String, (Vec<String>, String)> = BTreeMap::new();
-    let Some(main) = doc.item(instance).and_then(components::instance).map(|inner| inner.main) else { return found };
+    let Some(main) = doc
+        .item(instance)
+        .and_then(components::instance)
+        .map(|inner| inner.main)
+    else {
+        return found;
+    };
     let Some(components::ComponentRole::Main(current)) = doc.item(main).and_then(components::role) else {
         return found;
     };
-    let Some(set) = doc.item(main).and_then(|item| item.frame) else { return found };
+    let Some(set) = doc.item(main).and_then(|item| item.frame) else {
+        return found;
+    };
     for variant in doc.items.iter().filter(|other| other.frame == Some(set)) {
-        let Some(components::ComponentRole::Main(other)) = &variant.component else { continue };
+        let Some(components::ComponentRole::Main(other)) = &variant.component else {
+            continue;
+        };
         for (name, value) in &other.variant {
-            let Some(chosen) = current.variant.get(name) else { continue };
-            let entry = found.entry(name.clone()).or_insert_with(|| (Vec::new(), chosen.clone()));
+            let Some(chosen) = current.variant.get(name) else {
+                continue;
+            };
+            let entry = found
+                .entry(name.clone())
+                .or_insert_with(|| (Vec::new(), chosen.clone()));
             if !entry.0.contains(value) {
                 entry.0.push(value.clone());
             }
@@ -222,19 +288,29 @@ fn variants_of(doc: &Document, instance: Id) -> BTreeMap<String, (Vec<String>, S
 /// The component properties every instance's main defines (same name and kind), with their values.
 fn property_rows(doc: &Document, instances: &[Id]) -> Vec<PropertyRow> {
     let inner = |id: &Id| doc.item(*id).and_then(components::instance);
-    let Some(first) = instances.first().and_then(inner) else { return Vec::new() };
+    let Some(first) = instances.first().and_then(inner) else {
+        return Vec::new();
+    };
     let mut rows = Vec::new();
     for definition in components::definitions(doc, first.main) {
         let mut values = Vec::new();
         let mut is_shared = true;
         for id in instances {
             let Some(instance) = inner(id) else { return rows };
-            let own = components::definitions(doc, instance.main).into_iter().find(|d| d.name == definition.name);
+            let own = components::definitions(doc, instance.main)
+                .into_iter()
+                .find(|d| d.name == definition.name);
             let Some(own) = own.filter(|own| own.kind == definition.kind) else {
                 is_shared = false;
                 break;
             };
-            values.push(instance.properties.get(&definition.name).cloned().unwrap_or(own.default));
+            values.push(
+                instance
+                    .properties
+                    .get(&definition.name)
+                    .cloned()
+                    .unwrap_or(own.default),
+            );
         }
         if !is_shared {
             continue;
@@ -242,10 +318,16 @@ fn property_rows(doc: &Document, instances: &[Id]) -> Vec<PropertyRow> {
         let same = values.windows(2).all(|pair| pair[0] == pair[1]);
         let value = same.then(|| values.remove(0));
         let swap_label = match &value {
-            Some(PropertyValue::Component(main)) => doc.item(*main).map_or_else(String::new, |item| actions::main_label(doc, item)),
+            Some(PropertyValue::Component(main)) => doc
+                .item(*main)
+                .map_or_else(String::new, |item| actions::main_label(doc, item)),
             _ => String::new(),
         };
-        rows.push(PropertyRow { definition, value, swap_label });
+        rows.push(PropertyRow {
+            definition,
+            value,
+            swap_label,
+        });
     }
     rows
 }
@@ -277,17 +359,26 @@ fn handle_header_button(
         InstanceButton::GoToMain if response.clicked() => todos.push(Todo::GoToMain),
         InstanceButton::More => {
             let _ = ui;
-            egui::Popup::menu(response).frame(widgets::overlay::menu_frame()).width(200.0).show(|ui| {
-                let can_push = shared.has_changes && !shared.is_main_missing;
-                if ui.add_enabled_ui(can_push, |ui| widgets::menu_row(ui, MenuRowKind::Default, None, "Push changes to main", "")).inner.clicked() {
-                    todos.push(Todo::Push);
-                    ui.close();
-                }
-                if widgets::menu_row(ui, MenuRowKind::Default, None, "Select all instances", "").clicked() {
-                    todos.push(Todo::SelectAll);
-                    ui.close();
-                }
-            });
+            egui::Popup::menu(response)
+                .frame(widgets::overlay::menu_frame())
+                .width(200.0)
+                .show(|ui| {
+                    let can_push = shared.has_changes && !shared.is_main_missing;
+                    if ui
+                        .add_enabled_ui(can_push, |ui| {
+                            widgets::menu_row(ui, MenuRowKind::Default, None, "Push changes to main", "")
+                        })
+                        .inner
+                        .clicked()
+                    {
+                        todos.push(Todo::Push);
+                        ui.close();
+                    }
+                    if widgets::menu_row(ui, MenuRowKind::Default, None, "Select all instances", "").clicked() {
+                        todos.push(Todo::SelectAll);
+                        ui.close();
+                    }
+                });
         }
         _ => {}
     }
@@ -306,7 +397,10 @@ fn missing_card(ui: &mut egui::Ui, todos: &mut Vec<Todo>) {
     let card = vec2(width, galley.size().y + CARD_PADDING * 2.0);
     let (rect, _) = ui.allocate_exact_size(card, Sense::hover());
     ui.painter().rect_filled(rect, theme::RADIUS_MD, theme::bg_input());
-    let icon_rect = egui::Rect::from_min_size(rect.min + vec2(CARD_PADDING, CARD_PADDING), egui::Vec2::splat(theme::ICON_SIZE));
+    let icon_rect = egui::Rect::from_min_size(
+        rect.min + vec2(CARD_PADDING, CARD_PADDING),
+        egui::Vec2::splat(theme::ICON_SIZE),
+    );
     icons::paint(ui.painter(), icon_rect, Icon::Warning, theme::warning());
     let at = egui::pos2(icon_rect.right() + CARD_GAP, rect.top() + CARD_PADDING);
     ui.painter().galley(at, galley, theme::text_primary());
@@ -341,7 +435,10 @@ fn rows(ui: &mut egui::Ui, shared: &Shared, todos: &mut Vec<Todo>) {
 
 /// Where a picker opens for a field: to the left of the panel, level with the field.
 pub(super) fn popover_anchor(field: &egui::Response) -> Pos2 {
-    egui::pos2(field.rect.right() - theme::PANEL_RIGHT_WIDTH - POPOVER_WIDTH_GUESS, field.rect.top())
+    egui::pos2(
+        field.rect.right() - theme::PANEL_RIGHT_WIDTH - POPOVER_WIDTH_GUESS,
+        field.rect.top(),
+    )
 }
 
 /// The picker's width plus its frame, to open it clear of the panel.
@@ -351,15 +448,25 @@ fn variant_row(ui: &mut egui::Ui, shared: &Shared, row: &VariantRow, todos: &mut
     let label = row.value.clone().unwrap_or_else(|| MIXED.to_owned());
     let mut picked = None;
     widgets::property_row(ui, &row.name, |ui| {
-        widgets::select_menu(ui, ("fc-variant", shared.instances[0], row.name.as_str()), &label, FIELD_WIDTH, |ui| {
-            for option in &row.options {
-                let kind = if row.value.as_ref() == Some(option) { MenuRowKind::Checked } else { MenuRowKind::Default };
-                if widgets::menu_row_verbatim(ui, kind, None, option, "").clicked() {
-                    picked = Some(option.clone());
-                    ui.close();
+        widgets::select_menu(
+            ui,
+            ("fc-variant", shared.instances[0], row.name.as_str()),
+            &label,
+            FIELD_WIDTH,
+            |ui| {
+                for option in &row.options {
+                    let kind = if row.value.as_ref() == Some(option) {
+                        MenuRowKind::Checked
+                    } else {
+                        MenuRowKind::Default
+                    };
+                    if widgets::menu_row_verbatim(ui, kind, None, option, "").clicked() {
+                        picked = Some(option.clone());
+                        ui.close();
+                    }
                 }
-            }
-        });
+            },
+        );
     });
     if let Some(value) = picked {
         todos.push(Todo::SetVariant(row.name.clone(), value));
@@ -391,7 +498,11 @@ fn property_row(ui: &mut egui::Ui, shared: &Shared, row: &PropertyRow, todos: &m
             }
         }
         (PropertyKind::InstanceSwap, value) => {
-            let label = if value.is_none() { MIXED } else { row.swap_label.as_str() };
+            let label = if value.is_none() {
+                MIXED
+            } else {
+                row.swap_label.as_str()
+            };
             let response = widgets::select_field(ui, label, FIELD_WIDTH, false);
             if response.clicked() {
                 todos.push(Todo::OpenPropertySwap(name.to_owned(), popover_anchor(&response)));
@@ -411,7 +522,11 @@ fn commit_input(
 ) -> Option<String> {
     let id = ui.make_persistent_id(id_salt);
     let mut buffer: String = ui.data(|data| data.get_temp(id)).unwrap_or_else(|| current.to_owned());
-    let response = widgets::Input::new(&mut buffer).hint(empty_hint).width(FIELD_WIDTH).id_salt(id).show(ui);
+    let response = widgets::Input::new(&mut buffer)
+        .hint(empty_hint)
+        .width(FIELD_WIDTH)
+        .id_salt(id)
+        .show(ui);
     if response.has_focus() {
         ui.data_mut(|data| data.insert_temp(id, buffer));
         return None;
@@ -425,10 +540,21 @@ fn commit_input(
 fn changes_list(ui: &mut egui::Ui, changes: &[Change], total: usize, todos: &mut Vec<Todo>) {
     ui.add_space(8.0);
     ui.horizontal(|ui| {
-        ui.label(egui::RichText::new("Changes").font(theme::semibold(theme::UI_SM)).color(theme::text_primary()));
+        ui.label(
+            egui::RichText::new("Changes")
+                .font(theme::semibold(theme::UI_SM))
+                .color(theme::text_primary()),
+        );
         widgets::badge(ui, widgets::BadgeKind::Count, &total.to_string());
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let reset_all = ui.add(egui::Button::new(egui::RichText::new("Reset all").font(theme::regular(theme::UI_SM)).color(theme::text_primary())).frame(false));
+            let reset_all = ui.add(
+                egui::Button::new(
+                    egui::RichText::new("Reset all")
+                        .font(theme::regular(theme::UI_SM))
+                        .color(theme::text_primary()),
+                )
+                .frame(false),
+            );
             if reset_all.clicked() {
                 todos.push(Todo::ResetAll);
             }
@@ -437,20 +563,45 @@ fn changes_list(ui: &mut egui::Ui, changes: &[Change], total: usize, todos: &mut
     for change in changes {
         let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), CHANGE_ROW_HEIGHT), Sense::hover());
         let dot = rect.left_center() + vec2(CHANGE_DOT / 2.0, 0.0);
-        ui.painter().circle_filled(dot, CHANGE_DOT / 2.0, theme::selection_component());
+        ui.painter()
+            .circle_filled(dot, CHANGE_DOT / 2.0, theme::selection_component());
         let name_at = egui::pos2(rect.left() + CHANGE_DOT + 8.0, rect.center().y);
-        let name_rect = ui.painter().text(name_at, Align2::LEFT_CENTER, &change.name, theme::regular(theme::UI_SM), theme::text_primary());
+        let name_rect = ui.painter().text(
+            name_at,
+            Align2::LEFT_CENTER,
+            &change.name,
+            theme::regular(theme::UI_SM),
+            theme::text_primary(),
+        );
         let label_at = egui::pos2(name_rect.right() + 8.0, rect.center().y);
-        ui.painter().text(label_at, Align2::LEFT_CENTER, change.label(), theme::regular(theme::UI_SM), theme::text_secondary());
+        ui.painter().text(
+            label_at,
+            Align2::LEFT_CENTER,
+            change.label(),
+            theme::regular(theme::UI_SM),
+            theme::text_secondary(),
+        );
         let button_rect = egui::Rect::from_center_size(
             egui::pos2(rect.right() - theme::ICON_BUTTON_SIZE / 2.0, rect.center().y),
             egui::Vec2::splat(theme::ICON_BUTTON_SIZE),
         );
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(button_rect));
         let tooltip = format!("Reset {}", change.label().to_lowercase());
-        if widgets::icon_button(&mut child, Icon::ArrowCounterClockwise, widgets::IconButtonSize::Small, false, &tooltip).clicked() {
+        if widgets::icon_button(
+            &mut child,
+            Icon::ArrowCounterClockwise,
+            widgets::IconButtonSize::Small,
+            false,
+            &tooltip,
+        )
+        .clicked()
+        {
             let (groups, properties) = change.reset_arguments();
-            todos.push(Todo::Reset { node: change.node, groups, properties });
+            todos.push(Todo::Reset {
+                node: change.node,
+                groups,
+                properties,
+            });
         }
         let _ = response;
     }
@@ -464,16 +615,33 @@ fn run(app: &mut FrankApp, instances: &[Id], todos: Vec<Todo>) {
         match todo {
             Todo::GoToSource(source) => app.sel.set(source),
             Todo::SelectInstance(node) => actions::select_instance(app, node),
-            Todo::Reset { node, groups, properties } => actions::reset(app, node, groups, properties),
+            Todo::Reset {
+                node,
+                groups,
+                properties,
+            } => actions::reset(app, node, groups, properties),
             Todo::ResetAll => actions::reset_all(app, instances),
             Todo::Push => instances.iter().for_each(|id| actions::push_to_main(app, *id)),
             Todo::SelectAll => actions::select_all_instances(app, instances[0]),
             Todo::Detach => actions::detach(app, instances),
             Todo::GoToMain => actions::go_to_main(app, instances[0]),
             Todo::Restore => actions::restore_main(app, instances[0]),
-            Todo::OpenSwap(at) => component_picker::open(app, Kind::Swap { instances: instances.to_vec() }, at),
+            Todo::OpenSwap(at) => component_picker::open(
+                app,
+                Kind::Swap {
+                    instances: instances.to_vec(),
+                },
+                at,
+            ),
             Todo::OpenPropertySwap(property, at) => {
-                component_picker::open(app, Kind::SwapProperty { instances: instances.to_vec(), property }, at);
+                component_picker::open(
+                    app,
+                    Kind::SwapProperty {
+                        instances: instances.to_vec(),
+                        property,
+                    },
+                    at,
+                );
             }
             Todo::SetProperty(name, value) => actions::set_property(app, instances, &name, value),
             Todo::SetVariant(property, value) => actions::set_variant(app, instances, &property, &value),

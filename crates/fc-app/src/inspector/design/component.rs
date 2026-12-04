@@ -76,7 +76,10 @@ fn run(app: &mut FrankApp, actions: Vec<Action>) {
     for action in actions {
         match action {
             Action::Op(op) => {
-                let apply = DesignApply { board: app.current, ops: vec![*op] };
+                let apply = DesignApply {
+                    board: app.current,
+                    ops: vec![*op],
+                };
                 canvas::emit(app, Command::Design(DesignCommand::Apply(apply)));
             }
             Action::Ops(ops) => {
@@ -142,7 +145,10 @@ pub(super) fn instance_buttons(
 ) -> Vec<(InstanceButton, HeaderAction<'static>)> {
     let mut buttons = vec![(InstanceButton::More, HeaderAction::new(Icon::DotsThree, "More"))];
     if can_detach {
-        buttons.push((InstanceButton::Detach, HeaderAction::new(Icon::LinkBreak, "Detach instance (Ctrl+Alt+B)")));
+        buttons.push((
+            InstanceButton::Detach,
+            HeaderAction::new(Icon::LinkBreak, "Detach instance (Ctrl+Alt+B)"),
+        ));
     }
     let reset = HeaderAction::new(Icon::ArrowCounterClockwise, "Reset all changes").enabled(has_changes);
     buttons.push((InstanceButton::ResetChanges, reset));
@@ -155,7 +161,11 @@ pub(super) fn instance_buttons(
 
 /// The one button of a copy of a component of another page: the way to its source.
 fn go_to_actions(is_linked: bool) -> Vec<HeaderAction<'static>> {
-    if is_linked { vec![HeaderAction::new(Icon::Target, "Go to main component")] } else { Vec::new() }
+    if is_linked {
+        vec![HeaderAction::new(Icon::Target, "Go to main component")]
+    } else {
+        Vec::new()
+    }
 }
 
 /// What a copy of a component of another page says. The way to its source is the header's Go to main button.

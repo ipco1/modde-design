@@ -24,13 +24,19 @@ const NOTHING_CHANGED: &str = "Nothing in this instance differs from its main co
 
 /// The component entries for the selection. Draws nothing outside design spaces or for an empty selection.
 pub(crate) fn section(app: &mut FrankApp, ui: &mut egui::Ui) {
-    let Some(kind) = actions::selection_kind(app) else { return };
+    let Some(kind) = actions::selection_kind(app) else {
+        return;
+    };
     match kind {
         SelectionKind::Layers { count, can_combine } => layers(app, ui, count, can_combine),
         SelectionKind::Main { id, is_in_set } => main(app, ui, id, is_in_set),
         SelectionKind::Set { id } => set(app, ui, id),
         SelectionKind::Instances { ids, has_changes } => instances(app, ui, &ids, has_changes),
-        SelectionKind::Part { id, instance, is_overridden } => part(app, ui, id, instance, is_overridden),
+        SelectionKind::Part {
+            id,
+            instance,
+            is_overridden,
+        } => part(app, ui, id, instance, is_overridden),
     }
 }
 
@@ -47,7 +53,13 @@ fn layers(app: &mut FrankApp, ui: &mut egui::Ui, count: usize, can_combine: bool
         actions::create_multiple(app);
     }
     let why = "Select frames that are not components yet.";
-    if entry_if(ui, can_combine, "Combine as variants", &hint("design.combine_variants"), why) {
+    if entry_if(
+        ui,
+        can_combine,
+        "Combine as variants",
+        &hint("design.combine_variants"),
+        why,
+    ) {
         ui.close();
         crate::design::components::combine_selection(app);
     }
@@ -63,7 +75,13 @@ fn main(app: &mut FrankApp, ui: &mut egui::Ui, id: fc_core::Id, is_in_set: bool)
         ui.close();
         actions::select_all_instances(app, id);
     }
-    if entry_if(ui, false, "Combine as variants", &hint("design.combine_variants"), "It is a component already.") {
+    if entry_if(
+        ui,
+        false,
+        "Combine as variants",
+        &hint("design.combine_variants"),
+        "It is a component already.",
+    ) {
         ui.close();
     }
     divider(ui);
@@ -94,7 +112,13 @@ fn instances(app: &mut FrankApp, ui: &mut egui::Ui, ids: &[fc_core::Id], has_cha
     if swap.clicked() {
         let at = egui::pos2(swap.rect.right() + PICKER_GAP, swap.rect.top());
         ui.close();
-        component_picker::open(app, Kind::Swap { instances: ids.to_vec() }, at);
+        component_picker::open(
+            app,
+            Kind::Swap {
+                instances: ids.to_vec(),
+            },
+            at,
+        );
     }
     if entry_if(ui, has_changes, "Reset all changes", "", NOTHING_CHANGED) {
         ui.close();

@@ -55,7 +55,10 @@ impl SetOverlayState {
     /// The sets as the canvas draws them: the set and its variants' labels.
     #[cfg(test)]
     pub fn labels_for_test(&self) -> Vec<(Id, Vec<String>)> {
-        self.sets.iter().map(|set| (set.id, set.variants.iter().map(|(_, label)| label.clone()).collect())).collect()
+        self.sets
+            .iter()
+            .map(|set| (set.id, set.variants.iter().map(|(_, label)| label.clone()).collect()))
+            .collect()
     }
 
     fn refresh(&mut self, app_board: BoardId, revision: u64, doc: &fc_core::Document) {
@@ -67,7 +70,10 @@ impl SetOverlayState {
             .items
             .iter()
             .filter(|item| matches!(item.component, Some(ComponentRole::Set(_))) && components::linked(item).is_none())
-            .map(|set| SetView { id: set.id, variants: variants_with_labels(doc, set.id) })
+            .map(|set| SetView {
+                id: set.id,
+                variants: variants_with_labels(doc, set.id),
+            })
             .collect();
     }
 }
@@ -79,7 +85,11 @@ fn variants_with_labels(doc: &fc_core::Document, set: Id) -> Vec<(Id, String)> {
         .filter(|item| item.frame == Some(set) && item.group.is_none())
         .filter_map(|item| match &item.component {
             Some(ComponentRole::Main(main)) => {
-                let values: Vec<String> = main.variant.iter().map(|(name, value)| format!("{name}={value}")).collect();
+                let values: Vec<String> = main
+                    .variant
+                    .iter()
+                    .map(|(name, value)| format!("{name}={value}"))
+                    .collect();
                 Some((item.id, values.join(", ")))
             }
             _ => None,
@@ -96,7 +106,10 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui, painter: &Painter, rect: Rect
     let Some(item) = app.doc.item(target) else { return };
     let transform = app.doc.transform_at(item, app.time);
     let screen = Geo::new(&app.canvas.cam, rect, &transform).full();
-    let center = Pos2::new(screen.center().x, screen.bottom() + ADD_BUTTON_GAP + ADD_BUTTON_SIZE / 2.0);
+    let center = Pos2::new(
+        screen.center().x,
+        screen.bottom() + ADD_BUTTON_GAP + ADD_BUTTON_SIZE / 2.0,
+    );
     if !rect.contains(center) {
         return;
     }
@@ -107,7 +120,11 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui, painter: &Painter, rect: Rect
         .fixed_pos(button.min)
         .show(&ctx, |ui| {
             let (rect, response) = ui.allocate_exact_size(button.size(), Sense::click());
-            let fill = if response.hovered() { theme::text_component() } else { theme::selection_component() };
+            let fill = if response.hovered() {
+                theme::text_component()
+            } else {
+                theme::selection_component()
+            };
             ui.painter().circle_filled(rect.center(), ADD_BUTTON_SIZE / 2.0, fill);
             let plus = Rect::from_center_size(rect.center(), egui::Vec2::splat(theme::ICON_SIZE));
             icons::paint(ui.painter(), plus, Icon::Plus, theme::palette().icon_on_accent);
@@ -142,17 +159,31 @@ fn paint_sets(app: &FrankApp, painter: &Painter, rect: Rect) {
             continue;
         }
         let outline = frame.expand(OUTLINE_MARGIN);
-        let corners = [outline.left_top(), outline.right_top(), outline.right_bottom(), outline.left_bottom(), outline.left_top()];
+        let corners = [
+            outline.left_top(),
+            outline.right_top(),
+            outline.right_bottom(),
+            outline.left_bottom(),
+            outline.left_top(),
+        ];
         painter.extend(Shape::dashed_line(&corners, Stroke::new(1.0, violet), DASH, DASH_GAP));
         for (variant, label) in &set.variants {
-            let Some(variant) = app.doc.item(*variant) else { continue };
+            let Some(variant) = app.doc.item(*variant) else {
+                continue;
+            };
             let transform = app.doc.transform_at(variant, app.time);
             let bounds = Geo::new(&cam, rect, &transform).full();
             if bounds.width() < MIN_LABELLED_WIDTH || label.is_empty() {
                 continue;
             }
             let at = Pos2::new(bounds.left(), bounds.top() - LABEL_GAP);
-            painter.with_clip_rect(rect).text(at, Align2::LEFT_BOTTOM, label, theme::regular(theme::UI_XS), theme::text_component());
+            painter.with_clip_rect(rect).text(
+                at,
+                Align2::LEFT_BOTTOM,
+                label,
+                theme::regular(theme::UI_XS),
+                theme::text_component(),
+            );
         }
     }
 }

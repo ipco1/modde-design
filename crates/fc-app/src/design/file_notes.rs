@@ -37,16 +37,26 @@ pub fn lines(notes: &[String]) -> Vec<Line> {
         .map(|note| {
             let (board, text) = split_board(note);
             let lowered = text.to_lowercase();
-            let is_warning = ["dropped", "could not", "no longer", "lost", "not kept"].iter().any(|word| lowered.contains(word));
-            Line { text: text.to_owned(), is_warning, board }
+            let is_warning = ["dropped", "could not", "no longer", "lost", "not kept"]
+                .iter()
+                .any(|word| lowered.contains(word));
+            Line {
+                text: text.to_owned(),
+                is_warning,
+                board,
+            }
         })
         .collect()
 }
 
 /// `Board 12: text` → (Some(12), "text"); other notes have no board.
 fn split_board(note: &str) -> (Option<BoardId>, &str) {
-    let Some(rest) = note.strip_prefix(BOARD_PREFIX) else { return (None, note) };
-    let Some((number, text)) = rest.split_once(": ") else { return (None, note) };
+    let Some(rest) = note.strip_prefix(BOARD_PREFIX) else {
+        return (None, note);
+    };
+    let Some((number, text)) = rest.split_once(": ") else {
+        return (None, note);
+    };
     (number.parse().ok(), text)
 }
 
@@ -66,12 +76,18 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
                 ui.set_width(WIDTH);
                 ui.spacing_mut().item_spacing.y = 8.0;
                 ui.horizontal(|ui| {
-                    let (icon_rect, _) = ui.allocate_exact_size(egui::Vec2::splat(theme::ICON_SIZE), egui::Sense::hover());
+                    let (icon_rect, _) =
+                        ui.allocate_exact_size(egui::Vec2::splat(theme::ICON_SIZE), egui::Sense::hover());
                     icons::paint(ui.painter(), icon_rect, Icon::Info, theme::icon_secondary());
                     let title = "This file was updated when it opened";
-                    ui.label(egui::RichText::new(title).font(theme::semibold(theme::UI_MD)).color(theme::text_primary()));
+                    ui.label(
+                        egui::RichText::new(title)
+                            .font(theme::semibold(theme::UI_MD))
+                            .color(theme::text_primary()),
+                    );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        is_dismissed |= widgets::icon_button(ui, Icon::X, IconButtonSize::Small, false, "Close").clicked();
+                        is_dismissed |=
+                            widgets::icon_button(ui, Icon::X, IconButtonSize::Small, false, "Close").clicked();
                     });
                 });
                 for line in lines.iter().take(MAX_LINES) {
@@ -79,16 +95,28 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
                 }
                 if lines.len() > MAX_LINES {
                     let more = format!("and {} more", lines.len() - MAX_LINES);
-                    ui.label(egui::RichText::new(more).font(theme::regular(theme::UI_SM)).color(theme::text_secondary()));
+                    ui.label(
+                        egui::RichText::new(more)
+                            .font(theme::regular(theme::UI_SM))
+                            .color(theme::text_secondary()),
+                    );
                 }
                 ui.horizontal(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if widgets::button(ui, ButtonKind::Primary, widgets::ButtonSize::Medium, None, "Got it").clicked() {
+                        if widgets::button(ui, ButtonKind::Primary, widgets::ButtonSize::Medium, None, "Got it")
+                            .clicked()
+                        {
                             is_dismissed = true;
                         }
                         let board = lines.iter().find_map(|line| line.board);
                         let show = ui.add_enabled_ui(board.is_some(), |ui| {
-                            widgets::button(ui, ButtonKind::Secondary, widgets::ButtonSize::Medium, None, "Show in Layers")
+                            widgets::button(
+                                ui,
+                                ButtonKind::Secondary,
+                                widgets::ButtonSize::Medium,
+                                None,
+                                "Show in Layers",
+                            )
                         });
                         if show.inner.clicked() {
                             wants_layers = board;
@@ -109,10 +137,21 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
 /// An icon and the line's text, wrapped to the notice's width.
 fn paint_line(ui: &mut egui::Ui, line: &Line) {
     ui.horizontal_top(|ui| {
-        let (icon, color) = if line.is_warning { (Icon::Warning, theme::warning()) } else { (Icon::CheckCircle, theme::success()) };
+        let (icon, color) = if line.is_warning {
+            (Icon::Warning, theme::warning())
+        } else {
+            (Icon::CheckCircle, theme::success())
+        };
         let (icon_rect, _) = ui.allocate_exact_size(egui::Vec2::splat(theme::ICON_SIZE), egui::Sense::hover());
         icons::paint(ui.painter(), icon_rect, icon, color);
-        ui.add(egui::Label::new(egui::RichText::new(&line.text).font(theme::regular(theme::UI_SM)).color(theme::text_primary())).wrap());
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(&line.text)
+                    .font(theme::regular(theme::UI_SM))
+                    .color(theme::text_primary()),
+            )
+            .wrap(),
+        );
     });
 }
 
@@ -131,7 +170,14 @@ mod tests {
         assert_eq!(found[0].board, Some(7));
         assert!(found[0].is_warning);
         assert!(!found[1].is_warning, "a repair is not a loss");
-        assert_eq!(found[2], Line { text: "no board here".into(), is_warning: false, board: None });
+        assert_eq!(
+            found[2],
+            Line {
+                text: "no board here".into(),
+                is_warning: false,
+                board: None
+            }
+        );
     }
 
     #[test]

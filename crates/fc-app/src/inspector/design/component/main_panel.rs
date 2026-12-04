@@ -32,26 +32,40 @@ fn usage(app: &FrankApp, component: Id) -> (usize, usize) {
     let mut count = local.len();
     let mut pages = usize::from(!local.is_empty());
     let mains: Vec<Id> = match app.doc.item(component).and_then(components::role) {
-        Some(ComponentRole::Set(_)) => {
-            app.doc.items.iter().filter(|item| item.frame == Some(component) && components::is_main(item)).map(|item| item.id).collect()
-        }
+        Some(ComponentRole::Set(_)) => app
+            .doc
+            .items
+            .iter()
+            .filter(|item| item.frame == Some(component) && components::is_main(item))
+            .map(|item| item.id)
+            .collect(),
         _ => vec![component],
     };
     let others = fc_core::design_pages::read(&app.ws, app.current).into_iter().flatten();
     for page in others.filter(|page| page.board != app.current) {
-        let Some(board) = app.ws.board(page.board) else { continue };
+        let Some(board) = app.ws.board(page.board) else {
+            continue;
+        };
         // The other page holds a hidden copy of this main (a link back to this page); its instances follow the copy.
         let copies: Vec<Id> = board
             .doc
             .items
             .iter()
-            .filter(|item| components::linked(item).is_some_and(|link| link.page == app.current && mains.contains(&link.source)))
+            .filter(|item| {
+                components::linked(item).is_some_and(|link| link.page == app.current && mains.contains(&link.source))
+            })
             .map(|item| item.id)
             .collect();
         if copies.is_empty() {
             continue;
         }
-        let found = board.doc.items.iter().filter_map(components::instance).filter(|inner| copies.contains(&inner.main)).count();
+        let found = board
+            .doc
+            .items
+            .iter()
+            .filter_map(components::instance)
+            .filter(|inner| copies.contains(&inner.main))
+            .count();
         count += found;
         pages += usize::from(found > 0);
     }
@@ -74,14 +88,22 @@ pub(super) fn main_panel(
     out: &mut Vec<Action>,
 ) {
     let doc = &app.doc;
-    let is_in_set = doc.item(item.id).and_then(|found| found.frame).and_then(|frame| doc.item(frame)).is_some_and(
-        |holder| matches!(holder.component, Some(ComponentRole::Set(_))),
-    );
-    let go_to_source = main.linked.as_ref().map(|link| Action::OpenPage(link.page, link.source));
+    let is_in_set = doc
+        .item(item.id)
+        .and_then(|found| found.frame)
+        .and_then(|frame| doc.item(frame))
+        .is_some_and(|holder| matches!(holder.component, Some(ComponentRole::Set(_))));
+    let go_to_source = main
+        .linked
+        .as_ref()
+        .map(|link| Action::OpenPage(link.page, link.source));
     let header: Vec<HeaderAction<'static>> = if go_to_source.is_some() {
         go_to_actions(true)
     } else {
-        header_buttons(&[Header::More, Header::SelectInstances]).into_iter().map(|(_, action)| action).collect()
+        header_buttons(&[Header::More, Header::SelectInstances])
+            .into_iter()
+            .map(|(_, action)| action)
+            .collect()
     };
     let usage = usage_text(app, item.id);
     titled_section(ui, title(&item.name), &header, |ui, responses| {
@@ -96,16 +118,19 @@ pub(super) fn main_panel(
                 if responses[1].clicked() {
                     out.push(Action::SelectInstances(item.id));
                 }
-                egui::Popup::menu(&responses[0]).frame(widgets::overlay::menu_frame()).width(200.0).show(|ui| {
-                    if is_in_set && widgets::menu_row(ui, MenuRowKind::Default, None, "Add variant", "").clicked() {
-                        out.push(Action::AddVariant(item.id));
-                        ui.close();
-                    }
-                    if widgets::menu_row(ui, MenuRowKind::Default, None, "Copy as instance", "").clicked() {
-                        out.push(Action::CopyAsInstance(item.id));
-                        ui.close();
-                    }
-                });
+                egui::Popup::menu(&responses[0])
+                    .frame(widgets::overlay::menu_frame())
+                    .width(200.0)
+                    .show(|ui| {
+                        if is_in_set && widgets::menu_row(ui, MenuRowKind::Default, None, "Add variant", "").clicked() {
+                            out.push(Action::AddVariant(item.id));
+                            ui.close();
+                        }
+                        if widgets::menu_row(ui, MenuRowKind::Default, None, "Copy as instance", "").clicked() {
+                            out.push(Action::CopyAsInstance(item.id));
+                            ui.close();
+                        }
+                    });
                 slots::description_row(ui, item.id, main.description.as_deref(), out);
                 variants::main_rows(ui, doc, item, (main, wants_focus), out);
             }
@@ -119,16 +144,29 @@ pub(super) fn main_panel(
 }
 
 /// The panel of a component set.
-pub(super) fn set_panel(app: &FrankApp, ui: &mut egui::Ui, item: &Item, set: &components::ComponentSet, out: &mut Vec<Action>) {
+pub(super) fn set_panel(
+    app: &FrankApp,
+    ui: &mut egui::Ui,
+    item: &Item,
+    set: &components::ComponentSet,
+    out: &mut Vec<Action>,
+) {
     let doc = &app.doc;
     let go_to_source = set.linked.as_ref().map(|link| Action::OpenPage(link.page, link.source));
     let header: Vec<HeaderAction<'static>> = if go_to_source.is_some() {
         go_to_actions(true)
     } else {
-        header_buttons(&[Header::More, Header::AddVariant]).into_iter().map(|(_, action)| action).collect()
+        header_buttons(&[Header::More, Header::AddVariant])
+            .into_iter()
+            .map(|(_, action)| action)
+            .collect()
     };
     let usage = usage_text(app, item.id);
-    let variant_count = doc.items.iter().filter(|other| other.frame == Some(item.id) && components::is_main(other)).count();
+    let variant_count = doc
+        .items
+        .iter()
+        .filter(|other| other.frame == Some(item.id) && components::is_main(other))
+        .count();
     titled_section(ui, title(&item.name), &header, |ui, responses| {
         match go_to_source {
             Some(go) => {
@@ -141,12 +179,15 @@ pub(super) fn set_panel(app: &FrankApp, ui: &mut egui::Ui, item: &Item, set: &co
                 if responses[1].clicked() {
                     out.push(Action::AddVariant(item.id));
                 }
-                egui::Popup::menu(&responses[0]).frame(widgets::overlay::menu_frame()).width(200.0).show(|ui| {
-                    if widgets::menu_row(ui, MenuRowKind::Default, None, "Select all instances", "").clicked() {
-                        out.push(Action::SelectInstances(item.id));
-                        ui.close();
-                    }
-                });
+                egui::Popup::menu(&responses[0])
+                    .frame(widgets::overlay::menu_frame())
+                    .width(200.0)
+                    .show(|ui| {
+                        if widgets::menu_row(ui, MenuRowKind::Default, None, "Select all instances", "").clicked() {
+                            out.push(Action::SelectInstances(item.id));
+                            ui.close();
+                        }
+                    });
                 slots::description_row(ui, item.id, set.description.as_deref(), out);
                 variants::default_row(ui, doc, item, out);
             }

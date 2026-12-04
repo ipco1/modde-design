@@ -55,29 +55,47 @@ pub fn selection_kind(app: &FrankApp) -> Option<SelectionKind> {
     if let [only] = selected.as_slice() {
         match only.component.as_ref() {
             Some(ComponentRole::Main(main)) if main.linked.is_none() => {
-                return Some(SelectionKind::Main { id: only.id, is_in_set: is_in_set(doc, only) });
+                return Some(SelectionKind::Main {
+                    id: only.id,
+                    is_in_set: is_in_set(doc, only),
+                });
             }
             Some(ComponentRole::Set(set)) if set.linked.is_none() => return Some(SelectionKind::Set { id: only.id }),
             Some(ComponentRole::Part(part)) => {
                 let instance = root_instance_of(doc, only.id)?;
                 let is_overridden = !part.overridden.is_empty();
-                return Some(SelectionKind::Part { id: only.id, instance, is_overridden });
+                return Some(SelectionKind::Part {
+                    id: only.id,
+                    instance,
+                    is_overridden,
+                });
             }
             Some(ComponentRole::Instance(inner)) if inner.source.is_some() => {
                 let instance = root_instance_of(doc, only.id)?;
                 let is_overridden = !inner.overridden.is_empty();
-                return Some(SelectionKind::Part { id: only.id, instance, is_overridden });
+                return Some(SelectionKind::Part {
+                    id: only.id,
+                    instance,
+                    is_overridden,
+                });
             }
             _ => {}
         }
     }
-    let ids: Vec<Id> = selected.iter().filter(|item| is_root_instance(item)).map(|item| item.id).collect();
+    let ids: Vec<Id> = selected
+        .iter()
+        .filter(|item| is_root_instance(item))
+        .map(|item| item.id)
+        .collect();
     if !ids.is_empty() && ids.len() == selected.len() {
         let has_changes = ids.iter().any(|id| components::has_changes(doc, *id));
         return Some(SelectionKind::Instances { ids, has_changes });
     }
     let can_combine = !super::components::combinable(doc, &app.sel.items).is_empty();
-    Some(SelectionKind::Layers { count: selected.len(), can_combine })
+    Some(SelectionKind::Layers {
+        count: selected.len(),
+        can_combine,
+    })
 }
 
 /// The selected instances when every selected layer is one placed on a page or in a frame; empty otherwise.
@@ -98,7 +116,9 @@ pub fn is_root_instance(item: &fc_core::Item) -> bool {
 }
 
 fn is_in_set(doc: &Document, item: &fc_core::Item) -> bool {
-    item.frame.and_then(|frame| doc.item(frame)).is_some_and(|holder| matches!(holder.component, Some(ComponentRole::Set(_))))
+    item.frame
+        .and_then(|frame| doc.item(frame))
+        .is_some_and(|holder| matches!(holder.component, Some(ComponentRole::Set(_))))
 }
 
 /// Whether a layer of an instance (a part, or a nested instance) differs from its main in some group: the layers
@@ -131,7 +151,11 @@ pub fn root_instance_of(doc: &Document, node: Id) -> Option<Id> {
 /// Reset all changes (every group and property value), or only `groups` and `properties` of `node`: an instance,
 /// a part or a nested instance.
 pub fn reset(app: &mut FrankApp, node: Id, groups: Option<Vec<Group>>, properties: Option<Vec<String>>) {
-    let op = InstanceResetOp { node: NodeRef::Id(node), groups, properties };
+    let op = InstanceResetOp {
+        node: NodeRef::Id(node),
+        groups,
+        properties,
+    };
     apply_ops(app, vec![DesignOp::InstanceReset(op)], None);
 }
 
@@ -139,26 +163,39 @@ pub fn reset(app: &mut FrankApp, node: Id, groups: Option<Vec<Group>>, propertie
 pub fn reset_all(app: &mut FrankApp, nodes: &[Id]) {
     let ops = nodes
         .iter()
-        .map(|id| DesignOp::InstanceReset(InstanceResetOp { node: NodeRef::Id(*id), groups: None, properties: None }))
+        .map(|id| {
+            DesignOp::InstanceReset(InstanceResetOp {
+                node: NodeRef::Id(*id),
+                groups: None,
+                properties: None,
+            })
+        })
         .collect();
     apply_ops(app, ops, None);
 }
 
 /// Push changes to main: what the instance (or the part) changed goes into its main, then clears on the instance.
 pub fn push_to_main(app: &mut FrankApp, node: Id) {
-    let push = InstancePushOp { node: NodeRef::Id(node) };
+    let push = InstancePushOp {
+        node: NodeRef::Id(node),
+    };
     apply_ops(app, vec![DesignOp::InstancePush(push)], None);
 }
 
 /// Restore main component: rebuilds the deleted main from the instance and re-links the others.
 pub fn restore_main(app: &mut FrankApp, instance: Id) {
-    let restore = MainRestoreOp { node: NodeRef::Id(instance) };
+    let restore = MainRestoreOp {
+        node: NodeRef::Id(instance),
+    };
     apply_ops(app, vec![DesignOp::MainRestore(restore)], None);
 }
 
 /// Detach every instance in `nodes`.
 pub fn detach(app: &mut FrankApp, nodes: &[Id]) {
-    let ops = nodes.iter().map(|id| DesignOp::Detach(DetachOp { node: NodeRef::Id(*id) })).collect();
+    let ops = nodes
+        .iter()
+        .map(|id| DesignOp::Detach(DetachOp { node: NodeRef::Id(*id) }))
+        .collect();
     apply_ops(app, ops, None);
 }
 
@@ -181,8 +218,14 @@ pub fn select_all_instances(app: &mut FrankApp, node: Id) {
 /// Go to main component: from an instance, selects the main (or opens the page a copy of it came from); from a layer
 /// inside an instance, the layer it mirrors in the main.
 pub fn go_to_main(app: &mut FrankApp, node: Id) {
-    let Some(instance) = root_instance_of(&app.doc, node).or(Some(node)) else { return };
-    let main = app.doc.item(instance).and_then(components::instance).map(|inner| inner.main);
+    let Some(instance) = root_instance_of(&app.doc, node).or(Some(node)) else {
+        return;
+    };
+    let main = app
+        .doc
+        .item(instance)
+        .and_then(components::instance)
+        .map(|inner| inner.main);
     let Some(main) = main else { return };
     let mirrored = match app.doc.item(node).and_then(|item| item.component.as_ref()) {
         Some(ComponentRole::Part(part)) => Some(part.source),
@@ -194,7 +237,11 @@ pub fn go_to_main(app: &mut FrankApp, node: Id) {
             let page = link.page;
             // The copy's own node → the node it mirrors on the other page.
             let target = match mirrored {
-                Some(here) => link.ids.iter().find(|(_, copy)| **copy == here).map(|(there, _)| *there),
+                Some(here) => link
+                    .ids
+                    .iter()
+                    .find(|(_, copy)| **copy == here)
+                    .map(|(there, _)| *there),
                 None => Some(link.source),
             };
             super::open_design_space(app, page);
@@ -285,12 +332,18 @@ pub fn duplicate_mains_as_instances(app: &mut FrankApp, items: &[Id], in_place: 
     }
     let doc = &app.doc;
     let is_lone_main = |id: &Id| {
-        doc.item(*id).is_some_and(|item| components::is_main(item) && components::linked(item).is_none() && !is_in_set(doc, item))
+        doc.item(*id).is_some_and(|item| {
+            components::is_main(item) && components::linked(item).is_none() && !is_in_set(doc, item)
+        })
     };
     if !items.iter().all(is_lone_main) {
         return false;
     }
-    let centers: Vec<fc_core::V2> = items.iter().filter_map(|id| doc.item(*id)).map(|item| item.transform.pos).collect();
+    let centers: Vec<fc_core::V2> = items
+        .iter()
+        .filter_map(|id| doc.item(*id))
+        .map(|item| item.transform.pos)
+        .collect();
     for (main, center) in items.iter().zip(centers) {
         if in_place {
             paste_as_instances(app, &[*main], Some(center));
@@ -313,7 +366,10 @@ pub fn hide_layers_of_instances(app: &mut FrankApp, ids: Vec<Id>) -> Vec<Id> {
     };
     let (layers, rest): (Vec<Id>, Vec<Id>) = ids.into_iter().partition(is_layer);
     if !layers.is_empty() {
-        let ops = layers.into_iter().map(|id| DesignOp::Delete(DeleteOp { node: NodeRef::Id(id) })).collect();
+        let ops = layers
+            .into_iter()
+            .map(|id| DesignOp::Delete(DeleteOp { node: NodeRef::Id(id) }))
+            .collect();
         apply_ops(app, ops, None);
     }
     rest
@@ -443,17 +499,34 @@ const MAX_CHANGE_ROWS: usize = 24;
 /// overridden groups, in layer order. One walk of the instance's subtree, so callers cache it per document
 /// revision.
 pub fn changes_of(doc: &Document, root: Id) -> (Vec<Change>, usize) {
-    let Some(item) = doc.item(root) else { return (Vec::new(), 0) };
-    let Some(instance) = components::instance(item) else { return (Vec::new(), 0) };
+    let Some(item) = doc.item(root) else {
+        return (Vec::new(), 0);
+    };
+    let Some(instance) = components::instance(item) else {
+        return (Vec::new(), 0);
+    };
     let mut changes = Vec::new();
     let definitions = components::definitions(doc, instance.main);
     for (name, _) in &instance.properties {
-        let Some(definition) = definitions.iter().find(|definition| definition.name == *name) else { continue };
-        let kind = ChangeKind::Property { name: name.clone(), kind: definition.kind };
-        changes.push(Change { node: root, name: name.clone(), kind });
+        let Some(definition) = definitions.iter().find(|definition| definition.name == *name) else {
+            continue;
+        };
+        let kind = ChangeKind::Property {
+            name: name.clone(),
+            kind: definition.kind,
+        };
+        changes.push(Change {
+            node: root,
+            name: name.clone(),
+            kind,
+        });
     }
     for group in &instance.overridden {
-        changes.push(Change { node: root, name: item.name.clone(), kind: ChangeKind::Group(*group) });
+        changes.push(Change {
+            node: root,
+            name: item.name.clone(),
+            kind: ChangeKind::Group(*group),
+        });
     }
     let tree = Tree::of(doc);
     for id in tree.descendants(root) {
@@ -473,7 +546,14 @@ pub fn own_changes(part: &fc_core::Item) -> Vec<Change> {
         Some(ComponentRole::Instance(inner)) => inner.overridden.iter().copied().collect(),
         _ => Vec::new(),
     };
-    groups.into_iter().map(|group| Change { node: part.id, name: part.name.clone(), kind: ChangeKind::Group(group) }).collect()
+    groups
+        .into_iter()
+        .map(|group| Change {
+            node: part.id,
+            name: part.name.clone(),
+            kind: ChangeKind::Group(group),
+        })
+        .collect()
 }
 
 /// A main's name as pickers list it: with the set it belongs to ("Button / primary").

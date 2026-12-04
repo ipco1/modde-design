@@ -16,7 +16,7 @@ use crate::theme;
 use crate::widgets::{self, IconButtonSize};
 use eframe::egui::{self, Align2, Key, Modifiers, Pos2, Rect, Sense, Ui, vec2};
 use fc_core::components::{self, ComponentRole, PropertyValue};
-use fc_core::design_tree::apply::{InsertOp, ComponentSpec};
+use fc_core::design_tree::apply::{ComponentSpec, InsertOp};
 use fc_core::design_tree::{DesignOp, NodeProps, NodeRef, NodeSpec, NodeType};
 use fc_core::{BoardId, Document, Id};
 use std::collections::BTreeSet;
@@ -143,13 +143,22 @@ pub struct Row {
 
 impl Row {
     fn main(target: SwapTarget, label: String, is_current: bool, is_nested: bool) -> Row {
-        Row { pick: Pick::Main(target), label, icon: Icon::Diamond, is_current, count: None, is_nested }
+        Row {
+            pick: Pick::Main(target),
+            label,
+            icon: Icon::Diamond,
+            is_current,
+            count: None,
+            is_nested,
+        }
     }
 }
 
 /// Draws the open picker, and runs what the user picked.
 pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
-    let Some(mut open) = app.design_ui.picker.open.take() else { return };
+    let Some(mut open) = app.design_ui.picker.open.take() else {
+        return;
+    };
     if !super::is_design_board(app) {
         return;
     }
@@ -221,7 +230,10 @@ fn apply(app: &mut FrankApp, mut open: Open, pick: Pick) -> Option<Open> {
 
 /// Puts an instance of `main` in the instance's copy of a slot.
 pub fn fill_slot(app: &mut FrankApp, slot: Id, main: Id) {
-    let component = ComponentSpec { component: Some(NodeRef::Id(main)), ..ComponentSpec::default() };
+    let component = ComponentSpec {
+        component: Some(NodeRef::Id(main)),
+        ..ComponentSpec::default()
+    };
     let node = NodeSpec {
         node_type: NodeType::Instance,
         key: None,
@@ -229,7 +241,11 @@ pub fn fill_slot(app: &mut FrankApp, slot: Id, main: Id) {
         children: Vec::new(),
         component,
     };
-    let insert = InsertOp { parent: Some(NodeRef::Id(slot)), index: None, node };
+    let insert = InsertOp {
+        parent: Some(NodeRef::Id(slot)),
+        index: None,
+        node,
+    };
     super::components::apply_ops(app, vec![DesignOp::Insert(insert)], None);
 }
 
@@ -239,7 +255,11 @@ pub fn fill_slot(app: &mut FrankApp, slot: Id, main: Id) {
 fn title_bar(ui: &mut Ui, title: &str) -> bool {
     let mut is_closed = false;
     ui.horizontal(|ui| {
-        ui.label(egui::RichText::new(title).font(theme::semibold(theme::UI_MD)).color(theme::text_primary()));
+        ui.label(
+            egui::RichText::new(title)
+                .font(theme::semibold(theme::UI_MD))
+                .color(theme::text_primary()),
+        );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             is_closed = widgets::icon_button(ui, Icon::X, IconButtonSize::Small, false, "Close").clicked();
         });
@@ -263,7 +283,10 @@ fn title_of(app: &FrankApp, kind: &Kind) -> String {
 fn list_popover(app: &mut FrankApp, ctx: &egui::Context, open: &mut Open) -> Outcome {
     super::assets::refresh_library_pages(app);
     let lines = lines(app, open);
-    let pickable: Vec<&Row> = lines.iter().filter_map(|line| if let Line::Row(row) = line { Some(row) } else { None }).collect();
+    let pickable: Vec<&Row> = lines
+        .iter()
+        .filter_map(|line| if let Line::Row(row) = line { Some(row) } else { None })
+        .collect();
     open.cursor = open.cursor.min(pickable.len().saturating_sub(1));
     let (up, down, enter, escape) = ctx.input_mut(|input| {
         let none = Modifiers::NONE;
@@ -292,7 +315,9 @@ fn list_popover(app: &mut FrankApp, ctx: &egui::Context, open: &mut Open) -> Out
                 ui.set_width(PICKER_WIDTH);
                 ui.spacing_mut().item_spacing.y = 4.0;
                 is_closed |= title_bar(ui, &title);
-                let search = widgets::Input::search(&mut open.query).hint("Search components").width(PICKER_WIDTH);
+                let search = widgets::Input::search(&mut open.query)
+                    .hint("Search components")
+                    .width(PICKER_WIDTH);
                 let response = search.show(ui);
                 if open.is_fresh {
                     response.request_focus();
@@ -301,11 +326,18 @@ fn list_popover(app: &mut FrankApp, ctx: &egui::Context, open: &mut Open) -> Out
                     open.cursor = 0;
                 }
                 ui.spacing_mut().item_spacing.y = 0.0;
-                egui::ScrollArea::vertical().max_height(LIST_HEIGHT).auto_shrink([false, true]).show(ui, |ui| {
-                    picked = paint_lines(ui, &lines, open.cursor);
-                });
+                egui::ScrollArea::vertical()
+                    .max_height(LIST_HEIGHT)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        picked = paint_lines(ui, &lines, open.cursor);
+                    });
                 ui.add_space(4.0);
-                ui.label(egui::RichText::new(KEYS_HINT).font(theme::regular(theme::UI_XS)).color(theme::text_secondary()));
+                ui.label(
+                    egui::RichText::new(KEYS_HINT)
+                        .font(theme::regular(theme::UI_XS))
+                        .color(theme::text_secondary()),
+                );
             });
         });
     if picked.is_none() && enter {
@@ -313,7 +345,9 @@ fn list_popover(app: &mut FrankApp, ctx: &egui::Context, open: &mut Open) -> Out
     }
     let is_outside_click = !open.is_fresh
         && ctx.input(|input| input.pointer.any_pressed())
-        && ctx.pointer_interact_pos().is_some_and(|pointer| !area.response.rect.contains(pointer));
+        && ctx
+            .pointer_interact_pos()
+            .is_some_and(|pointer| !area.response.rect.contains(pointer));
     match picked {
         Some(pick) => Outcome::Pick(pick),
         None if is_closed || is_outside_click => Outcome::Close,
@@ -331,7 +365,8 @@ fn paint_lines(ui: &mut Ui, lines: &[Line], cursor: usize) -> Option<Pick> {
                 let (rect, _) = ui.allocate_exact_size(vec2(PICKER_WIDTH, TITLE_HEIGHT), Sense::hover());
                 let font = theme::medium(theme::UI_XS);
                 let at = rect.left_center() + vec2(ROW_INSET, 0.0);
-                ui.painter().text(at, Align2::LEFT_CENTER, text, font, theme::text_secondary());
+                ui.painter()
+                    .text(at, Align2::LEFT_CENTER, text, font, theme::text_secondary());
             }
             Line::Separator => widgets::menu_separator(ui),
             Line::Row(row) => {
@@ -355,14 +390,27 @@ fn paint_row(ui: &mut Ui, row: &Row, is_highlighted: bool) -> egui::Response {
     let painter = ui.painter();
     let nested = if row.is_nested { ROW_INSET * 2.0 } else { 0.0 };
     let icon_rect = Rect::from_center_size(
-        egui::pos2(rect.left() + ROW_INSET + nested + theme::ICON_SIZE / 2.0, rect.center().y),
+        egui::pos2(
+            rect.left() + ROW_INSET + nested + theme::ICON_SIZE / 2.0,
+            rect.center().y,
+        ),
         egui::Vec2::splat(theme::ICON_SIZE),
     );
-    let icon_color = if row.icon == Icon::Diamond { theme::selection_component() } else { theme::icon_default() };
+    let icon_color = if row.icon == Icon::Diamond {
+        theme::selection_component()
+    } else {
+        theme::icon_default()
+    };
     icons::paint(painter, icon_rect, row.icon, icon_color);
     let label_at = egui::pos2(icon_rect.right() + ROW_GAP, rect.center().y);
     let font = theme::regular(theme::UI_MD);
-    painter.with_clip_rect(rect.shrink2(vec2(0.0, 0.0))).text(label_at, Align2::LEFT_CENTER, &row.label, font, theme::text_primary());
+    painter.with_clip_rect(rect.shrink2(vec2(0.0, 0.0))).text(
+        label_at,
+        Align2::LEFT_CENTER,
+        &row.label,
+        font,
+        theme::text_primary(),
+    );
     if row.is_current {
         let check = Rect::from_center_size(
             egui::pos2(rect.right() - ROW_INSET - theme::ICON_SIZE / 2.0, rect.center().y),
@@ -372,7 +420,13 @@ fn paint_row(ui: &mut Ui, row: &Row, is_highlighted: bool) -> egui::Response {
     }
     if let Some(count) = row.count {
         let at = egui::pos2(rect.right() - ROW_INSET, rect.center().y);
-        painter.text(at, Align2::RIGHT_CENTER, count.to_string(), theme::regular(theme::UI_SM), theme::text_secondary());
+        painter.text(
+            at,
+            Align2::RIGHT_CENTER,
+            count.to_string(),
+            theme::regular(theme::UI_SM),
+            theme::text_secondary(),
+        );
     }
     response
 }
@@ -406,7 +460,10 @@ fn current_target(doc: &Document, kind: &Kind) -> Option<SwapTarget> {
         Kind::SwapProperty { instances, property } => {
             let inner = doc.item(*instances.first()?).and_then(components::instance)?;
             let value = inner.properties.get(property).cloned().or_else(|| {
-                components::definitions(doc, inner.main).into_iter().find(|d| d.name == *property).map(|d| d.default)
+                components::definitions(doc, inner.main)
+                    .into_iter()
+                    .find(|d| d.name == *property)
+                    .map(|d| d.default)
             });
             match value {
                 Some(PropertyValue::Component(main)) => Some(SwapTarget::Local(main)),
@@ -421,11 +478,19 @@ fn current_target(doc: &Document, kind: &Kind) -> Option<SwapTarget> {
 fn preferred_of(doc: &Document, kind: &Kind) -> Vec<Id> {
     match kind {
         Kind::SwapProperty { instances, property } => {
-            let Some(inner) = instances.first().and_then(|id| doc.item(*id)).and_then(components::instance) else {
+            let Some(inner) = instances
+                .first()
+                .and_then(|id| doc.item(*id))
+                .and_then(components::instance)
+            else {
                 return Vec::new();
             };
             let definitions = components::definitions(doc, inner.main);
-            definitions.into_iter().find(|definition| definition.name == *property).map(|d| d.preferred).unwrap_or_default()
+            definitions
+                .into_iter()
+                .find(|definition| definition.name == *property)
+                .map(|d| d.preferred)
+                .unwrap_or_default()
         }
         Kind::SlotFill { slot } => slot_preferred(doc, *slot),
         Kind::Swap { .. } | Kind::EditProperty { .. } | Kind::SlotPreferred { .. } => Vec::new(),
@@ -437,8 +502,12 @@ pub fn slot_preferred(doc: &Document, slot: Id) -> Vec<Id> {
     let Some(ComponentRole::Part(part)) = doc.item(slot).and_then(|item| item.component.as_ref()) else {
         return Vec::new();
     };
-    let Some(instance) = actions::root_instance_of(doc, slot) else { return Vec::new() };
-    let Some(inner) = doc.item(instance).and_then(components::instance) else { return Vec::new() };
+    let Some(instance) = actions::root_instance_of(doc, slot) else {
+        return Vec::new();
+    };
+    let Some(inner) = doc.item(instance).and_then(components::instance) else {
+        return Vec::new();
+    };
     match doc.item(inner.main).and_then(components::role) {
         Some(ComponentRole::Main(main)) => main.slot_preferred.get(&part.source).cloned().unwrap_or_default(),
         _ => Vec::new(),
@@ -454,8 +523,11 @@ fn lines(app: &FrankApp, open: &Open) -> Vec<Line> {
     let is_current = |target: SwapTarget| current == Some(target);
     let mut lines = Vec::new();
     let preferred = preferred_of(doc, &open.kind);
-    let shown_preferred: Vec<&(Id, String)> =
-        preferred.iter().filter_map(|id| locals.iter().find(|(local, _)| local == id)).filter(|(_, label)| is_match(&query, label)).collect();
+    let shown_preferred: Vec<&(Id, String)> = preferred
+        .iter()
+        .filter_map(|id| locals.iter().find(|(local, _)| local == id))
+        .filter(|(_, label)| is_match(&query, label))
+        .collect();
     if !shown_preferred.is_empty() {
         lines.push(Line::Title("Preferred".to_owned()));
         for (id, label) in &shown_preferred {
@@ -488,7 +560,12 @@ fn lines(app: &FrankApp, open: &Open) -> Vec<Line> {
             count: None,
             is_nested: false,
         };
-        let reset = Row { pick: Pick::ResetSlot, label: "Reset slot".to_owned(), icon: Icon::ArrowCounterClockwise, ..select.clone() };
+        let reset = Row {
+            pick: Pick::ResetSlot,
+            label: "Reset slot".to_owned(),
+            icon: Icon::ArrowCounterClockwise,
+            ..select.clone()
+        };
         lines.push(Line::Row(select));
         lines.push(Line::Row(reset));
         return lines;
@@ -512,7 +589,11 @@ fn lines(app: &FrankApp, open: &Open) -> Vec<Line> {
     let mut page_lines = Vec::new();
     for page in pages {
         let page_matches = is_match(&query, &page.name);
-        let entries: Vec<_> = page.entries.iter().filter(|entry| page_matches || is_match(&query, &entry.label)).collect();
+        let entries: Vec<_> = page
+            .entries
+            .iter()
+            .filter(|entry| page_matches || is_match(&query, &entry.label))
+            .collect();
         if entries.is_empty() {
             continue;
         }
@@ -529,7 +610,12 @@ fn lines(app: &FrankApp, open: &Open) -> Vec<Line> {
         if is_open {
             for entry in entries {
                 let target = SwapTarget::Page(page.board, entry.main);
-                page_lines.push(Line::Row(Row::main(target, entry.label.clone(), is_current(target), true)));
+                page_lines.push(Line::Row(Row::main(
+                    target,
+                    entry.label.clone(),
+                    is_current(target),
+                    true,
+                )));
             }
         }
     }
