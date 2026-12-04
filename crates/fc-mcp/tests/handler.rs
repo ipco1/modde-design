@@ -103,6 +103,18 @@ const ALL_TOOLS: &[&str] = &[
     "prefs_set",
     "playhead_set",
     "shortcut_preset_save",
+    "collab_share_start",
+    "collab_join",
+    "collab_leave",
+    "collab_status",
+    "collab_members_list",
+    "collab_member_role_set",
+    "collab_member_remove",
+    "collab_invite_link_create",
+    "collab_invite_link_revoke",
+    "collab_presence_list",
+    "collab_host_start",
+    "collab_host_stop",
     // Draft partials, track E: a design space's preview, an image with its drawings baked in.
     "space_preview_read", "image_export",
     // The design spaces of a project and how many cards show each (DR5.21.15).
