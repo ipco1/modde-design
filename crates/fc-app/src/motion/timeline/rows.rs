@@ -78,7 +78,7 @@ pub enum Part {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Row {
-    Layer { node: Id, depth: usize, number: usize, has_children: bool },
+    Layer { node: Id, depth: usize, number: usize },
     /// A group of an open layer's properties (Transform, Size…), with the keys of all of them on its row.
     Group { node: Id, depth: usize, group: PropertyGroup },
     Property { node: Id, depth: usize, property: Property },
@@ -259,7 +259,7 @@ fn push_layer(rows: &mut Vec<Row>, scene: &Scene<'_>, node: Id, depth: usize, nu
         return;
     }
     let inside = children.get(&node).cloned().unwrap_or_default();
-    rows.push(Row::Layer { node, depth, number, has_children: !inside.is_empty() });
+    rows.push(Row::Layer { node, depth, number });
     // A search opens the layers around its matches; it doesn't open their properties.
     let is_open = timeline.expanded.contains(&node);
     match timeline.revealed.get(&node) {
@@ -496,8 +496,8 @@ fn paint_row(app: &FrankApp, ui: &mut Ui, row: &Row, rect: Rect, composition: &C
     }
     painter.hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, theme::border_subtle()));
     match row {
-        Row::Layer { node, depth, number, has_children } => {
-            layer_list(app, ui, list, &layout, *node, *depth, *number, *has_children, events);
+        Row::Layer { node, depth, number } => {
+            layer_list(app, ui, list, &layout, *node, *depth, *number, events);
             if part == Part::Both {
                 layer_time(app, ui, time, composition, *node, *number, events);
             }
@@ -518,7 +518,7 @@ fn paint_row(app: &FrankApp, ui: &mut Ui, row: &Row, rect: Rect, composition: &C
 }
 
 #[expect(clippy::too_many_arguments, reason = "one row's cells; a struct would only rename the same values")]
-fn layer_list(app: &FrankApp, ui: &mut Ui, list: Rect, layout: &Layout, node: Id, depth: usize, number: usize, has_children: bool, events: &mut Vec<RowEvent>) {
+fn layer_list(app: &FrankApp, ui: &mut Ui, list: Rect, layout: &Layout, node: Id, depth: usize, number: usize, events: &mut Vec<RowEvent>) {
     let Some(item) = app.doc.item(node) else { return };
     let center_y = list.center().y;
     let switch = |ui: &mut Ui, x: f32, icon: Icon, is_on: bool, tooltip: &str, salt: &str| {
@@ -554,15 +554,15 @@ fn layer_list(app: &FrankApp, ui: &mut Ui, list: Rect, layout: &Layout, node: Id
         painter.text(pos2(list.left() + NUMBER_X, center_y), Align2::LEFT_CENTER, number.to_string(), theme::regular(theme::UI_XS), theme::text_secondary());
     }
     let indent = NAME_X + depth as f32 * INDENT;
-    if has_children || super::super::composition(app).and_then(|composition| composition.layer(node)).is_some() {
-        // The kit's chevron: 12 points wide from the column's left edge.
-        let caret_rect = Rect::from_center_size(pos2(list.left() + indent + 6.0, center_y), Vec2::splat(14.0));
-        let is_open = app.motion_ui.timeline.expanded.contains(&node);
-        let caret = ui.interact(caret_rect, ui.scope_id().with(("open", node)), Sense::click());
-        icons::paint(ui.painter(), caret_rect, if is_open { Icon::CaretDown } else { Icon::CaretRight }, theme::icon_secondary());
-        if caret.clicked() {
-            events.push(RowEvent::ToggleOpen(node));
-        }
+    // Every layer opens, keyed or not: a layer gets its property groups (and a key on any of them) the moment a
+    // person asks, wherever it sits in the tree (inside an auto layout, a group or a path).
+    // The kit's chevron: 12 points wide from the column's left edge.
+    let caret_rect = Rect::from_center_size(pos2(list.left() + indent + 6.0, center_y), Vec2::splat(14.0));
+    let is_open = app.motion_ui.timeline.expanded.contains(&node);
+    let caret = ui.interact(caret_rect, ui.scope_id().with(("open", node)), Sense::click());
+    icons::paint(ui.painter(), caret_rect, if is_open { Icon::CaretDown } else { Icon::CaretRight }, theme::icon_secondary());
+    if caret.clicked() {
+        events.push(RowEvent::ToggleOpen(node));
     }
     let name_rect = Rect::from_min_max(pos2(list.left() + indent + 14.0, list.top()), pos2(list.left() + layout.name_right() - 8.0, list.bottom()));
     let is_renaming = app.motion_ui.timeline.renaming.as_ref().is_some_and(|(renaming, _)| *renaming == node);

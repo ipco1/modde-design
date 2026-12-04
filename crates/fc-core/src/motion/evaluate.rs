@@ -9,6 +9,10 @@
 //! move with the frame. Sizes and radii change on the node alone, and auto layout is not run again: motion is
 //! drawn over the layout, the way CSS transforms are.
 //!
+//! ponytail: the same holds for a child an auto layout places: its `x` and `y` keys are offsets from the place the
+//! layout gave it (as After Effects offsets a child from where its parent holds it), and its siblings don't
+//! reflow around it. Change this if the owner wants a child's position to take part in the flow.
+//!
 //! A layer with a `parent` (MO8.10, Parent & Link) follows that node's move, turn and scale instead of the frame or
 //! group around it in Design ([`MotionTree`]): the Design tree and the layout don't change, only which node carries
 //! which. Offsets stay in board axes, as for Design nesting: a turning parent swings its child around it, and the

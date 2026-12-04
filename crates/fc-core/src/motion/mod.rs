@@ -75,6 +75,8 @@ mod velocity_tests;
 mod viewer_tests;
 #[cfg(test)]
 mod timeline_p1_tests;
+#[cfg(test)]
+mod child_layer_tests;
 
 pub use apply::{MotionApply, MotionCommand, MotionOp};
 pub use composition::{Composition, DimensionPair, Property};
