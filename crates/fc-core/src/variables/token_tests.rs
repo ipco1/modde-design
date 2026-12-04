@@ -265,4 +265,5 @@ fn numbers_named_for_an_opacity_weight_or_ratio_are_plain_numbers_and_the_rest_a
     assert!(css.contains("--text-line-height: 1.5;"), "{css}");
     assert!(css.contains("--space-md: 8px;"), "{css}");
     assert!(css::is_unitless("Line height") && css::is_unitless("Opacity") && !css::is_unitless("space/md"));
+    assert!(!css::is_unitless("border-radius") && !css::is_unitless("duration") && css::is_unitless("font_weight"));
 }

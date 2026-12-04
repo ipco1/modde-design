@@ -13,16 +13,19 @@ pub fn property_name(name: &str) -> String {
     name.chars().map(|character| if is_kept(character) { character } else { '-' }).collect()
 }
 
-/// Whether a number variable holds a plain number rather than a length, going by its name: `opacity`, a `weight`,
-/// a line-height `ratio` (`line-height`, `leading`), a `scale`, `z-index`, `order`, `flex` or `ratio` (the last
-/// part of `Text/line-height`). Every other number variable is a length in pixels.
+/// Whether a number variable holds a plain number rather than a length, going by the words of its name: `opacity`,
+/// `weight`, `ratio`, `scale`, `leading`, `order`, `flex`, `line-height` or `z-index` in any part of it
+/// (`Text/line-height`, `font_weight`; not `border-radius` or `duration`). Every other number is a length in pixels.
 // ponytail: a number variable has no unit in the model, so the name decides. Add a unit to `VariableKind::Number`
 // if designers name these differently.
 pub fn is_unitless(name: &str) -> bool {
-    let last = name.rsplit('/').next().unwrap_or(name).to_ascii_lowercase().replace(['_', ' '], "-");
-    ["opacity", "weight", "line-height", "leading", "ratio", "scale", "z-index", "order", "flex"]
-        .iter()
-        .any(|word| last.contains(word))
+    let lower = name.to_ascii_lowercase();
+    let words: Vec<&str> = lower.split(|character: char| !character.is_ascii_alphanumeric()).collect();
+    let is_word = |wanted: &str| words.contains(&wanted);
+    let is_pair = |first: &str, second: &str| words.windows(2).any(|pair| pair[0] == first && pair[1] == second);
+    ["opacity", "weight", "ratio", "scale", "leading", "order", "flex"].iter().any(|word| is_word(word))
+        || is_pair("line", "height")
+        || is_pair("z", "index")
 }
 
 /// The CSS for the variables called `names` (every variable when empty), sorted by name. A name that isn't a
