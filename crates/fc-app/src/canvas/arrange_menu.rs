@@ -245,7 +245,8 @@ pub fn section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
 /// make room (DR4.13). `old_size` is its size before the resize.
 pub fn after_content_resize(app: &mut FrankApp, item: Id, old_size: Option<V2>) {
     let is_edited = app.canvas.editing.is_some_and(|(edited, _)| edited == item);
-    if !app.canvas.view.prefs.avoids_overlaps || !is_edited {
+    // Design pages are laid out by hand and by auto layout: a growing text never pushes layers aside there.
+    if !app.canvas.view.prefs.avoids_overlaps || !is_edited || crate::design::is_design_board(app) {
         return;
     }
     let (Some(old), Some(new)) = (old_size, app.doc.item(item).map(|found| found.transform.size)) else { return };

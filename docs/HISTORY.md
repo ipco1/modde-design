@@ -2,6 +2,18 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-04 · Typing a text on a Design page no longer scatters the page
+- Owner's screenshot: after Add variant, typing a new text broke the page "Payment checkout" (117 layers out of
+  their frames, everything moved). The journal (`.history/journal.jsonl`, transaction 153) shows each keystroke sent
+  `arrange_make_room` (Draft's avoid overlaps, DR4.13): the growing text pushed every layer it covered one by one,
+  out of its frame, and the frames were left behind.
+- Core `arrange/room.rs`: frames, groups and every layer inside one never move to make room (`holds_or_is_held`).
+  App `canvas/arrange_menu.rs`: a growing text on a Design page doesn't ask for room at all.
+- Add variant itself was fine: new test `a_lone_main_inside_an_auto_layout_frame_becomes_a_set_there_with_both_variants_side_by_side`.
+- Verified on the remote builder: `frames_and_the_layers_inside_them_never_move_to_make_room`, `clippy --workspace
+  --all-targets` clean in these files (the `fc-server` warning is on main), `test --workspace` 4 527 passed.
+  Not verified: by hand. The owner's page needs Ctrl+Z (transaction 153 and the moves after it) or the 14:04 snapshot.
+
 ## 2026-12-04 · Release 0.1.8: version bump
 - `Cargo.toml` and `Cargo.lock` say 0.1.8. Since 0.1.7: QA v0.1.5 second list (selection colors, Hug auto layout
   resize, layer row menu, rotation, Motion key glyphs, trim keeps the fill, text placeholder and corner resize),

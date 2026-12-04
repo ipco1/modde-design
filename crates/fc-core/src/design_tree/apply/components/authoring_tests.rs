@@ -540,3 +540,35 @@ fn in_a_set_without_auto_layout_the_new_variant_goes_right_of_the_one_it_copies(
     assert!((copy.min.x - (one.max.x + 16.0)).abs() < 0.01, "right of the variant, one gap away: {one:?} {copy:?}");
     assert!((copy.min.y - one.min.y).abs() < 0.01, "on the same row: {one:?} {copy:?}");
 }
+
+#[test]
+fn a_lone_main_inside_an_auto_layout_frame_becomes_a_set_there_with_both_variants_side_by_side() {
+    let mut ws = Workspace::default();
+    let board = ws.add_project("Design");
+    let names = apply_ops(
+        &mut ws,
+        board,
+        json!([
+            { "op": "insert", "node": { "type": "frame", "key": "page", "layout": "vertical", "padding": 24, "gap": 16,
+              "width": 600, "children": [
+                { "type": "text", "key": "title", "text": "Checkout" },
+                { "type": "frame", "key": "pay", "layout": "horizontal", "padding": 8, "children": [
+                    { "type": "text", "name": "label", "text": "Pay" } ] },
+                { "type": "text", "key": "terms", "text": "Terms" }
+            ] } },
+            { "op": "component_create", "node": "@pay" },
+            { "op": "variant_add", "node": "@pay", "key": "copy" }
+        ]),
+    )
+    .unwrap()
+    .names;
+    let doc = &ws.board(board).unwrap().doc;
+    let set = doc.item(names["pay"]).unwrap().frame.expect("in a set");
+    assert_eq!(doc.item(set).unwrap().frame, Some(names["page"]), "the set takes the main's place in the page");
+    assert_eq!(doc.item(names["copy"]).unwrap().frame, Some(set));
+    assert_eq!(doc.item(names["terms"]).unwrap().frame, Some(names["page"]), "the other layers stay in the page");
+    let (main, copy) = (world_box(&ws, board, names["pay"]), world_box(&ws, board, names["copy"]));
+    assert!(copy.min.x >= main.max.x, "side by side: {main:?} {copy:?}");
+    let (set_box, terms) = (world_box(&ws, board, set), world_box(&ws, board, names["terms"]));
+    assert!(terms.min.y >= set_box.max.y, "the page makes room for the set: {set_box:?} {terms:?}");
+}
