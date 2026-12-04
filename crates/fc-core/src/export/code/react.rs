@@ -41,13 +41,10 @@ const RESERVED: &[&str] = &[
     "return", "static", "super", "switch", "this", "throw", "true", "try", "typeof", "var", "void", "while", "yield",
 ];
 
-/// Whether a frame of a main component is a slot: the place instances fill with their own content, written as
-/// `{children}`.
-// ponytail: the slots track adds the model for this (a flag on the frame, or a component role). Until that lands
-// no frame is a slot, so no component has `children`; the rest of this file already handles a slot (the prop, the
-// `{children}` in the JSX, an instance's content passed between the tags). Wire this one function after the merge.
-fn is_slot(_item: &Item) -> bool {
-    false
+/// Whether a frame of a main component is a slot (`Frame::slot`, set by `DesignOp::Slot`): the place instances
+/// fill with their own content, written as `{children}`.
+fn is_slot(item: &Item) -> bool {
+    matches!(&item.kind, ItemKind::Frame(frame) if frame.slot)
 }
 
 /// What the React walk of a [`Builder`] keeps: the components found and what each element is in JSX.
