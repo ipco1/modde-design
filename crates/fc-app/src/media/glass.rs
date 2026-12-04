@@ -9,6 +9,11 @@
 //! grows past its size bucket, and the old picture stays until the new one is ready; pictures not drawn for
 //! [`EVICT_AFTER`] are dropped. Nothing is read or decoded on the UI thread: it only picks the items behind the
 //! shape (a copy of the ones that reach it).
+//!
+//! Layer blur and blend modes (D7.4, D9.2) are pictures of the same kind made by the same sort of worker
+//! (`glass/layers.rs`); [`Glasses`] holds that cache as `layers` so the app's one per-frame call reaches both.
+
+pub mod layers;
 
 use eframe::egui;
 use fc_core::export::svg::glass::{self, Glass};
@@ -60,6 +65,8 @@ pub struct Glasses {
     /// The board's frame and group containment at one revision, shared by every shape asked about at it.
     parents: Option<((BoardId, u64), HashMap<Id, Id>)>,
     assets_dir: PathBuf,
+    /// Layer blur and blend pictures (D7.4, D9.2).
+    pub layers: layers::LayerFx,
 }
 
 struct Entry {
@@ -96,13 +103,14 @@ struct Done {
 
 impl Glasses {
     pub fn new(assets_dir: PathBuf) -> Self {
-        Glasses { assets_dir, ..Default::default() }
+        Glasses { layers: layers::LayerFx::new(assets_dir.clone()), assets_dir, ..Default::default() }
     }
 
     /// Called once per frame with the app's revision.
     pub fn begin_frame(&mut self, revision: u64) {
         self.revision = revision;
         self.entries.retain(|_, entry| entry.last_used.elapsed() < EVICT_AFTER);
+        self.layers.begin_frame(revision);
     }
 
     /// The picture under a frosted shape now, asking the worker for a new one when it is missing or stale.

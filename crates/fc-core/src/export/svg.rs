@@ -23,6 +23,8 @@
 //! Background blur (D7.5) has no SVG filter, so a frosted shape gets a blurred copy of what is behind it, clipped to
 //! its outline, written right before it (`svg/glass.rs`).
 //!
+//! Layer blur and blend modes on the canvas (D7.4, D9.2) take pictures made from this export (`svg/layer.rs`).
+//!
 //! Motion's track mattes (MO8.9) come in through [`Framing::mattes`]: a matted node is drawn inside a `<mask>` made
 //! from its source's picture, and the source isn't drawn itself (`svg/matte.rs`). Design exports pass none.
 //!
@@ -30,6 +32,7 @@
 
 mod corners;
 pub mod glass;
+pub mod layer;
 mod matte;
 mod paint;
 

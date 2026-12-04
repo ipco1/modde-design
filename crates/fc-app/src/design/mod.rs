@@ -50,6 +50,8 @@ mod canvas_tests;
 #[cfg(test)]
 mod glass_bench;
 #[cfg(test)]
+mod layer_fx_tests;
+#[cfg(test)]
 mod paint_panel_tests;
 #[cfg(test)]
 mod styles_tests;
