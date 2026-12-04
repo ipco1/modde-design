@@ -6,6 +6,7 @@
 //! decides which role may run it.
 
 use crate::command::Command;
+use crate::trash::TrashCommand;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -33,7 +34,7 @@ impl Role {
 /// What a Command does, as far as roles are concerned.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CommandKind {
-    /// Changes the boards: items, links, boards, project fields, people, trash.
+    /// Changes the boards: items, links, boards, project fields, restoring from the trash.
     Edit,
     /// Writes in a comment thread or reacts to an item.
     Comment,
@@ -42,6 +43,11 @@ pub enum CommandKind {
     Personal,
     /// Would change the room's shape: a room holds one project, so another project can't be made inside it.
     OutsideRoom,
+    /// Destroys things for good (empty the trash, delete from it): the owner only.
+    OwnerOnly,
+    /// Changes who is in the room. Only the room adds people (`Room::add_person`, when someone joins), and renames go
+    /// through the server's member admin, so a member can't pass as someone else. Refused for every role.
+    RoomOnly,
 }
 
 /// Why a Command is refused in a room. The text is shown to the person and to the agent.
@@ -55,6 +61,11 @@ pub fn allows(role: Role, cmd: &Command) -> Result<(), Refusal> {
             Err(Refusal("a live room holds one project; make the new project outside it".into()))
         }
         CommandKind::Personal => Err(Refusal("favourites and templates can't be changed in a live room yet".into())),
+        CommandKind::RoomOnly => Err(Refusal("the people list is managed by the room; ask the owner".into())),
+        CommandKind::OwnerOnly => match role {
+            Role::Owner => Ok(()),
+            _ => Err(Refusal(format!("only the owner can delete for good; a {} can't", role_name(role)))),
+        },
         CommandKind::Edit => match role {
             Role::Owner | Role::Editor => Ok(()),
             Role::Commenter | Role::Viewer => Err(Refusal(format!("a {} can't edit this room", role_name(role)))),
@@ -83,6 +94,9 @@ pub fn kind_of(cmd: &Command) -> CommandKind {
         C::ProjectCreate(_) | C::Branch(_) => CommandKind::OutsideRoom,
         C::Favourite(_) | C::Template(_) => CommandKind::Personal,
         C::Comment(_) | C::Reaction(_) => CommandKind::Comment,
+        C::People(_) => CommandKind::RoomOnly,
+        C::Trash(TrashCommand::Delete(_) | TrashCommand::Empty(_)) => CommandKind::OwnerOnly,
+        C::Trash(TrashCommand::Restore(_)) => CommandKind::Edit,
         C::BoardCreate(_)
         | C::BoardRename(_)
         | C::BoardDelete(_)
@@ -129,11 +143,9 @@ pub fn kind_of(cmd: &Command) -> CommandKind {
         | C::Place(_)
         | C::RichText(_)
         | C::SwatchCreate(_)
-        | C::People(_)
         | C::ItemDescribe(_)
         | C::Label(_)
         | C::Tray(_)
-        | C::Trash(_)
         | C::Task(_)
         | C::Guide(_)
         | C::Frame(_)
@@ -159,8 +171,13 @@ mod tests {
     use super::*;
     use crate::people::{PeopleCommand, PersonAdd};
 
+    fn trash(op: &str) -> Command {
+        serde_json::from_value(serde_json::json!({"type": "trash", "op": op, "entries": []})).expect("trash parses")
+    }
+
+    /// Any Command a plain edit may run.
     fn edit() -> Command {
-        Command::People(PeopleCommand::Add(PersonAdd { name: "Ana".into() }))
+        trash("restore")
     }
 
     #[test]
@@ -169,6 +186,24 @@ mod tests {
         assert!(allows(Role::Editor, &edit()).is_ok());
         assert!(allows(Role::Commenter, &edit()).is_err());
         assert!(allows(Role::Viewer, &edit()).is_err());
+    }
+
+    #[test]
+    fn deleting_from_the_trash_for_good_is_the_owners() {
+        for op in ["delete", "empty"] {
+            let command = trash(op);
+            assert!(allows(Role::Owner, &command).is_ok(), "{op}");
+            assert!(allows(Role::Editor, &command).is_err(), "{op}");
+        }
+        assert!(allows(Role::Editor, &edit()).is_ok(), "restoring stays with editors");
+    }
+
+    #[test]
+    fn the_people_list_is_the_rooms_for_every_role() {
+        let add = Command::People(PeopleCommand::Add(PersonAdd { name: "Ana".into() }));
+        for role in [Role::Owner, Role::Editor, Role::Commenter, Role::Viewer] {
+            assert!(allows(role, &add).is_err(), "{role:?}");
+        }
     }
 
     #[test]

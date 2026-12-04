@@ -40,6 +40,9 @@ pub struct Received {
     pub shown_changed: bool,
     /// Pending submits that no longer applied after others' changes, and why. They were dropped.
     pub dropped: Vec<Reject>,
+    /// Set after the room refused a submit: send `ClientMessage::Resync { acknowledged }` with this number before any
+    /// new submit, so the room accepts this replica's submits again.
+    pub resync: Option<u64>,
 }
 
 /// Why an operation from the server couldn't be applied. The copy no longer matches the room, so the app asks for
@@ -57,6 +60,8 @@ pub struct Replica {
     shown_cursors: IdCursors,
     pending: VecDeque<Pending>,
     next_local_seq: u64,
+    /// The highest refused `local_seq` this replica has acknowledged to the room.
+    resynced_to: u64,
 }
 
 impl Replica {
@@ -72,6 +77,7 @@ impl Replica {
             confirmed_cursors: cursors,
             pending: VecDeque::new(),
             next_local_seq: 1,
+            resynced_to: 0,
         }
     }
 
@@ -158,16 +164,37 @@ impl Replica {
         Ok(received)
     }
 
-    /// The server refused one of this replica's submits: drop it and show the room without it.
+    /// The server refused one of this replica's submits: drop it and everything submitted after it, and show the room
+    /// without them. The later submits were written for a room where the refused one worked (the ids it would have
+    /// created are in this replica's range, and the room never made them), so the room refuses them too. The person
+    /// or agent's next edits rebuild them. Send what [`Received::resync`] says.
+    ///
+    /// A `duplicate` refusal means the room already has the submit: only that pending submit goes, and the operation
+    /// arrives in order.
     pub fn reject(&mut self, reject: &Reject) -> Received {
-        let before = self.pending.len();
-        self.pending.retain(|pending| pending.submit.local_seq != reject.local_seq);
-        if self.pending.len() == before {
+        if reject.duplicate {
+            self.pending.retain(|pending| pending.submit.local_seq != reject.local_seq);
             return Received::default();
+        }
+        // Even a refusal of a submit already dropped here must be acknowledged: the room waits for it.
+        let resync = (reject.local_seq > self.resynced_to).then(|| {
+            self.resynced_to = reject.local_seq;
+            reject.local_seq
+        });
+        let before = self.pending.len();
+        self.pending.retain(|pending| pending.submit.local_seq < reject.local_seq);
+        if self.pending.len() == before {
+            return Received { resync, ..Received::default() };
         }
         let mut dropped = self.rebuild_shown();
         dropped.insert(0, reject.clone());
-        Received { shown_changed: true, dropped }
+        Received { shown_changed: true, dropped, resync }
+    }
+
+    /// Forgets pending submits up to `local_seq`: the room says it already applied them (`Welcome::applied_local_seq`).
+    /// Call it before [`Replica::reset`] when a welcome brings a snapshot.
+    pub fn drop_applied(&mut self, local_seq: u64) {
+        self.pending.retain(|pending| pending.submit.local_seq > local_seq);
     }
 
     /// Replaces the whole copy (a new snapshot from the server after a long absence or a hash mismatch), and replays
@@ -177,7 +204,7 @@ impl Replica {
         self.confirmed = ws;
         self.confirmed_cursors = cursors;
         let dropped = self.rebuild_shown();
-        Received { shown_changed: true, dropped }
+        Received { shown_changed: true, dropped, resync: None }
     }
 
     /// Whether `hash` (the room's, after `seq`) matches this copy. Only meaningful when `seq` is this replica's.
@@ -210,7 +237,7 @@ impl Replica {
             match apply_as(&mut self.shown, &mut self.shown_cursors, replica, &submit.command, &stamp) {
                 Ok(_) => true,
                 Err(error) => {
-                    dropped.push(Reject { local_seq: submit.local_seq, reason: error.0 });
+                    dropped.push(Reject::new(submit.local_seq, error.0));
                     false
                 }
             }

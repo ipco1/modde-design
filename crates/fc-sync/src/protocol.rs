@@ -30,6 +30,10 @@ pub const MAX_WELCOME_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_NAME_CHARS: usize = 64;
 /// Items a presence message may list as selected; a bigger selection is sent as its first ones.
 pub const MAX_PRESENCE_SELECTION: usize = 200;
+/// Longest text an agent's presence may carry for what it is doing (characters).
+pub const MAX_DOING_CHARS: usize = 200;
+/// Why the room refuses every submit that follows a refused one, until the replica sends [`ClientMessage::Resync`].
+pub const EARLIER_REFUSED: &str = "earlier change refused";
 
 // ------------------------------------------------------------------ server facts
 
@@ -111,6 +115,46 @@ pub enum ClientMessage {
     Checkpoint,
     Presence(Presence),
     Admin(RoomAdmin),
+    /// "I saw that submit `acknowledged` was refused and dropped what followed it": the room accepts this replica's
+    /// submits again. See [`crate::room::Room::resync`]. Added after protocol 1's first draft; older servers ignore it.
+    Resync { acknowledged: u64 },
+}
+
+impl ClientMessage {
+    /// Checks a parsed message from the network and trims what is too long, so the rest of the server can trust it.
+    /// Names are cleaned with [`clean_name`]; a presence selection is cut to [`MAX_PRESENCE_SELECTION`].
+    pub fn validate(&mut self) -> Result<(), String> {
+        match self {
+            ClientMessage::Hello(hello) => {
+                if let Some(name) = hello.name.take() {
+                    hello.name = clean_name(&name);
+                }
+            }
+            ClientMessage::Submit(submit) => {
+                if let Some(agent) = submit.agent.take() {
+                    submit.agent = Some(clean_name(&agent).ok_or("the agent's name is empty")?);
+                }
+            }
+            ClientMessage::Presence(presence) => {
+                presence.selection.truncate(MAX_PRESENCE_SELECTION);
+                if let Activity::Agent { client, doing } = &mut presence.activity {
+                    *client = clean_name(client).unwrap_or_default();
+                    *doing = doing.chars().filter(|c| !c.is_control()).take(MAX_DOING_CHARS).collect();
+                }
+            }
+            ClientMessage::Checkpoint | ClientMessage::Admin(_) | ClientMessage::Resync { .. } => {}
+        }
+        Ok(())
+    }
+}
+
+/// A display name from the network: control characters removed, trimmed, at most [`MAX_NAME_CHARS`]. `None` if
+/// nothing is left.
+pub fn clean_name(raw: &str) -> Option<String> {
+    let kept: String = raw.chars().filter(|c| !c.is_control()).collect();
+    let name: String = kept.trim().chars().take(MAX_NAME_CHARS).collect();
+    let name = name.trim_end().to_owned();
+    (!name.is_empty()).then_some(name)
 }
 
 /// The first message on a connection.
@@ -222,6 +266,11 @@ pub struct Welcome {
     pub members: Vec<MemberInfo>,
     pub capabilities: Capabilities,
     pub start: WelcomeStart,
+    /// The highest `local_seq` of this replica that the room has applied. After a [`WelcomeStart::Snapshot`] the
+    /// replica calls [`crate::replica::Replica::drop_applied`] with it before `reset`, so a submit the room already
+    /// has is not applied twice.
+    #[serde(default)]
+    pub applied_local_seq: u64,
 }
 
 /// How the replica catches up.
@@ -254,6 +303,16 @@ pub struct Reject {
     pub local_seq: u64,
     /// For the person and the agent: "board 12 does not exist", "a viewer can't edit this room".
     pub reason: String,
+    /// The room had already applied this submit (a replica sent it again after a reconnect). Nothing is wrong: the
+    /// replica drops only this pending submit, and the operation reaches it in order. The server doesn't send these.
+    #[serde(default)]
+    pub duplicate: bool,
+}
+
+impl Reject {
+    pub fn new(local_seq: u64, reason: impl Into<String>) -> Reject {
+        Reject { local_seq, reason: reason.into(), duplicate: false }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -284,6 +343,13 @@ pub enum ByeReason {
     ServerStopping,
     /// A message didn't parse, was too big, or came too fast.
     BadMessage,
+}
+
+/// Reads one message from an app: size-checked, parsed and validated (see [`ClientMessage::validate`]).
+pub fn parse_client(text: &str) -> Result<ClientMessage, String> {
+    let mut message: ClientMessage = parse(text, MAX_MESSAGE_BYTES)?;
+    message.validate()?;
+    Ok(message)
 }
 
 /// Reads a message from the network: refuses one bigger than `max_bytes` before parsing it.
