@@ -23,6 +23,8 @@ pub struct DesignBase {
     radius: f32,
     width: f32,
     height: f32,
+    /// The weight of the layer's first painted stroke (0 with none), what `stroke_width` keys add to.
+    stroke_width: f32,
     /// The layer's still anchor, pixels from its centre.
     anchor: V2,
 }
@@ -38,6 +40,7 @@ impl DesignBase {
             radius: 0.0,
             width: 0.0,
             height: 0.0,
+            stroke_width: 0.0,
             anchor: V2::ZERO,
         };
         let Some(item) = app.doc.item(node) else { return base };
@@ -49,6 +52,7 @@ impl DesignBase {
         base.opacity = item.transform.opacity;
         base.width = item.transform.size.x;
         base.height = item.transform.size.y;
+        base.stroke_width = fc_core::paint::strokes(item).next().map_or(0.0, |stroke| stroke.width);
         base.radius = match &item.kind {
             ItemKind::Rect { radius } => *radius,
             ItemKind::Frame(frame) => frame.radius,
@@ -72,8 +76,10 @@ impl DesignBase {
             Property::Radius => self.radius + value,
             Property::AnchorX => self.width * 0.5 + self.anchor.x + value,
             Property::AnchorY => self.height * 0.5 + self.anchor.y + value,
-            Property::Scale | Property::ScaleX | Property::ScaleY => value * PERCENT,
+            Property::Scale | Property::ScaleX | Property::ScaleY | Property::StrokeOpacity => value * PERCENT,
+            Property::StrokeWidth => self.stroke_width + value,
             Property::Fill
+            | Property::StrokeColor
             | Property::Blur
             | Property::TrimStart
             | Property::TrimEnd
@@ -98,8 +104,10 @@ impl DesignBase {
             Property::Radius => shown - self.radius,
             Property::AnchorX => shown - self.width * 0.5 - self.anchor.x,
             Property::AnchorY => shown - self.height * 0.5 - self.anchor.y,
-            Property::Scale | Property::ScaleX | Property::ScaleY => shown / PERCENT,
+            Property::Scale | Property::ScaleX | Property::ScaleY | Property::StrokeOpacity => shown / PERCENT,
+            Property::StrokeWidth => shown - self.stroke_width,
             Property::Fill
+            | Property::StrokeColor
             | Property::Blur
             | Property::TrimStart
             | Property::TrimEnd
@@ -122,6 +130,7 @@ impl DesignBase {
                 | Property::Radius
                 | Property::AnchorX
                 | Property::AnchorY
+                | Property::StrokeWidth
         )
     }
 }

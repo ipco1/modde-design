@@ -2,6 +2,24 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-04 · QA Modde v0.1.5: the open bugs, six Kiro agents, merged on `qa/0.1.5-merge` (lead)
+Owner: "omite los arreglados y procede los que no están arreglados, usa kiro sonnet 5.5 high y compilador remoto".
+Six Sonnet 5.5 (high) agents on Kiro SEIS, one worktree each (brief `docs/agents/qa-0.1.5.md`); their own entries
+follow below. Skipped as already fixed on `main`: Open in Design, no new folders, the panel cut off, unified rows.
+"Design mode · Problema 1" has no description: asked to the owner.
+- Merged A (timeline values), B (layer tree), C (fills and strokes), D (panel link, page browser), E (breadcrumb),
+  F (Motion pen) on `qa/0.1.5-merge`, in a separate worktree because another session had uncommitted work in the
+  main checkout (`properties.rs` trim limits, `int_keys.rs`). Conflicts: `Property::ALL` (A drops `scale`, C adds
+  three stroke properties: 22), `Property::axes` gets the stroke arms, the mcp-parity inventory.
+- Lead fixes: `motion/design_base.rs` reads the first stroke's weight so the timeline shows `stroke_width` as the
+  absolute weight and `stroke_opacity` in per cent (`timeline/dimensions.rs`); the Motion pen's Escape now ends the
+  path and keeps it, as Design's and Figma's (the brief said cancel; `create_tools::finish_pen_on_escape`, test
+  `escape_ends_the_path_as_in_design_and_a_second_escape_deselects`).
+- Verified on the remote builder: `clippy --workspace --all-targets` clean, `test --workspace` 4 125 passed, 0
+  failed. Not verified: nobody has used any of it in the app.
+- Owner decisions pending: every layer shows every property group (Trim path, Gradient on a rectangle too); Motion
+  stroke keys animate only the first stroke; the browser's file headers when a project has two design files.
+
 ## 2026-12-04 · QA Modde v0.1.5, track E: breadcrumb in Design and Motion (`t3/design-motion-breadcrumbs`)
 - Owner QA: the top bar read "Haunted demo (v0.1) / Diseño 1 / Page 1" with the file and the page in one crumb and no
   frame. In Design and Motion it now reads **Project / File / Page / Frame** (`breadcrumb.rs`, four crumbs).
@@ -116,6 +134,36 @@ Owner's QA list "QA Modde v0.1.5" (`docs/agents/qa-0.1.5.md`), four bugs of the 
   Not verified: by hand in the app (nobody dragged a cell with a mouse).
 - For the lead: the properties panel (`properties.rs` ROWS) still has its proportional "Scale" row on
   `Property::Scale`; track D replaces it. Its `Base` duplicates `design_base::DesignBase`.
+## 2026-12-04 · QA v0.1.5, track C: fills and strokes (eye, minus, stacked strokes, Motion keys)
+Owner QA list, bugs 1 to 4 of track C (Sonnet agent, remote builds, branch `t3/design-stroke-layers`, not merged).
+- **Eye and minus on every fill and stroke row** (`inspector/design.rs` `fill_section`, `design_paint/strokes.rs`,
+  `design/tokens.rs` `color_row`). The shape's own fill is now a row with an eye and a minus (a removed one leaves only
+  the fills over it; a text's colour keeps its single row). The eye keeps the colour in `Paint::hidden_fill` /
+  `hidden_stroke` and makes `style.fill` / `style.stroke` transparent meanwhile, so no renderer needed a check
+  (`paint::set_eye`; `variables::resolve` writes a bound colour into the kept one while hidden). Remove is
+  `item_style` with a transparent fill or a stroke width of 0, which also drops a variable binding and a hidden colour.
+- **Several strokes** (`fc-core/src/paint.rs`): `Paint::strokes: Vec<StrokeLayer>` (colour, weight, `is_visible`) over
+  the item's own stroke (`style.stroke`, the bottom one), `serde(default)`, so old files load with none and no file
+  version change. Readers: `paint::strokes` (painted, bottom first), `stroke_rows` (what the panel lists),
+  `widest_stroke`, `stroke_outset`. `PaintUpdate` gets `strokes`, `is_fill_visible`, `is_stroke_visible`;
+  `design_apply` takes `strokes`; `design_read` shows them in `style.paint`. Panel: one row per stroke, top first, a
+  weight field and Move up/down under each when there are several, and the shared position, dashes, ends and joins
+  once. A lone first stroke keeps the old layout. `stack_commands` turns the edited stack into one `item_style` and
+  one `paint_update`.
+- **Stacked drawing everywhere**: canvas (`vector_paint.rs`, one offset line per stroke, so Motion's viewer too),
+  SVG (`export/svg/paint.rs`, one element per stroke; the outside mask now carries its own `x/y/width/height`, since
+  resvg's default mask region cut strokes wider than 10 % of the shape; the export's bounds follow the stroke's
+  alignment), the raster and `design_render` through it, Lottie (one stroke shape per layer, top first), code export
+  (box-shadow rings, top first). Board pictures draw the top stroke only.
+- **Motion**: `stroke_color`, `stroke_opacity`, `stroke_width` properties (`motion/composition.rs`, `evaluate.rs`
+  `restyle_stroke`), a Stroke group in the timeline (`timeline/groups.rs`) and a Stroke section in the properties
+  panel (`properties/stroke_rows.rs`). They act on the first painted stroke only.
+- Tests: `paint::tests` (6 new), `export::svg::paint::tests::stacked_strokes...`, `motion::stroke_tests`,
+  `inspector::design_paint::strokes::tests` (4), `design::canvas_tests` (draw smoke), `fc-mcp/tests/design_strokes_tools.rs`
+  (4; one renders and checks the blue excess outside the red stroke). `tools/list` budget raised to 990 000 bytes.
+- Verified: `clippy --workspace --all-targets` with no warnings, `test --workspace --no-fail-fast` all green.
+  Not verified: the app was not run (remote builder, no display), so the panel layout and the canvas look need a
+  person; the Lottie export does not animate stroke keys (the exporter lists them as left out).
 
 ## 2026-12-04 · Release v0.1.7, macOS only
 - Owner: "haz un release solo de mac para la última con los últimos commits". Workspace version 0.1.6 → 0.1.7

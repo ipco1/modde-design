@@ -145,6 +145,7 @@ fn loaded_rectangle(panel: &mut Panel) -> Id {
         effects: Some(effects),
         stroke: Some(stroke),
         blend: Some(fc_core::paint::BlendMode::ColorDodge),
+        ..Default::default()
     };
     panel.app.dispatch(Command::Paint(PaintCommand::Update(update))).unwrap();
     let corners = fc_core::corners::CornerRadiiUpdate { top_left: Some(12.0), top_right: Some(0.0), ..Default::default() };

@@ -125,8 +125,16 @@ pub fn current_value(app: &FrankApp, composition: &Composition, node: Id, proper
     }
     match property.identity() {
         Some(identity) => KeyValue::Number(identity),
-        None => KeyValue::Color(app.doc.item(node).map_or(Rgba::TRANSPARENT, |item| item.style.fill)),
+        None => KeyValue::Color(app.doc.item(node).map_or(Rgba::TRANSPARENT, |item| design_color(item, property))),
     }
+}
+
+/// The colour the design gives a colour property: the fill, or the first stroke's colour (hidden or not).
+fn design_color(item: &fc_core::Item, property: Property) -> Rgba {
+    if property == Property::StrokeColor {
+        return fc_core::paint::stroke_rows(item).next().map_or(item.style.stroke, |stroke| stroke.color);
+    }
+    item.style.fill
 }
 
 /// Whether `node` has keys on `property`.
@@ -336,7 +344,10 @@ fn edit_design(app: &mut FrankApp, node_id: Id, property: Property, number: f32)
         | Property::TrimOffset
         | Property::GradientAngle
         | Property::ImageScale
-        | Property::Visibility => false,
+        | Property::Visibility
+        | Property::StrokeColor
+        | Property::StrokeOpacity
+        | Property::StrokeWidth => false,
     }
 }
 

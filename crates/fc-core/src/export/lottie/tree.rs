@@ -195,7 +195,7 @@ fn has_plain_paint(item: &Item, outline: Outline) -> bool {
 
 /// Lottie strokes are centred on the outline; an inside or outside stroke of a closed shape has no Lottie form.
 fn is_stroke_centred(item: &Item, paint: &Paint, outline: Outline) -> bool {
-    let has_stroke = item.style.stroke_width > 0.0 && item.style.stroke.0[3] > 0;
+    let has_stroke = crate::paint::has_stroke(item);
     let is_open = outline == Outline::Path { is_closed: false };
     if !has_stroke || is_open {
         return true;

@@ -74,7 +74,7 @@ pub(crate) const CELL_GAP: f32 = 8.0;
 /// unit. What is shown comes from [`DesignBase::shown`].
 fn shape(property: Property) -> (f64, &'static str) {
     match property {
-        Property::Scale | Property::Opacity | Property::ScaleX | Property::ScaleY => (0.5, "%"),
+        Property::Scale | Property::Opacity | Property::ScaleX | Property::ScaleY | Property::StrokeOpacity => (0.5, "%"),
         Property::Rotation => (0.5, "°"),
         _ => (1.0, ""),
     }

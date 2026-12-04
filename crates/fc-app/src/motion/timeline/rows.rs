@@ -876,7 +876,7 @@ fn property_list(app: &FrankApp, ui: &mut Ui, list: Rect, composition: &Composit
     };
     let painter = ui.painter();
     painter.text(pos2(x, center_y), Align2::LEFT_CENTER, label, theme::regular(theme::UI_SM), theme::text_primary());
-    if property == Property::Fill {
+    if property.takes_color() {
         if let KeyValue::Color(color) = edit::current_value(app, composition, node, property, time_ms) {
             let text = fc_core::design_tree::hex(color);
             painter.text(pos2(x + 72.0, center_y), Align2::LEFT_CENTER, text, theme::regular(theme::UI_SM), theme::accent_text());
@@ -921,6 +921,9 @@ pub fn label_of(property: Property) -> &'static str {
         Property::GradientAngle => "Gradient angle",
         Property::ImageScale => "Image scale",
         Property::Visibility => "Visibility",
+        Property::StrokeColor => "Stroke color",
+        Property::StrokeOpacity => "Stroke opacity",
+        Property::StrokeWidth => "Stroke weight",
     }
 }
 

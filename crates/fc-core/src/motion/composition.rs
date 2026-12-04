@@ -306,10 +306,16 @@ pub enum Property {
     /// Whether the node shows: 1 shows it as designed, 0 hides it with what is inside it (MO9.1.1, Rive's discrete
     /// property). Its keys always hold: the value stays until the next key, with nothing in between.
     Visibility,
+    /// The colour of the node's first stroke (`#RRGGBB` or `#RRGGBBAA`), in place of the Design stroke colour.
+    StrokeColor,
+    /// Times the opacity of the node's first stroke, 0–1 (1 = as designed).
+    StrokeOpacity,
+    /// Pixels added to the weight of the node's first stroke (0 = as designed); never below a hairline of 0.
+    StrokeWidth,
 }
 
 impl Property {
-    pub const ALL: [Property; 19] = [
+    pub const ALL: [Property; 22] = [
         Property::X,
         Property::Y,
         Property::Rotation,
@@ -329,6 +335,9 @@ impl Property {
         Property::GradientAngle,
         Property::ImageScale,
         Property::Visibility,
+        Property::StrokeColor,
+        Property::StrokeOpacity,
+        Property::StrokeWidth,
     ];
 
     /// The properties whose keys this one's stand for: `scale_x` and `scale_y` for the proportional `scale`, else
@@ -355,6 +364,9 @@ impl Property {
             Property::GradientAngle => &[Property::GradientAngle],
             Property::ImageScale => &[Property::ImageScale],
             Property::Visibility => &[Property::Visibility],
+            Property::StrokeColor => &[Property::StrokeColor],
+            Property::StrokeOpacity => &[Property::StrokeOpacity],
+            Property::StrokeWidth => &[Property::StrokeWidth],
         }
     }
 
@@ -364,11 +376,12 @@ impl Property {
         self.axes().contains(&track)
     }
 
-    /// The number that shows the node as designed; `None` for `fill`, whose keys are colours of their own.
+    /// The number that shows the node as designed; `None` for `fill` and `stroke_color`, whose keys are colours of
+    /// their own.
     pub fn identity(self) -> Option<f32> {
         match self {
             Property::Scale | Property::Opacity | Property::ScaleX | Property::ScaleY | Property::ImageScale
-            | Property::Visibility => Some(1.0),
+            | Property::Visibility | Property::StrokeOpacity => Some(1.0),
             Property::TrimEnd => Some(100.0),
             Property::TrimStart | Property::TrimOffset | Property::GradientAngle => Some(0.0),
             Property::X
@@ -379,20 +392,23 @@ impl Property {
             | Property::Radius
             | Property::Blur
             | Property::AnchorX
-            | Property::AnchorY => Some(0.0),
-            Property::Fill => None,
+            | Property::AnchorY
+            | Property::StrokeWidth => Some(0.0),
+            Property::Fill | Property::StrokeColor => None,
         }
     }
 
     pub fn takes_color(self) -> bool {
-        self == Property::Fill
+        matches!(self, Property::Fill | Property::StrokeColor)
     }
 
     /// The values a key of this property accepts, or why `value` is not one of them.
     pub fn check(self, value: &KeyValue) -> Result<(), String> {
         let number = match (self.takes_color(), value) {
             (true, KeyValue::Color(_)) => return Ok(()),
-            (true, KeyValue::Number(_)) => return Err("fill keys take a colour such as \"#2563EB\"".into()),
+            (true, KeyValue::Number(_)) => {
+                return Err(format!("{} keys take a colour such as \"#2563EB\"", self.name()));
+            }
             (false, KeyValue::Color(_)) => return Err(format!("{} keys take a number", self.name())),
             (false, KeyValue::Number(number)) => *number,
         };
@@ -417,7 +433,7 @@ impl Property {
     /// The range a key's number may take; `None` for `fill`, whose keys are colours.
     pub fn limits(self) -> Option<(f32, f32)> {
         Some(match self {
-            Property::Opacity | Property::Visibility => (0.0, 1.0),
+            Property::Opacity | Property::Visibility | Property::StrokeOpacity => (0.0, 1.0),
             Property::Scale | Property::ScaleX | Property::ScaleY => (0.0, MAX_SCALE),
             Property::ImageScale => (crate::paint::MIN_IMAGE_SCALE, crate::paint::MAX_IMAGE_SCALE),
             Property::Rotation | Property::GradientAngle => (-MAX_ROTATION_DEGREES, MAX_ROTATION_DEGREES),
@@ -430,9 +446,11 @@ impl Property {
             | Property::Radius
             | Property::AnchorX
             | Property::AnchorY => (-MAX_OFFSET, MAX_OFFSET),
+            // A stroke only grows from its design weight up to the widest one Design takes, or shrinks to nothing.
+            Property::StrokeWidth => (-crate::paint::MAX_SIDE_WIDTH, crate::paint::MAX_SIDE_WIDTH),
             // A blur only adds to the design's: a negative key would be sharper than sharp.
             Property::Blur => (0.0, crate::paint::MAX_BLUR),
-            Property::Fill => return None,
+            Property::Fill | Property::StrokeColor => return None,
         })
     }
 
@@ -459,6 +477,9 @@ impl Property {
             Property::GradientAngle => "gradient_angle",
             Property::ImageScale => "image_scale",
             Property::Visibility => "visibility",
+            Property::StrokeColor => "stroke_color",
+            Property::StrokeOpacity => "stroke_opacity",
+            Property::StrokeWidth => "stroke_width",
         }
     }
 }

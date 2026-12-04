@@ -3,8 +3,14 @@
 //! inner shadows, layer and background blur) and a blend mode.
 //!
 //! It lives in `Item::paint`, `None` for every item nobody styled this way, so Draft boards and old files carry
-//! nothing. The item's `style.fill` stays its first fill and `style.stroke`/`stroke_width` its stroke colour and
-//! width: [`Paint::fills`] are painted over `style.fill`, bottom to top, as Figma's fill list is.
+//! nothing. The item's `style.fill` stays its first fill and `style.stroke`/`stroke_width` its first stroke's colour
+//! and width: [`Paint::fills`] are painted over `style.fill` and [`Paint::strokes`] over the first stroke, bottom to
+//! top, as Figma's lists are. Every stroke has its own weight; the position (inside, centre, outside), dashes, caps
+//! and joins of [`Paint::stroke`] apply to all of them.
+//!
+//! **Hiding the first fill or stroke.** The eye of those two rows keeps the colour in [`Paint::hidden_fill`] /
+//! [`Paint::hidden_stroke`] and makes `style.fill` / `style.stroke` transparent meanwhile, so every reader of the
+//! style (canvas, exports, checks) already skips a hidden one with no check of its own.
 //!
 //! [`PaintCommand`] is wrapped by `Command::Paint` (`paint_update`). Each list is replaced whole, so two edits of
 //! different lists never mix.
@@ -45,9 +51,19 @@ pub struct Paint {
     /// Fills painted over the item's `style.fill`, bottom to top.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fills: Vec<Fill>,
-    /// How the item's stroke (its `style.stroke` and `stroke_width`) is drawn.
+    /// Strokes painted over the item's own stroke (`style.stroke` and `stroke_width`), bottom to top. Each has its
+    /// own weight; use [`strokes`] to read the item's whole stack.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub strokes: Vec<StrokeLayer>,
+    /// How every stroke is drawn: position, dashes, caps and joins.
     #[serde(default, skip_serializing_if = "StrokeStyle::is_default")]
     pub stroke: StrokeStyle,
+    /// The colour of the item's own fill while its eye is off; `style.fill` is transparent meanwhile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hidden_fill: Option<Rgba>,
+    /// The colour of the item's own stroke while its eye is off; `style.stroke` is transparent meanwhile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hidden_stroke: Option<Rgba>,
     /// Effects, in the order of the properties panel.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<Effect>,
@@ -111,6 +127,81 @@ fn one() -> f32 {
 
 fn yes() -> bool {
     true
+}
+
+/// One stroke of the stack: a colour (its alpha is the stroke's opacity) and its own weight.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct StrokeLayer {
+    pub color: Rgba,
+    /// The weight of this stroke alone (world units, 0 to 200). A wider stroke under a narrower one shows its
+    /// excess round it.
+    pub width: f32,
+    /// The eye in the stroke row: a hidden stroke is kept but not painted.
+    #[serde(default = "yes")]
+    pub is_visible: bool,
+}
+
+impl StrokeLayer {
+    /// The stroke a new row starts as: one unit wide, as the first stroke does.
+    pub const fn new(color: Rgba, width: f32) -> StrokeLayer {
+        StrokeLayer { color, width, is_visible: true }
+    }
+
+    /// Whether it paints anything.
+    pub fn is_painted(&self) -> bool {
+        self.is_visible && self.width > 0.0 && self.color.0[3] > 0
+    }
+}
+
+/// The item's first stroke (`style.stroke` and `stroke_width`) as the panel lists it: present while it has a weight
+/// and a colour, even when its eye hides it.
+pub fn first_stroke(item: &crate::model::Item) -> Option<StrokeLayer> {
+    let hidden = item.paint.as_ref().and_then(|paint| paint.hidden_stroke);
+    let color = hidden.unwrap_or(item.style.stroke);
+    let is_present = item.style.stroke_width > 0.0 && color.0[3] > 0;
+    is_present.then_some(StrokeLayer { color, width: item.style.stroke_width, is_visible: hidden.is_none() })
+}
+
+/// Every stroke of the item as the panel lists them, bottom first, hidden ones included.
+pub fn stroke_rows(item: &crate::model::Item) -> impl Iterator<Item = StrokeLayer> + '_ {
+    let extra = item.paint.iter().flat_map(|paint| paint.strokes.iter().copied());
+    first_stroke(item).into_iter().chain(extra)
+}
+
+/// The strokes that are painted, bottom first: the item's own, then [`Paint::strokes`], each with weight and colour.
+/// A later one covers the ones before it.
+pub fn strokes(item: &crate::model::Item) -> impl Iterator<Item = StrokeLayer> + '_ {
+    stroke_rows(item).filter(StrokeLayer::is_painted)
+}
+
+/// Whether anything of the item's stroke stack is painted.
+pub fn has_stroke(item: &crate::model::Item) -> bool {
+    strokes(item).next().is_some()
+}
+
+/// How far the stroke stack reaches outside the item's outline (world units): none for an inside stroke, half the
+/// widest weight for a centred one and all of it for an outside one. An open path is always centred.
+pub fn stroke_outset(item: &crate::model::Item) -> f32 {
+    let widest = widest_stroke(item);
+    let is_closed = !matches!(item.kind, ItemKind::Path { closed: false, .. });
+    let align = item.paint.as_ref().and_then(|paint| paint.stroke.align).unwrap_or(crate::vector::default_align(&item.kind));
+    match (is_closed, align) {
+        (true, StrokeAlign::Inside) => 0.0,
+        (true, StrokeAlign::Outside) => widest,
+        (true, StrokeAlign::Center) | (false, _) => widest * 0.5,
+    }
+}
+
+/// The weight of the widest painted stroke (0 without one): how far the stack reaches from the outline, at most.
+pub fn widest_stroke(item: &crate::model::Item) -> f32 {
+    strokes(item).map(|stroke| stroke.width).fold(0.0, f32::max)
+}
+
+/// The item's own fill as the panel lists it: present while it has any colour, even when its eye hides it.
+pub fn first_fill(item: &crate::model::Item) -> Option<(Rgba, bool)> {
+    let hidden = item.paint.as_ref().and_then(|paint| paint.hidden_fill);
+    let color = hidden.unwrap_or(item.style.fill);
+    (color.0[3] > 0).then_some((color, hidden.is_none()))
 }
 
 /// What a fill paints.
@@ -480,12 +571,13 @@ kind_command!(
     PaintCommand { Update(PaintUpdate) }
 );
 
-/// Sets an item's extra fills, stroke style, effects or blend mode (Design properties panel: Fill, Stroke and
-/// Effects sections). Each list given replaces the old one whole; leave a field out to keep it. Fills and stroke
+/// Sets an item's extra fills and strokes, stroke style, the eyes of its own fill and stroke, effects or blend mode
+/// (Design properties panel: Fill, Stroke and Effects sections). Each list given replaces the old one whole; leave a
+/// field out to keep it. Fills and stroke
 /// styles are for rectangles, ellipses, polygons, paths and frames (a text label takes fills too, painted over its
 /// glyphs: CSS `background-clip: text`, so a gradient fill makes a gradient headline; image fills are left out
-/// there); effects and blend modes also for text labels, images and groups. The first fill and the stroke colour
-/// and width stay `item_style`'s. A background blur is drawn on the canvas, the SVG export and `design_render`.
+/// there); effects and blend modes also for text labels, images and groups. The first fill and the first stroke's
+/// colour and width stay `item_style`'s (removing them is `item_style` with a transparent fill, or a width of 0). A background blur is drawn on the canvas, the SVG export and `design_render`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct PaintUpdate {
     pub board: BoardId,
@@ -493,8 +585,20 @@ pub struct PaintUpdate {
     /// Fills over the item's own fill, bottom to top (at most 16).
     #[serde(default)]
     pub fills: Option<Vec<Fill>>,
+    /// How every stroke is drawn: position, dashes, caps and joins.
     #[serde(default)]
     pub stroke: Option<StrokeStyle>,
+    /// Strokes over the item's own stroke (`item_style`'s `stroke` and `stroke_width`, the bottom one), bottom to
+    /// top, replacing the old list; each has its own weight and colour (its alpha is its opacity). At most 16. The
+    /// properties panel's Stroke "+", eye, minus and weight fields. The top stroke covers the ones below it.
+    #[serde(default)]
+    pub strokes: Option<Vec<StrokeLayer>>,
+    /// The eye of the item's own fill (`item_style`'s `fill`): `false` hides it, keeping its colour for `true`.
+    #[serde(default)]
+    pub is_fill_visible: Option<bool>,
+    /// The eye of the item's own stroke (`item_style`'s `stroke`): `false` hides it, keeping its colour for `true`.
+    #[serde(default)]
+    pub is_stroke_visible: Option<bool>,
     /// At most 16.
     #[serde(default)]
     pub effects: Option<Vec<Effect>>,
@@ -510,7 +614,11 @@ pub(crate) fn apply(doc: &mut Document, cmd: &PaintCommand) -> Result<Outcome, C
     if update.fills.is_some() && !takes_fill_layers(&item.kind) {
         return Err(wrong_kind(update.item, "shape, path, frame or text", &item.kind));
     }
-    if update.stroke.is_some() && !takes_fills(&item.kind) {
+    let wants_stroke = update.stroke.is_some() || update.strokes.is_some() || update.is_stroke_visible.is_some();
+    if wants_stroke && !takes_fills(&item.kind) {
+        return Err(wrong_kind(update.item, "shape, path or frame", &item.kind));
+    }
+    if update.is_fill_visible.is_some() && !takes_fills(&item.kind) {
         return Err(wrong_kind(update.item, "shape, path or frame", &item.kind));
     }
     let wants_effects = update.effects.is_some() || update.blend.is_some();
@@ -524,10 +632,22 @@ pub(crate) fn apply(doc: &mut Document, cmd: &PaintCommand) -> Result<Outcome, C
             check_sides(sides, &item.kind)?;
         }
     }
+    if let Some(strokes) = &update.strokes {
+        check_strokes(strokes)?;
+    }
     let effects = update.effects.as_deref().map(checked_effects).transpose()?;
     let mut paint = item.paint.clone().unwrap_or_default();
     if let Some(fills) = fills {
         paint.fills = fills;
+    }
+    if let Some(strokes) = &update.strokes {
+        paint.strokes.clone_from(strokes);
+    }
+    if let Some(is_visible) = update.is_fill_visible {
+        set_eye(&mut item.style.fill, &mut paint.hidden_fill, is_visible);
+    }
+    if let Some(is_visible) = update.is_stroke_visible {
+        set_eye(&mut item.style.stroke, &mut paint.hidden_stroke, is_visible);
     }
     if let Some(stroke) = &update.stroke {
         paint.stroke = stroke.clone();
@@ -543,6 +663,63 @@ pub(crate) fn apply(doc: &mut Document, cmd: &PaintCommand) -> Result<Outcome, C
     }
     item.paint = if paint.is_empty() { None } else { Some(paint) };
     Ok(Outcome::default())
+}
+
+/// Turns the eye of the item's own fill or stroke: hiding keeps the colour in `hidden` and clears the style's;
+/// showing puts it back. Hiding what is already clear, or showing what is not hidden, changes nothing.
+fn set_eye(color: &mut Rgba, hidden: &mut Option<Rgba>, is_visible: bool) {
+    if is_visible {
+        if let Some(kept) = hidden.take() {
+            *color = kept;
+        }
+    } else if hidden.is_none() && color.0[3] > 0 {
+        *hidden = Some(*color);
+        *color = Rgba::TRANSPARENT;
+    }
+}
+
+/// Gives the item's own fill a colour (a variable's), keeping an eye that hides it: a hidden fill stays hidden, and
+/// its kept colour is the new one.
+pub(crate) fn set_own_fill(item: &mut crate::model::Item, color: Rgba) {
+    match item.paint.as_mut().filter(|paint| paint.hidden_fill.is_some()) {
+        Some(paint) => paint.hidden_fill = Some(color),
+        None => item.style.fill = color,
+    }
+}
+
+/// [`set_own_fill`] for the item's own stroke.
+pub(crate) fn set_own_stroke(item: &mut crate::model::Item, color: Rgba) {
+    match item.paint.as_mut().filter(|paint| paint.hidden_stroke.is_some()) {
+        Some(paint) => paint.hidden_stroke = Some(color),
+        None => item.style.stroke = color,
+    }
+}
+
+/// Forgets a hidden colour once the style's colour is set on purpose (`item_style`, `design_apply`): the new colour
+/// shows, so the old hidden one must not come back over it.
+pub(crate) fn forget_hidden(item: &mut crate::model::Item, is_fill: bool, is_stroke: bool) {
+    let Some(paint) = &mut item.paint else { return };
+    if is_fill {
+        paint.hidden_fill = None;
+    }
+    if is_stroke {
+        paint.hidden_stroke = None;
+    }
+    if paint.is_empty() {
+        item.paint = None;
+    }
+}
+
+/// Replaces an item's strokes over its own (`design_apply`'s `strokes`), with the same checks as `paint_update`.
+pub(crate) fn set_strokes(item: &mut crate::model::Item, strokes: &[StrokeLayer]) -> Result<(), CommandError> {
+    if !takes_fills(&item.kind) {
+        return Err(wrong_kind(item.id, "shape, path or frame", &item.kind));
+    }
+    check_strokes(strokes)?;
+    let mut paint = item.paint.take().unwrap_or_default();
+    paint.strokes = strokes.to_vec();
+    item.paint = if paint.is_empty() { None } else { Some(paint) };
+    Ok(())
 }
 
 /// Replaces an item's fills (`design_apply`'s `fills`), with the same checks as `paint_update`.
@@ -646,6 +823,16 @@ fn check_stops(stops: &[GradientStop]) -> Result<(), CommandError> {
     }
     if stops.iter().any(|stop| !(stop.at.is_finite() && (0.0..=1.0).contains(&stop.at))) {
         return refuse("a gradient stop is at 0 to 1");
+    }
+    Ok(())
+}
+
+fn check_strokes(strokes: &[StrokeLayer]) -> Result<(), CommandError> {
+    if strokes.len() > MAX_LAYERS {
+        return refuse(format!("an item has at most {MAX_LAYERS} strokes over its own"));
+    }
+    if strokes.iter().any(|stroke| !(stroke.width.is_finite() && (0.0..=MAX_SIDE_WIDTH).contains(&stroke.width))) {
+        return refuse(format!("a stroke's weight is a number from 0 to {MAX_SIDE_WIDTH}"));
     }
     Ok(())
 }
@@ -814,6 +1001,7 @@ mod tests {
             effects: Some(vec![shadow]),
             blend: Some(BlendMode::Multiply),
             stroke: Some(StrokeStyle { dashes: vec![4.0, 2.0], ..Default::default() }),
+            ..Default::default()
         };
         command::apply(&mut workspace, &Command::Paint(PaintCommand::Update(update)), &stamp()).unwrap();
         let paint = workspace.board(board).unwrap().doc.item(item).unwrap().paint.clone().unwrap();
@@ -827,6 +1015,7 @@ mod tests {
             effects: Some(Vec::new()),
             blend: Some(BlendMode::Normal),
             stroke: Some(StrokeStyle::default()),
+            ..Default::default()
         };
         command::apply(&mut workspace, &Command::Paint(PaintCommand::Update(clear)), &stamp()).unwrap();
         assert_eq!(workspace.board(board).unwrap().doc.item(item).unwrap().paint, None);
@@ -899,5 +1088,115 @@ mod tests {
         let paint = workspace.board(board).unwrap().doc.item(item).unwrap().paint.clone().unwrap();
         assert_eq!(paint.fills, vec![solid, angular]);
         assert_eq!(paint.variables().collect::<Vec<_>>(), ["brand"]);
+    }
+
+    fn paint_of(workspace: &Workspace, board: BoardId, item: Id) -> Option<Paint> {
+        workspace.board(board).unwrap().doc.item(item).unwrap().paint.clone()
+    }
+
+    fn style_item(workspace: &mut Workspace, board: BoardId, item: Id, style: crate::command::ItemStyle) {
+        let style = crate::command::ItemStyle { board, item, ..style };
+        command::apply(workspace, &Command::ItemStyle(style), &stamp()).unwrap();
+    }
+
+    fn update_paint(workspace: &mut Workspace, update: PaintUpdate) -> Result<Outcome, CommandError> {
+        command::apply(workspace, &Command::Paint(PaintCommand::Update(update)), &stamp())
+    }
+
+    #[test]
+    fn strokes_stack_bottom_to_top_each_with_its_own_weight_and_old_files_load_with_none() {
+        let (mut workspace, board, item) = rect_board();
+        let red = StrokeLayer::new(Rgba::rgb(255, 0, 0), 8.0);
+        let blue = StrokeLayer::new(Rgba::rgb(0, 0, 255), 16.0);
+        style_item(&mut workspace, board, item, crate::command::ItemStyle {
+            stroke: Some(Rgba::rgb(0, 0, 0)),
+            stroke_width: Some(4.0),
+            ..Default::default()
+        });
+        let update = PaintUpdate { board, item, strokes: Some(vec![red, blue]), ..Default::default() };
+        update_paint(&mut workspace, update).unwrap();
+        let doc = &workspace.board(board).unwrap().doc;
+        let stack: Vec<f32> = strokes(doc.item(item).unwrap()).map(|stroke| stroke.width).collect();
+        assert_eq!(stack, [4.0, 8.0, 16.0], "the item's own stroke is the bottom one");
+        assert_eq!(widest_stroke(doc.item(item).unwrap()), 16.0);
+        let old = r#"{"fills":[]}"#;
+        let loaded: Paint = serde_json::from_str(old).unwrap();
+        assert!(loaded.strokes.is_empty() && loaded.hidden_fill.is_none() && loaded.hidden_stroke.is_none());
+    }
+
+    #[test]
+    fn hiding_a_stroke_layer_or_giving_it_no_weight_leaves_it_out_of_the_stack() {
+        let (mut workspace, board, item) = rect_board();
+        let mut hidden = StrokeLayer::new(Rgba::rgb(255, 0, 0), 8.0);
+        hidden.is_visible = false;
+        let flat = StrokeLayer::new(Rgba::rgb(0, 255, 0), 0.0);
+        let shown = StrokeLayer::new(Rgba::rgb(0, 0, 255), 2.0);
+        let update = PaintUpdate { board, item, strokes: Some(vec![hidden, flat, shown]), ..Default::default() };
+        update_paint(&mut workspace, update).unwrap();
+        let doc = &workspace.board(board).unwrap().doc;
+        let item = doc.item(item).unwrap();
+        assert_eq!(strokes(item).collect::<Vec<_>>(), [shown]);
+        assert_eq!(stroke_rows(item).count(), 3, "the panel still lists the hidden and the flat rows");
+    }
+
+    #[test]
+    fn paint_update_refuses_too_many_strokes_and_bad_weights() {
+        let (mut workspace, board, item) = rect_board();
+        let many = vec![StrokeLayer::new(Rgba::rgb(0, 0, 0), 1.0); MAX_LAYERS + 1];
+        let update = PaintUpdate { board, item, strokes: Some(many), ..Default::default() };
+        assert!(update_paint(&mut workspace, update).is_err());
+        for width in [f32::NAN, -1.0, MAX_SIDE_WIDTH + 1.0] {
+            let bad = vec![StrokeLayer::new(Rgba::rgb(0, 0, 0), width)];
+            let update = PaintUpdate { board, item, strokes: Some(bad), ..Default::default() };
+            assert!(update_paint(&mut workspace, update).is_err(), "weight {width}");
+        }
+        assert_eq!(paint_of(&workspace, board, item), None, "a refused update changes nothing");
+    }
+
+    #[test]
+    fn the_eye_of_the_first_fill_and_stroke_hides_them_and_brings_the_same_colours_back() {
+        let (mut workspace, board, item) = rect_board();
+        let orange = Rgba::rgb(242, 91, 2);
+        let ink = Rgba::rgb(10, 20, 30);
+        style_item(&mut workspace, board, item, crate::command::ItemStyle {
+            fill: Some(orange),
+            stroke: Some(ink),
+            stroke_width: Some(3.0),
+            ..Default::default()
+        });
+        let hide = PaintUpdate { board, item, is_fill_visible: Some(false), is_stroke_visible: Some(false), ..Default::default() };
+        update_paint(&mut workspace, hide).unwrap();
+        let doc = &workspace.board(board).unwrap().doc;
+        let hidden = doc.item(item).unwrap();
+        assert_eq!(hidden.style.fill, Rgba::TRANSPARENT);
+        assert_eq!(first_fill(hidden), Some((orange, false)));
+        assert_eq!(first_stroke(hidden).map(|stroke| (stroke.color, stroke.is_visible)), Some((ink, false)));
+        assert!(!has_stroke(hidden));
+        let show = PaintUpdate { board, item, is_fill_visible: Some(true), is_stroke_visible: Some(true), ..Default::default() };
+        update_paint(&mut workspace, show).unwrap();
+        let shown = workspace.board(board).unwrap().doc.item(item).unwrap().clone();
+        assert_eq!((shown.style.fill, shown.style.stroke), (orange, ink));
+        assert_eq!(shown.paint, None, "no eye state is left behind");
+    }
+
+    #[test]
+    fn setting_a_colour_or_removing_the_stroke_forgets_the_hidden_one() {
+        let (mut workspace, board, item) = rect_board();
+        let orange = Rgba::rgb(242, 91, 2);
+        style_item(&mut workspace, board, item, crate::command::ItemStyle {
+            fill: Some(orange),
+            stroke: Some(orange),
+            stroke_width: Some(3.0),
+            ..Default::default()
+        });
+        let hide = PaintUpdate { board, item, is_fill_visible: Some(false), is_stroke_visible: Some(false), ..Default::default() };
+        update_paint(&mut workspace, hide).unwrap();
+        let pick = crate::command::ItemStyle { fill: Some(Rgba::rgb(1, 2, 3)), stroke_width: Some(0.0), ..Default::default() };
+        style_item(&mut workspace, board, item, pick);
+        let doc = &workspace.board(board).unwrap().doc;
+        let item = doc.item(item).unwrap();
+        assert_eq!(first_fill(item), Some((Rgba::rgb(1, 2, 3), true)));
+        assert_eq!(first_stroke(item), None, "a removed stroke has no row, hidden or not");
+        assert_eq!(item.paint, None);
     }
 }
