@@ -74,6 +74,8 @@ mod view_menu;
 mod view_tests;
 #[cfg(test)]
 mod draw_tests;
+#[cfg(test)]
+mod sample_layout_tests;
 
 pub use camera::Camera;
 pub use create::{PathEnd, finish_pen, place_with_tool, placed_size};

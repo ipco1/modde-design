@@ -229,5 +229,16 @@ first. Nothing was worked around by editing files; where a tool couldn't do some
     pictures (allowed by the brief) and imported with `media_import`; their credit is set with `item_update
     origin`. A GIF imported this way is named after its file (`moth_flap.gif`) until renamed.
 
+16. **The app resizes picture cards the first time it shows them, and the build didn't expect it.** A picture card
+    gets its file's shape plus the 32-unit caption row (`canvas/cards/media.rs`, `aspect_fit`). `items_create` with a
+    `caption` and `media_import` don't add the row, and a story picture drawn 280 × 180 was stretched to its file's
+    shape. In the app every wall grew by 32 per captioned picture and ran under the wall below; tall plates covered
+    their row. The build now calls `image_crop` on every picture (`source_size` from the file, `ratio` 14:9 on the
+    story's pictures) and the app makes room when a wall grows on its own. Tests: `sample.rs` (stored sizes against
+    the app's rule), `canvas/sample_layout_tests.rs` (the app lays out every Draft board headless).
+17. **A comment card can't be moved off its item.** A card stands to the right of its item and is drawn about 228
+    high, so on the trailer story it covered the next column. The build uses a pin there, and the Pillars card sits
+    inside the taller "Look and feel" wall.
+
 Not met: none of the brief's content was left out, but problem 1 means the comments and assignees don't reach the
 user yet.

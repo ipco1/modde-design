@@ -101,6 +101,101 @@ mod tests {
     }
 
     #[test]
+    fn the_sample_imports_with_no_board_reference_left_pointing_at_a_board_that_is_not_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = first_workspace(ARCHIVE, &dir.path().join("assets")).unwrap();
+        let dangling = crate::board_refs::dangling(&ws);
+        assert!(dangling.is_empty(), "dangling board references: {dangling:#?}");
+        // The two hero previews (project canvas, mood board) show the Hero animation page, not "frame deleted".
+        let previews: Vec<_> = ws
+            .boards
+            .values()
+            .flat_map(|board| board.doc.items.iter())
+            .filter_map(|item| match &item.kind {
+                crate::model::ItemKind::FramePreview(preview) => Some(preview),
+                _ => None,
+            })
+            .collect();
+        assert!(previews.len() >= 2, "the sample sends its hero animation to Draft twice: {}", previews.len());
+        for preview in previews {
+            let space = ws.board(preview.board).expect("the preview's design space is there");
+            let frame = space.doc.item(preview.frame).expect("the previewed frame is there");
+            assert!(matches!(frame.kind, crate::model::ItemKind::Frame(_)), "{} is a frame", frame.name);
+        }
+    }
+
+    /// The sample as the app has it right after the first run: every board of the project, in `ws`.
+    fn imported() -> (Workspace, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = first_workspace(ARCHIVE, &dir.path().join("assets")).unwrap();
+        (ws, dir)
+    }
+
+    fn draft_boards(ws: &Workspace) -> impl Iterator<Item = &crate::workspace::Board> {
+        ws.boards.values().filter(|board| board.kind == crate::workspace::BoardKind::Board)
+    }
+
+    #[test]
+    fn walls_are_already_laid_out_the_way_the_app_lays_them_out_when_it_opens_a_board() {
+        let (ws, _dir) = imported();
+        for board in draft_boards(&ws) {
+            let mut laid_out = board.doc.clone();
+            crate::wall::layout(&mut laid_out);
+            for (stored, after) in board.doc.items.iter().zip(&laid_out.items) {
+                let (a, b) = (stored.transform, after.transform);
+                let moved = (a.pos - b.pos).length().max((a.size - b.size).length());
+                assert!(moved < 0.5, "{}: \"{}\" moves {moved} when the board opens", board.name, stored.name);
+            }
+        }
+    }
+
+    /// The app sizes a picture card once, when its file's size is known, to the picture's shape plus the caption row
+    /// (`canvas/cards/media.rs`, `aspect_fit`); it moves the card when the stored height differs by more than 1. The
+    /// rule is `kinds::image::card_height`, and the file's size is its header's, which is what the app decodes.
+    /// Videos are left out: their size comes from ffprobe, which a test can't count on.
+    #[test]
+    fn every_picture_card_already_has_the_height_the_app_gives_it_when_it_shows_the_file() {
+        use crate::kinds::image::{card_height, shown_aspect};
+        use crate::model::ItemKind;
+        let (ws, dir) = imported();
+        let assets_dir = dir.path().join("assets");
+        let mut wrong = Vec::new();
+        let mut checked = 0;
+        for board in draft_boards(&ws) {
+            for item in &board.doc.items {
+                let ItemKind::Media { asset, media } = &item.kind else { continue };
+                if *media == crate::assets::MediaKind::Video {
+                    continue;
+                }
+                let size = imagesize::size(assets::asset_path(&assets_dir, asset)).unwrap();
+                let crop = item.image.as_ref().and_then(|edits| edits.crop);
+                let aspect = shown_aspect([size.width as u32, size.height as u32], crop);
+                let expected = card_height(item.transform.size.x, aspect, !item.caption.is_empty());
+                checked += 1;
+                if (expected - item.transform.size.y).abs() > 1.0 {
+                    let stored = item.transform.size.y;
+                    wrong.push(format!("{} / \"{}\": stored {stored:.0}, the app makes it {expected:.0}", board.name, item.name));
+                }
+            }
+        }
+        assert!(checked > 30, "the check saw the pictures: {checked}");
+        assert!(wrong.is_empty(), "{} picture cards change height when the app shows them:\n{}", wrong.len(), wrong.join("\n"));
+    }
+
+    #[test]
+    fn no_two_top_level_cards_of_a_draft_board_overlap() {
+        let (ws, _dir) = imported();
+        for board in draft_boards(&ws) {
+            let name = |id| board.doc.item(id).map_or_else(|| id.to_string(), |item| format!("{} \"{}\"", item.kind.label(), item.name));
+            let overlaps: Vec<String> = crate::draft_check::top_level_overlaps(&board.doc)
+                .into_iter()
+                .map(|(a, b)| format!("{} on {}", name(a), name(b)))
+                .collect();
+            assert!(overlaps.is_empty(), "{}: {overlaps:#?}", board.name);
+        }
+    }
+
+    #[test]
     fn every_asset_the_boards_name_is_inside_the_archive() {
         let mut zip = zip::ZipArchive::new(std::io::Cursor::new(ARCHIVE)).unwrap();
         let mut json = String::new();

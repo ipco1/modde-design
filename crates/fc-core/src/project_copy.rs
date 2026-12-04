@@ -11,8 +11,9 @@
 //! they stay as they are. References buried in item kinds (a swatch's colour, a kanban ticket's labels, a project
 //! colour in rich text) are rewritten on the board's JSON, so a kind added later is covered as long as it uses the
 //! shared shapes: `ColorRef`, a `labels` list, a `synced` group, or the `project-<id>` colour word in Markdown.
-//! Internal links in any text (`fc://board/<id>`, `fc://item/<board>/<item>`) that point inside the project are
-//! rewritten to the copy's boards.
+//! Internal links in any text (`fc://board/<id>`, `fc://item/<board>/<item>`, `fc://page/<board>/<item>`) that point
+//! inside the project are rewritten to the copy's boards. The boards that items name (board cards and shortcuts, frame
+//! previews, linked components) are rewritten by `board_refs.rs`.
 
 use crate::ids::{ColorId, FontId, LabelId, PersonId};
 use crate::model::{Id, ItemKind};
@@ -26,6 +27,8 @@ const PROJECT_COLOR_WORD: &str = "project-";
 /// How rich text links to a board and to an item on a board (`fc://item/<board>/<item>`).
 const BOARD_LINK_PREFIX: &str = "fc://board/";
 const ITEM_LINK_PREFIX: &str = "fc://item/";
+/// `fc://page/<board>/<item>`. The one-id form `fc://page/<item>` has no board in it and is left alone.
+const PAGE_LINK_PREFIX: &str = "fc://page/";
 
 /// The new id of every old id the copy rewrites, by kind of id.
 /// Also used by `templates::place`, which rewrites a template's ids into the board it is applied to.
@@ -210,11 +213,9 @@ fn copy_board(board: &Board, ids: &IdMap, kind: CopyKind) -> Result<Board, Strin
     copy.changed = None;
     // A copy of a branch is a plain project: its link points at the original's boards.
     copy.branch = None;
-    for item in &mut copy.doc.items {
-        if let ItemKind::BoardRef { board } = &mut item.kind {
-            *board = new_id(&ids.boards, *board);
-        }
-    }
+    // Every board an item names (cards, shortcuts, Send to Draft previews, linked components), on the canvas and in
+    // the tray. One exhaustive walk (`board_refs.rs`), so a new kind can't be left out.
+    crate::board_refs::remap_document(&mut copy.doc, &ids.boards);
     if let Some(info) = &mut copy.project {
         info.colors.iter_mut().for_each(|color| color.id = ColorId(new_id(&ids.colors, color.id.0)));
         info.fonts.iter_mut().for_each(|font| font.id = FontId(new_id(&ids.fonts, font.id.0)));
@@ -287,6 +288,33 @@ fn rewrite_color_words(text: &mut String, colors: &HashMap<u64, u64>) {
 fn rewrite_board_links(text: &mut String, boards: &HashMap<u64, u64>) {
     rewrite_id_words(text, BOARD_LINK_PREFIX, boards);
     rewrite_id_words(text, ITEM_LINK_PREFIX, boards);
+    rewrite_two_id_words(text, PAGE_LINK_PREFIX, boards);
+}
+
+/// [`rewrite_id_words`] for links with a board and an item (`<prefix><board>/<item>`): only the two-id form is
+/// rewritten, since the one-id form's id is an item.
+fn rewrite_two_id_words(text: &mut String, prefix: &str, boards: &HashMap<u64, u64>) {
+    if boards.is_empty() || !text.contains(prefix) {
+        return;
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text.as_str();
+    while let Some(start) = rest.find(prefix) {
+        let after_prefix = &rest[start + prefix.len()..];
+        let digits = after_prefix.bytes().take_while(u8::is_ascii_digit).count();
+        let has_item = after_prefix[digits..].strip_prefix('/').is_some_and(|tail| tail.starts_with(|c: char| c.is_ascii_digit()));
+        let is_word_start = rest[..start].chars().last().is_none_or(|c| !c.is_alphanumeric() && c != '-');
+        let new = after_prefix[..digits].parse::<u64>().ok().filter(|_| has_item && is_word_start).and_then(|old| boards.get(&old));
+        out.push_str(&rest[..start]);
+        out.push_str(prefix);
+        match new {
+            Some(new) => out.push_str(&new.to_string()),
+            None => out.push_str(&after_prefix[..digits]),
+        }
+        rest = &after_prefix[digits..];
+    }
+    out.push_str(rest);
+    *text = out;
 }
 
 /// Rewrites every `<prefix><id>` that starts a word and whose id is in `map`. A prefix glued to a letter or a
@@ -431,5 +459,76 @@ mod tests {
             "[a](fc://board/{copied_cellar}) [b](fc://item/{copied_cellar}/7) [c](fc://board/{other})"
         );
         assert_eq!(text, &expected, "a link to another project's board is kept");
+    }
+
+    /// "Site": a Moodboard, a design space "Web" (card on the project's board) with a second page whose component
+    /// mirrors one of Web's; on the Moodboard a shortcut, a Send to Draft preview and a tray shortcut to Web.
+    fn site() -> (Workspace, BoardId, [BoardId; 3]) {
+        use crate::components::{ComponentRole, Linked, MainComponent};
+        use crate::kinds::{Frame, FramePreview};
+        let mut ws = Workspace::default();
+        let project = ws.add_project("Site");
+        let mood = ws.add_child(project, "Moodboard", BoardKind::Board, v2(0.0, 0.0)).unwrap();
+        let web = ws.add_child(project, "Web", BoardKind::Design, v2(400.0, 0.0)).unwrap();
+        let page = ws.add_design_page(web, "Page 2");
+        let frame = ws.board_mut(web).unwrap().doc.add_item(ItemKind::Frame(Frame::default()), V2::ZERO, v2(300.0, 200.0));
+        let main = ws.board_mut(page).unwrap().doc.add_item(ItemKind::Frame(Frame::default()), V2::ZERO, v2(10.0, 10.0));
+        let linked = Linked { page: web, source: frame, ids: Default::default() };
+        let role = ComponentRole::Main(MainComponent { linked: Some(linked), ..Default::default() });
+        ws.board_mut(page).unwrap().doc.item_mut(main).unwrap().component = Some(role);
+        let doc = &mut ws.board_mut(mood).unwrap().doc;
+        doc.add_item(ItemKind::BoardShortcut { board: web }, V2::ZERO, v2(100.0, 100.0));
+        doc.add_item(ItemKind::FramePreview(FramePreview { board: web, frame }), V2::ZERO, v2(100.0, 100.0));
+        let tray_card = doc.add_item(ItemKind::BoardShortcut { board: web }, V2::ZERO, v2(100.0, 100.0));
+        let moved = doc.items.pop().unwrap();
+        assert_eq!(moved.id, tray_card);
+        doc.tray.items.push(moved);
+        (ws, project, [mood, web, page])
+    }
+
+    /// Every board the items of `boards` name, by item.
+    fn named(ws: &Workspace, boards: &[BoardId]) -> Vec<BoardId> {
+        let items = |board: &BoardId| {
+            let doc = &ws.board(*board).unwrap().doc;
+            doc.items.iter().chain(&doc.tray.items).flat_map(crate::board_refs::named_boards).collect::<Vec<_>>()
+        };
+        boards.iter().flat_map(items).collect()
+    }
+
+    #[test]
+    fn an_import_points_cards_shortcuts_previews_and_linked_components_at_the_new_boards() {
+        let (source, project, [_, web, _]) = site();
+        let mut ws = Workspace::default();
+        ws.add_project("Other");
+        let imported = import_project(&mut ws, &source, project, None).unwrap();
+        let new_web = imported.boards.iter().copied().find(|id| ws.board(*id).unwrap().name == "Web").unwrap();
+        assert_ne!(new_web, web);
+        assert!(crate::board_refs::dangling(&ws).is_empty(), "{:?}", crate::board_refs::dangling(&ws));
+        let mood = imported.boards.iter().copied().find(|id| ws.board(*id).unwrap().name == "Moodboard").unwrap();
+        let page = imported.boards.iter().copied().find(|id| ws.board(*id).unwrap().name == "Page 2").unwrap();
+        assert_eq!(named(&ws, &[mood]), vec![new_web, new_web, new_web], "shortcut, preview, tray shortcut");
+        assert_eq!(named(&ws, &[page]), vec![new_web], "the linked component's page");
+        let project_card = named(&ws, &[imported.boards[0]]);
+        assert!(project_card.contains(&new_web) && project_card.contains(&mood), "the project's own cards: {project_card:?}");
+    }
+
+    #[test]
+    fn a_duplicate_points_previews_and_linked_components_at_its_own_boards_not_the_original() {
+        let (mut ws, project, originals) = site();
+        let copies = duplicate_project(&mut ws, project, "Site copy").unwrap();
+        assert!(crate::board_refs::dangling(&ws).is_empty());
+        let named_by_copy = named(&ws, &copies);
+        assert!(!named_by_copy.is_empty());
+        assert!(
+            named_by_copy.iter().all(|board| copies.contains(board)),
+            "the copy names {named_by_copy:?}, which are not all its own boards {copies:?} (original: {originals:?})"
+        );
+    }
+
+    #[test]
+    fn a_link_to_a_page_with_a_board_and_an_item_follows_the_board_and_the_one_id_form_is_left() {
+        let mut text = "fc://page/4/9 and fc://page/4 and fc://page/44/9 and xfc://page/4/9".to_owned();
+        rewrite_board_links(&mut text, &HashMap::from([(4, 40)]));
+        assert_eq!(text, "fc://page/40/9 and fc://page/4 and fc://page/44/9 and xfc://page/4/9");
     }
 }

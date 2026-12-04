@@ -112,11 +112,26 @@ WALLS = {
                                   "this board."),
     "shelter": ("Shelter", ["cabin", "cabin_snow"], "Safe places. Every chapter ends at a cabin with a lit window."),
 }
+# What the app draws a comment card at, with a message and a reaction or two (`draft_check::COMMENT_CARD_SHOWN_HEIGHT`),
+# how far under its note's top it starts when it quotes words (the app measured 36), and the margin a free wall keeps
+# around what it holds.
+COMMENT_CARD_HEIGHT = 240
+COMMENT_CARD_OFFSET = 40
+WALL_MARGIN = 24
 WALL_ORDER = ["moonlight", "fog", "lantern", "bestiary", "loops", "harvest", "moths", "clips", "shelter"]
 
 
 def run(command):
     subprocess.run(command, check=True, capture_output=True)
+
+
+def pixel_size(path):
+    """`[width, height]` of a picture, GIF or clip, from ffprobe (what the app measures when it shows the file)."""
+    answer = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                             "stream=width,height", "-of", "csv=p=0:s=x", str(path)],
+                            check=True, capture_output=True, text=True).stdout.strip().splitlines()[0]
+    width, height = answer.split("x")
+    return [int(width), int(height)]
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -768,6 +783,11 @@ class Build:
                        for key in PICTURES}
         self.origins = {key: next(i.get("origin") for i in view["items"] if i["id"] == names[key])
                         for key in PICTURES}
+        # The app sizes a picture card to its file's shape plus the caption row the first time it shows it, so the
+        # walls would grow under the build's feet and over the walls below. Give every card that size now, the way
+        # `image_crop` does when it is told the file's size (the tool reads it from the file's header).
+        for key in PICTURES:
+            self.call("image_crop", {"board": board, "item": names[key]})
 
         # Clips and GIFs made from the pictures, into the "In motion" wall, each credited to its source.
         self.motion_wall(board, names["wall/clips"], VIDEOS)
@@ -797,10 +817,11 @@ class Build:
                                             "files": [{"path": str(out)} for out, _, _ in made]})
         if answer.get("skipped"):
             raise SystemExit(f"clips skipped: {answer['skipped']}")
-        for item, (_, source, caption) in zip(answer["items"], made):
+        for item, (out, source, caption) in zip(answer["items"], made):
             origin = dict(self.origins[source])
             self.call("item_update", {"board": board, "item": item, "origin": origin, "caption": caption,
                                       "name": caption})
+            self.call("image_crop", {"board": board, "item": item, "source_size": pixel_size(out)})
 
     def header(self, board, left, top):
         title_top = top - 200
@@ -837,7 +858,9 @@ class Build:
             {"key": "pillars", "kind": {"Note": {"text": PILLARS_NOTE}},
              **box(left + font_w + 32, y + 232, font_w, 180)},
         ]
-        plan_top = y + 232 + 180 + 96
+        # The Pillars note's comment card stands to its right and is about 240 high, taller than the note: the plan
+        # starts below the free wall that holds both (`finish_mood_board`).
+        plan_top = y + 232 + 180 + 96 + 120
         items += [
             {"key": "kanban", "kind": {"Kanban": {"title": "Launch", "columns": [{"name": n} for n in KANBAN_COLUMNS],
                                                   "tickets": [{"column": column, "title": title,
@@ -894,6 +917,11 @@ class Build:
             raise SystemExit(f"story skipped: {made['skipped']}")
         names = made["names"]
         self.ids.update({f"story/{key}": value for key, value in names.items()})
+        # Each picture shows the middle of its file in the card's 14:9 box (280 × 180). Without the crop the app
+        # stretches the card to the file's own shape the first time it shows it, and a tall plate covers its row.
+        for key in SCENES:
+            self.call("image_crop", {"board": board, "item": names[f"{key}-picture"],
+                                     "ratio": {"width": 14, "height": 9}})
         # Choices leave a scene on its right and enter the next on its left, in right angles, so no line crosses a
         # picture.
         # "Step off the path" leaves from below, so its line doesn't cut through "Keep to the light".
@@ -996,11 +1024,23 @@ class Build:
                                                                "title": "Look and feel"})["items"][0]
         self.ids["mood/plan"] = self.call("free_wall_create", {"board": board, "items": plan,
                                                                "title": "Launch plan"})["items"][0]
+        # The comment card on the Pillars note stands to its right, top-aligned with the note, and the app draws it
+        # about 240 high (more than the note, which fits its text): the "Look and feel" wall holds it, so it doesn't
+        # stick out over the plan below.
+        view = self.call("board_read", {"board": board})
+        pillars = next(item for item in view["items"] if item["id"] == names["pillars"])
+        wall = next(item for item in view["items"] if item["id"] == self.ids["mood/look"])
+        wall_left, wall_top, wall_right, wall_bottom = bounds([wall])
+        card_bottom = bounds([pillars])[1] + COMMENT_CARD_OFFSET + COMMENT_CARD_HEIGHT + WALL_MARGIN
+        if card_bottom > wall_bottom:
+            self.call("item_transform", {"board": board, "item": self.ids["mood/look"],
+                                         **box(wall_left, wall_top, wall_right - wall_left, card_bottom - wall_top)})
 
     def comments(self):
         mood, story, people = self.ids["mood"], self.ids["story"], self.people
         lantern = self.call("comment_start", {
-            "board": mood, "item": self.ids["mood/lantern"], "presentation": "pin", "spot": {"x": 0.3, "y": 0.45},
+            # On the picture's top-right corner, so the pin's badge doesn't cover the lantern itself.
+            "board": mood, "item": self.ids["mood/lantern"], "presentation": "pin", "spot": {"x": 0.94, "y": 0.08},
             "text": "This is the reference for the player's lantern: the star cut-outs throw shapes on the fog. "
                     "@Mara should the model keep them?"})
         self.react(mood, lantern, people["mara"], "👍")
@@ -1011,8 +1051,9 @@ class Build:
             "text": "In the trailer story the owl wants a story “in return”, which reads as a threat next to the "
                     "tone note. Make the owl curious instead?"})
         self.react(mood, pillars, people["theo"], "👀")
+        # A pin, not a card: a card would stand to the right of the scene, on the next column's ending.
         lost = self.call("comment_start", {
-            "board": story, "item": self.ids["story/lost"],
+            "board": story, "item": self.ids["story/lost"], "presentation": "pin", "spot": {"x": 0.96, "y": 0.1},
             "text": "The only sad branch. Keep it, but end the shot on the lantern relit so it still feels warm."})
         self.react(story, lost, people["june"], "👍")
         self.call("comment_start", {

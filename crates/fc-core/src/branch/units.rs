@@ -159,13 +159,19 @@ pub(super) fn into_space(value: &mut Value, map: &IdMap) {
     rewrite_board_cards(value, &map.boards);
 }
 
-/// `{"BoardRef": {"board": 12}}` anywhere in `value`.
+/// The boards items name, anywhere in `value` (the shapes `board_refs.rs` lists): `{"BoardRef": {"board": 12}}`,
+/// `BoardShortcut`, `{"FramePreview": {"board": 12, ...}}` and a component's `{"linked": {"page": 12, ...}}`.
 fn rewrite_board_cards(value: &mut Value, boards: &HashMap<u64, u64>) {
     match value {
         Value::Object(fields) => {
             for (key, child) in fields.iter_mut() {
-                if key == "BoardRef"
-                    && let Some(board) = child.get_mut("board")
+                let field = match key.as_str() {
+                    "BoardRef" | "BoardShortcut" | "FramePreview" => Some("board"),
+                    "linked" => Some("page"),
+                    _ => None,
+                };
+                if let Some(field) = field
+                    && let Some(board) = child.get_mut(field)
                     && let Some(new) = board.as_u64().and_then(|old| boards.get(&old))
                 {
                     *board = Value::from(*new);

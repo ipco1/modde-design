@@ -242,11 +242,15 @@ pub fn section(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlow<()> {
 }
 
 /// Called after a card was resized to fit its content: when the card grew while the user edits it, its neighbours
-/// make room (DR4.13). `old_size` is its size before the resize.
+/// make room (DR4.13). So do the neighbours of a wall whose card grew on its own (a picture sized to its file, a note
+/// measured the first time it shows): the wall is stacked and grows with it, and the walls laid out beside and under
+/// it would otherwise end up under it. A free card that grows on its own leaves its neighbours. `old_size` is the
+/// card's size before the resize.
 pub fn after_content_resize(app: &mut FrankApp, item: Id, old_size: Option<V2>) {
     let is_edited = app.canvas.editing.is_some_and(|(edited, _)| edited == item);
+    let is_in_wall = app.doc.item(item).is_some_and(|found| found.parent.is_some());
     // Design pages are laid out by hand and by auto layout: a growing text never pushes layers aside there.
-    if !app.canvas.view.prefs.avoids_overlaps || !is_edited || crate::design::is_design_board(app) {
+    if !app.canvas.view.prefs.avoids_overlaps || !(is_edited || is_in_wall) || crate::design::is_design_board(app) {
         return;
     }
     let (Some(old), Some(new)) = (old_size, app.doc.item(item).map(|found| found.transform.size)) else { return };
@@ -476,6 +480,38 @@ mod tests {
         let old_size = grow(&mut app, measured, v2(100.0, 150.0));
         after_content_resize(&mut app, measured, old_size);
         assert_eq!(app.doc.item(below).unwrap().transform.pos, before);
+    }
+
+    #[test]
+    fn a_picture_in_a_wall_that_grows_on_its_own_pushes_the_wall_below_it_down() {
+        let mut app = app("wall-grows");
+        let board = app.current;
+        let wall_at = |app: &mut FrankApp, pos: V2| {
+            let kind = ItemKind::Wall { title: "W".into() };
+            let size = Some(v2(288.0, 120.0));
+            let create = command::ItemCreate { board, kind, pos: Some(pos), size, name: None, wall: None, index: None };
+            app.dispatch(Command::ItemCreate(create)).unwrap().items[0]
+        };
+        let upper = wall_at(&mut app, v2(0.0, 60.0));
+        let lower = wall_at(&mut app, v2(0.0, 300.0));
+        let kind = ItemKind::Note { text: String::new() };
+        let create = command::ItemCreate {
+            board,
+            kind,
+            pos: None,
+            size: Some(v2(268.0, 60.0)),
+            name: None,
+            wall: Some(upper),
+            index: None,
+        };
+        let card = app.dispatch(Command::ItemCreate(create)).unwrap().items[0];
+        let lower_top = |app: &FrankApp| app.doc.item(lower).unwrap().transform.aabb().min.y;
+        let upper_bottom = |app: &FrankApp| app.doc.item(upper).unwrap().transform.aabb().max.y;
+        assert!(upper_bottom(&app) < lower_top(&app), "the walls start apart");
+        let old_size = grow(&mut app, card, v2(268.0, 400.0));
+        assert!(upper_bottom(&app) > lower_top(&app), "the wall grew over the one below");
+        after_content_resize(&mut app, card, old_size);
+        assert!(upper_bottom(&app) < lower_top(&app), "the wall below made room");
     }
 
     #[test]

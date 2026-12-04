@@ -295,11 +295,10 @@ fn rewritten_doc(
     rewrite_references(&mut json, ids);
     let mut doc: Document = serde_json::from_value(json).map_err(broken)?;
     for item in &mut doc.items {
-        match &mut item.kind {
-            ItemKind::BoardRef { board } | ItemKind::BoardShortcut { board } => *board = remap(&ids.boards, *board),
-            ItemKind::GuideStep(step) => step.guide = guides.get(&step.guide).copied().unwrap_or(step.guide),
-            _ => {}
+        if let ItemKind::GuideStep(step) = &mut item.kind {
+            step.guide = guides.get(&step.guide).copied().unwrap_or(step.guide);
         }
+        crate::board_refs::remap_item(item, &ids.boards);
         // Gives parts without ids (a system template's kanban columns) their ids, and checks the kind's data.
         crate::kinds::prepare_new(&mut item.kind, stamp)?;
         item.reactions.clear();
