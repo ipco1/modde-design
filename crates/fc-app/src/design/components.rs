@@ -9,6 +9,7 @@
 //! also lists the components of the space's other pages; clicking or dragging one makes an instance here
 //! (`component_link` + `insert`), and the instance follows the main on its page.
 
+use super::component_actions::{self, SwapTarget};
 use super::is_design_board;
 use crate::app::FrankApp;
 use crate::canvas;
@@ -221,21 +222,71 @@ pub fn detach_selection(app: &mut FrankApp) {
 
 /// Places an instance of `main` with its top-left corner at `corner` (world units, on the board), and selects it.
 pub fn place_instance(app: &mut FrankApp, main: Id, corner: V2) {
+    place_instance_in(app, main, corner, &DropHome::Board);
+}
+
+/// Where a dropped instance goes: the board, a frame, or a place in an auto layout flow.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum DropHome {
+    Board,
+    Frame(Id),
+    Flow(fc_core::auto_layout::FlowSlot),
+}
+
+/// What a drop at `at` lands in: an auto layout frame (at the slot under the pointer), another frame it can take
+/// content, or the board. A frame inside an instance takes nothing unless it is a slot.
+pub fn drop_home(doc: &Document, at: V2) -> DropHome {
+    use fc_core::auto_layout;
+    let takes_content = |frame: Id| {
+        doc.item(frame).is_some_and(|item| {
+            item.component.is_none() || components::is_main(item) || components::is_slot_part(item)
+        })
+    };
+    if let Some(frame) = auto_layout::flow_frame_at(doc, at, &[]).filter(|frame| takes_content(*frame)) {
+        return match auto_layout::flow_slot(doc, frame, at, &[]) {
+            Some(slot) => DropHome::Flow(slot),
+            None => DropHome::Frame(frame),
+        };
+    }
+    let frame = fc_core::kinds::frame::frame_at(doc, at, &std::collections::HashSet::new());
+    match frame.filter(|frame| takes_content(*frame)) {
+        Some(frame) => DropHome::Frame(frame),
+        None => DropHome::Board,
+    }
+}
+
+/// The node an instance placed by [`place_instance_in`] gets as a key.
+const PLACED_KEY: &str = "placed";
+
+/// Insert, and for a frame or a flow a move into it that keeps the instance where it was dropped.
+fn insert_ops(component: NodeRef, corner: V2, home: &DropHome) -> Vec<DesignOp> {
     let props = NodeProps { x: Some(corner.x), y: Some(corner.y), ..NodeProps::default() };
-    let extra = ComponentSpec { component: Some(NodeRef::Id(main)), ..ComponentSpec::default() };
+    let extra = ComponentSpec { component: Some(component), ..ComponentSpec::default() };
     let node = NodeSpec {
         node_type: NodeType::Instance,
-        key: Some("placed".into()),
+        key: Some(PLACED_KEY.into()),
         props,
         children: Vec::new(),
         component: extra,
     };
-    let ops = vec![DesignOp::Insert(InsertOp { parent: None, index: None, node })];
-    let apply = DesignApply { board: app.current, ops };
-    let Ok(outcome) = app.dispatch(Command::Design(DesignCommand::Apply(apply))) else { return };
-    if let Some(placed) = outcome.names.get("placed") {
-        app.sel.set(*placed);
+    let mut ops = vec![DesignOp::Insert(InsertOp { parent: None, index: None, node })];
+    let placed = NodeRef::Key(format!("@{PLACED_KEY}"));
+    match home {
+        DropHome::Board => {}
+        DropHome::Frame(frame) => {
+            ops.push(DesignOp::Move(MoveOp { node: placed, parent: Some(Some(NodeRef::Id(*frame))), index: None, slot: None }));
+        }
+        DropHome::Flow(slot) => {
+            let parent = Some(Some(NodeRef::Id(slot.frame)));
+            ops.push(DesignOp::Move(MoveOp { node: placed, parent, index: None, slot: slot.slot }));
+        }
     }
+    ops
+}
+
+/// [`place_instance`] into `home`.
+pub fn place_instance_in(app: &mut FrankApp, main: Id, corner: V2, home: &DropHome) {
+    apply_ops(app, insert_ops(NodeRef::Id(main), corner, home), Some(PLACED_KEY));
 }
 
 /// What the selection can be combined as variants: frames and mains that are not in a set, instances or copies from
@@ -348,18 +399,15 @@ fn library_entries(doc: &Document) -> Vec<LibraryEntry> {
 /// Places an instance of the component `main` of `page` with its top-left corner at `corner`: links a copy of it to
 /// this page first (`component_link`), in the same step.
 pub fn insert_from_page(app: &mut FrankApp, page: BoardId, main: Id, corner: V2) {
+    insert_from_page_in(app, page, main, corner, &DropHome::Board);
+}
+
+/// [`insert_from_page`] into `home`.
+pub fn insert_from_page_in(app: &mut FrankApp, page: BoardId, main: Id, corner: V2, home: &DropHome) {
     let link = ComponentLinkOp { page, node: main, key: Some(LINKED_KEY.into()) };
-    let props = NodeProps { x: Some(corner.x), y: Some(corner.y), ..NodeProps::default() };
-    let extra = ComponentSpec { component: Some(NodeRef::Key(format!("@{LINKED_KEY}"))), ..ComponentSpec::default() };
-    let node = NodeSpec {
-        node_type: NodeType::Instance,
-        key: Some("placed".into()),
-        props,
-        children: Vec::new(),
-        component: extra,
-    };
-    let ops = vec![DesignOp::ComponentLink(link), DesignOp::Insert(InsertOp { parent: None, index: None, node })];
-    apply_ops(app, ops, Some("placed"));
+    let mut ops = vec![DesignOp::ComponentLink(link)];
+    ops.extend(insert_ops(NodeRef::Key(format!("@{LINKED_KEY}")), corner, home));
+    apply_ops(app, ops, Some(PLACED_KEY));
 }
 
 /// Swaps the instance to the component `main` of `page` (linking a copy of it to this page in the same step).
@@ -549,7 +597,8 @@ pub fn assets_section(app: &mut FrankApp, ui: &mut Ui, query: &str) {
     }
 }
 
-/// A component released over the canvas this frame becomes an instance there.
+/// A component released over the canvas this frame becomes an instance there: inside the frame it lands on, at the
+/// slot of an auto layout it lands in. With Alt held, over an instance, it swaps that instance instead.
 pub fn accept_drop(app: &mut FrankApp, ui: &Ui, rect: egui::Rect) {
     let ctx = ui.ctx();
     let Some(pointer) = ctx.pointer_hover_pos().filter(|pointer| rect.contains(*pointer)) else { return };
@@ -557,16 +606,35 @@ pub fn accept_drop(app: &mut FrankApp, ui: &Ui, rect: egui::Rect) {
         return;
     }
     let at = app.canvas.cam.to_world(rect, pointer);
+    let is_swap = ctx.input(|input| input.modifiers.alt);
     if let Some(dragged) = egui::DragAndDrop::take_payload::<LibraryDrag>(ctx) {
+        if is_swap && swap_under(app, at, SwapTarget::Page(dragged.page, dragged.main)) {
+            return;
+        }
         let source = app.ws.board(dragged.page).and_then(|found| found.doc.item(dragged.main));
         let size = source.map(|item| item.transform.size).unwrap_or_default();
-        insert_from_page(app, dragged.page, dragged.main, at - size * 0.5);
+        let home = drop_home(&app.doc, at);
+        insert_from_page_in(app, dragged.page, dragged.main, at - size * 0.5, &home);
         return;
     }
     let Some(dragged) = egui::DragAndDrop::take_payload::<ComponentDrag>(ctx) else { return };
     let ComponentDrag(main) = *dragged;
+    if is_swap && swap_under(app, at, SwapTarget::Local(main)) {
+        return;
+    }
     let half = app.doc.item(main).map_or(V2::ZERO, |item| item.transform.size * 0.5);
-    place_instance(app, main, at - half);
+    let home = drop_home(&app.doc, at);
+    place_instance_in(app, main, at - half, &home);
+}
+
+/// Alt-drop: swaps the instance under `at` (the one a layer inside it belongs to) to `target`. False when nothing
+/// there is an instance.
+fn swap_under(app: &mut FrankApp, at: V2, target: SwapTarget) -> bool {
+    let Some(hit) = canvas::hit::hit_at(app, at) else { return false };
+    let Some(instance) = component_actions::root_instance_of(&app.doc, hit) else { return false };
+    component_actions::swap(app, &[instance], target);
+    app.sel.set(instance);
+    true
 }
 
 #[cfg(test)]

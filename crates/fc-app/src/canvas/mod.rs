@@ -383,6 +383,7 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     keyboard::paint(app, &painter, rect, &response);
     agent_cursor::paint(app, ui.ctx(), &painter, rect);
     crate::design::canvas_layer(app, ui, &painter, rect);
+    crate::design::file_notes::show(app, ui.ctx());
     crate::organise::badges::show(app, ui, &painter, rect);
     comment_pins::show(app, ui, &painter, rect);
     comments_panel::show(app, ui.ctx(), rect);

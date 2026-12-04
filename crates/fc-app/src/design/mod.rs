@@ -24,6 +24,7 @@ pub mod export_presets;
 pub mod color;
 pub mod empty;
 pub mod export;
+pub mod file_notes;
 pub mod figma_keys;
 pub mod flow;
 pub mod flyouts;
