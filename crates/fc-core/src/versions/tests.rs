@@ -155,7 +155,7 @@ fn restoring_one_item_brings_its_comment_threads_along() {
     let target = note(&mut ws, project, "Bat");
     let start = CommentCommand::Start(CommentStart {
         board: project,
-        item: target,
+        item: Some(target),
         text: "Darker?".into(),
         ..Default::default()
     });

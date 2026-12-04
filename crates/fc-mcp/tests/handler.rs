@@ -59,7 +59,7 @@ const ALL_TOOLS: &[&str] = &[
     "kanban_ticket_detach", "kanban_ticket_attach",
     "drawing_stroke_add", "drawing_strokes_erase", "drawing_erase", "drawing_update",
     "comment_add", "comment_edit", "comment_delete", "comment_resolve", "comment_start", "comment_anchor", "comment_list",
-    "comment_react", "comment_attach", "comment_read",
+    "comment_react", "comment_attach", "comment_read", "comment_move", "comment_delete_thread",
     "audio_update",
     // Web: URLs, link and map previews.
     "url_add", "bookmark_preview_fetch", "map_preview_fetch",

@@ -43,7 +43,7 @@ fn start(harness: &mut Harness, at_ms: f32, spot: Option<Spot>) -> Id {
     let frame = harness.composition().frame;
     let composition = harness.composition().id();
     let time = TimeAnchor { composition: Some(composition), at_ms, ..Default::default() };
-    let start = CommentStart { board: harness.app.current, item: frame, text: "Slower?".into(), spot, time: Some(time), ..Default::default() };
+    let start = CommentStart { board: harness.app.current, item: Some(frame), text: "Slower?".into(), spot, time: Some(time), ..Default::default() };
     let outcome = harness.app.dispatch(Command::Comment(CommentCommand::Start(start))).unwrap();
     harness.frame(vec![]);
     outcome.items[0]
@@ -152,7 +152,7 @@ fn move_to_playhead_keeps_the_point_and_the_layer_and_a_stretch_keeps_its_length
     let badge = harness.id("badge");
     let time = TimeAnchor { composition: Some(composition), at_ms: 500.0, end_ms: Some(900.0), layer: Some(badge) };
     let spot = Spot { x: 0.25, y: 0.75 };
-    let start = CommentStart { board: harness.app.current, item: frame, text: "x".into(), spot: Some(spot), time: Some(time), ..Default::default() };
+    let start = CommentStart { board: harness.app.current, item: Some(frame), text: "x".into(), spot: Some(spot), time: Some(time), ..Default::default() };
     let card = harness.app.dispatch(Command::Comment(CommentCommand::Start(start))).unwrap().items[0];
     super::super::seek(&mut harness.app, 1_000.0);
     run(&mut harness.app, Target::Thread(card), Action::MoveToPlayhead);

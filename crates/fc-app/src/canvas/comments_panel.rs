@@ -463,7 +463,7 @@ fn run(app: &mut FrankApp, ctx: &egui::Context, action: Action) {
         Action::Close => app.canvas.view.comments_panel.is_open = false,
         Action::MarkAllRead => {
             for board in boards_to_mark(&app.canvas.view.comments_panel, app.current) {
-                let read = CommentsRead { board, threads: Vec::new() };
+                let read = CommentsRead { board, threads: Vec::new(), ..Default::default() };
                 if let Err(error) = crate::resume::mark_comments_read(app, &read) {
                     app.status = error;
                 }
@@ -574,7 +574,7 @@ fn refresh(app: &FrankApp, state: &mut PanelState) {
     if state.list.as_ref().is_some_and(|listed| listed.key == key && !is_stale(listed)) {
         return;
     }
-    let query = ThreadQuery { anchor: None, filter: ThreadFilter::All };
+    let query = ThreadQuery { anchor: None, filter: ThreadFilter::All, ..Default::default() };
     let threads = match state.scope {
         Scope::Board => {
             let name = app.ws.board(app.current).map_or("", |found| found.name.as_str());
@@ -613,6 +613,7 @@ pub fn mark_selected_read(app: &mut FrankApp) {
     let read = CommentsRead {
         board: app.current,
         threads: vec![card],
+        ..Default::default()
     };
     if let Err(error) = crate::resume::mark_comments_read(app, &read) {
         app.status = error;

@@ -271,7 +271,7 @@ fn open_thread(app: &mut FrankApp, card: Id, at_ms: f32, at: Pos2) {
     comments.open = Some(Open { target: Target::Thread(card), at, is_new: true });
     comments.reply.clear();
     comments.edit = None;
-    let read = CommentsRead { board: app.current, threads: vec![card] };
+    let read = CommentsRead { board: app.current, threads: vec![card], ..Default::default() };
     if let Err(error) = crate::resume::mark_comments_read(app, &read) {
         app.status = error;
     }
@@ -631,7 +631,7 @@ fn run(app: &mut FrankApp, target: Target, action: Action) {
             CommentCommand::Add(CommentAdd { board, item, text, attachments: Vec::new() })
         }
         (Action::Post(text), Target::New(draft)) => {
-            let start = CommentStart { board, item: frame_of(app), text, spot: draft.spot, time: Some(draft.time), ..Default::default() };
+            let start = CommentStart { board, item: Some(frame_of(app)), text, spot: draft.spot, time: Some(draft.time), ..Default::default() };
             match app.dispatch(Command::Comment(CommentCommand::Start(start))) {
                 Ok(outcome) => {
                     // The comment exists now: the popover goes on showing it, as its thread.

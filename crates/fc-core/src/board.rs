@@ -415,7 +415,7 @@ mod tests {
         let note = create(&mut ws, project, ItemKind::Note { text: "Bat".into() }, v2(100.0, 100.0), None);
         let start = CommentCommand::Start(CommentStart {
             board: project,
-            item: note,
+            item: Some(note),
             text: "Darker?".into(),
             ..Default::default()
         });
@@ -438,7 +438,7 @@ mod tests {
         let note = create(&mut ws, project, ItemKind::Note { text: "Bat".into() }, v2(100.0, 100.0), None);
         let start = CommentCommand::Start(CommentStart {
             board: project,
-            item: note,
+            item: Some(note),
             text: "Darker?".into(),
             ..Default::default()
         });

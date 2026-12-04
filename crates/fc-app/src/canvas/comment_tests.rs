@@ -75,7 +75,7 @@ impl Harness {
     /// A thread on `item` that points at `spot`.
     fn start_at(&mut self, item: Id, spot: Spot) -> Id {
         let board = self.app.current;
-        self.start(CommentStart { board, item, spot: Some(spot), ..Default::default() })
+        self.start(CommentStart { board, item: Some(item), spot: Some(spot), ..Default::default() })
     }
 }
 

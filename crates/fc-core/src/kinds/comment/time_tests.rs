@@ -26,7 +26,7 @@ fn at(at_ms: f32) -> TimeAnchor {
 }
 
 fn start(item: Id, spot: Option<Spot>, time: Option<TimeAnchor>) -> CommentCommand {
-    CommentCommand::Start(CommentStart { board: 1, item, text: "Slower?".into(), spot, time, ..Default::default() })
+    CommentCommand::Start(CommentStart { board: 1, item: Some(item), text: "Slower?".into(), spot, time, ..Default::default() })
 }
 
 fn thread_of(doc: &Document, card: Id) -> CommentThread {
@@ -84,7 +84,7 @@ fn a_time_and_some_words_are_not_both() {
     let quote = TextQuote { text: "Frame".into(), start: 0 };
     let both = CommentCommand::Start(CommentStart {
         board: 1,
-        item: frame,
+        item: Some(frame),
         text: "x".into(),
         quote: Some(quote.clone()),
         time: Some(at(100.0)),

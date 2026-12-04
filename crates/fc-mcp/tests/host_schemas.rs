@@ -70,7 +70,10 @@ fn the_paste_tools_describe_a_clip_in_a_few_lines_and_the_whole_list_stays_under
     // ponytail: raised from 990 000 on 2026-12-04 for Selection colors (`paint_replace_color`,
     // `selection_colors_read`) and the components rebuild (`instance_reset` with its groups, `instance_push`,
     // `main_restore`, `property_bind`, `component_create_multiple`, `component_instances`).
-    const BUDGET_BYTES: usize = 1_005_000;
+    // ponytail: raised from 1 005 000 on 2026-12-04 for comment pins (`comment_move`, `comment_delete_thread`, and
+    // `presentation`, `at`, `area`, `query`, `sort`, `unread` on the comment tools; 1 008 KB). The list is past 1 MB:
+    // shrinking the largest schemas is due.
+    const BUDGET_BYTES: usize = 1_012_000;
     assert!(total < BUDGET_BYTES, "tools/list is {total} bytes; its budget is {BUDGET_BYTES}");
 }
 
