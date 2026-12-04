@@ -2,6 +2,36 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-04 · Colour picker gets a Recent row (Pencil)
+- Owner's screenshot (Figma's colour picker with "On this page" and "Recent"). `modde ui.pen`, component
+  `Popover/ColorPicker` (`Q1s3ak`): new section `Recent colors` under `Page colors`, label "Recent" and a row of
+  20 px swatches, same style and tokens as the page swatches, no divider between them. The four sample swatches
+  (orange, teal, pastel-1, charcoal) are invented. The G-07 screens (`VbTaR`, `GikKE`) pick it up through their
+  instances; the popover grows to 468 px and still fits.
+- Verified: screenshots of the component and G-07. Not done: the app's picker (`color_picker.rs`) has no Recent
+  row yet.
+
+## 2026-12-04 · Motion property fields stop at their key limits
+- Owner's screenshot: dragging Trim end below 0 % stacked toasts "op 1 (keys_set): trim_end keys go from 0 to 100,
+  not -41". The properties panel's `DragValue` had no range, so a scrub past the end sent keys the core refuses.
+- `fc-app/src/motion/properties.rs`: `property_line` gives each field the property's `limits()` seen through the
+  row's `shown` (`shown_range`), and clamps the stored value with `edit::keys::clamped` as a backstop. Applies to
+  every Motion property line (trim, opacity, scale, blur, angle, image scale…), not only trim.
+- Verified: remote `clippy -p fc-app --all-targets` clean, `test -p fc-app motion::properties` 7 passed. Not verified:
+  the drag by hand in the app.
+
+## 2026-12-04 · workspace.json with number-keyed maps refused to open
+- Owner's screenshot (Windows): "Could not open … workspace.json: invalid type: string "2", expected u64". JSON
+  writes map keys as strings; inside an internally tagged enum (`ComponentRole` `tag = "role"`, `Trashed`
+  `tag = "type"`) serde buffers the value and a `u64` key no longer parses. Hit by a main component inserted from
+  another page (`Linked::ids`); the same trap waited for deleted frames with auto layout (`Frame::children`), deleted
+  tables (`TableRow::cells`/`styles`) and deleted branches (`BranchIds`) in the trash.
+- New `fc-core/src/int_keys.rs`: `deserialize_with = "crate::int_keys::btree"` reads number or string keys. Applied
+  to those maps (and `TableRowAdd::cells`); id newtypes get `From<u64>` (`ids.rs`). The saved format is unchanged,
+  so the owner's file opens with the new build as it is.
+- Verified: `test -p fc-core` (1781 pass, 4 new in `int_keys`), `clippy -p fc-core --all-targets` clean. Not
+  verified: the owner's own file (on the Windows machine).
+
 ## 2026-12-04 · Release v0.1.7, macOS only
 - Owner: "haz un release solo de mac para la última con los últimos commits". Workspace version 0.1.6 → 0.1.7
   (`Cargo.toml`, `Cargo.lock`, checked with `cargo tree --locked` on the builder).

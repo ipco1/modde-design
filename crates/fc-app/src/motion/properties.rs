@@ -586,6 +586,9 @@ fn property_line(
         let width = ((ui.available_width() - LINE_GAP * (count - 1.0)) / count).max(MIN_FIELD_WIDTH);
         for (index, row) in rows.iter().enumerate() {
             let mut drag = egui::DragValue::new(&mut shown[index]).speed(row.speed).suffix(row.suffix).max_decimals(1);
+            if let Some(range) = shown_range(row, base) {
+                drag = drag.range(range);
+            }
             if rows.len() > 1 {
                 drag = drag.prefix(format!("{} ", row.label));
             }
@@ -603,7 +606,9 @@ fn property_line(
         }
     } else if let Some(index) = changed {
         let (row, value) = (rows[index], values[index]);
-        let stored = (row.stored)(shown[index], base);
+        // The field's range already holds it; the clamp catches float drift in the shown/stored round trip, so a
+        // drag past the end stops there instead of sending a key the core refuses.
+        let stored = edit::keys::clamped(row.property, (row.stored)(shown[index], base));
         if transform_rows::edit_still_anchor(app, node, row.property, stored, base) {
             return;
         }
@@ -611,6 +616,17 @@ fn property_line(
         let design_step = if has_design_edit { Some(design_change(row.property, value, stored)) } else { None };
         edit::set_value(app, node, row.property, edit::Change { key: KeyValue::Number(stored), design_step });
     }
+}
+
+/// The values the row's field may show: the property's key limits, seen through the row's `shown`. `None` for a
+/// property without limits (fill).
+fn shown_range(row: &Row, base: &Base) -> Option<std::ops::RangeInclusive<f32>> {
+    let (min, max) = row.property.limits()?;
+    let ends = [(row.shown)(min, base), (row.shown)(max, base)];
+    if !ends.iter().all(|end| end.is_finite()) {
+        return None;
+    }
+    Some(ends[0].min(ends[1])..=ends[0].max(ends[1]))
 }
 
 /// The diamond of a line: filled when all its properties have a key at `time_ms`, an outline when any is animated.
