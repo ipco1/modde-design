@@ -9,6 +9,7 @@ pub mod assets;
 pub mod auto_layout;
 pub mod author;
 pub mod board;
+pub mod branch;
 pub mod board_icon;
 pub mod board_info;
 pub mod board_settings;

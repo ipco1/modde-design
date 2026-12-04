@@ -38,6 +38,15 @@ pub(crate) struct IdMap {
 /// Copies `project` and every board inside it as a new project named `name`, placed right after the original.
 /// Returns the new project first, then its boards in tree order. The caller checks that `project` is a project.
 pub(crate) fn duplicate_project(ws: &mut Workspace, project: BoardId, name: &str) -> Result<Vec<BoardId>, String> {
+    duplicate_project_mapped(ws, project, name).map(|(boards, _)| boards)
+}
+
+/// [`duplicate_project`], also returning which new id every old id got (a branch keeps it to merge exactly, `branch.rs`).
+pub(crate) fn duplicate_project_mapped(
+    ws: &mut Workspace,
+    project: BoardId,
+    name: &str,
+) -> Result<(Vec<BoardId>, IdMap), String> {
     let originals = subtree(ws, project);
     let ids = allocate_ids(ws, project, &originals);
     let mut copies = Vec::with_capacity(originals.len());
@@ -56,7 +65,7 @@ pub(crate) fn duplicate_project(ws: &mut Workspace, project: BoardId, name: &str
     let Some(&new_project) = new_ids.first() else { return Err("the project has no boards".into()) };
     let index = ws.projects.iter().position(|p| *p == project).map_or(ws.projects.len(), |i| i + 1);
     ws.projects.insert(index, new_project);
-    Ok(new_ids)
+    Ok((new_ids, ids))
 }
 
 /// `project` and every board below it, parents before children, each once (a corrupt file can't loop).
@@ -167,6 +176,8 @@ fn copy_board(board: &Board, ids: &IdMap) -> Result<Board, String> {
     copy.parent = board.parent.map(|parent| new_id(&ids.boards, parent));
     copy.created = None;
     copy.changed = None;
+    // A copy of a branch is a plain project: its link points at the original's boards.
+    copy.branch = None;
     for item in &mut copy.doc.items {
         if let ItemKind::BoardRef { board } = &mut item.kind {
             *board = new_id(&ids.boards, *board);

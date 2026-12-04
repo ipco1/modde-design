@@ -353,6 +353,7 @@ fn changes_the_project(req: &Request) -> bool {
         | Request::SearchItems { .. }
         | Request::ProjectList { .. }
         | Request::TrashList { .. }
+        | Request::Branch { .. }
         | Request::TaskList { .. }
         | Request::Templates { .. }
         | Request::Status
@@ -483,6 +484,10 @@ fn handle(app: &mut FrankApp, ctx: &egui::Context, req: Request, from: Option<&C
             Response::ok(app.read_workspace(|ws| fc_core::project_dashboard::project_list(ws, &args)))
         }
         Request::TrashList { args } => Response::ok(fc_core::trash::list(&app.ws, &args)),
+        Request::Branch { read } => match app.read_workspace(|ws| fc_core::branch::answer(ws, &read)) {
+            Ok(answer) => Response::ok(answer),
+            Err(error) => Response::err(error),
+        },
         Request::TaskList { mut args } => {
             let open = Some((app.current, &app.doc));
             // An agent that doesn't say gets the groups the user sees in My tasks.

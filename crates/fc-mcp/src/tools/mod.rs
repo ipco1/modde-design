@@ -10,6 +10,7 @@
 mod arrange;
 mod audio;
 mod board;
+mod branch;
 mod bookmark;
 mod comment;
 mod core;
@@ -139,6 +140,7 @@ pub fn tools() -> Vec<Tool> {
         organisation::tools(),
         trash::tools(),
         versions::tools(),
+        branch::tools(),
         task::tools(),
         template::tools(),
         guide::tools(),
@@ -218,6 +220,7 @@ pub fn tool_name(c: &Command) -> &'static str {
         Command::Reaction(c) => organisation::reaction_tool_name(c),
         Command::Favourite(c) => organisation::favourite_tool_name(c),
         Command::Trash(c) => trash::tool_name(c),
+        Command::Branch(c) => branch::tool_name(c),
         Command::Task(c) => task::tool_name(c),
         Command::Template(c) => template::tool_name(c),
         Command::Guide(c) => guide::tool_name(c),

@@ -71,6 +71,9 @@ pub struct Board {
     /// The last change on this board, or for a project on any board inside it (DR1.4.2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub changed: Option<Stamp>,
+    /// Set on the top-level board of a branch: what it was branched from and how to merge it back (`branch.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<crate::branch::BranchLink>,
 }
 
 impl Board {
@@ -85,6 +88,7 @@ impl Board {
             project: None,
             created: None,
             changed: None,
+            branch: None,
         }
     }
 }

@@ -99,6 +99,7 @@ pub fn place(
             project: None,
             created: Some(stamp.clone()),
             changed: Some(stamp.clone()),
+            branch: None,
         };
         ws.boards.insert(id, created);
         outcome.boards.push(id);
