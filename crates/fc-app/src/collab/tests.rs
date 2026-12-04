@@ -25,20 +25,20 @@ use std::time::Duration;
 
 const NOW_MS: u64 = 1_800_000_000_000;
 
-fn command(value: serde_json::Value) -> Command {
+pub(super) fn command(value: serde_json::Value) -> Command {
     serde_json::from_value(value).expect("test command parses")
 }
 
-fn note(board: BoardId, text: &str, x: f32) -> Command {
+pub(super) fn note(board: BoardId, text: &str, x: f32) -> Command {
     let kind = json!({"Note": {"text": text}});
     command(json!({"type": "item_create", "board": board, "kind": kind, "pos": {"x": x, "y": 0.0}}))
 }
 
-fn move_item(board: BoardId, item: Id, x: f32) -> Command {
+pub(super) fn move_item(board: BoardId, item: Id, x: f32) -> Command {
     command(json!({"type": "items_move", "board": board, "moves": [{"item": item, "pos": {"x": x, "y": 40.0}}]}))
 }
 
-fn delete(board: BoardId, item: Id) -> Command {
+pub(super) fn delete(board: BoardId, item: Id) -> Command {
     command(json!({"type": "items_delete", "board": board, "items": [item]}))
 }
 

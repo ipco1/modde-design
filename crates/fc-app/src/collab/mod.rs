@@ -32,6 +32,8 @@ pub mod ui;
 mod ws;
 
 #[cfg(test)]
+mod e2e;
+#[cfg(test)]
 mod tests;
 
 use crate::app::FrankApp;

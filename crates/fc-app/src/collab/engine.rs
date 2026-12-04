@@ -38,7 +38,7 @@ const MAX_BATCH: usize = 512;
 const PERSIST_EVERY: Duration = Duration::from_millis(400);
 /// Submits sent and not yet echoed at most: the server closes a connection past [`MAX_QUEUED_SUBMITS`], so after an
 /// offline spell the pending list goes out in windows of this size.
-const SEND_WINDOW: usize = MAX_QUEUED_SUBMITS - 56;
+const SEND_WINDOW: usize = if MAX_QUEUED_SUBMITS < 100 { MAX_QUEUED_SUBMITS } else { 100 };
 
 /// One open connection to a room.
 pub trait Conn: Send {
@@ -523,6 +523,7 @@ impl Engine {
                 None => (self.restored.clone(), None),
             }
         };
+        self.high_water = self.high_water.max(pending.iter().map(|submit| submit.local_seq).max().unwrap_or(0));
         let signature = (
             pending.len(),
             pending.first().map_or(0, |submit| submit.local_seq),

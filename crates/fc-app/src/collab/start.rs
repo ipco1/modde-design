@@ -157,7 +157,18 @@ pub fn share(input: ShareInput, progress: &Progress) -> Result<PathBuf, String> 
 /// Join: connects with the invite, takes the snapshot and the member token, and makes the replica folder. A room
 /// this device already has a folder for just opens it.
 pub fn join(link: &JoinLink, name: &str, color: &str, opened_from: PathBuf, progress: &Progress) -> Result<PathBuf, String> {
-    let folder = file::replica_folder(&link.server, &link.room);
+    join_into(file::replica_folder(&link.server, &link.room), link, name, color, opened_from, progress)
+}
+
+/// [`join`] with the replica folder chosen by the caller.
+pub fn join_into(
+    folder: PathBuf,
+    link: &JoinLink,
+    name: &str,
+    color: &str,
+    opened_from: PathBuf,
+    progress: &Progress,
+) -> Result<PathBuf, String> {
     if file::load(&folder).is_some() {
         return Ok(folder);
     }

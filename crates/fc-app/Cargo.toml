@@ -52,3 +52,6 @@ windows-sys = { version = "0.52", features = ["Win32_System_Memory"] }
 
 [dev-dependencies]
 tempfile.workspace = true
+# The end-to-end test of `collab/` starts the real server in this process.
+fc-server = { path = "../fc-server" }
+tokio.workspace = true
