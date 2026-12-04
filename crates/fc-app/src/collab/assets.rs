@@ -34,8 +34,11 @@ pub trait Assets: Send + Sync {
     fn waiting(&self) -> usize;
 }
 
+/// Files that are always ready: for tests that have none.
+#[cfg(test)]
 pub struct NoAssets;
 
+#[cfg(test)]
 impl Assets for NoAssets {
     fn ready_to_send(&self, _: &Command) -> bool {
         true

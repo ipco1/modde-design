@@ -141,7 +141,18 @@ impl Engine {
     /// The worker thread's loop.
     pub fn run(mut self, wait: Duration) {
         while self.step(wait) {}
+        self.save_now();
+    }
+
+    /// Writes the replica folder's `.collab.json` now.
+    pub fn save_now(&mut self) {
         self.write_file(true);
+    }
+
+    /// Tries to connect at the next step instead of after the backoff.
+    #[cfg(test)]
+    pub fn retry_now(&mut self) {
+        self.retry_at = Instant::now();
     }
 
     /// One round: the UI's messages, a connection if there is none, what is pending, what the server sent.

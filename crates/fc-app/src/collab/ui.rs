@@ -183,8 +183,8 @@ pub fn begin_share(app: &mut FrankApp, ctx: &egui::Context, request: ShareStart)
             upload(app, ctx, server, None, token, request.project);
         }
         None => {
-            let running = app.collab.host.as_mut().filter(|host| host.is_running()).map(|host| {
-                (host.local_url.clone(), host.public_url.clone(), host.admin_token.clone())
+            let running = app.collab.host.as_mut().and_then(|host| {
+                host.is_running().then(|| (host.local_url.clone(), host.public_url.clone(), host.admin_token.clone()))
             });
             match running {
                 Some((local, public, token)) => {
@@ -337,7 +337,7 @@ pub fn show_join(app: &mut FrankApp, ctx: &egui::Context) {
     let Some(prompt) = app.collab.join.prompt.as_mut() else { return };
     let mut join = false;
     let mut cancel = false;
-    let modal = egui::Modal::new(Id::new("fc-join-live"))
+    let modal = egui::Modal::new(Id::unique("fc-join-live"))
         .frame(widgets::modal_frame())
         .backdrop_color(theme::overlay_scrim())
         .show(ctx, |ui| {

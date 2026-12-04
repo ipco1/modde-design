@@ -58,7 +58,6 @@ const WORKER_WAIT: Duration = Duration::from_millis(20);
 pub struct Session {
     pub shared: Arc<Shared>,
     pub file: CollabFile,
-    pub root: PathBuf,
     pub assets: Arc<AssetSync>,
     pub outgoing: Mutex<presence::Outgoing>,
     tx: Sender<ToWorker>,
@@ -97,7 +96,6 @@ impl Session {
         Session {
             shared,
             file,
-            root,
             assets,
             outgoing: Mutex::new(presence::Outgoing::default()),
             tx,

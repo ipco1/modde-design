@@ -982,7 +982,7 @@ pub enum ThemeMode {
 }
 
 mod collab;
-pub use collab::{CollabJoin, CollabRequest, ShareServer, ShareStart};
+pub use collab::{CollabJoin, CollabRequest, REPLICA_FILE, ShareServer, ShareStart};
 mod document_tabs;
 pub use document_tabs::{DocumentTabs, DocumentTabsStatus};
 

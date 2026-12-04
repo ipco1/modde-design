@@ -60,15 +60,15 @@ fn start(app: &FrankApp, ui: &mut Ui, actions: &mut Vec<LiveAction>) {
         // Without modde.design the only row is the local one, so it is the choice.
         choice = Choice::ThisComputer;
     }
-    let (title, detail, unreachable) = match (&share.custom, crate::collab::ui::custom_server()) {
-        (Probe::Ready(info), Some(server)) => (info.name.clone(), format!("Your server at {}", host_of(&server)), false),
-        (Probe::Failed(_), Some(server)) => (host_of(&server).to_owned(), "Server not reachable".to_owned(), true),
-        (Probe::Asking(_) | Probe::NotAsked, Some(server)) => (host_of(&server).to_owned(), "Connecting…".to_owned(), false),
+    let (title, detail, unreachable): (String, String, Option<String>) = match (&share.custom, crate::collab::ui::custom_server()) {
+        (Probe::Ready(info), Some(server)) => (info.name.clone(), format!("Your server at {}", host_of(&server)), None),
+        (Probe::Failed(why), Some(server)) => (host_of(&server).to_owned(), "Server not reachable".to_owned(), Some(why.clone())),
+        (Probe::Asking(_) | Probe::NotAsked, Some(server)) => (host_of(&server).to_owned(), "Connecting…".to_owned(), None),
         (_, None) => (
             "Host on this computer".to_owned(),
             "Starts a server here. With cloudflared installed the link works anywhere; without it, on your local network."
                 .to_owned(),
-            false,
+            None,
         ),
     };
     picked_row(ui, RowLead::Icon(Icon::Plug), &title, &detail, None, choice == Choice::ThisComputer, || {
@@ -76,8 +76,9 @@ fn start(app: &FrankApp, ui: &mut Ui, actions: &mut Vec<LiveAction>) {
     });
     ui.horizontal(|ui| {
         ui.add_space(ROW_ICON_SIZE + 12.0 - ui.spacing().item_spacing.x);
-        if unreachable {
-            if widgets::button(ui, ButtonKind::Secondary, ButtonSize::Medium, Some(Icon::ArrowClockwise), "Try again").clicked() {
+        if let Some(why) = &unreachable {
+            let again = widgets::button(ui, ButtonKind::Secondary, ButtonSize::Medium, Some(Icon::ArrowClockwise), "Try again");
+            if again.tooltip(why).clicked() {
                 actions.push(LiveAction::TryAgain);
             }
         } else {
