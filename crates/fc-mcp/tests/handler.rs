@@ -114,7 +114,8 @@ const ALL_TOOLS: &[&str] = &[
     "group_create", "group_ungroup", "polygon_update", "paint_update", "paint_replace_color", "selection_colors_read", "vector_edit", "vector_flatten", "vector_boolean",
     "vector_outline", "vector_cut",
     // Design v2: the node tree, checks, renders, icons and variables.
-    "design_apply", "design_move", "design_read", "design_check", "design_render", "design_guide", "icon_search",
+    "design_apply", "design_move", "design_read", "design_check", "component_instances", "design_render", "design_guide",
+    "icon_search",
     "variables_set", "variables_mode_set", "variables_replace_font", "variables_read", "moodboard_read",
     // Design colour picker and tokens: a variable from a colour, variables as CSS.
     "variables_from_color", "variables_css", "variables_duplicate", "variables_import_css",

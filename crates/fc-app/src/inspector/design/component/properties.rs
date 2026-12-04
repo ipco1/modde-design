@@ -56,7 +56,7 @@ fn property_rows(ui: &mut egui::Ui, component: Id, definition: &ComponentPropert
             commit_field(ui, ("fc-property-name", component, &definition.name), &definition.name, width)
         {
             let update =
-                PropertyUpdate { name: definition.name.clone(), rename: Some(new_name), default: None, target: None };
+                PropertyUpdate { name: definition.name.clone(), rename: Some(new_name), default: None, target: None, preferred: None };
             actions.push(op(DesignOp::ComponentProperties(properties_op(&node, Vec::new(), vec![update], Vec::new()))));
         }
         match (&definition.kind, &definition.default) {
@@ -100,7 +100,7 @@ fn property_rows(ui: &mut egui::Ui, component: Id, definition: &ComponentPropert
 }
 
 fn default_update(name: &str, default: PropertyValue) -> PropertyUpdate {
-    PropertyUpdate { name: name.to_owned(), rename: None, default: Some(default), target: None }
+    PropertyUpdate { name: name.to_owned(), rename: None, default: Some(default), target: None, preferred: None }
 }
 
 fn properties_op(
@@ -151,7 +151,7 @@ fn new_definition(form: &NewProperty, candidates: &[(String, Option<String>)]) -
         (true, None) => return None,
         (false, _) => (PropertyKind::Boolean, PropertyValue::Bool(true)),
     };
-    Some(ComponentProperty { name: name.to_owned(), kind, target: path.clone(), default })
+    Some(ComponentProperty::new(name.to_owned(), kind, path.clone(), default))
 }
 
 fn new_property_form(ui: &mut egui::Ui, doc: &Document, item: &Item, actions: &mut Vec<Action>) {
@@ -256,7 +256,13 @@ mod tests {
         );
         crate::design::components::apply_ops(&mut app, vec![DesignOp::ComponentProperties(add)], None);
         let node = NodeRef::Id(button);
-        let rename = PropertyUpdate { name: "Label".into(), rename: Some("Text".into()), default: None, target: None };
+        let rename = PropertyUpdate {
+            name: "Label".into(),
+            rename: Some("Text".into()),
+            default: None,
+            target: None,
+            preferred: None,
+        };
         let update = default_update("Text", PropertyValue::Text("Go".into()));
         let ops = vec![
             DesignOp::ComponentProperties(properties_op(&node, vec![], vec![rename], vec![])),

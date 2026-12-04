@@ -50,7 +50,8 @@ impl Run<'_> {
         let new_frame = self.make_precomp_frame(&name, &placement, &nodes)?;
         // The new frame hugs what moved into it before an instance copies it.
         laid_out.reflow(self.doc.to_mut(), crate::kinds::frame::Adoption::Explicit);
-        crate::design_tree::apply::sync_components(self.doc.to_mut(), self.palette, None);
+        let dirty = crate::components::watch::all_mains(&self.doc);
+        crate::design_tree::apply::sync_components(self.doc.to_mut(), &dirty);
         let instance = self.place_precomp_instance(parent, new_frame, &placement)?;
 
         self.move_tracks(frame, new_frame, instance, &moved)?;

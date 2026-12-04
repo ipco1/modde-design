@@ -3,7 +3,7 @@
 //! The model is `crate::components`; instances' values follow a rename and are dropped with a delete.
 
 use super::super::{Result, Run};
-use super::check_definitions;
+use super::{check_definitions, own_definitions};
 use crate::components::{self, ComponentProperty, ComponentRole, PropertyValue, Tree};
 use crate::design_tree::spec::NodeRef;
 use crate::model::Id;
@@ -46,6 +46,9 @@ pub struct PropertyUpdate {
     /// Key path of the node it drives, in the main.
     #[serde(default)]
     pub target: Option<String>,
+    /// Instance swap: the mains the picker shows first, in this order (`[]` clears them).
+    #[serde(default)]
+    pub preferred: Option<Vec<NodeRef>>,
 }
 
 impl Run<'_> {
@@ -56,6 +59,7 @@ impl Run<'_> {
         let mut definitions = self.doc.item(holder).map(own_definitions).unwrap_or_default();
         let mut renames: Vec<(String, String)> = Vec::new();
         let mut dropped: Vec<String> = Vec::new();
+        let mut changed_defaults: Vec<String> = Vec::new();
         for name in &op.delete {
             let Some(index) = definitions.iter().position(|definition| definition.name == *name) else {
                 return Err(no_property(name, &definitions));
@@ -71,14 +75,25 @@ impl Run<'_> {
                 Some(value) => Some(self.swap_value(value)?),
                 None => None,
             };
+            let preferred = match &update.preferred {
+                Some(refs) => Some(refs.iter().map(|node| self.main_of(&tree, node)).collect::<Result<Vec<Id>>>()?),
+                None => None,
+            };
             let definition = &mut definitions[index];
+            if let Some(preferred) = preferred {
+                definition.preferred = preferred;
+            }
             if let Some(new_name) = &update.rename {
                 let new_name = new_name.trim().to_owned();
                 renames.push((definition.name.clone(), new_name.clone()));
                 definition.name = new_name;
             }
             if let Some(default) = default {
+                if !definition.accepts(&default) {
+                    return Err(format!("property `{}`: the default doesn't fit its kind", definition.name));
+                }
                 definition.default = default;
+                changed_defaults.push(definition.name.clone());
             }
             if let Some(target) = &update.target {
                 definition.target = target.trim().to_owned();
@@ -89,9 +104,38 @@ impl Run<'_> {
         if let Some(text) = &op.description {
             self.store_description(id, text)?;
         }
+        let added: Vec<String> = op.add.iter().map(|definition| definition.name.clone()).collect();
+        let to_write: Vec<ComponentProperty> = definitions
+            .iter()
+            .filter(|definition| changed_defaults.contains(&definition.name) || added.contains(&definition.name))
+            .cloned()
+            .collect();
         self.store_definitions(holder, definitions);
         self.move_values(&mains, &renames, &dropped);
+        for definition in to_write {
+            self.write_default_to_nodes(&tree, &mains, &definition);
+        }
         Ok(())
+    }
+
+    /// A property's default is what its target node shows in the main (`C5.7`): setting the default sets the node.
+    pub(in super::super) fn write_default_to_nodes(&mut self, tree: &Tree, mains: &[Id], definition: &ComponentProperty) {
+        for main in mains {
+            let Some(node) = tree.find(self.doc, *main, &definition.target) else { continue };
+            let Some(item) = self.doc.item_mut(node) else { continue };
+            match (&definition.default, &mut item.kind) {
+                (PropertyValue::Bool(is_visible), _) => item.is_hidden = !*is_visible,
+                (PropertyValue::Text(words), crate::model::ItemKind::Text { text, .. }) => {
+                    *text = crate::richtext::escape_plain(words);
+                }
+                (PropertyValue::Component(main), _) => {
+                    if let Some(ComponentRole::Instance(nested)) = &mut item.component {
+                        nested.main = *main;
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 
     /// Sets (or, when blank, removes) the description of a main or set.
@@ -112,7 +156,7 @@ impl Run<'_> {
 
     /// Where a main's or set's properties are stored, and the mains they apply to: a set's, for the set and its
     /// variants; a main's own, for a main outside a set or with properties of its own.
-    fn property_home(&self, tree: &Tree, id: Id) -> Result<(Id, Vec<Id>)> {
+    pub(in super::super) fn property_home(&self, tree: &Tree, id: Id) -> Result<(Id, Vec<Id>)> {
         let Some(item) = self.doc.item(id) else { return Err(format!("node {id} does not exist")) };
         if let Some(link) = components::linked(item) {
             return Err(format!("node {id} is a copy of a component of page {}: change it there", link.page));
@@ -134,7 +178,7 @@ impl Run<'_> {
         }
     }
 
-    fn store_definitions(&mut self, holder: Id, definitions: Vec<ComponentProperty>) {
+    pub(in super::super) fn store_definitions(&mut self, holder: Id, definitions: Vec<ComponentProperty>) {
         let Some(item) = self.doc.item_mut(holder) else { return };
         match &mut item.component {
             Some(ComponentRole::Main(main)) => main.properties = definitions,
@@ -163,14 +207,6 @@ impl Run<'_> {
                 }
             }
         }
-    }
-}
-
-fn own_definitions(item: &crate::model::Item) -> Vec<ComponentProperty> {
-    match &item.component {
-        Some(ComponentRole::Main(main)) => main.properties.clone(),
-        Some(ComponentRole::Set(set)) => set.properties.clone(),
-        _ => Vec::new(),
     }
 }
 

@@ -24,7 +24,7 @@ use crate::widgets::panel::HeaderAction;
 use crate::widgets::{self, SelectOption};
 use eframe::egui;
 use fc_core::components::{self, ComponentProperty, ComponentRole, PropertyKind, PropertyValue};
-use fc_core::design_tree::apply::{DetachOp, InstanceSetOp, ResetOverridesOp};
+use fc_core::design_tree::apply::{DetachOp, InstanceResetOp, InstanceSetOp};
 use fc_core::design_tree::{DesignApply, DesignCommand, DesignOp, NodeRef};
 use fc_core::{BoardId, Command, Document, Id, Item};
 use std::collections::BTreeMap;
@@ -185,7 +185,7 @@ fn instance_section(
     let main = doc.item(instance.main);
     let main_name = main.map_or_else(|| "Missing main component".to_owned(), |main| main.name.clone());
     let node = NodeRef::Id(item.id);
-    let has_changes = !instance.overrides.is_empty() || !instance.properties.is_empty();
+    let has_changes = components::has_changes(doc, item.id);
     let buttons = instance_buttons(instance.source.is_none(), has_changes, main.is_some());
     let header: Vec<HeaderAction<'static>> = buttons.iter().map(|(_, action)| *action).collect();
     titled_section(ui, title(&main_name), &header, |ui, responses| {
@@ -196,7 +196,8 @@ fn instance_section(
             match button {
                 InstanceButton::Detach => actions.push(op(DesignOp::Detach(DetachOp { node: node.clone() }))),
                 InstanceButton::ResetChanges => {
-                    actions.push(op(DesignOp::ResetOverrides(ResetOverridesOp { node: node.clone(), keys: None })));
+                    let reset = InstanceResetOp { node: node.clone(), groups: None, properties: None };
+                    actions.push(op(DesignOp::InstanceReset(reset)));
                 }
                 InstanceButton::GoToMain => actions.push(go_to_main(doc, instance.main)),
             }
@@ -216,6 +217,7 @@ fn instance_section(
                     variant: BTreeMap::new(),
                     properties,
                     overrides: BTreeMap::new(),
+                    exposed: None,
                 })));
             }
         }
@@ -320,6 +322,7 @@ fn variant_rows(doc: &Document, ui: &mut egui::Ui, instance: Id, main: Id, actio
                 variant,
                 properties: BTreeMap::new(),
                 overrides: BTreeMap::new(),
+                exposed: None,
             })));
         }
     }

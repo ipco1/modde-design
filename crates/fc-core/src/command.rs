@@ -798,7 +798,11 @@ pub fn apply(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<Outcome
     crate::project_pages::check_documents_board(ws, cmd)?;
     items::check_unlocked(ws, cmd)?;
     let mut also_changed = crate::stamps::changed_before(ws, cmd);
-    let outcome = apply_unstamped(ws, cmd, stamp)?;
+    let watch = workspace_level_watch(ws, cmd);
+    let outcome = apply_unstamped_hiding_parts(ws, cmd, stamp)?;
+    if let Some(watch) = watch {
+        finish_workspace_level_watch(ws, cmd, watch, &outcome)?;
+    }
     also_changed.extend(crate::stamps::changed_after(ws, cmd));
     kinds::free_wall::after_apply(ws, cmd, &outcome);
     // Deletes and other workspace-level commands change members too: every group fits its members again.
@@ -812,6 +816,113 @@ pub fn apply(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<Outcome
     stamp_changes(ws, cmd, &outcome, stamp);
     crate::stamps::mark_changed(ws, &also_changed, stamp);
     Ok(outcome)
+}
+
+/// Whether `apply_unstamped` runs the command through its board-local arm, which keeps the board's components in
+/// step itself (note, record, sync, then layout). Every other command that has a board is watched by [`apply`].
+fn runs_in_board_local_arm(cmd: &Command) -> bool {
+    use Command as C;
+    !matches!(
+        cmd,
+        C::ProjectCreate(_)
+            | C::Project(_)
+            | C::Board(_)
+            | C::DesignPages(_)
+            | C::Items(_)
+            | C::Place(_)
+            | C::SwatchCreate(_)
+            | C::People(_)
+            | C::Label(_)
+            | C::Tray(_)
+            | C::Reaction(_)
+            | C::Favourite(_)
+            | C::Trash(_)
+            | C::Task(_)
+            | C::Template(_)
+            | C::Guide(_)
+            | C::RulerGuide(_)
+            | C::Variables(_)
+            | C::Branch(_)
+            | C::BoardCreate(_)
+            | C::BoardRename(_)
+            | C::BoardDelete(_)
+            | C::BoardMove(_)
+            | C::ItemsDelete(_)
+            | C::ItemUpdate(_)
+    ) && !matches!(cmd, C::Motion(motion) if !motion.edits_design())
+}
+
+/// The items a command names, for the note of what it touched in the components of its board.
+fn component_touched(cmd: &Command) -> Vec<Id> {
+    use Command as C;
+    match cmd {
+        C::ItemsDelete(c) => c.items.clone(),
+        C::ItemsDuplicate(c) => c.items.clone(),
+        C::ItemsReorder(c) => c.items.clone(),
+        other => other.edited_items(),
+    }
+}
+
+/// Whether the command can put new items on the board (so one might land inside an instance).
+fn creates_items(cmd: &Command) -> bool {
+    use Command as C;
+    matches!(
+        cmd,
+        C::ItemCreate(_)
+            | C::PathCreate(_)
+            | C::LineCreate(_)
+            | C::FrameCreate(_)
+            | C::ItemsDuplicate(_)
+            | C::ImageStackCreate(_)
+            | C::Items(_)
+            | C::Place(_)
+            | C::Tray(_)
+            | C::Template(_)
+            | C::DesignPages(_)
+            | C::Board(_)
+            | C::Trash(_)
+    )
+}
+
+/// The note of a command that doesn't run in the board-local arm (a text edit, a delete, a paste, a restore).
+fn workspace_level_watch(ws: &Workspace, cmd: &Command) -> Option<crate::components::watch::Watch> {
+    if runs_in_board_local_arm(cmd) {
+        return None;
+    }
+    let board = cmd.board()?;
+    let doc = &ws.board(board)?.doc;
+    crate::components::watch::Watch::start(doc, &component_touched(cmd), creates_items(cmd))
+}
+
+/// Records the overrides such a command made, refuses what an instance can't take, and rebuilds the instances of
+/// the mains it changed.
+fn finish_workspace_level_watch(
+    ws: &mut Workspace, cmd: &Command, watch: crate::components::watch::Watch, outcome: &Outcome,
+) -> Result<(), CommandError> {
+    let Some(doc) = cmd.board().and_then(|board| ws.board_mut(board)).map(|board| &mut board.doc) else {
+        return Ok(());
+    };
+    let dirty = watch.finish(doc, &outcome.items)?;
+    if !crate::design_tree::apply::sync_components(doc, &dirty).is_empty() {
+        crate::design_tree::apply::place_component_parts(doc);
+    }
+    Ok(())
+}
+
+/// Runs the command; a delete of nodes inside an instance hides them instead (they are the main's structure).
+fn apply_unstamped_hiding_parts(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<Outcome, CommandError> {
+    let Command::ItemsDelete(delete) = cmd else { return apply_unstamped(ws, cmd, stamp) };
+    let Some(doc) = ws.board_mut(delete.board).map(|board| &mut board.doc) else {
+        return apply_unstamped(ws, cmd, stamp);
+    };
+    let rest = crate::components::watch::hide_parts(doc, &delete.items);
+    if rest.len() == delete.items.len() {
+        return apply_unstamped(ws, cmd, stamp);
+    }
+    if rest.is_empty() {
+        return Ok(Outcome::default());
+    }
+    apply_unstamped(ws, &Command::ItemsDelete(ItemsDelete { board: delete.board, items: rest }), stamp)
 }
 
 pub(crate) fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) -> Result<Outcome, CommandError> {
@@ -907,10 +1018,14 @@ pub(crate) fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) 
             let walled = kinds::free_wall::Contents::before(doc);
             let laid_out = crate::auto_layout::Before::note(doc);
             let grouped = kinds::group::Members::before(doc);
-            // `design_apply` keeps its edits inside instances itself, and its own instance rebuilds aren't edits.
-            let component_edits = match cmd {
+            // `design_apply` keeps its edits inside instances itself (`design_tree/apply.rs`); Motion rebuilds them
+            // all, as it can change any node a main holds.
+            let component_watch = match cmd {
                 C::Design(_) | C::Motion(_) => None,
-                _ => crate::components::Before::note(doc),
+                _ => {
+                    crate::components::watch::refuse_on_parts(doc, cmd)?;
+                    crate::components::watch::Watch::start(doc, &component_touched(cmd), creates_items(cmd))
+                }
             };
             let mut deleted_compositions = Vec::new();
             let mut fitted_frames = crate::design_tree::apply::FittedFrames::new();
@@ -941,6 +1056,12 @@ pub(crate) fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) 
             };
             // Bound values first, so a gap or padding variable is in place for the layout.
             crate::variables::resolve(doc, &palette);
+            // What the command did to parts and instances: refused, or kept as overrides; the mains it changed.
+            let component_dirty = match (component_watch, cmd) {
+                (Some(watch), _) => Some(watch.finish(doc, &outcome.items)?),
+                (None, C::Motion(_)) => Some(crate::components::watch::all_mains(doc)),
+                (None, _) => None,
+            };
             // A group's members follow it before a frame's content follows the frame, so a frame in a moved group
             // brings its content.
             if let Some(grouped) = grouped {
@@ -953,7 +1074,9 @@ pub(crate) fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) 
                 framed.follow(doc, &fitted_frames);
             }
             // Instances follow their mains, keeping what the command changed in them (`components.rs`).
-            crate::design_tree::apply::sync_components(doc, &palette, component_edits);
+            if let Some(dirty) = &component_dirty {
+                crate::design_tree::apply::sync_components(doc, dirty);
+            }
             // Auto layout and constraints after the frames' content followed them (`auto_layout.rs`).
             laid_out.reflow_with_fits(doc, frame_adoption(cmd), fitted_frames);
             crate::design_tree::apply::place_component_parts(doc);

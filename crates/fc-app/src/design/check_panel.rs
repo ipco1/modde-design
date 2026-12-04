@@ -93,6 +93,7 @@ fn label(kind: ProblemKind) -> &'static str {
         ProblemKind::Overlap => "Overlap",
         ProblemKind::MissingFont => "Missing font",
         ProblemKind::MissingIcon => "Unknown icon",
+        ProblemKind::DuplicateVariant => "Duplicate variant",
     }
 }
 
@@ -106,6 +107,7 @@ fn rank(kind: ProblemKind) -> u8 {
         ProblemKind::Clipped => 4,
         ProblemKind::OutsideParent => 5,
         ProblemKind::Overlap => 6,
+        ProblemKind::DuplicateVariant => 7,
     }
 }
 

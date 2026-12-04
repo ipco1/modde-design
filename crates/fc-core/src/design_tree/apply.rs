@@ -15,6 +15,7 @@ use super::spec::{
     BoolValue, NumberValue, SizeMode, TextGrowth,
 };
 use super::text;
+use crate::components::watch as components_watch;
 use crate::auto_layout::{AutoLayout, ChildLayout, Constraint, Direction, Distribution, FrameSizing, Place, Sizing};
 use crate::command::{CommandError, Outcome};
 use crate::kinds::frame::{self, Frame, FrameRole};
@@ -40,10 +41,11 @@ pub use text_replace::{ReplaceTextOp, replaceable_text};
 pub(crate) use components::{place_parts as place_component_parts, sync as sync_components};
 pub(crate) use components::{prepare_links, propagate_links};
 pub use components::{
-    ComponentCombineOp, ComponentCreateOp, ComponentLinkOp, ComponentPropertiesOp, ComponentSpec, DetachOp,
-    InstanceSetOp, PropertyUpdate, ResetOverridesOp, SlotOp, VariantAddOp, VariantRenameOp, VariantSetOp,
-    variant_name,
+    BindField, ComponentCombineOp, ComponentCreateMultipleOp, ComponentCreateOp, ComponentLinkOp,
+    ComponentPropertiesOp, ComponentSpec, DetachOp, InstancePushOp, InstanceResetOp, InstanceSetOp, MainRestoreOp,
+    PropertyBindOp, PropertyUpdate, SlotOp, VariantAddOp, VariantRenameOp, VariantSetOp, variant_name,
 };
+pub(crate) use components::repair_cycles;
 
 /// Most operations one call takes, and most nodes one call creates, so a bad call can't stall the board.
 pub const MAX_OPS: usize = 1_000;
@@ -103,7 +105,10 @@ impl DesignCommand {
                 DesignOp::Replace(replace) => named(&replace.node),
                 DesignOp::InstanceSet(set) => named(&set.node),
                 DesignOp::Detach(detach) => named(&detach.node),
-                DesignOp::ResetOverrides(reset) => named(&reset.node),
+                DesignOp::InstanceReset(reset) => named(&reset.node),
+                DesignOp::InstancePush(push) => named(&push.node),
+                DesignOp::MainRestore(restore) => named(&restore.node),
+                DesignOp::PropertyBind(bind) => named(&bind.node),
                 DesignOp::ComponentCreate(create) => named(&create.node),
                 DesignOp::FitFrame(fit) => named(&fit.node),
                 DesignOp::UngroupFrame(frame) => named(&frame.node),
@@ -119,6 +124,7 @@ impl DesignCommand {
                 | DesignOp::Delete(_)
                 | DesignOp::Copy(_)
                 | DesignOp::ComponentCombine(_)
+                | DesignOp::ComponentCreateMultiple(_)
                 | DesignOp::Flip(_)
                 | DesignOp::FrameSelection(_)
                 | DesignOp::Resize(_)
@@ -154,6 +160,8 @@ pub enum DesignOp {
     Replace(ReplaceOp),
     /// Makes a frame a main component.
     ComponentCreate(ComponentCreateOp),
+    /// Makes a component of each of several frames.
+    ComponentCreateMultiple(ComponentCreateMultipleOp),
     /// Puts main components into a component set (variants).
     ComponentCombine(ComponentCombineOp),
     /// Sets a main's variant values.
@@ -170,8 +178,15 @@ pub enum DesignOp {
     InstanceSet(InstanceSetOp),
     /// Turns an instance into plain frames.
     Detach(DetachOp),
-    /// Drops an instance's overrides.
-    ResetOverrides(ResetOverridesOp),
+    /// Clears what an instance, a part or a nested instance changed (all, or some groups).
+    #[serde(alias = "reset_overrides")]
+    InstanceReset(InstanceResetOp),
+    /// Writes an instance's changes into its main and clears them on the instance.
+    InstancePush(InstancePushOp),
+    /// Rebuilds a deleted main from one of its instances.
+    MainRestore(MainRestoreOp),
+    /// Binds a layer of a main to a component property, or unbinds it.
+    PropertyBind(PropertyBindOp),
     /// Marks a frame of a main component as a slot, or replaces what an instance's slot holds.
     Slot(SlotOp),
     /// Mirrors nodes across the centre of their joint box (Shift+H, Shift+V).
@@ -310,6 +325,8 @@ pub(crate) fn apply_with_fits(
         scope: Vec::new(),
         fitted_frames: FittedFrames::new(),
         draft_frames,
+        has_components: doc.items.iter().any(|item| item.component.is_some()),
+        forced: components_watch::Dirty::default(),
     };
     for (index, op) in ops.iter().enumerate() {
         if let Err(error) = run.op(op) {
@@ -367,7 +384,11 @@ fn describe(op: &DesignOp) -> String {
         DesignOp::ComponentLink(link) => format!("component_link {}", link.node),
         DesignOp::InstanceSet(set) => format!("instance_set {}", node(&set.node)),
         DesignOp::Detach(detach) => format!("detach {}", node(&detach.node)),
-        DesignOp::ResetOverrides(reset) => format!("reset_overrides {}", node(&reset.node)),
+        DesignOp::InstanceReset(reset) => format!("instance_reset {}", node(&reset.node)),
+        DesignOp::InstancePush(push) => format!("instance_push {}", node(&push.node)),
+        DesignOp::MainRestore(restore) => format!("main_restore {}", node(&restore.node)),
+        DesignOp::PropertyBind(bind) => format!("property_bind {}", node(&bind.node)),
+        DesignOp::ComponentCreateMultiple(create) => format!("component_create_multiple {}", create.nodes.len()),
         DesignOp::Slot(slot) => format!("slot {}", node(&slot.node)),
         DesignOp::Flip(flip) => format!("flip {} nodes", flip.nodes.len()),
         DesignOp::Resize(resize) => format!("resize {} nodes", resize.nodes.len()),
@@ -407,10 +428,97 @@ struct Run<'a> {
     scope: Vec<String>,
     fitted_frames: FittedFrames,
     draft_frames: Option<&'a HashSet<Id>>,
+    /// Whether the board has a component (or one was made in this call); a board without one needs no override
+    /// recording and no sync.
+    has_components: bool,
+    /// Mains and instances an operation changed that the generic note of touched nodes can't see.
+    forced: components_watch::Dirty,
 }
 
 impl Run<'_> {
+    /// One operation: the nodes it names are noted, it runs, then the overrides its edits made are recorded, what
+    /// it may not do to an instance is refused, and the instances of the mains it changed are rebuilt.
     fn op(&mut self, op: &DesignOp) -> Result<()> {
+        let touched = self.touched_by(op);
+        let watch = if self.has_components {
+            components_watch::Watch::start(self.doc, &touched, false)
+        } else {
+            None
+        };
+        let created_from = self.created.len();
+        self.run_op(op)?;
+        let forced = std::mem::take(&mut self.forced);
+        if let Some(watch) = watch {
+            let created = self.created[created_from..].to_vec();
+            let mut dirty = watch.finish(self.doc, &created).map_err(|error| error.0)?;
+            dirty.mains.extend(forced.mains);
+            dirty.instances.extend(forced.instances);
+            self.sync_dirty(dirty);
+        } else if !forced.is_empty() {
+            self.sync_dirty(forced);
+        }
+        crate::variables::resolve(self.doc, self.palette);
+        Ok(())
+    }
+
+    fn sync_dirty(&mut self, dirty: components_watch::Dirty) {
+        if dirty.is_empty() {
+            return;
+        }
+        let rebuilt = components::sync(self.doc, &dirty);
+        if !rebuilt.is_empty() {
+            components::clear_stray_parts(self.doc);
+        }
+    }
+
+    /// The existing nodes an operation names or changes, for the note of what it touched.
+    fn touched_by(&self, op: &DesignOp) -> Vec<Id> {
+        let one = |node: &NodeRef| self.resolve(node).ok().into_iter().collect::<Vec<Id>>();
+        let many = |nodes: &[NodeRef]| nodes.iter().filter_map(|node| self.resolve(node).ok()).collect::<Vec<Id>>();
+        match op {
+            DesignOp::Update(update) => one(&update.node),
+            DesignOp::ReplaceText(replace) => match &replace.node {
+                Some(node) => one(node),
+                None => self
+                    .doc
+                    .items
+                    .iter()
+                    .filter(|item| matches!(item.kind, ItemKind::Text { .. }))
+                    .map(|item| item.id)
+                    .collect(),
+            },
+            DesignOp::Move(moved) => one(&moved.node),
+            DesignOp::Delete(delete) => one(&delete.node),
+            DesignOp::Copy(copy) => one(&copy.node),
+            DesignOp::Replace(replace) => one(&replace.node),
+            DesignOp::ComponentCreate(create) => one(&create.node),
+            DesignOp::ComponentCreateMultiple(create) => many(&create.nodes),
+            DesignOp::ComponentCombine(combine) => many(&combine.nodes),
+            DesignOp::VariantSet(variant) => one(&variant.node),
+            DesignOp::VariantAdd(variant) => one(&variant.node),
+            DesignOp::VariantRename(variant) => one(&variant.node),
+            DesignOp::ComponentProperties(properties) => one(&properties.node),
+            DesignOp::PropertyBind(bind) => one(&bind.node),
+            DesignOp::Slot(slot) => one(&slot.node),
+            DesignOp::Flip(flip) => many(&flip.nodes),
+            DesignOp::Resize(resize) => many(&resize.nodes),
+            DesignOp::Rotate(rotate) => many(&rotate.nodes),
+            DesignOp::FrameSelection(selection) => many(&selection.nodes),
+            DesignOp::FitFrame(fit) => one(&fit.node),
+            DesignOp::UngroupFrame(frame) => one(&frame.node),
+            DesignOp::ImportLayers(import) => import.replace.as_ref().map(one).unwrap_or_default(),
+            DesignOp::Insert(_)
+            | DesignOp::Arrow(_)
+            | DesignOp::ComponentLink(_)
+            | DesignOp::InstanceSet(_)
+            | DesignOp::Detach(_)
+            | DesignOp::InstanceReset(_)
+            | DesignOp::InstancePush(_)
+            | DesignOp::MainRestore(_) => Vec::new(),
+        }
+    }
+
+    fn run_op(&mut self, op: &DesignOp) -> Result<()> {
         match op {
             DesignOp::Arrow(arrow) => {
                 if self.created.len() >= MAX_NEW_NODES {
@@ -429,8 +537,8 @@ impl Run<'_> {
             DesignOp::Update(update) => {
                 let id = self.resolve(&update.node)?;
                 self.check_slot_props(id, &update.props)?;
+                self.refuse_part_props(id, &update.props)?;
                 self.set_props(id, &update.props, false)?;
-                self.record_edit(id, &update.props);
             }
             DesignOp::ReplaceText(replace) => self.replace_text(replace)?,
             DesignOp::Move(moved) => {
@@ -455,22 +563,16 @@ impl Run<'_> {
             }
             DesignOp::Delete(delete) => {
                 let id = self.resolve(&delete.node)?;
-                self.refuse_inside_instance(id, "delete")?;
-                self.delete(id);
-            }
-            DesignOp::Copy(copy) => {
-                let id = self.resolve(&copy.node)?;
-                let (holder, index) = match &copy.parent {
-                    Some(parent) => (self.holder_from(parent.as_ref())?, copy.index),
-                    None => (self.holder_of(id), copy.index.or_else(|| self.index_in_holder(id).map(|index| index + 1))),
-                };
-                let copied = self.copy(id, holder, index)?;
-                self.set_props(copied, &copy.props, false)?;
-                if let Some(key) = &copy.key {
-                    self.register(key, copied)?;
+                if self.is_inside_instance(id) {
+                    // A node of an instance can't be removed: deleting hides it, and the part overrides `visible`.
+                    if let Some(item) = self.doc.item_mut(id) {
+                        item.is_hidden = true;
+                    }
+                } else {
+                    self.delete(id);
                 }
-                self.copy_overrides(copied, &copy.overrides)?;
             }
+            DesignOp::Copy(copy) => self.copy_op(copy)?,
             DesignOp::Replace(replace) => {
                 let id = self.resolve(&replace.node)?;
                 self.refuse_inside_instance(id, "replace")?;
@@ -484,13 +586,19 @@ impl Run<'_> {
                 self.component_combine(combine)?;
             }
             DesignOp::VariantSet(variant) => self.variant_set(variant)?,
-            DesignOp::VariantAdd(variant) => self.variant_add(variant)?,
+            DesignOp::VariantAdd(variant) => {
+                self.variant_add(variant)?;
+            }
             DesignOp::VariantRename(variant) => self.variant_rename(variant)?,
             DesignOp::ComponentProperties(properties) => self.component_properties(properties)?,
             DesignOp::ComponentLink(link) => self.component_link(link)?,
             DesignOp::InstanceSet(set) => self.instance_set(set)?,
             DesignOp::Detach(detach) => self.detach(detach)?,
-            DesignOp::ResetOverrides(reset) => self.reset_overrides(reset)?,
+            DesignOp::InstanceReset(reset) => self.instance_reset(reset)?,
+            DesignOp::InstancePush(push) => self.instance_push(push)?,
+            DesignOp::MainRestore(restore) => self.main_restore(restore)?,
+            DesignOp::PropertyBind(bind) => self.property_bind(bind)?,
+            DesignOp::ComponentCreateMultiple(create) => self.component_create_multiple(create)?,
             DesignOp::Slot(slot) => self.slot_op(slot)?,
             DesignOp::Flip(flip) => {
                 let ids = flip.nodes.iter().map(|node| self.resolve(node)).collect::<Result<Vec<Id>>>()?;
@@ -509,7 +617,6 @@ impl Run<'_> {
             DesignOp::UngroupFrame(frame) => self.ungroup_frame(frame)?,
             DesignOp::ImportLayers(import) => self.import_layers(import)?,
         }
-        crate::variables::resolve(self.doc, self.palette);
         Ok(())
     }
 
@@ -702,7 +809,13 @@ impl Run<'_> {
         if spec.node_type == NodeType::Instance {
             self.make_instance(id, spec)?;
         }
+        let root_note =
+            (spec.node_type == NodeType::Instance).then(|| components_watch::snap(self.doc, &[id]));
         self.set_props(id, &spec.props, true)?;
+        if let Some(note) = root_note {
+            components_watch::record(self.doc, &note)?;
+            self.finish_instance(id, spec)?;
+        }
         if spec.node_type == NodeType::ComponentSet {
             self.make_set(id, &[])?;
         }
@@ -757,55 +870,120 @@ impl Run<'_> {
     fn refuse_inside_instance(&self, id: Id, what: &str) -> Result<()> {
         if self.is_inside_instance(id) {
             return Err(format!(
-                "can't {what} node {id}: it is inside an instance; hide it (`visible: false`), change the main \
-                 component, or detach the instance (what an instance's slot holds can be changed)"
+                "can't {what} node {id}: it is inside an instance; {} (delete hides it, and what an instance's \
+                 slot holds can be changed)",
+                components_watch::LOCKED_STRUCTURE
             ));
         }
         Ok(())
     }
 
-    /// Applies a `copy`'s descendant overrides: kept on a copied instance, set on the nodes of any other copy. A copy
-    /// taken out of an instance is a plain node.
-    fn copy_overrides(&mut self, copied: Id, overrides: &BTreeMap<String, crate::components::Override>) -> Result<()> {
+    /// `copy`: a copy of a main is an instance of it (a variant copied inside its set is a new variant); anything
+    /// else is a copy of the nodes. A part copied out of an instance is a plain node.
+    fn copy_op(&mut self, copy: &CopyOp) -> Result<()> {
+        use crate::components::ComponentRole;
+        let id = self.resolve(&copy.node)?;
+        let (holder, index) = match &copy.parent {
+            Some(parent) => (self.holder_from(parent.as_ref())?, copy.index),
+            None => (self.holder_of(id), copy.index.or_else(|| self.index_in_holder(id).map(|index| index + 1))),
+        };
+        let role = self.doc.item(id).and_then(crate::components::role).cloned();
+        if let Some(ComponentRole::Main(_) | ComponentRole::Set(_)) = role {
+            let source_set = self.doc.item(id).and_then(|item| item.frame);
+            let stays_in_set = matches!(role, Some(ComponentRole::Main(_)))
+                && copy.parent.is_none()
+                && source_set.is_some_and(|set| self.is_set_item(set));
+            if stays_in_set {
+                let add = VariantAddOp {
+                    node: NodeRef::Id(id),
+                    variant: BTreeMap::new(),
+                    key: copy.key.clone(),
+                    property: None,
+                    beside: None,
+                };
+                let added = self.variant_add(&add)?;
+                if copy.props != NodeProps::default() {
+                    self.set_props(added, &copy.props, false)?;
+                }
+                return Ok(());
+            }
+            let spec = NodeSpec {
+                node_type: NodeType::Instance,
+                key: copy.key.clone(),
+                props: copy.props.clone(),
+                children: Vec::new(),
+                component: ComponentSpec {
+                    component: Some(NodeRef::Id(id)),
+                    overrides: copy.overrides.clone(),
+                    ..ComponentSpec::default()
+                },
+            };
+            self.insert(holder, index, &spec)?;
+            return Ok(());
+        }
+        if let Holder::Frame(frame) | Holder::Group(frame) = holder
+            && self.is_inside_instance(frame)
+            && !self.is_in_slot_content(frame)
+        {
+            return Err(format!(
+                "can't copy into node {frame}: it is inside an instance; {}",
+                components_watch::LOCKED_STRUCTURE
+            ));
+        }
+        let copied = self.copy(id, holder, index)?;
+        self.make_copy_plain(copied);
+        self.set_props(copied, &copy.props, false)?;
+        if let Some(key) = &copy.key {
+            self.register(key, copied)?;
+        }
+        self.copy_overrides(copied, &copy.overrides)
+    }
+
+    fn is_set_item(&self, id: Id) -> bool {
+        matches!(self.doc.item(id).and_then(crate::components::role), Some(crate::components::ComponentRole::Set(_)))
+    }
+
+    /// A copy taken out of an instance stands on its own: its parts are plain nodes, a nested instance stays an
+    /// instance of its own main.
+    fn make_copy_plain(&mut self, copied: Id) {
         use crate::components::{ComponentRole, Tree};
         let tree = Tree::of(self.doc);
-        let inside: Vec<Id> = tree.descendants(copied);
+        let inside: HashSet<Id> = tree.descendants(copied).into_iter().collect();
         let copied_item = self.doc.item(copied);
         let was_a_part = matches!(copied_item.and_then(|item| item.component.as_ref()), Some(ComponentRole::Part(_)));
         let was_nested =
             copied_item.and_then(crate::components::instance).is_some_and(|nested| nested.source.is_some());
-        if was_a_part || was_nested {
-            for item in self.doc.items.iter_mut().filter(|item| item.id == copied || inside.contains(&item.id)) {
-                if matches!(item.component, Some(ComponentRole::Part(_))) && (item.id == copied || was_a_part) {
-                    crate::components::make_plain(item);
-                } else if let Some(ComponentRole::Instance(nested)) = &mut item.component
-                    && item.id == copied
-                {
-                    nested.source = None;
-                }
-            }
-            components::clear_stray_parts(self.doc);
+        if !was_a_part && !was_nested {
+            return;
         }
+        for item in self.doc.items.iter_mut().filter(|item| item.id == copied || inside.contains(&item.id)) {
+            if matches!(item.component, Some(ComponentRole::Part(_))) && (item.id == copied || was_a_part) {
+                crate::components::make_plain(item);
+            } else if let Some(ComponentRole::Instance(nested)) = &mut item.component
+                && item.id == copied
+            {
+                nested.source = None;
+                nested.overridden.clear();
+            }
+        }
+        components::clear_stray_parts(self.doc);
+    }
+
+    /// A `copy`'s edits to the copy's descendants by path: kept as overrides on a copied instance, set on the nodes
+    /// of any other copy.
+    fn copy_overrides(&mut self, copied: Id, overrides: &BTreeMap<String, crate::components::Override>) -> Result<()> {
         if overrides.is_empty() {
             return Ok(());
         }
         if self.doc.item(copied).and_then(crate::components::instance).is_some() {
-            let set = InstanceSetOp {
-                node: NodeRef::Id(copied),
-                component: None,
-                variant: BTreeMap::new(),
-                properties: BTreeMap::new(),
-                overrides: overrides.clone(),
-            };
-            return self.instance_set(&set);
+            return self.apply_overrides(copied, overrides);
         }
-        let tree = Tree::of(self.doc);
+        let tree = crate::components::Tree::of(self.doc);
         for (path, edit) in overrides {
             let Some(target) = tree.find(self.doc, copied, path) else {
                 return Err(format!("the copy has no node `{path}`"));
             };
             self.set_props(target, &edit.props, false)?;
-            self.record_edit(target, &edit.props);
         }
         Ok(())
     }

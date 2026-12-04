@@ -249,6 +249,7 @@ fn variant_fields(ui: &mut egui::Ui, doc: &Document, items: &[&Item]) -> Option<
                         variant: variant.clone(),
                         properties: BTreeMap::new(),
                         overrides: BTreeMap::new(),
+                        exposed: None,
                     })
                 })
             })

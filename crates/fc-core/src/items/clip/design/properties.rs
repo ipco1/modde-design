@@ -101,7 +101,7 @@ pub(crate) fn paste(ws: &mut Workspace, cmd: &PasteProperties) -> Result<Outcome
     }
     let doc = super::super::super::doc_mut(ws, cmd.board)?;
     let before = crate::auto_layout::Before::note(doc);
-    let edits = crate::components::Before::note(doc);
+    let watch = crate::components::watch::Watch::start(doc, &cmd.items, false);
     let updates: std::collections::HashMap<_, _> = staged.items.into_iter().map(|item| (item.id, item)).collect();
     let mut updates = updates;
     for item in &mut doc.items {
@@ -109,7 +109,7 @@ pub(crate) fn paste(ws: &mut Workspace, cmd: &PasteProperties) -> Result<Outcome
             *item = update;
         }
     }
-    finish(doc, &palette, before, edits);
+    finish(doc, &palette, before, watch, &[])?;
     Ok(Outcome::default())
 }
 

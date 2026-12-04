@@ -97,6 +97,33 @@ builds only, the .pen read only; one more agent merged them (1, 3, 2, 4, 5), fas
   a value fast path checked against a full rebuild, variants and properties, swap, reset, detach, push to main,
   restore main, slots, UI after the kit, migration, targets with numbers, 30 acceptance tests, scenario DP-W2.
 - Not built; nothing compiled.
+## 2026-12-04 · Design components rebuild, core (C1–C7, C9)
+- Resumed from the WIP commit `d2808432` (branch `t3/design-components-rebuild`). The WIP already compiled and
+  carried the whole core and tests 1–29 and the bench; this session reviewed it against `docs/design/components-spec.md`,
+  closed three gaps and ran everything.
+- Built (spec rows → code): C1 `components/groups.rs` (`Group`, `group_fields`, `NEVER_OVERRIDDEN`) and `Part::overridden`;
+  C2 `components/watch.rs` (before/after recording, variables, layout-derived size, root-owned groups); C3 guards with
+  rollback (`watch.rs` `refusal`, `hide_parts`, `refuse_on_parts`, `apply/components/cycles.rs`); C4
+  `apply/components/sync.rs` (dirty mains, source then name-path matching, value fast path, structural rebuild,
+  `FORCE_STRUCTURAL` test switch); C5 `variants.rs`, `properties.rs`, `instance_ops.rs`; C6 `instance_ops.rs`
+  (`instance_reset { groups }`, `instance_push`, `main_restore`, `component_instances` query); C7 `slots.rs`; C9
+  `components/legacy.rs` + `migrate.rs` (file version 8, `Workspace::open_notes`).
+- Closed this session: C2.7 the override limit (`MAX_OVERRIDES` = 500 groups per instance, refused with the board
+  untouched; `record` now returns a `Result`), C5.4 the duplicate-variant warning (`design_check` kind
+  `duplicate_variant`, one row added to `fc-app/src/design/check_panel.rs`), C3.4 and C5.10 got tests
+  (`limits_tests.rs`). `Watch::start` looks ids up in the slice, not a hash set, when a command names ≤ 8 items
+  (plain-layer drag: 0.39 → 0.10 ms of component work). Three clippy warnings in the rebuilt files fixed.
+- Tests: the 29 acceptance tests are in `rules_tests.rs` (one per row, named after the rule, citing it); extra rules in
+  `limits_tests.rs`; MCP tests per new op in `fc-mcp/tests/component_rebuild.rs`.
+- Bench (row 30, `components::bench`, `#[ignore]`, release, 25,300 items: 300 mains, 2,000 instances, ≈20,000 parts,
+  remote builder): value edit in a main, sync 1.87 ms (target 16); plain-layer drag, 0.10 ms and 0 instances rebuilt
+  (target 0); part edit inside one instance, record and sync 1.69 ms (target 2); structural edit of a main used 200
+  times, sync 3.11 ms (target 50). Not a component cost, found by the bench: any whole command on that board takes
+  ≈1.1 s (a plain drag takes 1.13 s with every component role removed), so something in the command pipeline walks
+  the board; it is not in the files of this track.
+- Verified: remote `clippy --workspace --all-targets` and `test --workspace`. Not verified: the app by hand (no UI
+  change except one match arm), collaboration (C4.8: nothing in this branch applies a remote DesignApply as a result),
+  DP-W2 (needs the UI, C8).
 
 ## 2026-12-04 · Colour picker gets a Recent row (Pencil)
 - Owner's screenshot (Figma's colour picker with "On this page" and "Recent"). `modde ui.pen`, component

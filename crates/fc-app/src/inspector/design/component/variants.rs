@@ -70,6 +70,7 @@ pub(super) fn main_rows(
                     node: node.clone(),
                     values,
                     remove: Vec::new(),
+                    make_default: false,
                 })));
             }
         });
@@ -81,11 +82,11 @@ pub(super) fn main_rows(
     if wide_button(ui, "Add variant property", true) {
         let name = free_property_name(main);
         let values = BTreeMap::from([(name, NEW_VALUE.to_owned())]);
-        let set = VariantSetOp { node: node.clone(), values, remove: Vec::new() };
+        let set = VariantSetOp { node: node.clone(), values, remove: Vec::new(), make_default: false };
         actions.push(op(fc_core::design_tree::DesignOp::VariantSet(set)));
     }
     if is_in_set && wide_button(ui, "Add variant", true) {
-        let add = VariantAddOp { node, variant: BTreeMap::new(), key: Some(ADDED_KEY.into()) };
+        let add = VariantAddOp { node, variant: BTreeMap::new(), key: Some(ADDED_KEY.into()), property: None, beside: None };
         actions.push(Action::OpSelect(Box::new(fc_core::design_tree::DesignOp::VariantAdd(add)), ADDED_KEY));
     } else if !is_in_set {
         hint(ui, "Combine components as variants with Ctrl+Alt+Shift+V.");
@@ -95,7 +96,13 @@ pub(super) fn main_rows(
 /// A set's "Add variant": copies its last variant.
 pub(super) fn set_rows(ui: &mut egui::Ui, item: &Item, actions: &mut Vec<Action>) {
     if wide_button(ui, "Add variant", true) {
-        let add = VariantAddOp { node: NodeRef::Id(item.id), variant: BTreeMap::new(), key: Some(ADDED_KEY.into()) };
+        let add = VariantAddOp {
+            node: NodeRef::Id(item.id),
+            variant: BTreeMap::new(),
+            key: Some(ADDED_KEY.into()),
+            property: None,
+            beside: None,
+        };
         actions.push(Action::OpSelect(Box::new(fc_core::design_tree::DesignOp::VariantAdd(add)), ADDED_KEY));
     }
 }
@@ -167,6 +174,7 @@ pub(super) fn swap_row(
                 variant: BTreeMap::new(),
                 properties: BTreeMap::new(),
                 overrides: BTreeMap::new(),
+                exposed: None,
             };
             actions.push(op(fc_core::design_tree::DesignOp::InstanceSet(swap)));
         }

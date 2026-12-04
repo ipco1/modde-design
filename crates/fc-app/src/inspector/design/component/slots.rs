@@ -50,13 +50,13 @@ pub(super) fn frame_section(doc: &Document, ui: &mut egui::Ui, item: &Item, acti
         if frame.slot {
             hint(ui, "Every instance fills this slot with its own content. Its layout and style follow this frame.");
             if wide_button(ui, "Remove slot", true) {
-                actions.push(op(DesignOp::Slot(SlotOp { node, slot: Some(false), children: None })));
+                actions.push(op(DesignOp::Slot(SlotOp { node, slot: Some(false), children: None, preferred: None })));
             }
         } else {
             let is_empty = !doc.items.iter().any(|other| other.frame == Some(item.id));
             hint(ui, "A slot is an empty frame that each instance fills with its own content.");
             if wide_button(ui, "Make slot", is_empty) {
-                actions.push(op(DesignOp::Slot(SlotOp { node, slot: Some(true), children: None })));
+                actions.push(op(DesignOp::Slot(SlotOp { node, slot: Some(true), children: None, preferred: None })));
             }
             if !is_empty {
                 hint(ui, "Move its layers out first: a slot is empty in the component.");
@@ -92,7 +92,7 @@ pub(super) fn part_section(doc: &Document, ui: &mut egui::Ui, item: &Item, actio
         }
         let has_content = doc.items.iter().any(|other| other.frame == Some(item.id));
         if wide_button(ui, "Clear content", has_content) {
-            actions.push(op(DesignOp::Slot(SlotOp { node, slot: None, children: Some(Vec::new()) })));
+            actions.push(op(DesignOp::Slot(SlotOp { node, slot: None, children: Some(Vec::new()), preferred: None })));
         }
     });
 }
