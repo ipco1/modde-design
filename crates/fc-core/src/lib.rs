@@ -20,6 +20,8 @@ pub mod deep_link;
 pub mod favourites;
 pub mod formula;
 pub mod command;
+mod board_refs;
+pub mod draft_check;
 pub mod components;
 pub mod corners;
 #[cfg(test)]
