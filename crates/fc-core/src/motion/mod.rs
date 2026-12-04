@@ -68,6 +68,8 @@ mod keys_style_tests;
 #[cfg(test)]
 mod radius_tests;
 #[cfg(test)]
+mod stroke_tests;
+#[cfg(test)]
 mod layer_edit_tests;
 #[cfg(test)]
 mod velocity_tests;

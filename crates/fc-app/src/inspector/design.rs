@@ -29,7 +29,7 @@ mod smart;
 #[cfg(test)]
 mod tests;
 mod text;
-mod tokens;
+pub(super) mod tokens;
 
 use crate::app::FrankApp;
 use crate::canvas::{self, arrange_menu::{ALIGN_CHOICES, Targets}};
@@ -57,8 +57,6 @@ const MIN_SIZE: f32 = 1.0;
 const MAX_SIZE: f32 = 100_000.0;
 const MAX_STROKE_WIDTH: f32 = 200.0;
 const MAX_RADIUS: f32 = 10_000.0;
-/// A new stroke's colour: near-black, Figma's default for an added stroke.
-const NEW_STROKE_COLOR: fc_core::Rgba = fc_core::Rgba::rgb(0, 0, 0);
 /// The hint of the fields that take an expression.
 const EXPRESSION_TIP: &str = "Enter a value or an expression, for example 10*2 or 50%";
 
@@ -183,7 +181,7 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
     appearance_section(ui, &item, board, &mut commands);
     fill_section(app, ui, &item, &tokens, &mut commands);
     if !matches!(item.kind, ItemKind::Text { .. } | ItemKind::Group(_) | ItemKind::Icon(_)) {
-        stroke_section(ui, &item, &tokens, &mut commands);
+        super::design_paint::strokes::stroke_section(ui, &item, &tokens, &mut commands);
     }
     for command in std::mem::take(&mut commands) {
         canvas::emit(app, command);
@@ -267,7 +265,7 @@ fn frame_box(app: &mut FrankApp, id: Id) -> Option<fc_core::Aabb> {
     app.doc.item(frame).map(|found| found.transform.aabb())
 }
 
-fn style(board: BoardId, item: Id) -> ItemStyle {
+pub(super) fn style(board: BoardId, item: Id) -> ItemStyle {
     ItemStyle { board, item, ..Default::default() }
 }
 
@@ -448,47 +446,40 @@ fn fill_section(
     section_with_actions(ui, "Fill", &actions, |ui, responses| {
         let bound = tokens::bound_name(item, token);
         tokens::variable_list(&responses[1], item, token, color, bound.as_deref(), tokens, commands);
-        let row = tokens::color_row(ui, item, token, color, tokens, (&mut *commands, false));
-        if let Some(picked) = row.picked {
-            let update = if is_text {
-                ItemStyle { text_color: Some(picked), ..style(board, item.id) }
+        // A shape's own fill is a row of its own, with its eye and minus; a removed one leaves only the fills over
+        // it. A text's colour is its fill and has neither.
+        let own_fill = if is_text { Some((color, true)) } else { fc_core::paint::first_fill(item) };
+        if let Some((own_color, is_visible)) = own_fill {
+            let buttons = if is_text {
+                rows::PaintButtons::default()
             } else {
-                ItemStyle { fill: Some(picked), ..style(board, item.id) }
+                rows::PaintButtons { eye: Some(is_visible), can_remove: true }
             };
-            commands.push(Command::ItemStyle(update));
+            let row = tokens::color_row(ui, item, token, own_color, tokens, (&mut *commands, buttons));
+            if row.is_eye_clicked {
+                let update = fc_core::paint::PaintUpdate {
+                    board,
+                    item: item.id,
+                    is_fill_visible: Some(!is_visible),
+                    ..Default::default()
+                };
+                commands.push(Command::Paint(fc_core::paint::PaintCommand::Update(update)));
+            }
+            if row.is_remove_clicked {
+                commands.push(Command::ItemStyle(ItemStyle { fill: Some(fc_core::Rgba::TRANSPARENT), ..style(board, item.id) }));
+            }
+            if let Some(picked) = row.picked {
+                let update = if is_text {
+                    ItemStyle { text_color: Some(picked), ..style(board, item.id) }
+                } else {
+                    ItemStyle { fill: Some(picked), ..style(board, item.id) }
+                };
+                commands.push(Command::ItemStyle(update));
+            }
         }
         if takes_fills(&item.kind) || is_text {
             super::design_paint::extra_fills(app, ui, item, &responses[0], commands);
         }
-    });
-}
-
-/// The Stroke section. Without a stroke it is only its title and a "+" (as Figma's), which adds a 1 px stroke in
-/// the text colour; with one, its colour row (with the minus that removes it), weight, position, dashes, ends and
-/// joins.
-fn stroke_section(ui: &mut egui::Ui, item: &Item, tokens: &TokenContext<'_>, commands: &mut Vec<Command>) {
-    let board = tokens.board;
-    let has_stroke = item.style.stroke_width > 0.0 && item.style.stroke.0[3] > 0;
-    if !has_stroke {
-        section_with_action(ui, "Stroke", (Icon::Plus, "Add a stroke"), |_, add| {
-            if add.clicked() {
-                let stroke = Some(NEW_STROKE_COLOR);
-                let update = ItemStyle { stroke, stroke_width: Some(1.0), ..style(board, item.id) };
-                commands.push(Command::ItemStyle(update));
-            }
-        });
-        return;
-    }
-    section(ui, "Stroke", |ui| {
-        let row = tokens::color_row(ui, item, ColorToken::Stroke, item.style.stroke, tokens, (&mut *commands, true));
-        if row.is_remove_clicked {
-            commands.push(Command::ItemStyle(ItemStyle { stroke_width: Some(0.0), ..style(board, item.id) }));
-            return;
-        }
-        if let Some(stroke) = row.picked {
-            commands.push(Command::ItemStyle(ItemStyle { stroke: Some(stroke), ..style(board, item.id) }));
-        }
-        super::design_paint::stroke_details(ui, item, board, commands);
     });
 }
 

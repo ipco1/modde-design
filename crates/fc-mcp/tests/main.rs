@@ -19,6 +19,7 @@ mod connectors_drawing;
 mod core_tools;
 mod design_bulk_tools;
 mod design_corners_tools;
+mod design_strokes_tools;
 mod design_export_react_assets_tools;
 mod design_import_layers_tools;
 mod design_import_tools;

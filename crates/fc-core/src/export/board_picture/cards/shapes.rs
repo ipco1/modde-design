@@ -21,10 +21,10 @@ fn look_of(item: &Item) -> Look {
     } else {
         Look::fill(style.fill)
     };
-    if style.stroke_width > 0.0 && style.stroke.0[3] > 0 {
-        look.stroked(style.stroke, style.stroke_width)
-    } else {
-        look
+    // ponytail: a board picture draws one stroke per shape, the top one; Design exports (SVG) draw the whole stack.
+    match crate::paint::strokes(item).last() {
+        Some(stroke) => look.stroked(stroke.color, stroke.width),
+        None => look,
     }
 }
 

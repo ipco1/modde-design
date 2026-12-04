@@ -41,14 +41,15 @@ pub(in crate::inspector) struct TokenContext<'a> {
     pub text_contrast: Option<TextContrast>,
 }
 
-/// What a colour row reports: a plain colour picked on an unbound row, and a click on its minus.
+/// What a colour row reports: a plain colour picked on an unbound row, and a click on its eye or its minus.
 pub(in crate::inspector) struct ColorRow {
     pub picked: Option<Rgba>,
+    pub is_eye_clicked: bool,
     pub is_remove_clicked: bool,
 }
 
 /// A colour row of `item` that can follow a variable (kit `Props/Fill` row: the swatch, the hex or the variable's
-/// name in a pill, the opacity, and a minus when `can_remove`). Pushes a bind or detach command into `commands`;
+/// name in a pill, the opacity, and the eye and minus `buttons` asks for). Pushes a bind or detach command into `commands`;
 /// a plain colour picked on an unbound row comes back for the caller's `item_style`.
 pub(in crate::inspector) fn color_row(
     ui: &mut egui::Ui,
@@ -56,7 +57,7 @@ pub(in crate::inspector) fn color_row(
     token: ColorToken,
     color: Rgba,
     context: &TokenContext<'_>,
-    (commands, can_remove): (&mut Vec<Command>, bool),
+    (commands, buttons): (&mut Vec<Command>, rows::PaintButtons),
 ) -> ColorRow {
     let bound = bound_variable(item, token);
     let [red, green, blue, alpha] = color.0;
@@ -66,14 +67,14 @@ pub(in crate::inspector) fn color_row(
     let label = bound.as_deref().unwrap_or(&hex);
     let opacity_percent = if bound.is_some() { None } else { Some((f32::from(alpha) / 2.55).round() as u8) };
     let value = ColorFieldValue { color: chip, label, is_variable: bound.is_some(), opacity_percent };
-    let row = rows::paint_row(ui, &value, rows::PaintButtons { eye: None, can_remove });
+    let row = rows::paint_row(ui, &value, buttons);
     let mut picked = None;
     if bound.is_some() {
         variable_list(&row.field, item, token, color, bound.as_deref(), context, commands);
     } else {
         picked = color_picker(&row.field, item, token, color, context, commands);
     }
-    ColorRow { picked, is_remove_clicked: row.is_remove_clicked }
+    ColorRow { picked, is_eye_clicked: row.is_eye_clicked, is_remove_clicked: row.is_remove_clicked }
 }
 
 /// The variable the item's `token` colour follows right now, for the Fill title's "Apply a variable" button.

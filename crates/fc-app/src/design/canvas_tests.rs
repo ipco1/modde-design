@@ -283,6 +283,7 @@ fn shapes_with_every_kind_of_paint_draw_and_a_group_member_click_picks_the_group
             Effect { kind: EffectKind::LayerBlur { radius: 2.0 }, is_visible: true },
         ],
         blend: Default::default(),
+        ..Default::default()
     };
     let fills = Some(paint.fills.clone());
     let update = fc_core::paint::PaintUpdate {
@@ -292,6 +293,7 @@ fn shapes_with_every_kind_of_paint_draw_and_a_group_member_click_picks_the_group
         stroke: Some(paint.stroke.clone()),
         effects: Some(paint.effects.clone()),
         blend: None,
+        ..Default::default()
     };
     harness.app.dispatch(Command::Paint(fc_core::paint::PaintCommand::Update(update))).unwrap();
     let first = harness.create(ItemKind::Rect { radius: 4.0 }, v2(100.0, 0.0), v2(60.0, 60.0));
@@ -357,4 +359,35 @@ fn a_double_click_on_a_path_edits_its_points_and_a_drag_moves_one() {
     let transform = harness.app.doc.item(path).unwrap().transform;
     let moved = transform.local_to_world(points[1].p);
     assert!((moved - v2(160.0, -20.0)).length() < 1.0, "{moved:?}");
+}
+
+#[test]
+fn a_shape_with_stacked_strokes_of_different_weights_hidden_ones_and_a_hidden_fill_draws() {
+    use fc_core::paint::{PaintCommand, PaintUpdate, StrokeAlign, StrokeLayer, StrokeStyle};
+    let mut harness = Harness::new("stacked-strokes");
+    let rect = harness.create(ItemKind::Rect { radius: 8.0 }, v2(0.0, 0.0), v2(120.0, 120.0));
+    let style = fc_core::command::ItemStyle {
+        board: harness.app.current,
+        item: rect,
+        fill: Some(Rgba::rgb(220, 220, 220)),
+        stroke: Some(Rgba::rgb(255, 0, 0)),
+        stroke_width: Some(8.0),
+        ..Default::default()
+    };
+    harness.app.dispatch(Command::ItemStyle(style)).unwrap();
+    let mut hidden = StrokeLayer::new(Rgba::rgb(0, 255, 0), 40.0);
+    hidden.is_visible = false;
+    let update = PaintUpdate {
+        board: harness.app.current,
+        item: rect,
+        strokes: Some(vec![StrokeLayer::new(Rgba::rgb(0, 0, 255), 24.0), hidden]),
+        stroke: Some(StrokeStyle { align: Some(StrokeAlign::Outside), ..Default::default() }),
+        is_fill_visible: Some(false),
+        ..Default::default()
+    };
+    harness.app.dispatch(Command::Paint(PaintCommand::Update(update))).unwrap();
+    harness.frame(vec![]);
+    let item = harness.app.doc.item(rect).unwrap();
+    assert_eq!(fc_core::paint::strokes(item).map(|stroke| stroke.width).collect::<Vec<_>>(), [8.0, 24.0]);
+    assert_eq!(item.style.fill, Rgba::TRANSPARENT, "a hidden fill is not drawn");
 }

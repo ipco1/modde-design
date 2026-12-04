@@ -277,6 +277,9 @@ fn keys_on_pictures(tree: &Tree<'_>, composition: &Composition) -> Vec<Id> {
                             | Property::TrimOffset
                             | Property::GradientAngle
                             | Property::ImageScale
+                            | Property::StrokeColor
+                            | Property::StrokeOpacity
+                            | Property::StrokeWidth
                     );
                     is_paint && !track.keys.is_empty()
                 });

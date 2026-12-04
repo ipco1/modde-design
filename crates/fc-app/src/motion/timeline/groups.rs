@@ -1,4 +1,4 @@
-//! Property groups in the layer rows (MO9.2): opening a layer lists its groups (Transform, Size, Appearance, Fill),
+//! Property groups in the layer rows (MO9.2): opening a layer lists its groups (Transform, Size, Appearance, Fill, Stroke),
 //! and opening a group lists every property in it, animated or not, each with its key diamond. A group that holds
 //! animation starts open, so what moves is still in view as soon as a layer opens; the user's own choice wins.
 //!
@@ -17,6 +17,8 @@ pub enum PropertyGroup {
     Size,
     Appearance,
     Fill,
+    /// The first stroke's colour, opacity and weight.
+    Stroke,
     /// Trim path (MO17.2).
     Path,
     /// Gradient angle and image fill scale (MO17.4).
@@ -24,11 +26,12 @@ pub enum PropertyGroup {
 }
 
 impl PropertyGroup {
-    pub const ALL: [PropertyGroup; 6] = [
+    pub const ALL: [PropertyGroup; 7] = [
         PropertyGroup::Transform,
         PropertyGroup::Size,
         PropertyGroup::Appearance,
         PropertyGroup::Fill,
+        PropertyGroup::Stroke,
         PropertyGroup::Path,
         PropertyGroup::Gradient,
     ];
@@ -39,6 +42,7 @@ impl PropertyGroup {
             PropertyGroup::Size => "Size",
             PropertyGroup::Appearance => "Appearance",
             PropertyGroup::Fill => "Fill",
+            PropertyGroup::Stroke => "Stroke",
             PropertyGroup::Path => "Trim path",
             PropertyGroup::Gradient => "Gradient",
         }
@@ -62,6 +66,7 @@ impl PropertyGroup {
             PropertyGroup::Size => &[Property::Width, Property::Height],
             PropertyGroup::Appearance => &[Property::Opacity, Property::Visibility, Property::Radius, Property::Blur],
             PropertyGroup::Fill => &[Property::Fill],
+            PropertyGroup::Stroke => &[Property::StrokeColor, Property::StrokeOpacity, Property::StrokeWidth],
             PropertyGroup::Path => &[Property::TrimStart, Property::TrimEnd, Property::TrimOffset],
             PropertyGroup::Gradient => &[Property::GradientAngle, Property::ImageScale],
         }

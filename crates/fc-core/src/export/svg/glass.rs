@@ -83,7 +83,7 @@ pub(super) fn reaching(
         if !is_exported(other) || is_hidden(doc, parents, other) || frame::is_inside(parents, other.id, item.id) {
             continue;
         }
-        let reach = effect_reach(other) + other.style.stroke_width.max(0.0);
+        let reach = effect_reach(other) + crate::paint::widest_stroke(other);
         let box_of_other = other.transform.aabb();
         let reaches = Aabb {
             min: box_of_other.min - v2(reach, reach),

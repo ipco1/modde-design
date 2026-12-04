@@ -817,6 +817,9 @@ keys, layer ends and markers; `time_grid_set` chooses the frame step (`{"frames"
   "color": "#F25B02"}, {"at": 1, "color": "#B71A43"}]`); `gradient_angle` (degrees added to the design's angle) and
   `image_scale` (× the design's scale of the first image fill) are properties for `keys_set`. `stops_keys_remove`.
   The image fill has no position in the model, so only its scale animates.
+- **Stroke**: `stroke_color` (a colour), `stroke_opacity` (× the stroke's opacity, 0–1) and `stroke_width` (pixels added
+  to its weight) are properties for `keys_set`. They act on the node's first painted stroke (its own, else the bottom
+  one of `paint_update` `strokes`); the Lottie export leaves them out and says so.
 - **Links (pick whip)**: `link_set` makes `property` of `node` follow `source_property` of `source` × `multiplier` +
   `offset` (`{"node": "Shadow", "property": "opacity", "source": "Card", "source_property": "scale"}`). Loops are
   refused, a linked property takes no keys, and `link_remove` breaks the link leaving the value at `time_ms` as a
