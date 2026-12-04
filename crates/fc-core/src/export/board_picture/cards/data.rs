@@ -244,5 +244,9 @@ fn author_name(author: &Author) -> String {
     match author {
         Author::User => "You".to_owned(),
         Author::Agent { client } => format!("You via {client}"),
+        // ponytail: the picture has no people list here, so a room member shows by number; pass the people in when
+        // room comments are drawn in board pictures.
+        Author::Member { person } => format!("Person {person}"),
+        Author::MemberAgent { client, person } => format!("Person {person} via {client}"),
     }
 }

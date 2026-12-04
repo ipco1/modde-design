@@ -79,7 +79,8 @@ fn role_name(role: Role) -> &'static str {
 pub fn kind_of(cmd: &Command) -> CommandKind {
     use Command as C;
     match cmd {
-        C::ProjectCreate(_) => CommandKind::OutsideRoom,
+        // A branch is another project in the workspace (`branch.rs`), and a room holds one project.
+        C::ProjectCreate(_) | C::Branch(_) => CommandKind::OutsideRoom,
         C::Favourite(_) | C::Template(_) => CommandKind::Personal,
         C::Comment(_) | C::Reaction(_) => CommandKind::Comment,
         C::BoardCreate(_)
