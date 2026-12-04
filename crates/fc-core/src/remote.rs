@@ -77,6 +77,8 @@ pub enum Request {
     ProjectList { args: crate::project_dashboard::ProjectListArgs },
     /// `trash::list` (the trash window).
     TrashList { args: crate::trash::TrashListArgs },
+    /// `branch::answer`: the branches of a project, or the review of one (`branch_list`, `branch_review`).
+    Branch { read: crate::branch::BranchRead },
     /// `tasks::task_list` (My tasks and the calendar).
     TaskList { args: crate::tasks::TaskListArgs },
     /// `templates::query::run`: the template library, one template, or a board's guides (DR9).
@@ -182,6 +184,8 @@ pub fn deletion(command: &Command) -> Option<Deletion> {
         Command::LinkDelete(delete) => Some(Deletion::Link { board: delete.board }),
         Command::Trash(TrashCommand::Delete(delete)) => Some(Deletion::FromTrash { count: Some(delete.entries.len()) }),
         Command::Trash(TrashCommand::Empty(_)) => Some(Deletion::FromTrash { count: None }),
+        // A branch is a project: deleting it trashes the whole tree.
+        Command::Branch(crate::branch::BranchCommand::Delete(delete)) => Some(Deletion::Board { board: delete.branch }),
         // Every other command keeps what it touches (moves, edits, creates) or deletes a part inside a card that
         // undo brings back with the card's content (a task, a row, a stroke, a key).
         Command::Trash(TrashCommand::Restore(_))
@@ -253,6 +257,7 @@ pub fn deletion(command: &Command) -> Option<Deletion> {
         | Command::Variables(_)
         | Command::Design(_)
         | Command::DesignPages(_)
+        | Command::Branch(_)
         | Command::Motion(_) => None,
     }
 }

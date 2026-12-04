@@ -434,6 +434,20 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Auto layout flow: arrow keys move the selected children along the flow; dropping a dragged layer at the slot under the pointer; Ctrl+D seats the copy after the original | `design_move` / `design_apply` `move` (`parent`, `index` or `slot`; `design_read` gives the flow's order), `items_duplicate` | [x] |
 | Design keys of Figma: Alt+A/D/W/S/H/V align, Alt+Shift+H/V distribute, Alt+Shift+A remove auto layout, Ctrl+Shift+] and [ bring to front and send to back, Ctrl+Y redo | `arrange_align`, `arrange_distribute`, `layout_remove`, `items_reorder` (`to`), `history_redo` | [x] |
 
+### Branches (Design, I6; `fc_core::branch`, History window ▸ Branches tab and the review window)
+| Action (UI) | Tool | Status |
+|:--|:--|:--|
+| Branches ▸ New branch: a linked copy of the open project, named "<project> · <name>" (I6.1) | `branch_create` | [x] |
+| Branches tab: the list with each branch's state, changes on the branch, on main and conflicts (I6.8) | `branch_list` | [x] |
+| Review window: every unit that differs, per board, what each side did, conflicts marked, the held operation, comment threads that would come along (I6.6) | `branch_review` | [x] |
+| Review window ▸ Update from main (I6.3) | `branch_update` | [x] |
+| Review window ▸ Merge into main (I6.7); a merge that meets conflicts is held until each is chosen (I6.10) | `branch_merge` (`choices`), `branch_resolve` | [x] |
+| Review window ▸ Keep main / Keep branch on a conflict (I6.4) | `branch_resolve`, or `choices` of `branch_update` / `branch_merge` | [x] |
+| Review window ▸ Cancel a held update or merge: main and the branch stay as they were (I6.10) | `branch_cancel` | [x] |
+| Branches tab ▸ Rename, Archive / Restore, Delete (to the trash) (I6.8) | `branch_rename`, `branch_archive`, `branch_delete` | [x] |
+| Comments made on a branch stay on it; a merge brings the threads whose layer is in main (I6.9) | part of `branch_merge`; `branch_review` `comments` counts them | [x] |
+| Branches tab ▸ Open the branch / main | `board_open` (live) | [x] |
+
 ### Status (2026-11-22, after the DR1–DR6 run)
 147 tools then, 208 after the Design layout run (2026-11-26), 218 after Design v2 (2026-11-27), 262 after Motion core (2026-12-01), 267 after Motion output (2026-12-01), 268 after MOA3/MOA4 (`keys_scale`, 2026-12-01), 270 after MOA5–MOA7 (`motion_path_set`, `composition_nest`, 2026-12-01) (`fc-mcp/tests/handler.rs` `ALL_TOOLS`, checked
 against `tools/list`; `every_command_variant_has_a_tool` reads the `Command` schema). Every tool has an MCP test (`tests/core_tools.rs` covers the older board and item

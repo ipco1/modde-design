@@ -262,6 +262,7 @@ fn client_named_in(request: &Request) -> Option<&str> {
         | Request::SearchItems { .. }
         | Request::ProjectList { .. }
         | Request::TrashList { .. }
+        | Request::Branch { .. }
         | Request::TaskList { .. }
         | Request::Templates { .. }
         | Request::View { .. }

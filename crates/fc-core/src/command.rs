@@ -130,6 +130,7 @@ pub enum Command {
     #[serde(rename = "design_page")]
     DesignPages(crate::design_pages::PagesCommand),
     Motion(crate::motion::MotionCommand),
+    Branch(crate::branch::BranchCommand),
 }
 
 // ------------------------------------------------------------------ boards
@@ -568,7 +569,7 @@ impl Command {
     pub(crate) fn can_change_other_boards(&self, ws: &Workspace) -> bool {
         use Command::*;
         if matches!(self, Board(_) | BoardRename(_) | BoardDelete(_) | BoardMove(_) | ItemsDelete(_)
-            | Project(_) | DesignPages(_) | Place(_) | Label(_) | Trash(_) | Template(_) | Variables(_)
+            | Project(_) | DesignPages(_) | Place(_) | Label(_) | Trash(_) | Template(_) | Variables(_) | Branch(_)
             | Todo(_) | Kanban(_) | Task(_)
             | Items(items::ItemsCommand::SyncedCopy(_) | items::ItemsCommand::Unsync(_)))
         {
@@ -661,6 +662,7 @@ impl Command {
             Design(c) => c.board(),
             DesignPages(c) => c.board(),
             Motion(c) => c.board(),
+            Branch(c) => return c.board(),
         })
     }
 
@@ -717,7 +719,7 @@ impl Command {
             | LinkDelete(_) | Project(_) | Board(_) | LineCreate(_) | FrameCreate(_) | LinkStyle(_) | ImageStackCreate(_)
             | ImageStackSplit(_) | Link(_) => Vec::new(),
             SwatchCreate(_) | People(_) | Reaction(_) | Favourite(_) | Trash(_) | Template(_) => Vec::new(),
-            Variables(_) | Motion(_) | DesignPages(_) => Vec::new(),
+            Variables(_) | Motion(_) | DesignPages(_) | Branch(_) => Vec::new(),
         }
     }
 
@@ -778,6 +780,7 @@ pub(crate) fn apply_unstamped(ws: &mut Workspace, cmd: &Command, stamp: &Stamp) 
         C::Guide(guide) => kinds::guide::apply(ws, guide),
         C::RulerGuide(guide) => crate::ruler_guides::apply(ws, guide),
         C::Variables(variables) => crate::variables::apply(ws, variables, stamp),
+        C::Branch(branch) => crate::branch::apply(ws, branch, stamp),
         // Motion changes the board's compositions only, so none of the item follow-ups below apply; a nest also
         // places instances, so it takes the Design path below.
         C::Motion(motion) if !motion.edits_design() => {
@@ -1205,7 +1208,8 @@ fn apply_doc(
         | C::Template(_)
         | C::Guide(_)
         | C::RulerGuide(_)
-        | C::Variables(_) => {
+        | C::Variables(_)
+        | C::Branch(_) => {
             unreachable!("workspace-level command")
         }
         C::Design(_) => {

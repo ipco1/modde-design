@@ -81,6 +81,9 @@ const ALL_TOOLS: &[&str] = &[
     "favourite_remove", "favourite_list",
     // Trash.
     "trash_list", "trash_restore", "trash_delete", "trash_empty",
+    // Branches (I6): make, review, update, merge, settle conflicts, manage.
+    "branch_create", "branch_list", "branch_review", "branch_update", "branch_merge", "branch_resolve",
+    "branch_cancel", "branch_rename", "branch_archive", "branch_delete",
     // Undo per author and the version history.
     "history_list", "history_transaction_undo",
     "version_list", "version_save", "version_compare", "version_restore", "version_delete",

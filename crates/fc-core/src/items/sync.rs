@@ -329,6 +329,7 @@ pub(crate) fn changes_content(cmd: &Command) -> bool {
         | C::Reaction(_)
         | C::Favourite(_)
         | C::Trash(_)
+        | C::Branch(_)
         | C::DesignPages(_) => false,
     }
 }
