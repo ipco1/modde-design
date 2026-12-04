@@ -12,9 +12,9 @@ use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 
 /// The release GitHub marks as latest (`tag_name` like `v0.1.2`, `html_url` its page).
-const LATEST_RELEASE_API: &str = "https://api.github.com/repos/ipco1/kiroween1/releases/latest";
+const LATEST_RELEASE_API: &str = "https://api.github.com/repos/ipco1/modde-design/releases/latest";
 /// Every release, for "What's new".
-pub const RELEASES_PAGE: &str = "https://github.com/ipco1/kiroween1/releases";
+pub const RELEASES_PAGE: &str = "https://github.com/ipco1/modde-design/releases";
 /// A release answer is a few kilobytes; 256 KB leaves room for long notes.
 const MAX_ANSWER_BYTES: u64 = 256 * 1024;
 const CHECK_TIMEOUT: Duration = Duration::from_secs(10);

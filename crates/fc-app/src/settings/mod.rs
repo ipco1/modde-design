@@ -62,9 +62,9 @@ const CONTENT_MARGIN: egui::Margin = egui::Margin { left: 32, right: 32, top: 8,
 /// The app's name where people read it (code names stay Frankencanvas until the rename).
 pub const APP_NAME: &str = "Modde";
 /// The repository: help, releases, the licence and new issues live there.
-pub const REPOSITORY: &str = "https://github.com/ipco1/kiroween1";
+pub const REPOSITORY: &str = "https://github.com/ipco1/modde-design";
 /// Help and documentation: the repository's README.
-pub const HELP_PAGE: &str = "https://github.com/ipco1/kiroween1#readme";
+pub const HELP_PAGE: &str = "https://github.com/ipco1/modde-design#readme";
 
 /// `Ctrl+,` opens Settings, from anywhere but a text field.
 pub const BINDINGS: &[Binding] = &[Binding {

@@ -2,6 +2,14 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-04 · Release 0.1.10; the repo becomes ipco1/modde-design (lead)
+- Owner: "marcalo como release pero cambiale el nombre al repo a modde-design, rama principal kiroween2026 q es la
+  copia de la main".
+- Version 0.1.10 (root `Cargo.toml`, `Cargo.lock`): ships the canvas text zoom fix and the sample project fixes.
+- Repo links now say `ipco1/modde-design` (`README.md`, `settings/mod.rs`, `settings/updates.rs` update check).
+  GitHub repo renamed, branch `kiroween2026` made from `main` and set as the default.
+- Verified: remote `cargo check --workspace --locked`. Not verified: the app by hand.
+
 ## 2026-12-04 · Canvas text at every zoom; the sample after import (lead, two agents)
 - Owner: "el texto tiene un wobbly effect en zoom out zoom in y también hace wrap", and overlaps and "The frame was
   deleted" on the imported Hollow Pines sample.

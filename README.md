@@ -119,7 +119,7 @@ Tools, options (`--toolset draft`, `--offline`) and harness setup: [`crates/fc-m
 
 ## Get it
 
-**Download:** [GitHub Releases](https://github.com/ipco1/kiroween1/releases). The archive holds `modde-design` (the
+**Download:** [GitHub Releases](https://github.com/ipco1/modde-design/releases). The archive holds `modde-design` (the
 app, the MCP server and the room server in one executable), `ffmpeg`, `ffprobe`, `ffplay` and `cloudflared`.
 
 **Build from source** (Rust 1.85 or newer, for the 2024 edition):
