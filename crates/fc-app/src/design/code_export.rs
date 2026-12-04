@@ -102,8 +102,10 @@ fn export_selection(app: &mut FrankApp) -> Option<(Id, CodeExport)> {
     };
     let palette = Palette::of(&app.ws, app.current);
     let project_fonts = &app.ws.project_info(app.current).fonts;
-    let image_size = code::asset_size_reader(project::assets_dir(&app.root));
-    match code::export_with(&app.doc, &palette, project_fonts, id, &image_size) {
+    let assets_dir = project::assets_dir(&app.root);
+    let image_size = code::asset_size_reader(assets_dir.clone());
+    let read_asset = code::asset_bytes_reader(assets_dir);
+    match code::export_with_assets(&app.doc, &palette, project_fonts, id, &image_size, &read_asset) {
         Ok(export) => Some((id, export)),
         Err(error) => {
             app.status = error.to_string();

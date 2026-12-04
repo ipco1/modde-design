@@ -247,3 +247,22 @@ fn text_styles_the_pasted_text_uses_come_along() {
     paste(&mut ws, source, target, &[names["card"]]);
     assert!(Palette::of(&ws, target).text_styles.contains_key("body"));
 }
+
+#[test]
+fn numbers_named_for_an_opacity_weight_or_ratio_are_plain_numbers_and_the_rest_are_pixels() {
+    let mut ws = Workspace::default();
+    let board = ws.add_project("A");
+    let number = |name: &str, value: f32| VariableSpec {
+        name: name.into(),
+        value: Some(VariableValue::Number(value)),
+        ..Default::default()
+    };
+    let specs = vec![number("opacity/muted", 0.6), number("font/weight-bold", 700.0), number("text/line-height", 1.5)];
+    set(&mut ws, board, [specs, vec![number("space/md", 8.0)]].concat());
+    let css = css::to_css(&Palette::of(&ws, board), &[]).unwrap();
+    assert!(css.contains("--opacity-muted: 0.6;"), "{css}");
+    assert!(css.contains("--font-weight-bold: 700;"), "{css}");
+    assert!(css.contains("--text-line-height: 1.5;"), "{css}");
+    assert!(css.contains("--space-md: 8px;"), "{css}");
+    assert!(css::is_unitless("Line height") && css::is_unitless("Opacity") && !css::is_unitless("space/md"));
+}

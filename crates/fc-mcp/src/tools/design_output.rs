@@ -113,8 +113,9 @@ fn design_export_code(server: &mut Server, args: Value) -> Result<Value, String>
     let (palette, project_fonts) = palette(server, request.board)?;
     let assets_dir = fc_core::project::assets_dir(server.root());
     let image_size = code::asset_size_reader(assets_dir.clone());
-    let export =
-        code::export_with(&doc, &palette, &project_fonts, request.item, &image_size).map_err(|error| error.0)?;
+    let read_asset = code::asset_bytes_reader(assets_dir.clone());
+    let export = code::export_with_assets(&doc, &palette, &project_fonts, request.item, &image_size, &read_asset)
+        .map_err(|error| error.0)?;
     if let Some(folder) = &folder {
         fc_core::assets::write_hand_off(folder, &export.files(), &assets_dir)?;
     }

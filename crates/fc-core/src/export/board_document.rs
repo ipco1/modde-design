@@ -53,7 +53,10 @@ impl DocumentFormat {
 pub fn markdown_body(doc: &Document) -> String {
     let mut blocks = Vec::new();
     let index = index_by_id(doc);
-    let readable: Vec<Id> = doc.items.iter().filter(|item| !item.is_hidden).map(|item| item.id).collect();
+    // What is inside a hidden frame is hidden too (a linked copy of another page's component, for one).
+    let hidden_content = crate::kinds::frame::hidden_content(doc);
+    let readable: Vec<Id> =
+        doc.items.iter().filter(|item| !item.is_hidden && !hidden_content.contains(&item.id)).map(|item| item.id).collect();
     let children = cards_by_wall(doc);
     for id in reading_sequence(doc, &index, &readable) {
         let Some(&at) = index.get(&id) else { continue };

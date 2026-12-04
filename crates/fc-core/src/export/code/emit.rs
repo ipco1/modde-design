@@ -3,7 +3,7 @@
 //! utility for become arbitrary properties such as `[grid-column:span_3]`).
 
 use super::{Body, Element, FontFile, Tag};
-use crate::variables::{Palette, VariableKind, VariableValue};
+use crate::variables::{Palette, Variable, VariableKind, VariableValue};
 use std::fmt::Write;
 
 /// Tailwind's browser build, so `tailwind.html` opens as it is.
@@ -47,7 +47,7 @@ fn preamble(page: &Page<'_>) -> String {
             // The first mode fills in for every variable; the others only override what differs.
             let first = page.palette.modes.first().and_then(|first| variable.value_in(first, &page.palette.modes));
             let value = if index == 0 { first } else { variable.values.get(mode).filter(|value| Some(*value) != first) };
-            let Some(value) = value.and_then(|value| css_value(variable.kind, value)) else { continue };
+            let Some(value) = value.and_then(|value| css_value(variable, value)) else { continue };
             let _ = writeln!(rules, "  --{}: {value};", variable_name(&variable.name));
         }
         if !rules.is_empty() {
@@ -87,7 +87,7 @@ fn color_scheme_rules(page: &Page<'_>) -> String {
         for variable in &variables {
             let first = variable.value_in(first_mode, &page.palette.modes);
             let value = variable.values.get(mode).filter(|value| Some(*value) != first);
-            let Some(value) = value.and_then(|value| css_value(variable.kind, value)) else { continue };
+            let Some(value) = value.and_then(|value| css_value(variable, value)) else { continue };
             let _ = writeln!(rules, "    --{}: {value};", variable_name(&variable.name));
         }
         if !rules.is_empty() {
@@ -97,11 +97,15 @@ fn color_scheme_rules(page: &Page<'_>) -> String {
     css
 }
 
-fn css_value(kind: VariableKind, value: &VariableValue) -> Option<String> {
-    match (kind, value) {
+fn css_value(variable: &Variable, value: &VariableValue) -> Option<String> {
+    match (variable.kind, value) {
         (VariableKind::Color, VariableValue::Text(text)) => {
             let color = crate::color::Color16::from_hex(text)?;
             Some(color.to_hex())
+        }
+        // Opacities, weights and line-height ratios are plain numbers; every other number is a length.
+        (VariableKind::Number, value) if crate::variables::css::is_unitless(&variable.name) => {
+            crate::variables::number_of(value).map(super::number)
         }
         (VariableKind::Number, value) => {
             crate::variables::number_of(value).map(|number| format!("{}px", super::number(number)))
@@ -249,6 +253,12 @@ fn utility(property: &str, value: &str) -> String {
         ("align-items", "flex-start" | "start") => Some("items-start"),
         ("align-items", "flex-end") => Some("items-end"),
         ("justify-content", "space-between") => Some("justify-between"),
+        ("justify-content", "space-around") => Some("justify-around"),
+        ("justify-content", "space-evenly") => Some("justify-evenly"),
+        ("align-items", "baseline") => Some("items-baseline"),
+        ("border-style", "solid") => Some("border-solid"),
+        ("box-sizing", "border-box") => Some("box-border"),
+        ("background-clip", "text") => Some("bg-clip-text"),
         ("justify-content", "center") => Some("justify-center"),
         ("justify-content", "flex-start") => Some("justify-start"),
         ("justify-content", "flex-end") => Some("justify-end"),
@@ -268,6 +278,9 @@ fn utility(property: &str, value: &str) -> String {
     if let Some(named) = named {
         return named.to_owned();
     }
+    if let Some(classes) = per_side(property, value) {
+        return classes;
+    }
     let value = value.replace(' ', "_");
     let prefix = match property {
         "width" => "w",
@@ -285,6 +298,7 @@ fn utility(property: &str, value: &str) -> String {
         "background" => "bg",
         "border-radius" => "rounded",
         "background-color" => return format!("bg-[color:{value}]"),
+        "border-color" => return format!("border-[color:{value}]"),
         "font-weight" => "font",
         "line-height" => "leading",
         "letter-spacing" => "tracking",
@@ -294,4 +308,21 @@ fn utility(property: &str, value: &str) -> String {
         _ => return format!("[{property}:{value}]"),
     };
     format!("{prefix}-[{value}]")
+}
+
+/// `border-radius` and `border-width` with one value per corner or side (four values) as one class each:
+/// `rounded-tl-[..] rounded-tr-[..] rounded-br-[..] rounded-bl-[..]`, `border-t-[..] border-r-[..] …`. `None` for
+/// anything else.
+fn per_side(property: &str, value: &str) -> Option<String> {
+    let prefixes: [&str; 4] = match property {
+        "border-radius" => ["rounded-tl", "rounded-tr", "rounded-br", "rounded-bl"],
+        "border-width" => ["border-t", "border-r", "border-b", "border-l"],
+        _ => return None,
+    };
+    let values: Vec<&str> = value.split(' ').collect();
+    if values.len() != prefixes.len() {
+        return None;
+    }
+    let classes: Vec<String> = prefixes.iter().zip(values).map(|(prefix, value)| format!("{prefix}-[{value}]")).collect();
+    Some(classes.join(" "))
 }

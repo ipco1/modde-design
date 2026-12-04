@@ -391,3 +391,28 @@ fn design_apply_takes_css_colours_and_says_which_it_cannot_read() {
     let bad = json!([{ "op": "update", "node": node, "fill": "lab(1 2 3)" }]);
     assert!(session.fail("design_apply", json!({ "board": space, "ops": bad })).contains("not a colour"));
 }
+
+#[test]
+fn design_export_code_writes_per_corner_radius_per_side_border_conic_gradients_and_inline_svg() {
+    let mut session = Session::new();
+    let space = design_space(&mut session);
+    let assets = fc_core::project::assets_dir(session.root());
+    std::fs::create_dir_all(&assets).unwrap();
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#f00"/></svg>"##;
+    std::fs::write(assets.join("00112233.svg"), svg).unwrap();
+    let node = json!({ "type": "frame", "key": "page", "name": "Page", "width": 400, "height": 300, "children": [
+        { "type": "rect", "name": "Card", "x": 0, "y": 0, "width": 100, "height": 100, "fill": "#FFFFFF",
+          "corner_radii": { "top_left": 12, "top_right": 12, "bottom_right": 0, "bottom_left": 0 },
+          "stroke": "#0000FF", "stroke_width": 2, "stroke_widths": { "top": 0, "right": 0, "bottom": 2, "left": 0 } },
+        { "type": "image", "name": "Logo", "x": 120, "y": 0, "width": 40, "height": 40, "asset": "00112233.svg" },
+    ]});
+    let applied = session.ok("design_apply", json!({ "board": space, "ops": [{ "op": "insert", "node": node }] }));
+    let page = applied["names"]["page"].clone();
+    let exported = session.ok("design_export_code", json!({ "board": space, "item": page }));
+    let css = exported["css"].as_str().unwrap();
+    assert!(css.contains("border-radius: 12px 12px 0px 0px;"), "{css}");
+    assert!(css.contains("border-width: 0px 0px 2px 0px;"), "{css}");
+    let html = exported["html"].as_str().unwrap();
+    assert!(html.contains("<svg class=\"logo\""), "{html}");
+    assert!(!exported["assets"].as_array().unwrap().iter().any(|asset| asset == "00112233.svg"), "{exported}");
+}

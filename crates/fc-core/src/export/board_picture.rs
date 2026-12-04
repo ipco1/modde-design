@@ -104,8 +104,10 @@ fn drawn_items<'a>(doc: &'a Document, items: Option<&[Id]>) -> Vec<&'a Item> {
         None => true,
         Some(set) => set.contains(&item.id) || item.parent.is_some_and(|wall| set.contains(&wall)),
     };
+    // A hidden frame hides what is inside it, as a hidden linked copy of another page's component hides its parts.
+    let hidden_content = crate::kinds::frame::hidden_content(doc);
     doc.items.iter().filter(|item| {
-        !item.is_hidden && is_wanted(item)
+        !item.is_hidden && !hidden_content.contains(&item.id) && is_wanted(item)
             && !matches!(&item.kind, ItemKind::Frame(frame) if !frame.role.is_artboard())
     }).collect()
 }

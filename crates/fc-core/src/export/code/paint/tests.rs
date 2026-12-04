@@ -1,4 +1,4 @@
-use super::super::tests::{screen, stamp};
+use super::super::tests::{exported, screen, stamp};
 use super::super::*;
 use crate::command::{self, Command};
 use crate::kinds::image::{ImageAdjust, ImageCommand};
@@ -281,4 +281,186 @@ fn a_node_with_no_paint_still_writes_one_background_and_hidden_effects_write_not
     let code = code_of(&workspace, board, root);
     let card = rule(&code.css, "card");
     assert!(card.contains("background: #FFFFFF;") && !card.contains("filter") && !card.contains("shadow"), "{card}");
+}
+
+// ----------------------------------------------------------------------------------- merged design values
+
+/// Runs `edit` on the item called `name` straight in the document (the tests of other crates' commands cover how
+/// the fields get set; these tests are about what the writer makes of them).
+fn edit_item(workspace: &mut Workspace, board: BoardId, name: &str, edit: impl FnOnce(&mut Item)) {
+    let doc = &mut workspace.board_mut(board).unwrap().doc;
+    edit(doc.items.iter_mut().find(|item| item.name == name).unwrap());
+}
+
+#[test]
+fn per_corner_radii_are_one_border_radius_clockwise_from_the_top_left_on_boxes_and_images() {
+    let node = json!({ "type": "frame", "key": "root", "name": "Page", "width": 400, "height": 300, "children": [
+        { "type": "rect", "name": "Card", "x": 0, "y": 0, "width": 100, "height": 100, "fill": "#FFFFFF" },
+        { "type": "image", "name": "Photo", "x": 100, "y": 0, "width": 100, "height": 100, "asset": PHOTO },
+        { "type": "image", "name": "Avatar", "x": 200, "y": 0, "width": 100, "height": 100, "asset": "aaaa.png" },
+    ]});
+    let (mut workspace, board, root) = screen(node);
+    let radii = crate::corners::CornerRadii::from_array([1.0, 2.0, 3.0, 4.0]);
+    edit_item(&mut workspace, board, "Card", |item| item.corners = Some(radii));
+    edit_item(&mut workspace, board, "Photo", |item| item.corners = Some(radii));
+    edit_item(&mut workspace, board, "Avatar", |item| item.corners = Some(crate::corners::CornerRadii::uniform(8.0)));
+    let code = code_of(&workspace, board, root);
+    assert!(rule(&code.css, "card").contains("border-radius: 1px 2px 3px 4px;"), "{}", code.css);
+    assert!(rule(&code.css, "photo").contains("border-radius: 1px 2px 3px 4px;"), "{}", code.css);
+    assert!(rule(&code.css, "avatar").contains("border-radius: 8px;"), "{}", code.css);
+    let tailwind = &code.tailwind;
+    assert!(tailwind.contains("rounded-tl-[1px] rounded-tr-[2px] rounded-br-[3px] rounded-bl-[4px]"), "{tailwind}");
+}
+
+#[test]
+fn a_box_without_per_corner_radii_keeps_its_single_radius() {
+    let node = json!({ "type": "frame", "key": "root", "name": "Page", "width": 100, "height": 100, "children": [
+        { "type": "rect", "name": "Card", "x": 0, "y": 0, "width": 100, "height": 100, "radius": 6 },
+    ]});
+    let code = exported(node);
+    assert!(rule(&code.css, "card").contains("border-radius: 6px;"), "{}", code.css);
+}
+
+#[test]
+fn a_different_width_per_side_is_a_border_with_one_width_per_side() {
+    let (mut workspace, board, root) = landing();
+    edit_item(&mut workspace, board, "Card", |item| {
+        item.style.stroke = Rgba::rgb(0, 0, 255);
+        item.style.stroke_width = 4.0;
+        let paint = item.paint.get_or_insert_with(Default::default);
+        paint.stroke.sides = Some(crate::paint::SideWidths { top: 1.0, right: 2.0, bottom: 4.0, left: 0.0 });
+    });
+    let code = code_of(&workspace, board, root);
+    let card = rule(&code.css, "card");
+    let expected = concat!(
+        "border-style: solid;\n  border-color: #0000FF;\n  border-width: 1px 2px 4px 0px;\n",
+        "  box-sizing: border-box;"
+    );
+    assert!(card.contains(expected), "{card}");
+    assert!(!card.contains("inset 0 0 0"), "no rings next to the border: {card}");
+    let tailwind = &code.tailwind;
+    assert!(tailwind.contains("border-t-[1px] border-r-[2px] border-b-[4px] border-l-[0px]"), "{tailwind}");
+    assert!(tailwind.contains("border-solid") && tailwind.contains("box-border"), "{tailwind}");
+    assert!(tailwind.contains("border-[color:#0000FF]"), "{tailwind}");
+}
+
+#[test]
+fn an_angular_gradient_is_a_conic_gradient_from_the_top_turned_by_the_angle() {
+    let (mut workspace, board, root) = landing();
+    for (angle, from) in [(-90.0, "0deg"), (0.0, "90deg"), (90.0, "180deg")] {
+        let stops = vec![
+            GradientStop::new(1.0, Rgba::rgb(0, 0, 255)),
+            GradientStop::new(0.0, Rgba::rgb(255, 0, 0)),
+        ];
+        update(&mut workspace, board, "Hero", |update| {
+            let kind = FillKind::Angular { angle_degrees: angle, stops };
+            update.fills = Some(vec![Fill { kind, opacity: 1.0, is_visible: true }]);
+        });
+        let code = code_of(&workspace, board, root);
+        let expected = format!("background-image: conic-gradient(from {from}, #FF0000 0%, #0000FF 100%);");
+        assert!(rule(&code.css, "hero").contains(&expected), "{angle}: {}", rule(&code.css, "hero"));
+    }
+}
+
+#[test]
+fn stops_and_shadows_bound_to_a_colour_variable_are_var_references() {
+    let (mut workspace, board, root) = landing();
+    update(&mut workspace, board, "Hero", |update| {
+        let mut bound = GradientStop::new(0.0, Rgba::rgb(255, 255, 255));
+        bound.variable = Some("surface".into());
+        let stops = vec![bound, GradientStop::new(1.0, Rgba::rgb(0, 0, 0))];
+        let kind = FillKind::Linear { angle_degrees: 0.0, stops };
+        update.fills = Some(vec![Fill { kind, opacity: 1.0, is_visible: true }]);
+        let mut shadow = Shadow::new_drop();
+        shadow.variable = Some("surface".into());
+        update.effects = Some(vec![Effect { kind: EffectKind::DropShadow(shadow), is_visible: true }]);
+    });
+    let code = code_of(&workspace, board, root);
+    let hero = rule(&code.css, "hero");
+    assert!(hero.contains("linear-gradient(90deg, var(--surface) 0%, #000000 100%)"), "{hero}");
+    assert!(hero.contains("box-shadow: 0px 4px 4px var(--surface);"), "{hero}");
+}
+
+#[test]
+fn a_stop_that_names_no_variable_of_the_project_is_its_plain_colour() {
+    let (mut workspace, board, root) = landing();
+    edit_item(&mut workspace, board, "Hero", |item| {
+        let mut stop = GradientStop::new(0.0, Rgba::rgb(1, 2, 3));
+        stop.variable = Some("gone".into());
+        let kind = FillKind::Radial { stops: vec![stop, GradientStop::new(1.0, Rgba::rgb(4, 5, 6))] };
+        item.paint.get_or_insert_with(Default::default).fills = vec![Fill { kind, opacity: 1.0, is_visible: true }];
+    });
+    let code = code_of(&workspace, board, root);
+    assert!(rule(&code.css, "hero").contains("#010203 0%, #040506 100%"), "{}", rule(&code.css, "hero"));
+}
+
+#[test]
+fn a_background_blur_is_a_backdrop_filter_of_half_its_radius_as_the_canvas_blurs() {
+    let (mut workspace, board, root) = landing();
+    update(&mut workspace, board, "Nav", |update| {
+        update.effects = Some(vec![Effect { kind: EffectKind::BackgroundBlur { radius: 20.0 }, is_visible: true }]);
+    });
+    let code = code_of(&workspace, board, root);
+    let nav = rule(&code.css, "nav");
+    // The canvas and the SVG export blur with a standard deviation of half the radius (`media/glass.rs`).
+    assert!(nav.contains("backdrop-filter: blur(10px);"), "{nav}");
+    assert!(nav.contains("-webkit-backdrop-filter: blur(10px);"), "{nav}");
+}
+
+#[test]
+fn a_text_with_a_gradient_fill_is_clipped_to_its_glyphs() {
+    let (mut workspace, board, root) = landing();
+    update(&mut workspace, board, "Title", |update| {
+        let stops = vec![
+            GradientStop::new(0.0, Rgba::rgb(242, 91, 2)),
+            GradientStop::new(1.0, Rgba::rgb(183, 26, 67)),
+        ];
+        let kind = FillKind::Linear { angle_degrees: 0.0, stops };
+        update.fills = Some(vec![Fill { kind, opacity: 1.0, is_visible: true }]);
+    });
+    let code = code_of(&workspace, board, root);
+    let title = rule(&code.css, "title");
+    let expected = concat!(
+        "background: linear-gradient(90deg, #F25B02 0%, #B71A43 100%);\n",
+        "  -webkit-background-clip: text;\n  background-clip: text;\n  color: transparent;"
+    );
+    assert!(title.contains(expected), "{title}");
+    assert_eq!(title.matches("color:").count(), 1, "the text colour is replaced, not repeated: {title}");
+    assert!(code.tailwind.contains("bg-clip-text"), "{}", code.tailwind);
+}
+
+#[test]
+fn the_space_and_baseline_values_of_auto_layout_have_tailwind_classes() {
+    let row = |justify: &str, align: &str| {
+        exported(json!({ "type": "frame", "key": "root", "name": "Row", "width": 300, "layout": "horizontal",
+            "justify": justify, "align": align, "children": [
+                { "type": "text", "name": "A", "text": "a" }, { "type": "text", "name": "B", "text": "b", "font_size": 30 }
+            ]}))
+    };
+    let around = row("space_around", "baseline");
+    assert!(rule(&around.css, "row").contains("justify-content: space-around;"), "{}", around.css);
+    assert!(rule(&around.css, "row").contains("align-items: baseline;"), "{}", around.css);
+    assert!(around.tailwind.contains("justify-around") && around.tailwind.contains("items-baseline"));
+    let evenly = row("space_evenly", "center");
+    assert!(rule(&evenly.css, "row").contains("justify-content: space-evenly;"), "{}", evenly.css);
+    assert!(evenly.tailwind.contains("justify-evenly"), "{}", evenly.tailwind);
+}
+
+#[test]
+fn number_variables_named_for_a_ratio_or_weight_have_no_px() {
+    let (mut workspace, board, root) = landing();
+    let set: crate::variables::VariablesSet = serde_json::from_value(json!({ "board": board, "variables": [
+        { "name": "opacity-muted", "value": 0.6 },
+        { "name": "line-height-body", "value": 1.5 },
+        { "name": "weight-bold", "value": 700 },
+        { "name": "space-4", "value": 16 }
+    ]}))
+    .unwrap();
+    let apply = Command::Variables(crate::variables::VariablesCommand::Set(set));
+    command::apply(&mut workspace, &apply, &stamp()).unwrap();
+    let css = code_of(&workspace, board, root).css;
+    assert!(css.contains("--opacity-muted: 0.6;"), "{css}");
+    assert!(css.contains("--line-height-body: 1.5;"), "{css}");
+    assert!(css.contains("--weight-bold: 700;"), "{css}");
+    assert!(css.contains("--space-4: 16px;"), "{css}");
 }

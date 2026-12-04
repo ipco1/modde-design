@@ -173,3 +173,84 @@ fn a_dark_mode_also_answers_the_visitors_colour_scheme_without_script() {
     assert!(css.contains("@media (prefers-color-scheme: dark) {\n  :root {\n    --surface: #141414;\n  }\n}"), "{css}");
     assert!(!code.html.contains("<script"), "no JS: {}", code.html);
 }
+
+#[test]
+fn a_span_with_its_own_size_and_weight_is_a_styled_span_and_its_bold_is_weight_700() {
+    let node = json!({ "type": "frame", "key": "root", "name": "Page", "layout": "vertical", "children": [
+        { "type": "text", "name": "Title", "text": "x" },
+        { "type": "text", "name": "Note", "text": "x" },
+        { "type": "text", "name": "Plain", "text": "x" }
+    ]});
+    let code = exported_with_markdown(
+        node,
+        &[
+            ("Title", "Hello [big]{size=24 weight=800} world"),
+            ("Note", "[loud]{size=18 bold} and **bold**"),
+            ("Plain", "Just [heavy]{weight=600}"),
+        ],
+    );
+    let html = &code.html;
+    assert!(
+        html.contains("<p class=\"title\">Hello <span style=\"font-size:24px;font-weight:800\">big</span> world</p>"),
+        "{html}"
+    );
+    assert!(
+        html.contains(
+            "<p class=\"note\"><span style=\"font-size:18px;font-weight:700\">loud</span> and <strong>bold</strong></p>"
+        ),
+        "a bold span with a size is weight 700, a plain bold span stays <strong>: {html}"
+    );
+    assert!(html.contains("Just <span style=\"font-weight:600\">heavy</span>"), "{html}");
+}
+
+#[test]
+fn a_link_around_a_sized_span_keeps_the_href() {
+    let node = json!({ "type": "frame", "key": "root", "name": "Page", "layout": "vertical", "children": [
+        { "type": "text", "name": "Intro", "text": "x" }
+    ]});
+    let code = exported_with_markdown(node, &[("Intro", "See [[the guide](https://example.com/guide)]{size=20} now")]);
+    assert!(code.html.contains("href=\"https://example.com/guide\""), "{}", code.html);
+    assert!(code.html.contains("font-size:20px"), "{}", code.html);
+}
+
+/// A project folder with `assets/` holding one SVG file, for the inline export.
+fn svg_assets() -> (std::path::PathBuf, &'static str) {
+    let dir = std::env::temp_dir().join(format!("fc-code-svg-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let id = "00112233.svg";
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><script>alert(1)</script><rect width="10" height="10" fill="#f00"/></svg>"##;
+    std::fs::write(dir.join(id), svg).unwrap();
+    (dir, id)
+}
+
+#[test]
+fn an_svg_card_is_inline_markup_and_a_png_card_stays_an_image() {
+    let (dir, svg) = svg_assets();
+    let node = json!({ "type": "frame", "key": "root", "name": "Page", "layout": "vertical", "children": [
+        { "type": "image", "name": "Logo", "asset": svg, "width": 40, "height": 40 },
+        { "type": "image", "name": "Photo", "asset": "0123456789abcdef.png", "width": 40, "height": 40 }
+    ]});
+    let (workspace, board, root) = screen(node);
+    let palette = Palette::of(&workspace, board);
+    let read = asset_bytes_reader(dir.clone());
+    let code = export_with_assets(&workspace.board(board).unwrap().doc, &palette, &[], root, &|_| None, &read).unwrap();
+    std::fs::remove_dir_all(&dir).ok();
+    assert!(code.html.contains("<svg class=\"logo\" xmlns="), "{}", code.html);
+    assert!(code.html.contains("<rect width=\"10\" height=\"10\""), "{}", code.html);
+    assert!(!code.html.contains("<script"), "sanitised again: {}", code.html);
+    assert!(!code.html.contains("src=\"assets/00112233.svg\""), "{}", code.html);
+    assert!(code.css.contains(".logo {"), "{}", code.css);
+    assert!(code.css.contains("display: block;"), "{}", code.css);
+    assert!(!code.assets.contains(&svg.to_owned()), "an inline file is not copied: {:?}", code.assets);
+    assert!(code.html.contains("<img class=\"photo\" src=\"assets/0123456789abcdef.png\""), "{}", code.html);
+    assert!(code.tailwind.contains("<svg class=\""), "{}", code.tailwind);
+}
+
+#[test]
+fn an_svg_card_without_a_reader_or_with_a_missing_file_stays_an_image() {
+    let node = json!({ "type": "frame", "key": "root", "name": "Page", "layout": "vertical", "children": [
+        { "type": "image", "name": "Logo", "asset": "00112233.svg", "width": 40, "height": 40 }
+    ]});
+    let code = exported(node);
+    assert!(code.html.contains("<img class=\"logo\" src=\"assets/00112233.svg\""), "{}", code.html);
+}

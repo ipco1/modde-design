@@ -13,6 +13,18 @@ pub fn property_name(name: &str) -> String {
     name.chars().map(|character| if is_kept(character) { character } else { '-' }).collect()
 }
 
+/// Whether a number variable holds a plain number rather than a length, going by its name: `opacity`, a `weight`,
+/// a line-height `ratio` (`line-height`, `leading`), a `scale`, `z-index`, `order`, `flex` or `ratio` (the last
+/// part of `Text/line-height`). Every other number variable is a length in pixels.
+// ponytail: a number variable has no unit in the model, so the name decides. Add a unit to `VariableKind::Number`
+// if designers name these differently.
+pub fn is_unitless(name: &str) -> bool {
+    let last = name.rsplit('/').next().unwrap_or(name).to_ascii_lowercase().replace(['_', ' '], "-");
+    ["opacity", "weight", "line-height", "leading", "ratio", "scale", "z-index", "order", "flex"]
+        .iter()
+        .any(|word| last.contains(word))
+}
+
 /// The CSS for the variables called `names` (every variable when empty), sorted by name. A name that isn't a
 /// variable is an error that lists close ones. Booleans and easings have no CSS form and are left out.
 pub fn to_css(palette: &Palette, names: &[String]) -> Result<String, CommandError> {
@@ -29,12 +41,12 @@ pub fn to_css(palette: &Palette, names: &[String]) -> Result<String, CommandErro
         let modes = palette.modes_of(variable);
         let first = modes.first().and_then(|first| variable.value_in(first, modes));
         let property = property_name(&variable.name);
-        if let Some(value) = first.and_then(|value| css_value(variable.kind, value)) {
+        if let Some(value) = first.and_then(|value| css_value(variable, value)) {
             let _ = writeln!(blocks[0].1, "  --{property}: {value};");
         }
         for mode in modes.iter().skip(1) {
             let differs = variable.values.get(mode).filter(|value| Some(*value) != first);
-            let Some(value) = differs.and_then(|value| css_value(variable.kind, value)) else { continue };
+            let Some(value) = differs.and_then(|value| css_value(variable, value)) else { continue };
             let selector = format!("[data-mode=\"{mode}\"]");
             let index = match blocks.iter().position(|(known, _)| *known == selector) {
                 Some(index) => index,
@@ -55,12 +67,13 @@ pub fn to_css(palette: &Palette, names: &[String]) -> Result<String, CommandErro
 }
 
 /// The CSS value of one mode's value, `None` for a kind CSS has no custom property form for.
-fn css_value(kind: VariableKind, value: &VariableValue) -> Option<String> {
+fn css_value(variable: &Variable, value: &VariableValue) -> Option<String> {
     if let Some(target) = alias_of(value) {
         return Some(format!("var(--{})", property_name(target)));
     }
-    match kind {
+    match variable.kind {
         VariableKind::Color => color_of(value).map(|color| Color16::from(color).to_hex()),
+        VariableKind::Number if is_unitless(&variable.name) => number_of(value).map(|number| number.to_string()),
         VariableKind::Number => number_of(value).map(|number| format!("{number}px")),
         VariableKind::Duration => number_of(value).map(|duration_ms| format!("{duration_ms}ms")),
         VariableKind::String => match value {

@@ -314,6 +314,7 @@ fn has_marks(rich: &RichText) -> bool {
     rich.blocks.iter().filter_map(spans_of).flatten().any(|span| {
         let style = &span.style;
         style.link.is_some()
+            || style.has_font_override()
             || style.is_bold
             || style.is_italic
             || style.is_underlined
@@ -330,19 +331,34 @@ fn whole_link(rich: &RichText) -> Option<LinkTarget> {
     spans.iter().all(|span| span.style.link.as_ref() == Some(&first)).then_some(first)
 }
 
-/// One span as markup, without its link: `<strong><em>words</em></strong>`.
+/// One span as markup, without its link: `<strong><em>words</em></strong>`. A span with a size or weight of its
+/// own is a `<span style="font-size:24px;font-weight:700">`, and its bold is that weight (700 unless it names one).
 fn span_html(span: &Span) -> String {
     let mut html = escape(&span.display_text());
     if matches!(span.content, SpanContent::Code(_)) {
         html = format!("<code>{html}</code>");
     }
     let style = &span.style;
-    for (is_on, tag) in
-        [(style.is_struck, "s"), (style.is_underlined, "u"), (style.is_italic, "em"), (style.is_bold, "strong")]
-    {
+    let has_font = style.has_font_override();
+    for (is_on, tag) in [
+        (style.is_struck, "s"),
+        (style.is_underlined, "u"),
+        (style.is_italic, "em"),
+        (style.is_bold && !has_font, "strong"),
+    ] {
         if is_on {
             html = format!("<{tag}>{html}</{tag}>");
         }
+    }
+    if has_font {
+        let mut declarations = Vec::new();
+        if let Some(size) = style.font_size {
+            declarations.push(format!("font-size:{size}px"));
+        }
+        if let Some(weight) = style.effective_weight() {
+            declarations.push(format!("font-weight:{weight}"));
+        }
+        html = format!("<span style=\"{}\">{html}</span>", declarations.join(";"));
     }
     html
 }

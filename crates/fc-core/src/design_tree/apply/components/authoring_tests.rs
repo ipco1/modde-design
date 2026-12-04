@@ -453,3 +453,33 @@ fn linking_refuses_other_spaces_and_non_components_without_changing_anything() {
     assert!(error.contains("op 1"), "{error}");
     assert_eq!(ws, before);
 }
+
+#[test]
+fn exporters_skip_the_hidden_linked_copy_and_what_is_inside_it() {
+    let (mut ws, space, page) = space();
+    let names = library(&mut ws, page).names;
+    let used = apply_ops(
+        &mut ws,
+        space,
+        json!([
+            { "op": "component_link", "page": page, "node": names["pill"], "key": "pill" },
+            { "op": "insert", "node": { "type": "frame", "key": "screen", "name": "Screen", "width": 200, "height": 100,
+              "children": [{ "type": "instance", "key": "tag", "component": "@pill",
+                "overrides": { "label": { "text": "Paused" } } }] } },
+        ]),
+    )
+    .unwrap()
+    .names;
+    let doc = &ws.board(space).unwrap().doc;
+    assert!(doc.items.iter().any(|item| components::linked(item).is_some()), "the copy exists");
+    let everything: Vec<Id> = doc.items.iter().map(|item| item.id).collect();
+    let svg = crate::export::svg::export(doc, &everything, &|_| None).unwrap().svg;
+    assert!(svg.contains("Paused") && !svg.contains("Active"), "{svg}");
+    let picture = crate::export::board_picture::board_picture(doc, None, &mut |_, _| None).unwrap().svg;
+    assert!(picture.contains("Paused") && !picture.contains("Active"), "{picture}");
+    let words = crate::export::board_document::markdown_body(doc);
+    assert!(words.contains("Paused") && !words.contains("Active"), "{words}");
+    let palette = crate::variables::Palette::of(&ws, space);
+    let code = crate::export::code::export(doc, &palette, &[], used["screen"]).unwrap();
+    assert!(code.html.contains("Paused") && !code.html.contains("Active"), "{}", code.html);
+}

@@ -64,6 +64,31 @@ impl<'a> Builder<'a> {
         self.stroke(element, item);
     }
 
+    /// The fills of a text label painted over its glyphs: the visible fills as `background` layers clipped to the
+    /// text, with the text colour transparent so they show (E1.5). An image fill has no text form and is left out.
+    pub(super) fn text_fills(&mut self, element: &mut Element, item: &Item) {
+        let Some(paint) = item.paint.as_ref().filter(|paint| paint.fills.iter().any(|fill| fill.is_visible)) else {
+            return;
+        };
+        let mut layers = Vec::new();
+        for fill in paint.fills.iter().rev().filter(|fill| fill.is_visible) {
+            if matches!(fill.kind, FillKind::Image { .. }) {
+                self.note(item.id, "an image fill has no form on text; it is left out");
+            } else if let Some(layer) = self.fill_layer(item, fill) {
+                layers.push(layer);
+            }
+        }
+        if layers.is_empty() {
+            return;
+        }
+        let images: Vec<&str> = layers.iter().map(|layer| layer.image.as_str()).collect();
+        element.styles.retain(|(name, _)| *name != "color");
+        element.styles.push(("background", images.join(", ")));
+        element.styles.push(("-webkit-background-clip", "text".into()));
+        element.styles.push(("background-clip", "text".into()));
+        element.styles.push(("color", "transparent".into()));
+    }
+
     /// The visible fills over the item's own fill, top first.
     fn fill_layers(&mut self, item: &Item, paint: &Paint) -> Vec<Layer> {
         let mut layers = Vec::new();
@@ -85,15 +110,15 @@ impl<'a> Builder<'a> {
             FillKind::Linear { angle_degrees, stops } => {
                 // The panel's angle runs clockwise from left to right; CSS's from up.
                 let css_angle = (angle_degrees + 90.0).rem_euclid(360.0);
-                format!("linear-gradient({}deg, {})", number(css_angle), stop_list(stops, tint))
+                format!("linear-gradient({}deg, {})", number(css_angle), self.stop_list(stops, fill.opacity))
             }
             FillKind::Radial { stops } => {
-                format!("radial-gradient(ellipse farthest-side at 50% 50%, {})", stop_list(stops, tint))
+                format!("radial-gradient(ellipse farthest-side at 50% 50%, {})", self.stop_list(stops, fill.opacity))
             }
             FillKind::Angular { angle_degrees, stops } => {
                 // Angular 0 points right and runs clockwise; `conic-gradient(from)` starts at the top.
                 let from = (angle_degrees + 90.0).rem_euclid(360.0);
-                format!("conic-gradient(from {}deg, {})", number(from), stop_list(stops, tint))
+                format!("conic-gradient(from {}deg, {})", number(from), self.stop_list(stops, fill.opacity))
             }
             FillKind::Image { asset, fit, scale } => {
                 return self.image_layer(item, asset, *fit, *scale, fill.opacity);
@@ -138,6 +163,15 @@ impl<'a> Builder<'a> {
         let tokens = item.tokens.clone().unwrap_or_default();
         let color = self.color(item.style.stroke, tokens.stroke.as_deref());
         let stroke = item.paint.as_ref().map(|paint| paint.stroke.clone()).unwrap_or_default();
+        if let Some(sides) = stroke.sides {
+            // A different width per side is a real border, drawn inside the box like the app does.
+            let widths = [sides.top, sides.right, sides.bottom, sides.left].map(px).join(" ");
+            element.styles.push(("border-style", "solid".into()));
+            element.styles.push(("border-color", color));
+            element.styles.push(("border-width", widths));
+            element.styles.push(("box-sizing", "border-box".into()));
+            return;
+        }
         let default_align = match item.kind {
             ItemKind::Rect { .. } | ItemKind::Frame(_) => StrokeAlign::Inside,
             _ => StrokeAlign::Center,
@@ -154,6 +188,22 @@ impl<'a> Builder<'a> {
         if !stroke.dashes.is_empty() {
             self.note(item.id, "a dashed stroke is drawn solid (CSS can't set dash lengths on a box)");
         }
+    }
+
+    /// `[inset] x y blur [spread] color`; the same words `box-shadow`, `text-shadow` and `drop-shadow()` take (the
+    /// last two have no inset and no spread). A shadow that follows a colour variable writes `var(--name)`.
+    fn shadow_value(&self, shadow: &Shadow, is_inset: bool) -> String {
+        let mut value = String::new();
+        if is_inset {
+            value.push_str("inset ");
+        }
+        value.push_str(&format!("{} {} {}", px(shadow.offset.x), px(shadow.offset.y), px(shadow.blur)));
+        if shadow.spread != 0.0 {
+            value.push_str(&format!(" {}", px(shadow.spread)));
+        }
+        value.push(' ');
+        value.push_str(&self.color(shadow.color, shadow.variable.as_deref()));
+        value
     }
 
     /// Effects, blend mode and image adjustments of any node but a vector (its SVG carries them).
@@ -184,16 +234,16 @@ impl<'a> Builder<'a> {
         for effect in paint.visible_effects() {
             match effect {
                 EffectKind::DropShadow(shadow) => match form {
-                    ShadowForm::Box | ShadowForm::Text => shadows.push(shadow_value(shadow, false)),
+                    ShadowForm::Box | ShadowForm::Text => shadows.push(self.shadow_value(shadow, false)),
                     ShadowForm::Filter => {
                         if shadow.spread != 0.0 {
                             self.note(item.id, "a shadow's spread has no CSS form on this node; it is left out");
                         }
-                        filters.push(format!("drop-shadow({})", shadow_value(shadow, false)));
+                        filters.push(format!("drop-shadow({})", self.shadow_value(shadow, false)));
                     }
                 },
                 EffectKind::InnerShadow(shadow) => match form {
-                    ShadowForm::Box => shadows.push(shadow_value(shadow, true)),
+                    ShadowForm::Box => shadows.push(self.shadow_value(shadow, true)),
                     ShadowForm::Text | ShadowForm::Filter => {
                         self.note(item.id, "an inner shadow has no CSS form on text or a group; it is left out");
                     }
@@ -239,34 +289,28 @@ fn write_layers(element: &mut Element, layers: &[Layer]) {
     }
 }
 
-/// `color position%, …` with the stops in order along the line.
-fn stop_list(stops: &[GradientStop], tint: impl Fn(Rgba) -> String) -> String {
-    let mut sorted = stops.to_vec();
-    sorted.sort_by(|a, b| a.at.total_cmp(&b.at));
-    let listed: Vec<String> =
-        sorted.iter().map(|stop| format!("{} {}%", tint(stop.color), number(stop.at * 100.0))).collect();
-    listed.join(", ")
+impl Builder<'_> {
+    /// `color position%, …` with the stops in order along the line. A stop that follows a variable of the project is
+    /// `var(--name)`, so a mode switch in the page recolours the gradient; with the fill's opacity under 100 % the
+    /// stop is its plain colour, since a custom property can't be made translucent.
+    fn stop_list(&self, stops: &[GradientStop], opacity: f32) -> String {
+        let mut sorted = stops.to_vec();
+        sorted.sort_by(|a, b| a.at.total_cmp(&b.at));
+        let listed: Vec<String> = sorted
+            .iter()
+            .map(|stop| {
+                let binding = stop.variable.as_deref().filter(|_| opacity >= 1.0);
+                let color = self.color(with_opacity(stop.color, opacity), binding);
+                format!("{color} {}%", number(stop.at * 100.0))
+            })
+            .collect();
+        listed.join(", ")
+    }
 }
 
 fn with_opacity(color: Rgba, opacity: f32) -> Rgba {
     let [red, green, blue, alpha] = color.0;
     Rgba([red, green, blue, (f32::from(alpha) * opacity.clamp(0.0, 1.0)).round() as u8])
-}
-
-/// `[inset] x y blur [spread] color`; the same words `box-shadow`, `text-shadow` and `drop-shadow()` take (the
-/// last two have no inset and no spread).
-fn shadow_value(shadow: &Shadow, is_inset: bool) -> String {
-    let mut value = String::new();
-    if is_inset {
-        value.push_str("inset ");
-    }
-    value.push_str(&format!("{} {} {}", px(shadow.offset.x), px(shadow.offset.y), px(shadow.blur)));
-    if shadow.spread != 0.0 {
-        value.push_str(&format!(" {}", px(shadow.spread)));
-    }
-    value.push(' ');
-    value.push_str(&css_color(shadow.color));
-    value
 }
 
 /// Adds shadows after the ones the node already has (the stroke rings come first, so they stay on top).

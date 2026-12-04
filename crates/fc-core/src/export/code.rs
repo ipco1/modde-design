@@ -209,6 +209,22 @@ pub fn export_with(
     root: Id,
     image_size: &dyn Fn(&str) -> Option<V2>,
 ) -> Result<CodeExport, CommandError> {
+    export_with_assets(doc, palette, project_fonts, root, image_size, &|_| None)
+}
+
+/// The bytes of an asset by id (see [`asset_bytes_reader`]).
+type AssetReader<'a> = &'a dyn Fn(&str) -> Option<Vec<u8>>;
+
+/// [`export_with`], with `read_asset` giving the bytes of an asset by id: an SVG card is then written as inline
+/// `<svg>` markup instead of an `<img>` (see [`asset_bytes_reader`]).
+pub fn export_with_assets(
+    doc: &Document,
+    palette: &Palette,
+    project_fonts: &[ProjectFont],
+    root: Id,
+    image_size: &dyn Fn(&str) -> Option<V2>,
+    read_asset: &dyn Fn(&str) -> Option<Vec<u8>>,
+) -> Result<CodeExport, CommandError> {
     let item = doc.item(root).ok_or_else(|| CommandError(format!("node {root} does not exist on this board")))?;
     if !crate::projection::Scopes::new(doc).selected_roots(doc, &[root]).is_empty() {
         return Err(CommandError("HTML/CSS hand-off does not support Design 3D projection; export a PNG instead".into()));
@@ -225,7 +241,7 @@ pub fn export_with(
             children.entry(parent).or_default().push(child);
         }
     }
-    let mut builder = Builder::default_for(doc, palette, image_size);
+    let mut builder = Builder::default_for(doc, palette, image_size, read_asset);
     builder.children = children;
     let mut element = builder.element(item, Placement::Root)?;
     let first_mode = palette.modes.first().map(String::as_str);
@@ -262,6 +278,19 @@ pub fn asset_size_reader(assets_dir: std::path::PathBuf) -> impl Fn(&str) -> Opt
     }
 }
 
+/// The bytes of the SVG files in a project's `assets/` folder, for [`export_with_assets`]. Other files, and SVGs
+/// over [`crate::svg::MAX_SVG_BYTES`], read as `None`: they stay `<img>`.
+pub fn asset_bytes_reader(assets_dir: std::path::PathBuf) -> impl Fn(&str) -> Option<Vec<u8>> {
+    move |asset| {
+        if !asset.to_ascii_lowercase().ends_with(".svg") {
+            return None;
+        }
+        let path = crate::assets::asset_path(&assets_dir, asset);
+        let is_small = std::fs::metadata(&path).ok()?.len() <= crate::svg::MAX_SVG_BYTES as u64;
+        is_small.then(|| std::fs::read(path).ok()).flatten()
+    }
+}
+
 /// The bundled face of `family` nearest `weight`, as a font file.
 fn bundled_face(family: &str, weight: u16) -> Option<FontFile> {
     let (family, weight, bytes) = crate::text_metrics::BUNDLED_FACES
@@ -294,6 +323,8 @@ struct Builder<'a> {
     fonts: BTreeSet<(String, u16)>,
     /// Pixel size of a picture by asset id (image fills shown at a scale).
     image_size: paint::ImageSize<'a>,
+    /// The bytes of an asset by id (an SVG card goes inline).
+    read_asset: AssetReader<'a>,
     /// Whether the page has a link, so its stylesheet resets their colour.
     links_used: bool,
     /// How many buttons and links are open around the node being written (their text is a `<span>`), and whether
@@ -304,7 +335,12 @@ struct Builder<'a> {
 }
 
 impl<'a> Builder<'a> {
-    fn default_for(doc: &'a Document, palette: &'a Palette, image_size: paint::ImageSize<'a>) -> Builder<'a> {
+    fn default_for(
+        doc: &'a Document,
+        palette: &'a Palette,
+        image_size: paint::ImageSize<'a>,
+        read_asset: AssetReader<'a>,
+    ) -> Builder<'a> {
         Builder {
             doc,
             palette,
@@ -314,6 +350,7 @@ impl<'a> Builder<'a> {
             assets: BTreeSet::new(),
             fonts: BTreeSet::new(),
             image_size,
+            read_asset,
             links_used: false,
             inside_action: 0,
             inside_link: false,
@@ -362,8 +399,11 @@ impl<'a> Builder<'a> {
                 element.styles.push(("border-radius", "50%".into()));
             }
             ItemKind::Icon(icon) => self.icon(&mut element, item, &icon.name),
+            ItemKind::Media { asset, media: crate::assets::MediaKind::Image | crate::assets::MediaKind::Gif }
+                if self.inline_svg(&mut element, item, asset) => {}
             ItemKind::Media { asset, media: crate::assets::MediaKind::Image | crate::assets::MediaKind::Gif } => {
                 element.tag = Tag::Img;
+                self.radius(&mut element, item, 0.0);
                 element.attributes.push(("src", format!("assets/{asset}")));
                 element.attributes.push(("alt", self.alt_text(item)));
                 element.styles.push(("object-fit", "cover".into()));
@@ -548,6 +588,19 @@ impl<'a> Builder<'a> {
     }
 
     fn radius(&mut self, element: &mut Element, item: &Item, radius: f32) {
+        // Corners that differ (or an image's, which has no radius of its own) are `border-radius` with one value per
+        // corner, clockwise from the top left.
+        if let Some(radii) = item.corners {
+            if radii.is_uniform() {
+                if radii.top_left > 0.0 {
+                    element.styles.push(("border-radius", px(radii.top_left)));
+                }
+            } else {
+                let values = [radii.top_left, radii.top_right, radii.bottom_right, radii.bottom_left].map(px);
+                element.styles.push(("border-radius", values.join(" ")));
+            }
+            return;
+        }
         let binding = item.tokens.as_ref().and_then(|tokens| tokens.radius.clone());
         if radius > 0.0 || binding.is_some() {
             let value = self.length(radius, binding.as_deref());
@@ -611,6 +664,7 @@ impl<'a> Builder<'a> {
             element.styles.push(("flex-direction", "column".into()));
             element.styles.push(("justify-content", place.into()));
         }
+        self.text_fills(element, item);
         self.text_body(element, item, text);
     }
 
@@ -629,6 +683,28 @@ impl<'a> Builder<'a> {
             r#"<svg class="{}" viewBox="0 0 {side} {side}" fill="currentColor" aria-hidden="true">{content}</svg>"#,
             element.class
         ));
+    }
+
+    /// An SVG file as inline markup instead of an `<img>` (C12.1): the page then styles it, and the file needs no
+    /// copy in `assets/`. Whether it was written; `false` leaves the picture to the `<img>` path (no reader, a
+    /// file that isn't SVG, or one that can't be read, which says so in the notes).
+    fn inline_svg(&mut self, element: &mut Element, item: &Item, asset: &str) -> bool {
+        if !asset.to_ascii_lowercase().ends_with(".svg") {
+            return false;
+        }
+        let Some(bytes) = (self.read_asset)(asset) else { return false };
+        match crate::svg::inline(&bytes) {
+            Ok(inline) => {
+                element.tag = Tag::Svg;
+                element.body = Body::Markup(inline.markup(&element.class));
+                element.styles.push(("display", "block".into()));
+                true
+            }
+            Err(error) => {
+                self.note(item.id, format!("SVG `{asset}` could not be inlined ({}); it stays an image", error.0));
+                false
+            }
+        }
     }
 
     /// Polygons, paths and anything else with an SVG form: its SVG export, inline.
