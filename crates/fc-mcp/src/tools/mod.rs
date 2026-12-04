@@ -12,6 +12,7 @@ mod audio;
 mod board;
 mod branch;
 mod bookmark;
+mod collab;
 mod comment;
 mod core;
 mod design;
@@ -250,6 +251,7 @@ pub fn tools() -> Vec<Tool> {
         motion::tools(),
         motion_output::tools(),
         motion_view::tools(),
+        collab::tools(),
     ];
     families.into_iter().flatten().collect()
 }

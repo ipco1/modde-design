@@ -48,9 +48,18 @@ pub struct Store {
     cache: Option<Cached>,
 }
 
+/// What an agent is told when it would write a copy of a live room without the app: the room would never see it.
+pub const REPLICA_REFUSAL: &str = "this folder is a copy of a live collaboration room, and Modde isn't running: a change \
+written here would never reach the room. Open Modde on this project (it keeps the room in step), then try again";
+
 impl Store {
     pub fn new(root: PathBuf) -> Self {
         Store { root, cache: None }
+    }
+
+    /// Refuses to write a replica folder (it has `.collab.json`) while the app isn't running.
+    fn refuse_replica(&self) -> Result<(), String> {
+        if self.root.join(fc_core::remote::REPLICA_FILE).exists() { Err(REPLICA_REFUSAL.to_owned()) } else { Ok(()) }
     }
 
     /// Loads the workspace if we have none yet or the file changed since our last read/save. For callers that
@@ -98,6 +107,7 @@ impl Store {
 
     /// Applies every command (or none, on error) in the transaction `key`, and saves.
     pub fn apply(&mut self, cmds: &[Command], by: &Stamp, key: TransactionKey) -> Result<Vec<Outcome>, String> {
+        self.refuse_replica()?;
         let _lock = ProjectLock::take(&self.root, LOCK_HOLDER)?;
         let root = self.root.clone();
         let c = self.sync_locked()?;
@@ -117,6 +127,10 @@ impl Store {
 
     /// Ends the open transaction, so the next change is a new undo step.
     pub fn end_turn(&mut self) -> Result<(), String> {
+        // Nothing was written to a replica folder, so there is no turn to end.
+        if self.refuse_replica().is_err() {
+            return Ok(());
+        }
         let root = self.root.clone();
         let c = self.sync()?;
         c.journal.end_turn(&c.ws);
@@ -127,6 +141,7 @@ impl Store {
     /// Undo (`redo == false`) or redo of `author`'s own last transaction. The report says what changed back and
     /// what was kept because someone changed it since.
     pub fn step(&mut self, redo: bool, author: &Author) -> Result<UndoReport, String> {
+        self.refuse_replica()?;
         self.change_history(|ws, journal| {
             let report = if redo { journal.redo_own(ws, author) } else { journal.undo_own(ws, author) };
             Ok(report)
@@ -135,6 +150,7 @@ impl Store {
 
     /// Undoes one transaction by id, whoever made it.
     pub fn undo_transaction(&mut self, transaction: TransactionId, by: &Author) -> Result<UndoReport, String> {
+        self.refuse_replica()?;
         self.change_history(|ws, journal| journal.undo_transaction(ws, transaction, by).map_err(|e| e.to_string()))
     }
 
@@ -152,6 +168,7 @@ impl Store {
 
     /// Saves the project, or just `board`, as a named version.
     pub fn version_save(&mut self, name: &str, board: Option<BoardId>, by: &Stamp) -> Result<VersionInfo, String> {
+        self.refuse_replica()?;
         let _lock = ProjectLock::take(&self.root, LOCK_HOLDER)?;
         let root = self.root.clone();
         let c = self.sync_locked()?;
@@ -166,6 +183,7 @@ impl Store {
         by: &Stamp,
         key: TransactionKey,
     ) -> Result<Vec<BoardId>, String> {
+        self.refuse_replica()?;
         let version = versions::load(&self.root, restore.version)?;
         let root = self.root.clone();
         let _lock = ProjectLock::take(&root, LOCK_HOLDER)?;
