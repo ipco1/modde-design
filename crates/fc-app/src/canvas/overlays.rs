@@ -28,6 +28,8 @@ const GUIDE_OVERHANG: f32 = 8.0;
 const SELECTION_CULL_MARGIN: f32 = 16.0;
 /// Outline of one selected item, and of each item in a multi-selection (screen points).
 const SELECTION_WIDTH: f32 = 2.0;
+/// The kit's `Canvas/Selection` outline in a design space is a 1 pt line.
+const DESIGN_SELECTION_WIDTH: f32 = 1.0;
 const MULTI_SELECTION_WIDTH: f32 = 1.0;
 /// Hover outline of a card (screen points), and the dash of a board card's hover outline.
 const HOVER_WIDTH: f32 = 1.0;
@@ -171,7 +173,8 @@ fn paint_selection(app: &FrankApp, painter: &Painter, rect: Rect) {
     }
     let cam = app.canvas.cam;
     let selected: HashSet<Id> = app.sel.items.iter().copied().collect();
-    let width = if selected.len() > 1 { MULTI_SELECTION_WIDTH } else { SELECTION_WIDTH };
+    let single_width = if crate::design::is_design_board(app) { DESIGN_SELECTION_WIDTH } else { SELECTION_WIDTH };
+    let width = if selected.len() > 1 { MULTI_SELECTION_WIDTH } else { single_width };
     let stroke = Stroke::new(width, theme::selection_box());
     for item in app.doc.items.iter().filter(|item| selected.contains(&item.id)) {
         let id = &item.id;

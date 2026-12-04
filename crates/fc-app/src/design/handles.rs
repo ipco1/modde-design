@@ -1,7 +1,8 @@
-//! The handles of one selected layer in a design space, after Figma: four corner squares and four edges that
-//! resize (eight handles; the edges are grabbed anywhere along them), rotation just outside each corner, the
-//! cursor that says which, and the size label under the selection ("325 × 188", kit G-03). No rotate knob and no
-//! connect port, which are the mood board's.
+//! The handles of one selected layer in a design space, after Figma and the kit's `Canvas/Selection` (`QrfAc`):
+//! eight 6 pt squares, four corners and the middle of four sides, that resize (the edges are grabbed anywhere along
+//! them), rotation just outside each corner, the cursor that says which, and the size label under the selection
+//! ("325 × 188", kit G-03). Handles, outline and label are violet for a component or an instance and blue for the
+//! rest. No rotate knob and no connect port, which are the mood board's.
 //!
 //! A rectangle, frame or image also has a round handle inside each corner that sets its corner radius (C2.1): drag
 //! one to round all four corners, Alt-drag to round that corner alone.
@@ -11,10 +12,12 @@
 use super::is_design_board;
 use crate::app::FrankApp;
 use crate::canvas::Camera;
-use crate::canvas::handles::{HANDLE_GRAB_SLOP, HANDLE_RADIUS, is_resizable, is_rotatable, paint_corner};
+use crate::canvas::handles::{
+    HANDLE_GRAB_SLOP, HANDLE_RADIUS, MIN_EDGE_HANDLE_SIDE, is_resizable, is_rotatable, paint_design_handle,
+};
 use crate::theme;
 use crate::tool::Tool;
-use eframe::egui::{CursorIcon, Painter, Pos2, Rect, Stroke, Vec2, pos2};
+use eframe::egui::{Color32, CursorIcon, Painter, Pos2, Rect, Stroke, Vec2, pos2};
 use fc_core::corners::{CornerRadii, CornerRadiiUpdate, radii_of, takes_corner_radii};
 use fc_core::design_tree::apply::UpdateOp;
 use fc_core::design_tree::spec::NumberValue;
@@ -25,9 +28,10 @@ use fc_core::{Command, Id, Item, ItemKind, Transform, V2, v2};
 const EDGE_GRAB: f32 = 4.0;
 /// How far outside a corner the press rotates instead of resizing (screen points).
 const ROTATE_ZONE: f32 = 20.0;
-/// The size label under the selection: gap below it, height and text inset (screen points).
-const SIZE_LABEL_GAP: f32 = 6.0;
-const SIZE_LABEL_HEIGHT: f32 = 18.0;
+/// The size label under the selection: gap below it, height and text inset (screen points); the kit's label sits
+/// 8 pt under the box, 18 pt high, with 4 pt either side of the text.
+pub(super) const SIZE_LABEL_GAP: f32 = 8.0;
+pub(super) const SIZE_LABEL_HEIGHT: f32 = 18.0;
 const SIZE_LABEL_PADDING: f32 = 4.0;
 /// A radius handle sits at least this far in from its corner along both axes, so it never covers the resize
 /// handle (screen points).
@@ -86,8 +90,8 @@ pub fn cursor(app: &FrankApp, id: Id, grab: Grab) -> CursorIcon {
     }
 }
 
-/// Paints the corner squares and the size label of the single selected layer. Returns whether it did (the
-/// canvas's own handles are then skipped).
+/// Paints the handles, the radius handles and the size label of the single selected layer. Returns whether it did
+/// (the canvas's own handles are then skipped).
 pub fn paint(app: &FrankApp, painter: &Painter, rect: Rect) -> bool {
     if !shows_handles(app) {
         return false;
@@ -96,19 +100,33 @@ pub fn paint(app: &FrankApp, painter: &Painter, rect: Rect) -> bool {
     let transform = app.doc.transform_at(item, app.time);
     let cam = app.canvas.cam;
     let corners = transform.corners().map(|corner| cam.to_screen(rect, corner));
+    let ink = super::components::selection_color(item);
     if is_resizable(item) {
-        for corner in corners {
-            paint_corner(painter, corner);
+        for position in handle_positions(&corners) {
+            paint_design_handle(painter, position, ink);
         }
     }
-    paint_size_label(painter, &corners, transform.size * transform.scale);
+    paint_size_label(painter, &corners, transform.size * transform.scale, ink);
     if let Some(handles) = radius_handles(item, &transform, &cam, rect) {
-        let stroke = Stroke::new(1.0, theme::selection_box());
+        // The round radius handles are Design's own (the kit has none): the same white fill and 1 pt outline.
+        let stroke = Stroke::new(1.0, ink);
         for handle in handles {
             painter.circle(handle, RADIUS_HANDLE_SIZE, crate::canvas::paint::knob_fill(), stroke);
         }
     }
     true
+}
+
+/// Where the resize handles are on screen: the four corners, then the middle of each side when the layer is
+/// big enough on screen for them not to crowd the corners (the kit shows eight).
+pub(super) fn handle_positions(corners: &[Pos2; 4]) -> Vec<Pos2> {
+    let mut positions = corners.to_vec();
+    let width = corners[0].distance(corners[1]);
+    let height = corners[1].distance(corners[2]);
+    if width >= MIN_EDGE_HANDLE_SIDE && height >= MIN_EDGE_HANDLE_SIDE {
+        positions.extend((0..4).map(|side| corners[side].lerp(corners[(side + 1) % 4], 0.5)));
+    }
+    positions
 }
 
 /// Where the four radius handles are on screen, in the order of [`CornerRadii::to_array`]; `None` for a layer
@@ -230,20 +248,30 @@ fn grab(
     None
 }
 
-/// "W × H" on an accent tag centred under the layer's box on screen.
-fn paint_size_label(painter: &Painter, corners: &[Pos2; 4], size: V2) {
+/// The size label's box: centred under the layer's box on screen, `text_width` wide inside its padding.
+pub(super) fn size_label_rect(corners: &[Pos2; 4], text_width: f32) -> Rect {
     let left = corners.iter().map(|corner| corner.x).fold(f32::INFINITY, f32::min);
     let right = corners.iter().map(|corner| corner.x).fold(f32::NEG_INFINITY, f32::max);
     let bottom = corners.iter().map(|corner| corner.y).fold(f32::NEG_INFINITY, f32::max);
+    let size = Vec2::new(text_width + SIZE_LABEL_PADDING * 2.0, SIZE_LABEL_HEIGHT);
+    Rect::from_center_size(pos2((left + right) * 0.5, bottom + SIZE_LABEL_GAP + SIZE_LABEL_HEIGHT * 0.5), size)
+}
+
+/// What the size label is filled with: the selection colour of `ink`, darkened as far as white text needs.
+// ponytail: differs from the kit because the kit's fill under white text fails 4.5:1 (blue #0D99FF is 3:1,
+// violet #9747FF 4.5:1, dark violet #A866FF 3.5:1); `theme::label_fill` darkens it only that far.
+pub(super) fn size_label_fill(ink: Color32) -> Color32 {
+    theme::label_fill(ink)
+}
+
+/// "W × H" on a label centred under the layer's box, filled in the layer's selection colour (kit `Size label`).
+fn paint_size_label(painter: &Painter, corners: &[Pos2; 4], size: V2, ink: Color32) {
     // ponytail: one short string per frame while one layer is selected, as the count tag does; cache it if that
     // ever shows in a profile.
     let text = format!("{} × {}", number(size.x), number(size.y));
-    let galley = painter.layout_no_wrap(text, theme::semibold(theme::UI_XS), theme::text_on_accent());
-    let label_size = Vec2::new(galley.size().x + SIZE_LABEL_PADDING * 2.0, SIZE_LABEL_HEIGHT);
-    let center = pos2((left + right) * 0.5, bottom + SIZE_LABEL_GAP + SIZE_LABEL_HEIGHT * 0.5);
-    let label = Rect::from_center_size(center, label_size);
-    // The accent, not the selection blue: white text on #0D99FF is under 4.5:1.
-    painter.rect_filled(label, theme::RADIUS_SM, theme::accent());
+    let galley = painter.layout_no_wrap(text, theme::medium(theme::UI_XS), theme::text_on_accent());
+    let label = size_label_rect(corners, galley.size().x);
+    painter.rect_filled(label, theme::RADIUS_XS, size_label_fill(ink));
     painter.galley(label.center() - galley.size() * 0.5, galley, theme::text_on_accent());
 }
 
@@ -288,6 +316,49 @@ mod tests {
         assert_eq!(grab_at_world(v2(112.0, 62.0)), Some(Grab::Rotate));
         assert_eq!(grab_at_world(v2(0.0, 0.0)), None, "the middle moves the layer");
         assert_eq!(grab_at_world(v2(160.0, 0.0)), None, "far from the edge");
+    }
+
+    #[test]
+    fn a_layer_shows_the_kits_eight_handles_and_a_small_one_only_its_corners() {
+        let square = |side: f32| [pos2(0.0, 0.0), pos2(side, 0.0), pos2(side, side), pos2(0.0, side)];
+        let big = handle_positions(&square(100.0));
+        assert_eq!(big.len(), 8);
+        assert_eq!(big[4], pos2(50.0, 0.0), "top middle first");
+        assert_eq!(big[7], pos2(0.0, 50.0), "left middle last");
+        assert_eq!(handle_positions(&square(20.0)).len(), 4);
+    }
+
+    #[test]
+    fn the_size_label_sits_8_below_the_box_and_is_18_high() {
+        let corners = [pos2(100.0, 100.0), pos2(200.0, 100.0), pos2(200.0, 200.0), pos2(100.0, 200.0)];
+        let label = size_label_rect(&corners, 40.0);
+        assert_eq!(label.top(), 208.0);
+        assert_eq!(label.height(), 18.0);
+        assert_eq!(label.width(), 48.0);
+        assert_eq!(label.center().x, 150.0);
+    }
+
+    #[test]
+    fn the_size_label_keeps_white_text_at_4_5_to_1_in_both_themes_and_both_kinds() {
+        let ctx = eframe::egui::Context::default();
+        for mode in [theme::ThemeMode::Light, theme::ThemeMode::Dark] {
+            theme::set_mode(&ctx, mode);
+            for ink in [theme::selection_box(), theme::selection_component()] {
+                let fill = size_label_fill(ink);
+                assert!(theme::contrast_ratio(theme::text_on_accent(), fill) >= theme::MIN_TEXT_CONTRAST);
+                // Still the kit's hue, only darker: red never outgrows the kit's.
+                assert!(fill.r() <= ink.r() && fill.g() <= ink.g() && fill.b() <= ink.b());
+            }
+        }
+    }
+
+    #[test]
+    fn the_dark_component_colour_is_the_kits() {
+        let ctx = eframe::egui::Context::default();
+        theme::set_mode(&ctx, theme::ThemeMode::Dark);
+        assert_eq!(theme::selection_component(), Color32::from_rgb(0xA8, 0x66, 0xFF));
+        theme::set_mode(&ctx, theme::ThemeMode::Light);
+        assert_eq!(theme::selection_component(), Color32::from_rgb(0x97, 0x47, 0xFF));
     }
 
     #[test]

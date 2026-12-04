@@ -1,10 +1,12 @@
 //! What Design draws over a design space's canvas, after the cards and the selection (UI only: nothing here
 //! changes the board):
 //!
-//! - the **auto layout** of the selected frame, or of the frame around the selected item (kit G-04): its padding
-//!   and the gaps between its children as tinted bands with their values, and how it sizes ("Hug × Fixed");
-//! - **measurements** while Alt is held (kit G-12): from the selected item to the item under the pointer, or to the
-//!   edges of the frame it is inside, as lines with their distance;
+//! - the **auto layout** of the selected frame, or of the frame around the selected item (kit G-04,
+//!   `Canvas/AutoLayoutOverlay`): its padding and the gaps between its children as tinted bands, each value in a
+//!   small badge inside its band, and how it sizes ("Hug × Fixed") in a selection-coloured label;
+//! - **measurements** while Alt is held (kit G-12, `Canvas/Measure`): from the selected item to the item under the
+//!   pointer, or to the edges of the frame it is inside, as lines with a bar at each end and the distance under
+//!   them;
 //! - the **pixel grid** at high zoom (A6.1), one line per world unit.
 //!
 //! Everything is computed from the selection and the item under the pointer: a few items per frame, never the board.
@@ -52,15 +54,18 @@ pub(crate) fn toggle_outlines(app: &mut FrankApp) {
 const PIXEL_GRID_ZOOM: f32 = 6.0;
 /// Opacity of the pixel grid's lines.
 const PIXEL_GRID_ALPHA: f32 = 0.08;
-/// Opacity of the padding and gap bands.
-// ponytail: the kit draws padding and gap bands and measurements in its red (G-04, G-12); `danger` is that red.
-const BAND_ALPHA: f32 = 0.16;
+/// Opacity of the padding bands and of the gap bands (the kit's 12 % and 20 % of `measure/red`).
+const PADDING_BAND_ALPHA: f32 = 0.12;
+const GAP_BAND_ALPHA: f32 = 0.20;
 /// Height of a value label (screen points) and its text inset.
 const LABEL_HEIGHT: f32 = 16.0;
 const LABEL_PADDING_X: f32 = 4.0;
 const LABEL_GAP: f32 = 4.0;
-/// Width of a measurement line (screen points).
+/// Width of a measurement line (screen points), and the length of the bar across each of its ends (the kit's 12).
 const MEASURE_WIDTH: f32 = 1.0;
+const MEASURE_END_BAR: f32 = 12.0;
+/// A band thinner than this on screen gets no value badge: the badge would cover the layers beside it.
+const MIN_BADGE_BAND: f32 = 8.0;
 
 /// Paints Design's overlays when the open board is a design space.
 pub fn paint(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect) {
@@ -141,17 +146,10 @@ fn paint_auto_layout(app: &mut FrankApp, painter: &Painter, rect: Rect) {
     let Some(frame) = app.doc.item(frame_id) else { return };
     let frame_box = frame.transform.aabb();
     let screen = to_screen(app, rect, frame_box);
-    let band = theme::danger().gamma_multiply(BAND_ALPHA);
     let zoom = app.canvas.cam.zoom;
-    let padding = layout.padding;
-    let bands = [
-        Rect::from_min_max(screen.min, pos2(screen.max.x, screen.min.y + padding.top * zoom)),
-        Rect::from_min_max(pos2(screen.min.x, screen.max.y - padding.bottom * zoom), screen.max),
-        Rect::from_min_max(screen.min, pos2(screen.min.x + padding.left * zoom, screen.max.y)),
-        Rect::from_min_max(pos2(screen.max.x - padding.right * zoom, screen.min.y), screen.max),
-    ];
-    for strip in bands {
-        painter.rect_filled(strip, 0.0, band);
+    let padding_band = theme::measure_red().gamma_multiply(PADDING_BAND_ALPHA);
+    for strip in padding_bands(screen, &layout, zoom) {
+        painter.rect_filled(strip, 0.0, padding_band);
     }
     let frames = app.design_ui.frames.refresh(&app.doc, app.current, app.doc_revision);
     let children: Vec<Aabb> = app
@@ -162,20 +160,62 @@ fn paint_auto_layout(app: &mut FrankApp, painter: &Painter, rect: Rect) {
         .map(|item| item.transform.aabb())
         .collect();
     let is_horizontal = layout.direction != Direction::Vertical;
+    let gap_band_color = theme::measure_red().gamma_multiply(GAP_BAND_ALPHA);
+    let mut first_gap = None;
     for pair in children.windows(2) {
         let gap = gap_band(pair[0], pair[1], frame_box, &layout, is_horizontal);
         if let Some(gap) = gap {
-            painter.rect_filled(to_screen(app, rect, gap), 0.0, band);
+            let band = to_screen(app, rect, gap);
+            painter.rect_filled(band, 0.0, gap_band_color);
+            first_gap.get_or_insert(band);
         }
     }
-    let padding_text = format!("padding {}", number(padding.top.max(padding.left)));
-    value_label(painter, pos2(screen.max.x + LABEL_GAP, screen.min.y), &padding_text, Align2::LEFT_TOP);
-    let gap_text = format!("gap {}", number(layout.gap));
-    let below_padding = pos2(screen.max.x + LABEL_GAP, screen.min.y + LABEL_HEIGHT + LABEL_GAP);
-    value_label(painter, below_padding, &gap_text, Align2::LEFT_TOP);
+    // The values go in last, over the bands, as the kit's badges do.
+    for (center, value) in padding_badges(screen, &layout, zoom) {
+        value_label(painter, center, &number(value), Align2::CENTER_CENTER);
+    }
+    if let Some(band) = first_gap.filter(|band| gap_thickness(*band, is_horizontal) >= MIN_BADGE_BAND) {
+        value_label(painter, band.center(), &number(layout.gap), Align2::CENTER_CENTER);
+    }
     let sizing = format!("{} × {}", sizing_name(layout.width), sizing_name(layout.height));
-    let below = pos2(screen.center().x, screen.max.y + LABEL_GAP);
-    accent_label(painter, below, &sizing);
+    // A selected frame already has its size label under it (`handles.rs`): the sizing label goes below that one.
+    let below_size_label =
+        if app.sel.single() == Some(frame_id) { super::handles::SIZE_LABEL_GAP + super::handles::SIZE_LABEL_HEIGHT + LABEL_GAP } else { 0.0 };
+    let below = pos2(screen.center().x, screen.max.y + LABEL_GAP + below_size_label);
+    sizing_label(painter, below, &sizing);
+}
+
+/// The four padding bands in screen space, inside the frame: top and bottom across the whole width, left and right
+/// between them, so no corner is tinted twice.
+fn padding_bands(screen: Rect, layout: &AutoLayout, zoom: f32) -> [Rect; 4] {
+    let padding = layout.padding;
+    let top = Rect::from_min_max(screen.min, pos2(screen.max.x, screen.min.y + padding.top * zoom));
+    let bottom = Rect::from_min_max(pos2(screen.min.x, screen.max.y - padding.bottom * zoom), screen.max);
+    let (between_top, between_bottom) = (top.max.y, bottom.min.y);
+    let left = Rect::from_min_max(pos2(screen.min.x, between_top), pos2(screen.min.x + padding.left * zoom, between_bottom));
+    let right = Rect::from_min_max(pos2(screen.max.x - padding.right * zoom, between_top), pos2(screen.max.x, between_bottom));
+    [top, bottom, left, right]
+}
+
+/// The value badge of each padding side that has one: its centre in its band, and the value. A side with no
+/// padding, or a band thinner than [`MIN_BADGE_BAND`] on screen, has none.
+fn padding_badges(screen: Rect, layout: &AutoLayout, zoom: f32) -> Vec<(Pos2, f32)> {
+    let padding = layout.padding;
+    let [top, bottom, left, right] = padding_bands(screen, layout, zoom);
+    let sides = [(top, padding.top, false), (bottom, padding.bottom, false), (left, padding.left, true), (right, padding.right, true)];
+    sides
+        .into_iter()
+        .filter(|(band, value, is_vertical)| {
+            let thickness = if *is_vertical { band.width() } else { band.height() };
+            *value > 0.0 && thickness >= MIN_BADGE_BAND
+        })
+        .map(|(band, value, _)| (band.center(), value))
+        .collect()
+}
+
+/// How far a gap band reaches along the flow, on screen.
+fn gap_thickness(band: Rect, is_horizontal: bool) -> f32 {
+    if is_horizontal { band.width() } else { band.height() }
 }
 
 /// The band between two neighbours along the flow, across the frame's inner box. `None` when they overlap or
@@ -209,24 +249,59 @@ fn number(value: f32) -> String {
     if value.fract() == 0.0 { format!("{value:.0}") } else { format!("{value:.1}") }
 }
 
-/// A small filled label in the measurement red, anchored at `pos`.
+/// A small filled label in the measurement red, anchored at `pos` (kit `Canvas/Measure` value).
+// ponytail: the fill is darker than the kit's `measure/red` because white on #F24822 is 3.7:1 (dark theme #FF6A4D
+// 2.8:1); `theme::label_fill` darkens it only as far as 4.5:1 needs. The lines keep the kit's colour.
 fn value_label(painter: &Painter, pos: Pos2, text: &str, anchor: Align2) {
-    filled_label(painter, pos, text, anchor, theme::danger());
+    filled_label(painter, pos, text, anchor, theme::label_fill(theme::measure_red()));
 }
 
-/// The size label under a selection, in the accent (kit `325 × 188`).
-fn accent_label(painter: &Painter, top_center: Pos2, text: &str) {
-    filled_label(painter, top_center, text, Align2::CENTER_TOP, theme::accent());
+/// The "Hug × Fixed" label under a frame, in the selection colour of the size label beside it.
+fn sizing_label(painter: &Painter, top_center: Pos2, text: &str) {
+    filled_label(painter, top_center, text, Align2::CENTER_TOP, theme::label_fill(theme::selection_box()));
+}
+
+/// A label's box: `LABEL_HEIGHT` high and the text plus its inset wide, anchored at `pos`.
+fn label_rect(pos: Pos2, anchor: Align2, text_width: f32) -> Rect {
+    anchor.anchor_size(pos, vec2(text_width + LABEL_PADDING_X * 2.0, LABEL_HEIGHT))
 }
 
 fn filled_label(painter: &Painter, pos: Pos2, text: &str, anchor: Align2, fill: Color32) {
-    let font = theme::medium(theme::UI_XS);
+    let font = theme::semibold(theme::UI_XS);
     let galley = painter.layout_no_wrap(text.to_owned(), font, theme::text_on_accent());
-    let size = vec2(galley.size().x + LABEL_PADDING_X * 2.0, LABEL_HEIGHT);
-    let label = anchor.anchor_size(pos, size);
-    painter.rect_filled(label, 3.0, fill);
+    let label = label_rect(pos, anchor, galley.size().x);
+    painter.rect_filled(label, theme::RADIUS_XS, fill);
     let text_pos = pos2(label.min.x + LABEL_PADDING_X, label.center().y - galley.size().y * 0.5);
     painter.galley(text_pos, galley, theme::text_on_accent());
+}
+
+/// Where a measurement's distance label goes: under a horizontal line, centred (the kit), and to the right of a
+/// vertical one.
+fn measure_label_anchor(start: Pos2, end: Pos2) -> (Pos2, Align2) {
+    let middle = start + (end - start) * 0.5;
+    if (end.x - start.x).abs() >= (end.y - start.y).abs() {
+        (pos2(middle.x, middle.y + LABEL_GAP), Align2::CENTER_TOP)
+    } else {
+        (pos2(middle.x + LABEL_GAP, middle.y), Align2::LEFT_CENTER)
+    }
+}
+
+/// The two short bars across the ends of a measurement line, each `MEASURE_END_BAR` long and square to it.
+fn end_bars(start: Pos2, end: Pos2) -> [[Pos2; 2]; 2] {
+    let direction = (end - start).normalized();
+    let half_bar = direction.rot90() * (MEASURE_END_BAR * 0.5);
+    [start, end].map(|point| [point - half_bar, point + half_bar])
+}
+
+/// One measurement: the line, a bar across each end, and the distance in a label beside it.
+fn paint_measure(painter: &Painter, start: Pos2, end: Pos2, text: &str) {
+    let stroke = Stroke::new(MEASURE_WIDTH, theme::measure_red());
+    painter.line_segment([start, end], stroke);
+    for bar in end_bars(start, end) {
+        painter.line_segment(bar, stroke);
+    }
+    let (pos, anchor) = measure_label_anchor(start, end);
+    value_label(painter, pos, text, anchor);
 }
 
 /// Alt held: distances from the selected item to the hovered one, or to the edges of the frame that holds it.
@@ -250,7 +325,7 @@ fn paint_measurements(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect
     let is_inside =
         to.min.x <= from.min.x && to.min.y <= from.min.y && to.max.x >= from.max.x && to.max.y >= from.max.y;
     let segments = if is_inside { inner_distances(from, to) } else { outer_distances(from, to) };
-    let stroke = Stroke::new(MEASURE_WIDTH, theme::danger());
+    let stroke = Stroke::new(MEASURE_WIDTH, theme::measure_red());
     painter.rect_stroke(to_screen(app, rect, to), 0.0, stroke, egui::StrokeKind::Middle);
     for (start, end) in segments {
         let length = (end - start).length();
@@ -259,9 +334,7 @@ fn paint_measurements(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect
         }
         let cam = app.canvas.cam;
         let (screen_start, screen_end) = (cam.to_screen(rect, start), cam.to_screen(rect, end));
-        painter.line_segment([screen_start, screen_end], stroke);
-        let middle = screen_start + (screen_end - screen_start) * 0.5;
-        value_label(painter, middle, &number(length.round()), Align2::CENTER_CENTER);
+        paint_measure(painter, screen_start, screen_end, &number(length.round()));
     }
 }
 
@@ -299,6 +372,73 @@ mod tests {
 
     fn bounds(min: (f32, f32), max: (f32, f32)) -> Aabb {
         Aabb { min: v2(min.0, min.1), max: v2(max.0, max.1) }
+    }
+
+    fn layout_with(padding: f32, gap: f32) -> AutoLayout {
+        AutoLayout { padding: fc_core::auto_layout::Padding::uniform(padding), gap, ..AutoLayout::default() }
+    }
+
+    #[test]
+    fn the_kits_padding_bands_do_not_tint_a_corner_twice() {
+        // `Canvas/AutoLayoutOverlay`: 240 × 96 with 16 padding.
+        let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(240.0, 96.0));
+        let [top, bottom, left, right] = padding_bands(screen, &layout_with(16.0, 16.0), 1.0);
+        assert_eq!(top, Rect::from_min_size(pos2(0.0, 0.0), vec2(240.0, 16.0)));
+        assert_eq!(bottom, Rect::from_min_size(pos2(0.0, 80.0), vec2(240.0, 16.0)));
+        let overlap = |a: Rect, b: Rect| a.intersect(b).area();
+        assert_eq!(overlap(left, top) + overlap(left, bottom) + overlap(right, top) + overlap(right, bottom), 0.0);
+        assert_eq!((left.width(), left.height()), (16.0, 64.0));
+    }
+
+    #[test]
+    fn each_padding_side_has_its_value_in_the_middle_of_its_band_and_thin_bands_have_none() {
+        let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(240.0, 96.0));
+        let badges = padding_badges(screen, &layout_with(16.0, 16.0), 1.0);
+        assert_eq!(badges.len(), 4);
+        assert_eq!(badges[0], (pos2(120.0, 8.0), 16.0), "the kit's top badge");
+        assert!(padding_badges(screen, &layout_with(16.0, 16.0), 0.25).is_empty(), "4 pt bands are too thin");
+        assert!(padding_badges(screen, &layout_with(0.0, 16.0), 1.0).is_empty(), "no padding, no value");
+    }
+
+    #[test]
+    fn the_bands_are_the_kits_12_and_20_percent_of_the_measure_red() {
+        assert_eq!((PADDING_BAND_ALPHA, GAP_BAND_ALPHA), (0.12, 0.20));
+    }
+
+    #[test]
+    fn a_measurement_has_a_12_long_bar_square_to_each_end() {
+        let bars = end_bars(pos2(0.0, 50.0), pos2(160.0, 50.0));
+        for bar in bars {
+            assert_eq!((bar[1] - bar[0]).length(), MEASURE_END_BAR);
+            assert_eq!(bar[0].x, bar[1].x, "square to a horizontal line");
+        }
+        assert_eq!(bars[1][0].x, 160.0);
+        assert_eq!(bars[0][0].y.min(bars[0][1].y), 44.0);
+    }
+
+    #[test]
+    fn the_distance_goes_under_a_horizontal_line_and_beside_a_vertical_one() {
+        let (pos, anchor) = measure_label_anchor(pos2(0.0, 18.0), pos2(160.0, 18.0));
+        assert_eq!((pos, anchor), (pos2(80.0, 22.0), Align2::CENTER_TOP));
+        let (pos, anchor) = measure_label_anchor(pos2(10.0, 0.0), pos2(10.0, 100.0));
+        assert_eq!((pos, anchor), (pos2(14.0, 50.0), Align2::LEFT_CENTER));
+    }
+
+    #[test]
+    fn a_label_is_16_high_with_4_either_side_of_its_text() {
+        let label = label_rect(pos2(100.0, 100.0), Align2::CENTER_TOP, 12.0);
+        assert_eq!((label.width(), label.height()), (20.0, 16.0));
+        assert_eq!(label.top(), 100.0);
+    }
+
+    #[test]
+    fn the_measure_label_keeps_white_text_at_4_5_to_1_in_both_themes() {
+        let ctx = egui::Context::default();
+        for mode in [theme::ThemeMode::Light, theme::ThemeMode::Dark] {
+            theme::set_mode(&ctx, mode);
+            let fill = theme::label_fill(theme::measure_red());
+            assert!(theme::contrast_ratio(theme::text_on_accent(), fill) >= theme::MIN_TEXT_CONTRAST);
+        }
     }
 
     #[test]

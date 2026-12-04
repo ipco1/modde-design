@@ -22,8 +22,10 @@ const MIN_LABEL_SPACING: f32 = 64.0;
 /// Small ticks between labels, when they are at least this far apart (screen points).
 const MIN_TICK_SPACING: f32 = 6.0;
 const MINOR_TICKS: f32 = 5.0;
-const MAJOR_TICK_LENGTH: f32 = 8.0;
+/// Tick lengths and label size of the kit's `Canvas/Ruler`: 10 pt for a labelled tick, 4 pt between, 9 pt numbers.
+const MAJOR_TICK_LENGTH: f32 = 10.0;
 const MINOR_TICK_LENGTH: f32 = 4.0;
+const LABEL_SIZE: f32 = 9.0;
 /// World steps the labelled ticks may take: 1, 2, 5 and their powers of ten.
 const STEPS: [f32; 3] = [1.0, 2.0, 5.0];
 
@@ -165,8 +167,7 @@ fn paint_ruler(
     let has_minor = minor * cam.zoom >= MIN_TICK_SPACING;
     let tick_step = if has_minor { minor } else { step };
     let mut value = (start / tick_step).floor() * tick_step;
-    let tick = Stroke::new(1.0, theme::text_secondary());
-    let font = theme::regular(theme::UI_XS);
+    let (tick, font) = tick_style();
     while value <= end {
         let is_major = (value / step).round() * step == value || !has_minor;
         let length = if is_major { MAJOR_TICK_LENGTH } else { MINOR_TICK_LENGTH };
@@ -174,7 +175,7 @@ fn paint_ruler(
             let x = cam.to_screen(rect, v2(value, 0.0)).x;
             painter.vline(x, (band.bottom() - length)..=band.bottom(), tick);
             if is_major {
-                let label = pos2(x + 2.0, band.top() + 1.0);
+                let label = pos2(x + 2.0, band.top());
                 painter.text(label, Align2::LEFT_TOP, format!("{value}"), font.clone(), theme::text_secondary());
             }
         } else {
@@ -187,6 +188,11 @@ fn paint_ruler(
         }
         value += tick_step;
     }
+}
+
+/// The ticks' stroke (`border/strong`) and the numbers' font in a ruler.
+fn tick_style() -> (Stroke, egui::FontId) {
+    (Stroke::new(1.0, theme::border_strong()), theme::regular(LABEL_SIZE))
 }
 
 /// The selection's span on x and on y: one pass over the board, only while something is selected.
@@ -285,5 +291,17 @@ mod tests {
         for zoom in [0.05, 0.3, 1.0, 2.5, 8.0] {
             assert!(label_step(zoom) * zoom >= MIN_LABEL_SPACING);
         }
+    }
+
+    #[test]
+    fn ticks_and_numbers_follow_the_kit_in_both_themes() {
+        let ctx = egui::Context::default();
+        for mode in [theme::ThemeMode::Light, theme::ThemeMode::Dark] {
+            theme::set_mode(&ctx, mode);
+            let (stroke, font) = tick_style();
+            assert_eq!(stroke.color, theme::border_strong());
+            assert_eq!(font.size, 9.0);
+        }
+        assert_eq!((MAJOR_TICK_LENGTH, MINOR_TICK_LENGTH), (10.0, 4.0));
     }
 }
