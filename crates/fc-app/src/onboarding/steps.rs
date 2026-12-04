@@ -124,12 +124,16 @@ fn profile(app: &mut FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
     intro(ui, Some(1), "Make it yours", lead);
     group_label(ui, "Your name");
     let width = ui.available_width();
+    // The whole field's box: the response below is only the text inside it, inset by the field's padding.
+    let field_rect = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(width, theme::FIELD_HEIGHT_LG));
     let field = widgets::Input::new(&mut app.onboarding_ui.name).hint("Your name").size(FieldSize::Large).width(width);
     let response = field.id_salt("fc-onboarding-name").show(ui);
     // ponytail: the shared field has no hairline at rest, and on the step's canvas colour it can't be seen; the pen's
-    // `Auth/Field` box has one, drawn here until the shared field gets it.
-    let edge = if response.has_focus() { theme::accent() } else { theme::border() };
-    ui.painter().rect_stroke(response.rect, theme::RADIUS_MD, Stroke::new(1.0, edge), StrokeKind::Inside);
+    // `Auth/Field` box has one, drawn here until the shared field gets it. Focused, the field draws its own accent
+    // outline, so this one would be a second box.
+    if !response.has_focus() {
+        ui.painter().rect_stroke(field_rect, theme::RADIUS_MD, Stroke::new(1.0, theme::border()), StrokeKind::Inside);
+    }
     ui.add_space(GROUP_GAP);
     group_label(ui, "Your colour");
     let current = crate::prefs::with(|prefs| prefs.cursor_color);
