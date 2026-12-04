@@ -271,6 +271,7 @@ fn many_edits_from_three_replicas_in_any_delivery_order_end_the_same_everywhere(
             }
         }
         // Flush: send everything left, then deliver everything.
+        #[expect(clippy::needless_range_loop, reason = "`who` also indexes `members`, which `send` borrows mutably")]
         for who in 0..3 {
             while !outboxes[who].is_empty() {
                 let submit = outboxes[who].remove(0);

@@ -267,7 +267,7 @@ async fn connection(room: RoomHandle, socket: WebSocket) {
     let queued = Arc::new(AtomicUsize::new(0));
     let (reply, answer) = oneshot::channel();
     let join = Join { conn, hello, tx: tx.clone(), queued: queued.clone() };
-    let joined = match room.tx.send(RoomCmd::Join { join, reply }).await {
+    let joined = match room.tx.send(RoomCmd::Join { join: Box::new(join), reply }).await {
         Ok(()) => answer.await.unwrap_or_else(|_| Err(Bye { reason: ByeReason::ServerStopping, message: "the room is closing".into() })),
         Err(_) => Err(Bye { reason: ByeReason::ServerStopping, message: "the room is closing".into() }),
     };
