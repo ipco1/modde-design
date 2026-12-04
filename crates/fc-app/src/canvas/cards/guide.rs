@@ -6,7 +6,7 @@
 
 use super::{AddEntry, Card, CardPaint, CardView, DoubleClick, PartEdit};
 use crate::app::FrankApp;
-use crate::canvas::paint::{Anchor, CARD_RADIUS, Geo, Line, card, cover_uv, radius_top, skeleton};
+use crate::canvas::paint::{Anchor, CARD_RADIUS, Geo, Line, PlainText, card, cover_uv, radius_top, skeleton};
 use crate::canvas::rich_card::{self, CardText, RichContext, TextStyle};
 use crate::canvas::{Field, Part};
 use crate::icons::Icon;
@@ -14,7 +14,7 @@ use crate::media::MediaFrame;
 use crate::richtext::look::Weight;
 use crate::theme;
 use eframe::egui::{self, Color32, CursorIcon, FontId, Pos2, Rect, Sense, Vec2, epaint, pos2, vec2};
-use eframe::egui::text::{LayoutJob, TextWrapping};
+use eframe::egui::text::TextWrapping;
 use fc_core::kinds::guide::{self, GuideCommand, GuideCreate, GuideFlipAll, GuideStepAdd, GuideStepUpdate, StepContent};
 use fc_core::kinds::{GuideStep, StepFront};
 use fc_core::{BoardId, Command, Id, Item, ItemKind, MediaKind, V2, v2};
@@ -438,18 +438,18 @@ fn paint_clipped(paint: &CardPaint<'_>, geo: &Geo, text: &str, min: Vec2, width:
     if rows < 1.0 {
         return 0.0;
     }
-    let font = FontId::proportional(BACK_FONT * geo.scale);
     let color = theme::text_primary().gamma_multiply(geo.opacity);
-    let mut job = LayoutJob::simple(text.to_owned(), font, color, width * geo.scale);
-    job.wrap = TextWrapping {
-        max_width: width * geo.scale,
+    let wrap = TextWrapping {
+        max_width: width,
         max_rows: rows as usize,
         break_anywhere: false,
         overflow_character: Some('…'),
     };
-    let galley = paint.painter.layout_job(job);
-    let height = galley.size().y / geo.scale;
-    let shape = epaint::TextShape::new(geo.at(min), galley, color).with_angle(geo.rotation);
+    let plain = PlainText { text, font: FontId::proportional(BACK_FONT), color, wrap, breaks_on_newline: true };
+    let zoomed = geo.zoomed_plain(paint.painter, &plain);
+    let height = zoomed.reference_size.y;
+    let (galley, origin) = zoomed.placed(paint.painter, geo.at(min), geo.rotation);
+    let shape = epaint::TextShape::new(origin, galley, color).with_angle(geo.rotation);
     paint.painter.add(shape);
     height
 }

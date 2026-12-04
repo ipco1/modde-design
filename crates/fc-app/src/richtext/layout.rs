@@ -10,9 +10,13 @@
 //!   hanging indents and per-line centring, which a single `LayoutJob` can't do.
 //! - Bullets, numbers, checkboxes, quote bars, callout and code boxes, dividers, toggle arrows and table rules are
 //!   [`Decoration`]s placed from the final row positions.
+//! - At any scale but the measuring one, the rows come from a reference layout of the same text
+//!   ([`layout_pinned`], `rows.rs`): the same line breaks and the same row positions times the scale, so zooming
+//!   never re-wraps a text or moves its rows against its card.
 //!
 //! Everything is in layout points: world units × the scale the layout was made at.
 
+use super::rows::{self, RowPlan, RowSnap};
 use super::look::{
     self, BOX_CORNER, BOX_GAP, BOX_PADDING, BULLET_RADIUS, CALLOUT_BAR_WIDTH, CHECKBOX_SIZE, FormatContext,
     HEADING_GAP, INDENT_STEP, LIST_GUTTER, QUOTE_BAR_STRENGTH, QUOTE_BAR_WIDTH, QUOTE_GUTTER, RichLook,
@@ -234,18 +238,17 @@ impl RichLayout {
         self.galley.rect.max.y / self.scale
     }
 
+    /// Where this layout wrapped and placed its rows, for laying the same text out at another scale with the same
+    /// rows ([`layout_pinned`]). `None` for a truncated text.
+    pub fn row_plan(&self) -> Option<RowPlan> {
+        RowPlan::of(&self.galley, self.scale)
+    }
+
     /// The clickable parts (checkboxes, toggle arrows, links) in layout points from the galley's origin. Empty in
     /// [`Mode::Edit`]. Tests read them; the canvas asks [`RichLayout::hit`] for the one under the pointer.
     #[cfg(test)]
     pub fn hit_regions(&self) -> impl Iterator<Item = (Rect, &HitTarget)> {
         self.hits.iter().map(|hit| (hit.rect, &hit.target))
-    }
-
-    /// Paints the text with its top-left corner at `origin` (screen points).
-    pub fn paint(&self, painter: &Painter, origin: Pos2, opacity: f32) {
-        self.paint_behind(painter, origin, opacity);
-        painter.add(TextShape::new(origin, self.galley.clone(), theme::text_primary()).with_opacity_factor(opacity));
-        self.paint_in_front(painter, origin, opacity);
     }
 
     /// The decorations that go under the text: one shape, so the editor can put it in a slot reserved earlier.
@@ -254,14 +257,14 @@ impl RichLayout {
         Shape::Vec(shapes.map(|decoration| decoration.shape(origin.to_vec2(), opacity, self.scale)).collect())
     }
 
-    fn paint_behind(&self, painter: &Painter, origin: Pos2, opacity: f32) {
-        painter.add(self.behind_shape(origin, opacity));
+    pub fn paint_in_front(&self, painter: &Painter, origin: Pos2, opacity: f32) {
+        painter.add(self.front_shape(origin, opacity));
     }
 
-    pub fn paint_in_front(&self, painter: &Painter, origin: Pos2, opacity: f32) {
-        for decoration in self.decorations.iter().filter(|decoration| !decoration.is_behind_text()) {
-            painter.add(decoration.shape(origin.to_vec2(), opacity, self.scale));
-        }
+    /// The decorations that go over the text (list marks, checkboxes, arrows, rules), as one shape.
+    pub fn front_shape(&self, origin: Pos2, opacity: f32) -> Shape {
+        let shapes = self.decorations.iter().filter(|decoration| !decoration.is_behind_text());
+        Shape::Vec(shapes.map(|decoration| decoration.shape(origin.to_vec2(), opacity, self.scale)).collect())
     }
 
     /// What is under `pointer` when the text is painted at `origin`: a checkbox, a toggle arrow or a link.
@@ -294,8 +297,40 @@ struct Plan {
     align: TextAlign,
 }
 
-/// Lays out `source`. Called on a cache miss (see `cache.rs`) and by the editor every frame it changes.
+/// Lays out `source`, wrapping it at `params.width`. Called on a cache miss (see `cache.rs`) for the reference
+/// layout a card is measured by, and by the editor.
 pub fn layout(ctx: &egui::Context, source: &str, params: &LayoutParams, mode: Mode) -> RichLayout {
+    lay_out(ctx, source, params, mode, None)
+}
+
+/// Lays out `source` with the rows of `plan` (another layout of the same text, `RichLayout::row_plan`): its line
+/// breaks, and its row positions times `params.scale`. When the rows can't be matched (the text changed), the
+/// layout keeps the breaks it could force and its own row positions.
+pub fn layout_pinned(
+    ctx: &egui::Context,
+    source: &str,
+    params: &LayoutParams,
+    mode: Mode,
+    pin: Pin<'_>,
+) -> RichLayout {
+    lay_out(ctx, source, params, mode, Some(pin))
+}
+
+/// The rows a pinned layout keeps, and whether they go on whole pixels.
+#[derive(Clone, Copy)]
+pub struct Pin<'a> {
+    pub plan: &'a RowPlan,
+    pub snap: RowSnap,
+}
+
+/// How the rows of one layout are made: from a plan or by wrapping, at the screen's pixel size.
+#[derive(Clone, Copy)]
+struct RowRules<'a> {
+    plan: Option<&'a RowPlan>,
+    pixels_per_point: f32,
+}
+
+fn lay_out(ctx: &egui::Context, source: &str, params: &LayoutParams, mode: Mode, pin: Option<Pin<'_>>) -> RichLayout {
     // A label's letter case changes what is drawn, never the source; `apply_case` keeps every offset valid.
     let case = params.look.typesetting.as_ref().map_or(TextCase::Original, |typesetting| typesetting.case);
     let cased;
@@ -315,12 +350,16 @@ pub fn layout(ctx: &egui::Context, source: &str, params: &LayoutParams, mode: Mo
     };
     let mut plans = plan_lines(source, &infos, params, caret.as_ref());
     let pixels_per_point = ctx.pixels_per_point();
+    let rules = RowRules { plan: pin.map(|pin| pin.plan), pixels_per_point };
     let (line_galleys, full_job, link_runs) =
-        ctx.fonts_mut(|fonts| lay_out_lines(fonts, source, &infos, &mut plans, params, caret.as_ref()));
+        ctx.fonts_mut(|fonts| lay_out_lines(fonts, source, &infos, &mut plans, params, caret.as_ref(), rules));
     let row_counts: Vec<usize> = line_galleys.iter().map(|galley| galley.rows.len()).collect();
     let natural_width = natural_width(&line_galleys, &plans) / params.scale;
     let mut galley = Galley::concat(Arc::new(full_job), &line_galleys, pixels_per_point);
     galley.rect.max.y += trailing_space(&infos, &plans) * points_per_reference(params);
+    if let Some(pin) = pin {
+        rows::pin(&mut galley, pin.plan, params.scale, pixels_per_point, pin.snap);
+    }
     let boxes = line_boxes(&galley, &row_counts);
     let numbers = list_numbers(&infos);
     let mut decorations = ctx.fonts_mut(|fonts| {
@@ -521,6 +560,7 @@ fn lay_out_lines(
     plans: &mut [Plan],
     params: &LayoutParams,
     caret: Option<&Caret>,
+    rules: RowRules<'_>,
 ) -> (Vec<Arc<Galley>>, LayoutJob, Vec<LinkRun>) {
     // Rows a truncated label still shows (display only: the editor shows every line).
     let mut rows_left = match caret {
@@ -533,13 +573,15 @@ fn lay_out_lines(
     // The joined galley's job: the whole source with every line's sections. egui treats a galley whose job has
     // no sections as empty and doesn't paint it.
     let mut full_job = LayoutJob::default();
+    let mut line_first_char = 0;
     for (index, (line, plan)) in infos.iter().zip(plans.iter_mut()).enumerate() {
         let metrics = line_metrics(line.kind, &params.look);
         let context = FormatContext { look: &params.look, metrics, scale: params.scale };
         let mut job = LayoutJob {
             wrap: TextWrapping { max_width: plan.wrap, ..Default::default() },
             break_on_newline: false,
-            justify: plan.align == TextAlign::Justify,
+            // Justified rows are spread by `rows::justify`, which also spreads rows a plan wrapped.
+            justify: false,
             ..Default::default()
         };
         if rows_left == Some(0) {
@@ -563,13 +605,37 @@ fn lay_out_lines(
             }
         }
         append_to_full_job(&mut full_job, &job, index + 1 < infos.len());
+        let line_chars = job.text.chars().count();
+        let chars = line_first_char..line_first_char + line_chars;
+        // The `\n` that joins this line to the next is one char of the joined galley.
+        line_first_char += line_chars + 1;
+        let is_forced = rules.plan.is_some();
+        let job = match rules.plan {
+            Some(row_plan) => with_plan_breaks(job, row_plan.breaks_in(chars)),
+            None => job,
+        };
         let laid_out = fonts.layout_job(job);
         if let Some(rows) = rows_left.as_mut().filter(|_| !plan.is_collapsed) {
             *rows = rows.saturating_sub(laid_out.rows.len());
         }
-        galleys.push(Arc::new(place_rows(&laid_out, plan)));
+        let mut placed = place_rows(&laid_out, plan);
+        if is_forced {
+            rows::join_rows(&mut placed);
+        }
+        if plan.align == TextAlign::Justify && !plan.is_collapsed {
+            rows::justify(&mut placed, plan.wrap, rules.pixels_per_point);
+        }
+        galleys.push(Arc::new(placed));
     }
     (galleys, full_job, links)
+}
+
+/// A line's job with the reference's soft breaks (`breaks`, char offsets in the line) as paragraph breaks, and no
+/// wrap width left, so it wraps where the reference did and nowhere else.
+fn with_plan_breaks(job: LayoutJob, breaks: Vec<usize>) -> LayoutJob {
+    let mut forced = if breaks.is_empty() { job } else { rows::with_breaks(&job, &breaks) };
+    forced.wrap.max_width = f32::INFINITY;
+    forced
 }
 
 /// Copies a line's text and sections into the whole-source job, with the `\n` that ends the line.

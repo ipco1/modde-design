@@ -2,14 +2,15 @@
 //! text that the card measures to size itself, a picture from the assets, and the URL field.
 
 use super::CardPaint;
-use crate::canvas::paint::Geo;
+use crate::canvas::paint::{Geo, PlainText};
 use crate::media::MediaFrame;
-use eframe::egui::{self, Color32, CornerRadius, FontId, Galley, Painter, Vec2, epaint, text::LayoutJob};
+use eframe::egui::{self, Color32, CornerRadius, FontId, Galley, Painter, Vec2, epaint, text::TextWrapping};
 use fc_core::{Id, MediaKind};
 use std::sync::Arc;
 
 /// Wrapped text of at most `max_rows` lines (the last one cut with "…"). `font.size` and `width` are world units;
-/// the galley is laid out at the zoom, so its size divided by `geo.scale` is its size in world units.
+/// the galley is in screen points at the zoom, so its size divided by `geo.scale` is its size in world units, the
+/// same at every zoom.
 pub fn wrapped(
     painter: &Painter,
     geo: &Geo,
@@ -19,13 +20,11 @@ pub fn wrapped(
     width: f32,
     max_rows: usize,
 ) -> Arc<Galley> {
-    let mut font = font;
-    font.size *= geo.scale;
-    let mut job = LayoutJob::simple(text.to_owned(), font, color.gamma_multiply(geo.opacity), width * geo.scale);
-    job.wrap.max_rows = max_rows;
-    job.wrap.break_anywhere = false;
-    job.wrap.overflow_character = Some('…');
-    painter.layout_job(job)
+    // Wrapped and cut at the reference scale, so zooming never moves a wrap or the "…" (`Geo::zoomed_plain`).
+    let wrap = TextWrapping { max_width: width, max_rows, break_anywhere: false, overflow_character: Some('…') };
+    let color = color.gamma_multiply(geo.opacity);
+    let plain = PlainText { text, font, color, wrap, breaks_on_newline: true };
+    geo.zoomed_plain(painter, &plain).into_screen()
 }
 
 /// The galley's height in world units.

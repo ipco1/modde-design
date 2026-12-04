@@ -292,13 +292,13 @@ impl CellPainter<'_> {
         let look = rich_card::look(&self.context, &style);
         let params = LayoutParams { width: rect.width() - CELL_PAD * 2.0, scale: geo.scale, look };
         let ctx = self.paint.painter.ctx();
-        let laid_out = rich_cache::shared_layout(ctx, source, &params);
-        let top = rect.min.y + ((ROW_HEIGHT.min(rect.height()) - laid_out.height()) * 0.5).max(0.0);
-        let origin = geo.at(vec2(rect.min.x + CELL_PAD, top));
+        let shown = rich_cache::shared_display_now(ctx, source, &params);
+        let top = rect.min.y + ((ROW_HEIGHT.min(rect.height()) - shown.layout.height()) * 0.5).max(0.0);
+        let placed = shown.place(ctx, geo.at(vec2(rect.min.x + CELL_PAD, top)), geo.rotation);
         let clip = geo.sub(rect.min.to_vec2(), rect.size()).intersect(self.paint.rect);
         let clipped = self.paint.painter.with_clip_rect(clip);
-        crate::search::paint_card_words(&clipped, geo, &laid_out.galley, origin);
-        laid_out.paint(&clipped, origin, geo.opacity);
+        crate::search::paint_card_words(&clipped, geo, &placed.galley, placed.origin);
+        shown.paint(&clipped, &placed, geo.opacity);
     }
 
     fn invalid_mark(&self, rect: Rect) {

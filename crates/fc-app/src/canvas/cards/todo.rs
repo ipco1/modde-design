@@ -277,16 +277,16 @@ fn paint_task_text(paint: &CardPaint<'_>, geo: &Geo, task: &Task, row: &TaskRow,
     }
     let ctx = paint.painter.ctx();
     let text = measure::TaskText { width: row.text_width, scale: geo.scale, is_done: task.is_done, context };
-    let layout = measure::task_text(ctx, &task.text, text);
-    let origin = geo.at(vec2(row.text_x, row.top));
+    let shown = measure::task_text(ctx, &task.text, text);
+    let placed = shown.place(ctx, geo.at(vec2(row.text_x, row.top)), geo.rotation);
     if geo.rotation != 0.0 {
         // ponytail: like rotated notes, a rotated list shows its glyphs without checklist boxes or highlights.
-        let shape = epaint::TextShape::new(origin, layout.galley.clone(), theme::text_primary());
+        let shape = epaint::TextShape::new(placed.origin, placed.galley.clone(), theme::text_primary());
         paint.painter.add(shape.with_opacity_factor(geo.opacity).with_angle(geo.rotation));
         return;
     }
-    crate::search::paint_card_words(paint.painter, geo, &layout.galley, origin);
-    layout.paint(paint.painter, origin, geo.opacity);
+    crate::search::paint_card_words(paint.painter, geo, &placed.galley, placed.origin);
+    shown.paint(paint.painter, &placed, geo.opacity);
 }
 
 /// Level of detail: a grey bar per task when the text is too small to read.
