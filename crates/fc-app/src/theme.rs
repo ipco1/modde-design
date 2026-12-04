@@ -182,6 +182,8 @@ tokens!(
     selection_component,
     /// Component and instance names.
     text_component,
+    /// A selected component or instance row (`selection/component-subtle`).
+    selection_component_subtle,
 );
 
 /// Default hairline (`border/default`).

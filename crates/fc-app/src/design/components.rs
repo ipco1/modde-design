@@ -12,11 +12,12 @@
 use super::is_design_board;
 use crate::app::FrankApp;
 use crate::canvas;
-use crate::icons::{self, Icon};
+use crate::icons::Icon;
 use crate::shortcuts::{Binding, Group, Keys, Scope};
 use crate::theme;
 use crate::widgets::{self, TooltipExt};
-use eframe::egui::{self, Color32, Key, KeyboardShortcut, Modifiers, RichText, Sense, Ui, vec2};
+use eframe::egui::{self, Color32, Key, KeyboardShortcut, Modifiers, Rect, RichText, Sense, Ui, vec2};
+use crate::media::frame_preview::{FramePreviews, PreviewFrame, PreviewKey, PreviewRequest};
 use fc_core::components::{self, ComponentRole};
 use fc_core::design_tree::apply::{
     ComponentCombineOp, ComponentCreateOp, ComponentLinkOp, ComponentSpec, DetachOp, InsertOp, InstanceSetOp, MoveOp,
@@ -24,8 +25,22 @@ use fc_core::design_tree::apply::{
 use fc_core::design_tree::{DesignApply, DesignCommand, DesignOp, NodeProps, NodeRef, NodeSpec, NodeType};
 use fc_core::{BoardId, Command, Document, Id, Item, ItemKind, V2, v2};
 
-/// Height of a component row in the Assets tab (screen points).
-const ASSET_ROW_HEIGHT: f32 = 28.0;
+/// A component tile in the Assets tab (pen `Assets/ComponentTile`): a 108 × 72 thumbnail, 6 px, then the name at
+/// 11 px on a 14 px line. Two tiles and the gap between them fill the 240 px panel.
+pub const TILE_WIDTH: f32 = 108.0;
+pub const TILE_THUMB_HEIGHT: f32 = 72.0;
+const TILE_NAME_GAP: f32 = 6.0;
+const TILE_NAME_HEIGHT: f32 = 14.0;
+/// The whole tile: thumbnail, gap and name.
+pub const TILE_HEIGHT: f32 = TILE_THUMB_HEIGHT + TILE_NAME_GAP + TILE_NAME_HEIGHT;
+/// Gap between tiles, across and down.
+const TILE_GAP: f32 = 8.0;
+/// Room kept around the component's picture inside its thumbnail.
+const TILE_PREVIEW_PADDING: f32 = 8.0;
+/// Height of the row that names another page's components and opens that page.
+const PAGE_HEADER_HEIGHT: f32 = 28.0;
+/// Inset of that row's label.
+const PAGE_HEADER_INSET: f32 = 8.0;
 
 /// Ctrl+Alt+Shift, the modifiers of Combine as variants.
 const COMMAND_ALT_SHIFT: Modifiers = Modifiers::COMMAND.plus(Modifiers::ALT).plus(Modifiers::SHIFT);
@@ -96,9 +111,13 @@ pub fn layer_text_color(item: &Item, plain: Color32) -> Color32 {
     if is_component_node(item) && !item.is_hidden { theme::text_component() } else { plain }
 }
 
-/// The layers panel's icon colour.
+/// The layers panel's icon colour: violet for a component or instance, `icon/default` for the rest (pen
+/// `Layers/Row`), faded while the layer is hidden.
 pub fn layer_icon_color(item: &Item) -> Color32 {
-    if layer_icon(item).is_some() { theme::selection_component() } else { theme::icon_secondary() }
+    if item.is_hidden {
+        return theme::icon_disabled();
+    }
+    if layer_icon(item).is_some() { theme::selection_component() } else { theme::icon_default() }
 }
 
 /// Ctrl+Alt+K: one selected frame becomes a main component; any other selection is put in a new frame that does.
@@ -350,8 +369,93 @@ pub fn swap_to_page(app: &mut FrankApp, instance: Id, page: BoardId, main: Id) {
     apply_ops(app, vec![DesignOp::ComponentLink(link), DesignOp::InstanceSet(swap)], None);
 }
 
-/// The Assets tab's "Libraries" list: each other page with components, and its components (a click places an
-/// instance in the middle of the view, a drag where it is dropped). Pages come from the tab's cache.
+/// One component tile (pen `Assets/ComponentTile`): the component drawn small in a `bg/input` thumbnail, its name
+/// under it, and a violet outline on the thumbnail while the pointer is over it. The picture comes from the frame
+/// preview worker (`media/frame_preview.rs`: rendered off the UI thread, once per board revision, only for tiles on
+/// screen), so a long list costs the tiles in view.
+fn component_tile(
+    ui: &mut Ui,
+    previews: &mut FramePreviews,
+    source: &Document,
+    key: PreviewKey,
+    name: &str,
+    tooltip: &str,
+) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(TILE_WIDTH, TILE_HEIGHT), Sense::click_and_drag());
+    let response = response.tooltip(&format!("{name}: {tooltip}"));
+    if !ui.is_rect_visible(rect) {
+        return response;
+    }
+    let thumb = Rect::from_min_size(rect.min, vec2(TILE_WIDTH, TILE_THUMB_HEIGHT));
+    let ctx = ui.ctx().clone();
+    let request = PreviewRequest {
+        key,
+        source,
+        display_px: TILE_WIDTH * ctx.pixels_per_point(),
+        wants_play: false,
+        is_hovered: false,
+    };
+    let picture = previews.frame(&ctx, &request);
+    let painter = ui.painter();
+    painter.rect_filled(thumb, theme::RADIUS_MD, theme::bg_input());
+    match picture {
+        PreviewFrame::Ready { texture, size } => {
+            let area = thumb.shrink(TILE_PREVIEW_PADDING);
+            let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+            // White is the texture's tint (the picture as rendered), not a chrome colour.
+            painter.image(texture, fit_inside(size, area), uv, Color32::WHITE);
+        }
+        PreviewFrame::Loading => widgets::paint_skeleton(painter, thumb, theme::RADIUS_MD),
+        PreviewFrame::Missing(_) => {}
+    }
+    if response.hovered() {
+        let outline = egui::Stroke::new(1.0, theme::selection_component());
+        painter.rect_stroke(thumb, theme::RADIUS_MD, outline, egui::StrokeKind::Inside);
+    }
+    let name_rect = Rect::from_min_size(
+        egui::pos2(rect.left(), thumb.bottom() + TILE_NAME_GAP),
+        vec2(TILE_WIDTH, TILE_NAME_HEIGHT),
+    );
+    let font = theme::regular(theme::UI_XS);
+    painter.with_clip_rect(name_rect).text(name_rect.left_center(), egui::Align2::LEFT_CENTER, name, font, theme::text_primary());
+    response
+}
+
+/// The largest rect with the picture's proportions that fits in `area`, centred in it.
+fn fit_inside(picture: egui::Vec2, area: Rect) -> Rect {
+    if picture.x <= 0.0 || picture.y <= 0.0 {
+        return area;
+    }
+    let scale = (area.width() / picture.x).min(area.height() / picture.y);
+    Rect::from_center_size(area.center(), picture * scale)
+}
+
+/// Tiles in rows of as many as fit (two in the 240 px panel), 8 px apart.
+fn tile_grid(ui: &mut Ui, add_tiles: impl FnOnce(&mut Ui)) {
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(TILE_GAP, TILE_GAP);
+        add_tiles(ui);
+    });
+}
+
+/// The row that names another page's components (`Page · 3`) and opens that page.
+fn page_header(ui: &mut Ui, label: &str) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), PAGE_HEADER_HEIGHT), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Open page {label}")));
+    let color = if response.hovered() {
+        ui.painter().rect_filled(rect, theme::RADIUS_MD, theme::bg_hover());
+        theme::text_primary()
+    } else {
+        theme::text_secondary()
+    };
+    let label_pos = egui::pos2(rect.left() + PAGE_HEADER_INSET, rect.center().y);
+    ui.painter().text(label_pos, egui::Align2::LEFT_CENTER, label, theme::regular(theme::UI_SM), color);
+    widgets::focus_ring(ui, &response, rect, theme::RADIUS_MD);
+    response.tooltip("Open source page")
+}
+
+/// The Assets tab's "Libraries" list: each other page with components, and its components as tiles (a click places
+/// an instance in the middle of the view, a drag drops one where it lands). Pages come from the tab's cache.
 pub fn library_section(app: &mut FrankApp, ui: &mut Ui, query: &str, pages: &[LibraryPage]) {
     widgets::section_header(ui, "Components on other pages", None);
     let is_match = |name: &str| query.is_empty() || name.to_lowercase().contains(query);
@@ -368,28 +472,21 @@ pub fn library_section(app: &mut FrankApp, ui: &mut Ui, query: &str, pages: &[Li
         if rows.is_empty() {
             continue;
         }
-        let header = format!("{} · {}", page.name, rows.len());
-        if ui.button(header).on_hover_text("Open source page").clicked() {
+        if page_header(ui, &format!("{} · {}", page.name, rows.len())).clicked() {
             open = Some(page.board);
         }
-        for (entry, label) in rows {
-            let row_size = vec2(ui.available_width(), ASSET_ROW_HEIGHT);
-            let (rect, response) = ui.allocate_exact_size(row_size, Sense::click_and_drag());
-            if response.hovered() {
-                ui.painter().rect_filled(rect, theme::RADIUS_MD, theme::palette().bg_hover);
+        let Some(source) = app.ws.board(page.board).map(|found| &found.doc) else { continue };
+        let previews = &mut app.media.frame_previews;
+        tile_grid(ui, |ui| {
+            for (entry, label) in rows {
+                let key = PreviewKey { board: page.board, frame: entry.main };
+                let response = component_tile(ui, previews, source, key, label, PLACE_HINT);
+                response.dnd_set_drag_payload(LibraryDrag { page: page.board, main: entry.main });
+                if response.clicked() {
+                    picked = Some((page.board, entry.main, entry.size));
+                }
             }
-            let center = egui::pos2(rect.left() + theme::ICON_SIZE, rect.center().y);
-            let icon_rect = egui::Rect::from_center_size(center, egui::Vec2::splat(theme::ICON_SIZE));
-            icons::paint(ui.painter(), icon_rect, Icon::DiamondsFour, theme::selection_component());
-            let text_pos = egui::pos2(icon_rect.right() + 8.0, rect.center().y);
-            let font = theme::regular(theme::UI_SM);
-            ui.painter().text(text_pos, egui::Align2::LEFT_CENTER, label, font, theme::text_component());
-            let response = response.on_hover_text("Click places an instance in the view, drag drops one");
-            response.dnd_set_drag_payload(LibraryDrag { page: page.board, main: entry.main });
-            if response.clicked() {
-                picked = Some((page.board, entry.main, entry.size));
-            }
-        }
+        });
     }
     if let Some((page, main, size)) = picked {
         let view = app.canvas.rect;
@@ -401,6 +498,9 @@ pub fn library_section(app: &mut FrankApp, ui: &mut Ui, query: &str, pages: &[Li
     }
 }
 
+/// What a click and a drag on a component tile do.
+const PLACE_HINT: &str = "click places an instance in the view, drag drops one";
+
 /// The space's main components in layer order, with their names.
 fn mains(doc: &Document) -> Vec<(Id, String)> {
     doc.items
@@ -410,8 +510,8 @@ fn mains(doc: &Document) -> Vec<(Id, String)> {
         .collect()
 }
 
-/// The Assets tab's "Components" list: a click places an instance in the middle of the view, a drag where it is
-/// dropped.
+/// The Assets tab's "Local components" tiles: a click places an instance in the middle of the view, a drag where
+/// it is dropped.
 pub fn assets_section(app: &mut FrankApp, ui: &mut Ui, query: &str) {
     widgets::section_header(ui, "Local components", None);
     let is_match = |name: &String| query.is_empty() || name.to_lowercase().contains(query);
@@ -422,26 +522,18 @@ pub fn assets_section(app: &mut FrankApp, ui: &mut Ui, query: &str) {
         return;
     }
     let mut picked = None;
-    for (id, name) in &mains {
-        let row_size = vec2(ui.available_width(), ASSET_ROW_HEIGHT);
-        let (rect, response) = ui.allocate_exact_size(row_size, Sense::click_and_drag());
-        if response.hovered() {
-            ui.painter().rect_filled(rect, theme::RADIUS_MD, theme::palette().bg_hover);
+    let board = app.current;
+    let previews = &mut app.media.frame_previews;
+    let source = &app.doc;
+    tile_grid(ui, |ui| {
+        for (id, name) in &mains {
+            let response = component_tile(ui, previews, source, PreviewKey { board, frame: *id }, name, PLACE_HINT);
+            response.dnd_set_drag_payload(ComponentDrag(*id));
+            if response.clicked() {
+                picked = Some(*id);
+            }
         }
-        let icon_rect = egui::Rect::from_center_size(
-            egui::pos2(rect.left() + theme::ICON_SIZE, rect.center().y),
-            egui::Vec2::splat(theme::ICON_SIZE),
-        );
-        icons::paint(ui.painter(), icon_rect, Icon::DiamondsFour, theme::selection_component());
-        let text_pos = egui::pos2(icon_rect.right() + 8.0, rect.center().y);
-        let font = theme::regular(theme::UI_SM);
-        ui.painter().text(text_pos, egui::Align2::LEFT_CENTER, name, font, theme::text_component());
-        let response = response.tooltip("Click places an instance in the view, drag drops one");
-        response.dnd_set_drag_payload(ComponentDrag(*id));
-        if response.clicked() {
-            picked = Some(*id);
-        }
-    }
+    });
     if let Some(main) = picked {
         let view = app.canvas.rect;
         let center = app.canvas.cam.to_world(view, view.center());
@@ -478,6 +570,62 @@ mod tests {
     use fc_core::design_pages::{CreatePage, PagesCommand};
     use fc_core::design_tree::{DesignApply, DesignCommand};
     use fc_core::{Command, Id, ItemKind, v2};
+
+    #[test]
+    fn a_tile_is_the_kits_108_by_92_and_two_fill_the_panel() {
+        assert_eq!((super::TILE_WIDTH, super::TILE_THUMB_HEIGHT, super::TILE_HEIGHT), (108.0, 72.0, 92.0));
+        let panel_content = crate::theme::PANEL_LEFT_WIDTH - 2.0 * 8.0;
+        assert_eq!(2.0 * super::TILE_WIDTH + super::TILE_GAP, panel_content);
+    }
+
+    #[test]
+    fn a_picture_is_fitted_inside_the_thumbnails_padding_and_centred() {
+        use eframe::egui::{Rect, pos2, vec2};
+        let thumb = Rect::from_min_size(pos2(0.0, 0.0), vec2(108.0, 72.0));
+        let area = thumb.shrink(super::TILE_PREVIEW_PADDING);
+        let wide = super::fit_inside(vec2(128.0, 51.0), area);
+        assert_eq!(wide.width(), area.width(), "a wide picture fills the width");
+        assert_eq!(wide.center(), area.center());
+        let tall = super::fit_inside(vec2(40.0, 80.0), area);
+        assert_eq!(tall.height(), area.height(), "a tall picture fills the height");
+        assert!(tall.width() < area.width());
+        assert_eq!(super::fit_inside(vec2(0.0, 0.0), area), area, "no size yet: the whole area");
+    }
+
+    #[test]
+    fn components_and_instances_are_violet_in_the_layers_panel_and_the_rest_default() {
+        use eframe::egui::Context;
+        let ctx = Context::default();
+        for mode in [crate::theme::ThemeMode::Light, crate::theme::ThemeMode::Dark] {
+            crate::theme::set_mode(&ctx, mode);
+            let mut doc = fc_core::Document::default();
+            let frame = doc.add_item(ItemKind::Frame(Default::default()), v2(0.0, 0.0), v2(10.0, 10.0));
+            assert_eq!(super::layer_icon_color(doc.item(frame).unwrap()), crate::theme::icon_default());
+            doc.item_mut(frame).unwrap().component = Some(ComponentRole::Main(Default::default()));
+            assert_eq!(super::layer_icon_color(doc.item(frame).unwrap()), crate::theme::selection_component());
+            doc.item_mut(frame).unwrap().is_hidden = true;
+            assert_eq!(super::layer_icon_color(doc.item(frame).unwrap()), crate::theme::icon_disabled());
+        }
+        crate::theme::set_mode(&ctx, crate::theme::ThemeMode::Light);
+    }
+
+    #[test]
+    fn the_assets_tab_draws_tiles_for_local_components_in_both_themes() {
+        let mut harness = Harness::new("components-tiles");
+        let names = apply_json(&mut harness, serde_json::json!([
+            button("one", "One"), { "op": "component_create", "node": "@one" },
+            button("two", "Two"), { "op": "component_create", "node": "@two", "x": 300 },
+        ]));
+        harness.app.design_ui.left_tab = crate::design::LeftTab::Assets;
+        for mode in [crate::theme::ThemeMode::Dark, crate::theme::ThemeMode::Light] {
+            crate::theme::set_mode(&harness.ctx, mode);
+            for _ in 0..3 {
+                harness.frame(vec![]);
+            }
+        }
+        let key = |frame| crate::media::frame_preview::PreviewKey { board: harness.app.current, frame };
+        assert_ne!(key(names["one"]), key(names["two"]));
+    }
 
     #[test]
     fn ctrl_alt_k_makes_the_selection_a_component_and_an_instance_follows_it() {
