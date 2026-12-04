@@ -2,6 +2,22 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-04 · One executable: `modde mcp` is the MCP server (branch `single-exe`)
+- Owner: one file instead of `modde` + `fc-mcp`, step 1 of 3 (`modde serve` comes when collaboration joins `main`,
+  then a new Windows zip). `modde mcp [options]` runs the MCP server over stdio and exits when stdin closes; it is
+  decided first in `main`, before the window, the `fc://` link handover and the crash dialog
+  (`crates/fc-app/src/main.rs`). The stdio loop moved from `fc-mcp/src/main.rs` to `fc_mcp::run_stdio`
+  (`fc-mcp/src/stdio.rs`); `fc-mcp` still builds for development and calls it.
+- Copy config (Settings › Agent and MCP, Share › Connect an agent) now names the app's own path
+  (`std::env::current_exe`) with `"args": ["mcp", "--project", <folder>]`, so nothing has to be on `PATH` and the
+  server is always the app's version (`settings/agent.rs`). The Share hint no longer says "Needs fc-mcp on your PATH".
+- Release workflow builds `-p fc-app` and packages only `modde` (+ ffmpeg). Docs: `README.md`, `fc-mcp/README.md`,
+  mcp-parity skill.
+- Verified (remote builder): `clippy --workspace --all-targets` clean, `test --workspace` passes, including the new
+  `fc-app/tests/mcp_mode.rs` (`modde mcp` answers `initialize` over stdio and exits 0; a bad argument exits 2 with
+  the error on stderr). Not verified: Windows. `modde.exe` is a GUI-subsystem program in release, so an agent
+  launching `modde.exe mcp` over pipes must be tried on a Windows PC. Not built for Windows here.
+
 ## 2026-12-04 · The app's executable is `modde`
 - Owner: "en PID, Windows y Mac salen como frankencanvas.exe, pásalos a modde.exe, solo eso". `crates/fc-app/Cargo.toml`
   `[[bin]] name = "modde"`, so the process is `modde.exe` on Windows and `modde` on macOS and Linux. The release

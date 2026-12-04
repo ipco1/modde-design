@@ -17,12 +17,15 @@ Motion. Story plugs into them later.
 
 ## Use it from your agent (MCP)
 
-Every action you can do in the app is also an MCP tool. Point your harness at `fc-mcp`; see
+Every action you can do in the app is also an MCP tool. The app itself is the MCP server: `modde mcp` serves MCP over
+stdio without opening a window. Settings › Agent and MCP › Copy config gives the config with the app's full path; see
 [`crates/fc-mcp/README.md`](crates/fc-mcp/README.md). With the app open on the same project you'll see the agent work live.
 
 ```json
-{ "mcpServers": { "frankencanvas": { "command": "/path/to/target/debug/fc-mcp", "args": ["--project", "~/Documents/Frankencanvas"] } } }
+{ "mcpServers": { "frankencanvas": { "command": "/path/to/modde", "args": ["mcp", "--project", "~/Documents/Frankencanvas"] } } }
 ```
+
+While developing, `target/debug/fc-mcp` is the same server on its own (same options, without `mcp`).
 
 ## Run
 

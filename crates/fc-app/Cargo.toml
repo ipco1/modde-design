@@ -15,6 +15,8 @@ fc-net.workspace = true
 fc-fonts.workspace = true
 # Design rasters and composition exports (MP4, GIF, PNG sequence), shared by the app and the MCP server.
 fc-render.workspace = true
+# The MCP server, run by the same executable as `modde mcp ...` (`main.rs`), so the zip ships one program.
+fc-mcp.workspace = true
 eframe.workspace = true
 serde.workspace = true
 serde_json.workspace = true

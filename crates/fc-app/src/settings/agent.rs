@@ -333,22 +333,37 @@ pub(crate) enum ConfigLayout {
     OneLine,
 }
 
-/// The MCP host config that runs `fc-mcp` on this project. Either layout is valid JSON, so it pastes as it is into
-/// `.kiro/settings/mcp.json` and the like.
+/// The MCP host config that runs this executable's MCP server (`modde mcp`) on this project. Either layout is valid
+/// JSON, so it pastes as it is into `.kiro/settings/mcp.json` and the like.
 pub(crate) fn mcp_config(root: &std::path::Path, layout: ConfigLayout) -> String {
+    // The app's own path, so the host needs nothing on its PATH and always runs the app's version of the server.
+    let executable = std::env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from(EXECUTABLE_NAME));
+    mcp_config_for(&executable, root, layout)
+}
+
+/// The executable's name, for the rare system that can't tell a process its own path.
+const EXECUTABLE_NAME: &str = "modde";
+
+/// [`mcp_config`] with the executable given, so tests can pick paths that need escaping.
+pub(crate) fn mcp_config_for(executable: &std::path::Path, root: &std::path::Path, layout: ConfigLayout) -> String {
     // An absolute path, so the config works whatever folder the host starts in.
     let project = std::path::absolute(root).unwrap_or_else(|_| root.to_path_buf());
-    // Written by hand so "command" comes before "args", as in every host's docs; the path is escaped by serde.
-    let project_json = serde_json::to_string(&project.display().to_string()).expect("a string always serializes");
+    // Written by hand so "command" comes before "args", as in every host's docs; the paths are escaped by serde.
+    let command_json = json_string(&executable.display().to_string());
+    let project_json = json_string(&project.display().to_string());
     let indented = format!(
-        "{{\n  \"mcpServers\": {{\n    \"frankencanvas\": {{\n      \"command\": \"fc-mcp\",\n      \
-         \"args\": [\"--project\", {project_json}]\n    }}\n  }}\n}}"
+        "{{\n  \"mcpServers\": {{\n    \"frankencanvas\": {{\n      \"command\": {command_json},\n      \
+         \"args\": [\"mcp\", \"--project\", {project_json}]\n    }}\n  }}\n}}"
     );
     match layout {
         ConfigLayout::Indented => indented,
-        // serde escapes line breaks inside the path, so every line break here is the layout's.
+        // serde escapes line breaks inside the paths, so every line break here is the layout's.
         ConfigLayout::OneLine => indented.lines().map(str::trim_start).collect::<Vec<_>>().join(" "),
     }
+}
+
+fn json_string(text: &str) -> String {
+    serde_json::to_string(text).expect("a string always serializes")
 }
 
 #[cfg(test)]

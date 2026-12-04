@@ -56,15 +56,35 @@ mod widgets;
 
 use eframe::egui;
 
-fn main() -> eframe::Result {
-    // First, while the app has one thread: see programs (FFmpeg, Poppler) installed after this shell opened.
+/// First argument that runs the MCP server instead of the window: `modde mcp [--project <dir>] ...`. A project
+/// folder that is literally called `mcp` opens as `./mcp`.
+const MCP_MODE: &str = "mcp";
+
+fn main() -> std::process::ExitCode {
+    // First, while the app has one thread: see programs (FFmpeg, Poppler) installed after this shell opened. The MCP
+    // server needs them too (video frames, PDF pages).
     fresh_path::refresh();
-    // Optional arguments: project folder (default: $FRANKENCANVAS_HOME or ~/Documents/Frankencanvas), and a board
-    // link (`fc://board/<id>/<slug>` or `--board <id>`) to open.
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // Decided before anything else: an agent's `modde mcp` must never open a window, hand a link to an open one or
+    // show the crash dialog. Its errors go to stderr, which the agent's host logs.
+    if args.first().map(String::as_str) == Some(MCP_MODE) {
+        return fc_mcp::run_stdio(args.into_iter().skip(1));
+    }
+    match run_app(&args) {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("modde: {error}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+/// Opens the window. Optional arguments: project folder (default: $FRANKENCANVAS_HOME or
+/// ~/Documents/Frankencanvas), and a board link (`fc://board/<id>/<slug>` or `--board <id>`) to open.
+fn run_app(args: &[String]) -> eframe::Result {
     // A link on the command line is never taken for a folder, and a link that does not parse is refused: the system
     // starts the app for every fc:// click, with text a web page chose (`fc_core::deep_link::read_args`).
-    let launch = match fc_core::deep_link::read_args(&args) {
+    let launch = match fc_core::deep_link::read_args(args) {
         Ok(launch) => launch,
         Err(error) => return startup_error(error),
     };

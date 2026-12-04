@@ -11,6 +11,17 @@ description is that struct's doc comment.
 
 ## Build and run
 
+The app's own executable runs the same server: `modde mcp [options]` takes every option below and never opens a
+window. Releases ship only `modde` (`modde.exe` on Windows), and Settings › Agent and MCP (or Share › Connect an
+agent) copies a config that names the app's full path, so nothing has to be on `$PATH`:
+
+```json
+{ "mcpServers": { "frankencanvas": { "command": "C:\\Program Files\\Modde\\modde.exe", "args": ["mcp", "--project", "C:\\Users\\me\\Documents\\Frankencanvas"] } } }
+```
+
+`fc-mcp` is the same server on its own, for development and for machines without the app. The examples below use it;
+with a release, put the app's path as `command` and `"mcp"` first in `args`.
+
 ```bash
 cargo build --release -p fc-mcp          # → target/release/fc-mcp
 cargo install --path crates/fc-mcp       # or put it on $PATH as `fc-mcp`

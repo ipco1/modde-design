@@ -48,8 +48,10 @@ viewport feedback, such as hover-to-play. Default to exposing it.
 - Errors are tool results with `isError: true` and a plain message, such as "board 12 does not exist". Never panic.
 - Harness config example for users (Kiro `.kiro/settings/mcp.json`, T3/ACP clients similar):
   ```json
-  { "mcpServers": { "frankencanvas": { "command": "fc-mcp", "args": ["--project", "~/Documents/Frankencanvas"] } } }
+  { "mcpServers": { "frankencanvas": { "command": "/path/to/modde", "args": ["mcp", "--project", "~/Documents/Frankencanvas"] } } }
   ```
+  The app's executable serves MCP as `modde mcp` (releases ship only it); `fc-mcp` is the same server on its own,
+  for development (drop `"mcp"` from `args`).
 
 ## How to add or change a feature (checklist)
 

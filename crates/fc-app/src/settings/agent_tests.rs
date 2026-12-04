@@ -117,7 +117,7 @@ fn stop_shows_the_stopped_state_and_start_brings_the_server_back() {
 // Needs the live socket (Unix only): without it the page is the "Unavailable" one and has none of these controls.
 #[cfg(unix)]
 #[test]
-fn copy_config_copies_a_config_that_runs_fc_mcp_on_this_project() {
+fn copy_config_copies_a_config_that_runs_this_app_in_mcp_mode_on_this_project() {
     let mut harness = AppHarness::open_at("agent-copy", Section::Agent);
     harness.click_text("Copy config");
     // The click's frame put the text on the clipboard; the toast says so in the frames after.
@@ -125,9 +125,10 @@ fn copy_config_copies_a_config_that_runs_fc_mcp_on_this_project() {
     let config = super::mcp_config(&harness.app.root, super::ConfigLayout::OneLine);
     let parsed: serde_json::Value = serde_json::from_str(&config).expect("the config is JSON");
     let server = &parsed["mcpServers"]["frankencanvas"];
-    assert_eq!(server["command"], "fc-mcp");
+    let executable = std::env::current_exe().unwrap();
+    assert_eq!(server["command"], executable.display().to_string());
     let project = std::path::absolute(&harness.app.root).unwrap();
-    assert_eq!(server["args"][1], project.display().to_string());
+    assert_eq!(server["args"], serde_json::json!(["mcp", "--project", project.display().to_string()]));
     assert!(harness.shows(&config), "the page shows the same config");
 }
 
