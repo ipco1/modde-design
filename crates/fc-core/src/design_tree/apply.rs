@@ -32,8 +32,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 mod components;
 mod frame_geometry;
+mod import_layers;
 mod text_replace;
 pub use frame_geometry::{FitFrameOp, FrameSelectionOp, UngroupFrameOp};
+pub use import_layers::ImportLayersOp;
 pub use text_replace::{ReplaceTextOp, replaceable_text};
 pub(crate) use components::{place_parts as place_component_parts, sync as sync_components};
 pub(crate) use components::{prepare_links, propagate_links};
@@ -104,6 +106,7 @@ impl DesignCommand {
                 DesignOp::ComponentCreate(create) => named(&create.node),
                 DesignOp::FitFrame(fit) => named(&fit.node),
                 DesignOp::UngroupFrame(frame) => named(&frame.node),
+                DesignOp::ImportLayers(import) => import.replace.as_ref().and_then(named),
                 DesignOp::VariantSet(variant) => named(&variant.node),
                 DesignOp::VariantAdd(variant) => named(&variant.node),
                 DesignOp::VariantRename(variant) => named(&variant.node),
@@ -176,6 +179,8 @@ pub enum DesignOp {
     FrameSelection(FrameSelectionOp),
     FitFrame(FitFrameOp),
     UngroupFrame(UngroupFrameOp),
+    /// Imports a web page, an SVG file or a tree of layers as layers (I7.4, C12.1, I7.3).
+    ImportLayers(ImportLayersOp),
 }
 
 /// Adds a node and its children inside `parent` (a frame or group; leave out for the board itself).
@@ -365,6 +370,7 @@ fn describe(op: &DesignOp) -> String {
         DesignOp::FrameSelection(selection) => format!("frame {} nodes", selection.nodes.len()),
         DesignOp::FitFrame(fit) => format!("fit frame {}", node(&fit.node)),
         DesignOp::UngroupFrame(frame) => format!("ungroup frame {}", node(&frame.node)),
+        DesignOp::ImportLayers(_) => "import_layers".into(),
     }
 }
 
@@ -494,6 +500,7 @@ impl Run<'_> {
             DesignOp::FrameSelection(selection) => self.frame_selection(selection)?,
             DesignOp::FitFrame(fit) => self.fit_frame(fit)?,
             DesignOp::UngroupFrame(frame) => self.ungroup_frame(frame)?,
+            DesignOp::ImportLayers(import) => self.import_layers(import)?,
         }
         crate::variables::resolve(self.doc, self.palette);
         Ok(())

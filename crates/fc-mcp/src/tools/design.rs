@@ -125,7 +125,7 @@ fn space_preview_read(server: &mut Server, args: Value) -> Result<Value, String>
 }
 
 /// Refuses a board that isn't a design space.
-fn check_design_space(server: &mut Server, board: BoardId) -> Result<(), String> {
+pub(super) fn check_design_space(server: &mut Server, board: BoardId) -> Result<(), String> {
     /// The one field of `board_read`'s view this check needs.
     #[derive(Deserialize)]
     struct KindOnly {

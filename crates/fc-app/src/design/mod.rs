@@ -29,6 +29,7 @@ pub mod guides;
 pub mod handles;
 pub mod hover;
 pub mod icon_picker;
+pub mod import_layers;
 pub mod keys;
 pub mod layers;
 pub mod layout_guides;
