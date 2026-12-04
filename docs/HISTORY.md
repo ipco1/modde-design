@@ -2,6 +2,43 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-05 · Design components UI (spec section 8, kit `05d · Design components system`)
+- Brief `docs/agents/components-ui.md`. Built on the rebuilt core, one `design_apply` operation per action (MCP parity),
+  no core change.
+- **Context menu** (`canvas/component_menu.rs`, wired in `canvas/menu.rs`): plain layers (Create component; with several
+  Create multiple components, Combine as variants), main and set (Add variant, Select all instances, Copy as instance),
+  instance (Go to main, Swap instance, Reset all changes, Push changes to main, Select all instances, Detach), layer in
+  an instance (Select instance, Go to main, Reset changes on this layer, Detach). Delete reads "Hide layer" there.
+- **Instance panel** (`inspector/design/component/instance.rs`): violet title, Go to main, Reset, Detach and "…"
+  (Push, Select all); Instance row opening the swap picker; variant rows; property rows (switch, text sent on Enter or
+  blur, swap select); the **Changes** list with a reset per row and Reset all; several instances share the panel with
+  **Mixed**; a deleted main shows the warning card and **Restore main component**. Layers inside an instance get the
+  same list for themselves.
+- **Main and set panels** (`main_panel.rs`, `variants.rs`, `properties.rs`): description, "N instances on M pages",
+  property rows with "…" and the edit popover, "Variant properties" rows (rename, delete), Default variant, the
+  repeated-combination warning. **Component property** section for a layer inside a main (`binding.rs`): bind or
+  unbind a text, visibility or swap, create a property from the field, Make slot / Remove slot, slot preferred.
+- **Pickers** (`design/component_picker.rs`, `component_property_popover.rs`): swap (search, preferred, this page,
+  other pages folded with counts, Up/Down/Enter/Esc), slot fill (preferred, All components, Select slot, Reset slot),
+  edit property (name, kind, default, preferred values).
+- **Canvas** (`design/component_set.rs`): dashed set outline, `Type=primary` labels over the variants, the "+" under a
+  selected variant that adds one and puts its value field in edit mode. **Layers**: set, slot and part icons and the
+  override dot (`design/layers.rs`). **File notes** notice (`design/file_notes.rs`) from `Workspace::open_notes`.
+- **Assets**: a dropped component lands inside the frame or at the auto layout slot under the pointer; Alt-drop on an
+  instance swaps it (`design/components.rs`). Thumbnails were already rendered off the UI thread and cached.
+- Found and handled in the app: Delete on a layer of an instance went through `items_delete`, which hides it without
+  recording the `visible` override (a main edit would show it again); the app now sends `design_apply` `delete`
+  (`clipboard/mod.rs`). Pasting, duplicating and Alt-dragging a main made another main; the app now makes an
+  instance (`clipboard/design.rs`, `component_actions.rs`). Both belong in the core (Requests for the lead).
+- Also: `CheckState::Mixed` for the checkbox (`widgets/choices.rs`), icons `arrow-line-up`, `textbox`, `plus-circle`.
+- Verified: remote `check`, 26 new app tests (`design/component_ui_tests.rs`: each menu entry, reset per group,
+  Mixed, missing main, swap and slot picker keys, popover, add variant, delete hides, the dot, drops, copy and
+  duplicate), a panel-fit test of every state in both themes at four scales, `clippy --workspace --all-targets`,
+  `test --workspace` (see the report). Not verified: a person using it (scenario DP-W2), the look next to the kit at
+  100 % in the running app.
+- Invented, flagged `ponytail:` or here: the picker widths and the open position (left of the panel), the "Fill
+  slot…" button in a slot's panel, "Mixed" checkbox click checks all, the Changes list capped at 24 rows.
+
 ## 2026-12-05 · Pencil: Design components system frame
 - `modde ui.pen`, new top-level frame `05d · Design components system` (`oYO7i`, components row, x 34800), light and
   dark. Section 1 shows what the kit already had (Props/Component, Assets tiles, layer rows, frame label and

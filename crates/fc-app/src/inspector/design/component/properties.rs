@@ -1,6 +1,7 @@
-//! The Properties section of a main component's (or set's) panel: each boolean and text property with its default,
-//! rename and delete, and a small form that adds one to a component that exists already (Figma's "+" on
-//! Properties). Instance-swap properties are listed but defined by agents (`component_properties` over MCP).
+//! The Properties section of a main component's (or set's) panel (kit `Props/ComponentMain`): a row per property
+//! (kind icon, name, default) that opens the property popover, a "…" menu to edit or delete it, and a small form
+//! behind the header's "+" that adds a boolean or text property to a component that exists already. Instance-swap
+//! properties are made with a layer's "Component property" section (`binding.rs`) or over MCP.
 //!
 //! Every edit is one `component_properties` operation (`design_tree/apply/components/properties.rs`).
 

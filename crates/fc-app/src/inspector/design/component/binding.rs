@@ -19,8 +19,9 @@ use fc_core::{Document, Id, Item, ItemKind};
 
 /// Width of a binding row's field (screen points): the label takes a third of the 216 px column.
 const FIELD_WIDTH: f32 = 136.0;
-/// Width of the "create a property" button next to a field.
+/// Width of the "create a property" button next to a field, and the gap a row puts between its widgets.
 const CREATE_BUTTON: f32 = 24.0;
+const ROW_GAP: f32 = 8.0;
 /// Height of the chip of a bound property (4 px grid).
 const CHIP_HEIGHT: f32 = 24.0;
 
@@ -153,7 +154,7 @@ fn property_row(ui: &mut egui::Ui, layer: &Layer<'_>, (label, kind, field): Fiel
         }
         None => {
             let existing: Vec<&ComponentProperty> = definitions.iter().filter(|d| d.kind == kind).collect();
-            let width = FIELD_WIDTH - CREATE_BUTTON - 4.0;
+            let width = FIELD_WIDTH - CREATE_BUTTON - ROW_GAP;
             widgets::select_menu(ui, ("fc-bind", item.id, label), "Not bound", width, |ui| {
                 if existing.is_empty() {
                     ui.label(egui::RichText::new("No property of this kind yet").color(theme::text_secondary()));
