@@ -26,6 +26,10 @@ pub struct ComponentPropertiesOp {
     /// Names of the properties to delete.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub delete: Vec<String>,
+    /// The component's description (G10.3): what it is for and how to use it, as context for agents. Set on the
+    /// node itself (a variant has its own; a set describes the whole component). `""` removes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
 }
 
 /// A change to one property definition; what is left out stays.
@@ -82,8 +86,27 @@ impl Run<'_> {
         }
         definitions.extend(self.swap_ids(&op.add)?);
         check_definitions(self.doc, &tree, &mains, &definitions)?;
+        if let Some(text) = &op.description {
+            self.store_description(id, text)?;
+        }
         self.store_definitions(holder, definitions);
         self.move_values(&mains, &renames, &dropped);
+        Ok(())
+    }
+
+    /// Sets (or, when blank, removes) the description of a main or set.
+    pub(in super::super) fn store_description(&mut self, id: Id, text: &str) -> Result<()> {
+        let text = text.trim();
+        if text.chars().count() > components::MAX_DESCRIPTION_CHARS {
+            return Err(format!("a description has at most {} characters", components::MAX_DESCRIPTION_CHARS));
+        }
+        let description = (!text.is_empty()).then(|| text.to_owned());
+        let Some(item) = self.doc.item_mut(id) else { return Ok(()) };
+        match &mut item.component {
+            Some(ComponentRole::Main(main)) => main.description = description,
+            Some(ComponentRole::Set(set)) => set.description = description,
+            _ => {}
+        }
         Ok(())
     }
 

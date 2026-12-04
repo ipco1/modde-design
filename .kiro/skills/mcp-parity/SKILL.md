@@ -380,6 +380,9 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Main component panel: set a variant's values, rename a variant property or value, "Add variant" (copies a variant into its set) | `design_apply` `variant_set`, `variant_rename`, `variant_add` | [x] |
 | Main component and set panels: Properties section (add a boolean or text property after the component exists, rename, change the default, delete) | `design_apply` `component_properties` | [x] |
 | Instance section: swap the instance's own main (this page or another) | `design_apply` `instance_set` `component` (+ `component_link` for another page) | [x] |
+| Frame inside a main component: Make slot / Remove slot (Slot section) | `design_apply` `slot` `{node, slot: true\|false}`; `design_read` marks slots with `slot: true` | [x] |
+| Instance's copy of a slot: drop, paste or Add layers into it, Clear content (Slot section) | `design_apply` `insert` with the slot as `parent`, `move`, `copy`, `delete`, `replace`, and `slot` `{node, children: […]}` to replace all of it; paste = `items_design_paste` | [x] |
+| Main component and set panels: Description field | `design_apply` `component_properties` `description` (or `description` on the `component` node); `design_read` `component.description` | [x] |
 | Assets tab: insert a component that lives on another page of the space; the instance follows its main | `design_apply` `component_link` + an `instance` node | [x] |
 | Edit a node inside an instance (any panel or tool) | the edit's own command; kept as an override (`components::Before`) | [x] |
 | Variables window: collections, add and rename modes, boolean variables, aliases (colour picker's "Alias of") | `variables_set` (`collections`, `modes`, `mode_renames`, `"$alias"` values) | [x] |

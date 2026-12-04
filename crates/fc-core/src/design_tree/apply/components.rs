@@ -53,7 +53,7 @@ impl Run<'_> {
         let definitions = self.swap_ids(definitions)?;
         check_definitions(self.doc, &tree, &[id], &definitions)?;
         let item = self.doc.item_mut(id).expect("resolved");
-        let main = MainComponent { variant: variant.clone(), properties: definitions, linked: None };
+        let main = MainComponent { variant: variant.clone(), properties: definitions, ..MainComponent::default() };
         if !variant.is_empty() {
             item.name = variant_name(variant);
         }
@@ -118,7 +118,8 @@ impl Run<'_> {
         });
         data.clips_content = false;
         item.style.fill = crate::model::Rgba::TRANSPARENT;
-        item.component = Some(ComponentRole::Set(ComponentSet { properties: definitions.clone(), linked: None }));
+        let set = ComponentSet { properties: definitions.clone(), ..ComponentSet::default() };
+        item.component = Some(ComponentRole::Set(set));
         Ok(definitions)
     }
 
@@ -235,11 +236,11 @@ impl Run<'_> {
             .filter(|inside| tree.nearest_instance(self.doc, *inside) == Some(id))
             .collect();
         for item in self.doc.items.iter_mut().filter(|item| direct.contains(&item.id)) {
-            match &mut item.component {
+            if matches!(item.component, Some(ComponentRole::Part(_))) {
+                components::make_plain(item);
+            } else if let Some(ComponentRole::Instance(nested)) = &mut item.component {
                 // A nested instance stands on its own, with its parts.
-                Some(ComponentRole::Instance(nested)) => nested.source = None,
-                Some(ComponentRole::Part(_)) => item.component = None,
-                _ => {}
+                nested.source = None;
             }
         }
         self.doc.item_mut(id).expect("resolved").component = None;
@@ -321,8 +322,19 @@ impl Run<'_> {
             || self.doc.item(id).and_then(components::instance).is_some_and(|instance| instance.source.is_some())
     }
 
-    /// Whether nodes can be put into `id`: not into an instance or a node inside one.
+    /// Whether nodes can be put into `id`: not into an instance or a node inside one, except an instance's copy of
+    /// a slot (its content is the instance's own), and never into a main's slot (it stays empty there).
     pub(super) fn can_hold(&self, id: Id) -> Result<()> {
+        let item = self.doc.item(id);
+        if item.is_some_and(components::is_slot_part) {
+            return Ok(());
+        }
+        if item.is_some_and(components::is_slot) && self.ancestor_main(&Tree::of(self.doc), id).is_some() {
+            return Err(format!(
+                "node {id} is a slot: it stays empty in the component and each instance fills its own; add the \
+                 content in an instance (`slot` with `children`), or unmark the slot (`slot: false`)"
+            ));
+        }
         let is_instance = self.doc.item(id).and_then(components::instance).is_some();
         if is_instance || self.is_inside_instance(id) {
             return Err(format!(
@@ -402,6 +414,7 @@ impl Run<'_> {
         if path.is_empty() || path.chars().count() > components::MAX_PATH_CHARS {
             return Err(format!("an override path has 1–{} characters", components::MAX_PATH_CHARS));
         }
+        self.check_slot_override(instance.main, path, &edit.props)?;
         let mut edit = edit.clone();
         if let Some(component) = &edit.component {
             let main = self.resolve(component)?;
@@ -520,8 +533,11 @@ pub(super) fn check_definitions(
 
 #[cfg(test)]
 mod authoring_tests;
+#[cfg(test)]
+mod slot_tests;
 mod linked;
 mod properties;
+mod slots;
 mod spec;
 mod sync;
 #[cfg(test)]
@@ -531,6 +547,7 @@ mod variants;
 pub(crate) use linked::{prepare_links, propagate_links};
 pub use linked::ComponentLinkOp;
 pub use properties::{ComponentPropertiesOp, PropertyUpdate};
+pub use slots::SlotOp;
 pub(crate) use sync::{clear_stray_parts, place_parts, sync};
 pub use spec::{ComponentCombineOp, ComponentCreateOp, ComponentSpec, DetachOp, InstanceSetOp, ResetOverridesOp};
 pub use variants::{VariantAddOp, VariantRenameOp, VariantSetOp};

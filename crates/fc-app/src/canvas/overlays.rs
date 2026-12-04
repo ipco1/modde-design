@@ -33,10 +33,17 @@ const MULTI_SELECTION_WIDTH: f32 = 1.0;
 const HOVER_WIDTH: f32 = 1.0;
 const HOVER_DASH: f32 = 4.0;
 const HOVER_DASH_GAP: f32 = 3.0;
+/// Slots (G9.1.7): the dashed outline, and the distance between the diagonal stripes of an empty one (screen points).
+const SLOT_DASH: f32 = 6.0;
+const SLOT_DASH_GAP: f32 = 4.0;
+const SLOT_STRIPE_GAP: f32 = 8.0;
+/// Opacity of a slot's stripes (the component violet).
+const SLOT_STRIPE_OPACITY: f32 = 0.35;
 
 pub fn draw(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect) {
     let hover = ui.input(|i| i.pointer.hover_pos());
     paint_hover(app, ui, painter, rect, hover);
+    paint_slots(app, painter, rect);
     paint_selection(app, painter, rect);
     if crate::present::is_locked(app) {
         crate::search::paint_marks(app, ui, painter, rect);
@@ -52,6 +59,42 @@ pub fn draw(app: &FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect) {
     paint_guides(app, painter, rect);
     paint_pen(app, painter, rect, hover);
     crate::search::paint_marks(app, ui, painter, rect);
+}
+
+/// Slots of components and of their instances (G9.1.7): a dashed violet outline, with diagonal stripes while the slot
+/// is empty, as Pencil draws them. Rotated frames get neither.
+// ponytail: invented look (the kit has no slot frame): Pencil's stripes in the component violet; the real one comes
+// with the Pencil kit.
+fn paint_slots(app: &FrankApp, painter: &Painter, rect: Rect) {
+    let cam = app.canvas.cam;
+    for item in app.doc.items.iter().filter(|item| fc_core::components::is_slot(item)) {
+        let transform = app.doc.transform_at(item, app.time);
+        if transform.rotation != 0.0 {
+            continue;
+        }
+        let slot = Geo::new(&cam, rect, &transform).full();
+        let visible = slot.intersect(rect);
+        if !visible.is_positive() {
+            continue;
+        }
+        let violet = theme::selection_component();
+        let corners = [slot.left_top(), slot.right_top(), slot.right_bottom(), slot.left_bottom(), slot.left_top()];
+        painter.extend(Shape::dashed_line(&corners, Stroke::new(1.0, violet), SLOT_DASH, SLOT_DASH_GAP));
+        let is_empty = !app.doc.items.iter().any(|other| other.frame == Some(item.id));
+        if !is_empty {
+            continue;
+        }
+        let stripes = painter.with_clip_rect(visible);
+        let stroke = Stroke::new(1.0, violet.gamma_multiply(SLOT_STRIPE_OPACITY));
+        let first = ((visible.left() - visible.height()) / SLOT_STRIPE_GAP).floor() * SLOT_STRIPE_GAP;
+        let mut x = first;
+        while x < visible.right() {
+            let from = Pos2::new(x, visible.bottom());
+            let to = Pos2::new(x + visible.height(), visible.top());
+            stripes.line_segment([from, to], stroke);
+            x += SLOT_STRIPE_GAP;
+        }
+    }
 }
 
 /// Smart guides (DR3.5.3) while moving or resizing items: a line along every edge or centre of the dragged item

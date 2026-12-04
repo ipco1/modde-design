@@ -17,6 +17,12 @@
 //! or an instance by any command (the properties panel, a text edit, an older tool) are noted first by [`Before`]
 //! and kept as overrides, so a sync never undoes them. "Reset" drops overrides; "Detach" turns the instance into
 //! plain frames.
+//!
+//! **Slots** (G9). A frame inside a main can be a slot (`Frame::slot`, set by `DesignOp::Slot`): it stays empty in
+//! the main, and each instance fills its copy of it (a `Part` with the flag) with its own content. That content is
+//! plain nodes inside the part (not mirrors of anything): a sync rebuilds the part from the main, so the slot's own
+//! layout and style follow the main, and keeps the nodes inside it. [`slot_of`], [`slots`] and [`slot_content`] are
+//! how exporters and the React export ask for them (a slot is `children`).
 
 use crate::design_tree::spec::{BoolValue, ColorValue, NodeProps, NodeRef, NumberValue};
 use crate::math::V2;
@@ -33,6 +39,8 @@ pub const MAX_PROPERTIES: usize = 64;
 pub const MAX_OVERRIDES: usize = 500;
 /// Longest key path of an override (characters).
 pub const MAX_PATH_CHARS: usize = 256;
+/// Longest description of a main or set (characters).
+pub const MAX_DESCRIPTION_CHARS: usize = 2_000;
 
 /// An item's part in a component.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -60,6 +68,10 @@ pub struct MainComponent {
     /// Set on a copy of a main that lives on another page (see [`Linked`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub linked: Option<Linked>,
+    /// What the component is for and how to use it: context for agents (`design_read` gives it) and a doc comment in
+    /// the code export.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
 }
 
 /// A component set: the properties its variants share.
@@ -70,6 +82,9 @@ pub struct ComponentSet {
     /// Set on a copy of a set that lives on another page (see [`Linked`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub linked: Option<Linked>,
+    /// What the whole component is for, as [`MainComponent::description`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
 }
 
 /// A main or set that mirrors one of another page of the same Design space (insert a component from another page).
@@ -252,6 +267,62 @@ pub fn key_of(item: &Item) -> &str {
     item.key.as_deref().unwrap_or(&item.name)
 }
 
+/// Whether the item is a frame marked as a slot: in a main, the frame instances fill; in an instance, its copy.
+pub fn is_slot(item: &Item) -> bool {
+    matches!(&item.kind, ItemKind::Frame(frame) if frame.slot)
+}
+
+/// An instance's copy of a main's slot: where that instance's own content goes.
+pub fn is_slot_part(item: &Item) -> bool {
+    is_slot(item) && matches!(item.component, Some(ComponentRole::Part(_)))
+}
+
+/// Takes a part out of its instance (a detach, a copy taken out): a plain node, and a slot's copy is a plain frame.
+pub(crate) fn make_plain(item: &mut Item) {
+    item.component = None;
+    if let ItemKind::Frame(frame) = &mut item.kind {
+        frame.slot = false;
+    }
+}
+
+/// The slot `node` is, or sits inside (the closest one): the frame of a main, or of an instance, that holds the
+/// content. `None` for a node outside every slot. A code export reads it to know which nodes are a component's
+/// `children` and which belong to its own markup.
+pub fn slot_of(doc: &Document, tree: &Tree, node: Id) -> Option<Id> {
+    let mut current = Some(node);
+    for _ in 0..=crate::kinds::frame::MAX_DEPTH {
+        let id = current?;
+        if doc.item(id).is_some_and(is_slot) {
+            return Some(id);
+        }
+        current = tree.parent.get(&id).copied();
+    }
+    None
+}
+
+/// The slots of a main, or of an instance (its copies of them), in tree order. Slots of nested instances stay with
+/// those instances.
+pub fn slots(doc: &Document, tree: &Tree, root: Id) -> Vec<Id> {
+    let mut found = Vec::new();
+    let mut stack: Vec<Id> = tree.children_of(root).iter().rev().copied().collect();
+    while let Some(id) = stack.pop() {
+        let Some(item) = doc.item(id) else { continue };
+        if is_slot(item) {
+            found.push(id);
+            continue;
+        }
+        if instance(item).is_none() {
+            stack.extend(tree.children_of(id).iter().rev());
+        }
+    }
+    found
+}
+
+/// What an instance holds in its copy of a slot: the nodes right inside it, in order (empty in a main).
+pub fn slot_content(tree: &Tree, slot: Id) -> &[Id] {
+    tree.children_of(slot)
+}
+
 // ------------------------------------------------------------------ the tree
 
 /// Design nodes by parent, in stacking order (tree order once `frame::settle` ran), built once per sync.
@@ -334,15 +405,21 @@ impl Tree {
         None
     }
 
-    /// The outermost instance `node` is in (or is), climbing through parts and nested instances.
+    /// The outermost instance `node` is in (or is), climbing through parts and nested instances. An instance put in
+    /// another's slot is its own outermost one: the slot's content belongs to the instance, not to what holds it.
     pub fn outer_instance(&self, doc: &Document, node: Id) -> Option<Id> {
         let mut outer = None;
         let mut current = Some(node);
         for _ in 0..=crate::kinds::frame::MAX_DEPTH {
             let Some(id) = current else { break };
-            match doc.item(id).and_then(role) {
+            let item = doc.item(id);
+            match item.and_then(role) {
                 Some(ComponentRole::Instance(_)) => outer = Some(id),
-                Some(ComponentRole::Part(_)) => {}
+                Some(ComponentRole::Part(_)) => {
+                    if id != node && item.is_some_and(is_slot_part) {
+                        break;
+                    }
+                }
                 _ => break,
             }
             current = self.parent.get(&id).copied();
@@ -561,6 +638,9 @@ pub struct NodeComponent {
     /// A hidden copy of a component from another page: the page and the main or set it mirrors.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub linked: Option<NodeLink>,
+    /// A main's or set's description (G10.3); an instance gives its main's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
 }
 
 /// Where a main or set copied from another page comes from.
@@ -593,16 +673,19 @@ pub fn summary(doc: &Document, item: &Item) -> Option<NodeComponent> {
         properties: BTreeMap::new(),
         overrides: Vec::new(),
         linked: linked(item).map(|link| NodeLink { page: link.page, source: link.source }),
+        description: None,
     };
     match item.component.as_ref()? {
         ComponentRole::Main(main) => {
             summary.role = "main".into();
             summary.variant = main.variant.clone();
             summary.definitions = main.properties.clone();
+            summary.description = main.description.clone();
         }
         ComponentRole::Set(set) => {
             summary.role = "set".into();
             summary.definitions = set.properties.clone();
+            summary.description = set.description.clone();
             for variant in doc.items.iter().filter(|other| other.frame == Some(item.id) && other.group.is_none()) {
                 let Some(ComponentRole::Main(main)) = &variant.component else { continue };
                 for (name, value) in &main.variant {
@@ -618,6 +701,7 @@ pub fn summary(doc: &Document, item: &Item) -> Option<NodeComponent> {
             summary.main = Some(instance.main);
             if let Some(ComponentRole::Main(main)) = doc.item(instance.main).and_then(role) {
                 summary.variant = main.variant.clone();
+                summary.description = main.description.clone();
             }
             summary.properties = instance.properties.clone();
             summary.overrides = instance.overrides.keys().cloned().collect();

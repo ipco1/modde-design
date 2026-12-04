@@ -63,6 +63,10 @@ pub struct Frame {
     /// opening the space goes straight to it. At most one frame of a board is the cover (`frame_update`).
     #[serde(default, skip_serializing_if = "is_off")]
     pub is_cover: bool,
+    /// A slot of a main component (`DesignOp::Slot`): an empty frame whose content each instance chooses. The
+    /// instances' copies of it carry the flag too; the model is `components::slot_of`.
+    #[serde(default, skip_serializing_if = "is_off")]
+    pub slot: bool,
     /// The files this frame exports to (`frame_exports`, the panel's Export section).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exports: Vec<crate::export::preset::ExportPreset>,
@@ -83,6 +87,7 @@ impl Default for Frame {
             variable_mode: None,
             guides: Vec::new(),
             is_cover: false,
+            slot: false,
             exports: Vec::new(),
         }
     }
