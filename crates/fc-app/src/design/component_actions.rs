@@ -192,7 +192,8 @@ pub fn select_instance(app: &mut FrankApp, node: Id) {
     }
 }
 
-/// Add variant: copies the variant (or the set's last one) beside it with a new value, and selects the copy.
+/// Add variant: copies the variant (or the set's last one) beside it with a new value, selects the copy and asks the
+/// panel to put its value field in edit mode.
 pub fn add_variant(app: &mut FrankApp, node: Id) {
     let add = VariantAddOp {
         node: NodeRef::Id(node),
@@ -201,7 +202,9 @@ pub fn add_variant(app: &mut FrankApp, node: Id) {
         property: None,
         beside: None,
     };
-    apply_ops(app, vec![DesignOp::VariantAdd(add)], Some(ADDED_KEY));
+    if let Some(added) = apply_ops(app, vec![DesignOp::VariantAdd(add)], Some(ADDED_KEY)) {
+        app.design_ui.component_sets.focus_value_of = Some(added);
+    }
 }
 
 /// Create multiple components: every selected frame becomes its own component.

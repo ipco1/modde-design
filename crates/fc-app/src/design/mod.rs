@@ -14,6 +14,7 @@ pub mod actions;
 pub mod assets;
 pub mod component_actions;
 pub mod component_picker;
+pub mod component_set;
 pub mod component_property_popover;
 pub mod components;
 pub mod check_panel;
@@ -188,6 +189,8 @@ pub struct DesignState {
     pub icon_picker: icon_picker::IconPickerState,
     /// The swap, slot and property popovers of components (`component_picker.rs`).
     pub picker: component_picker::PickerState,
+    /// What the canvas draws around component sets, and the "+" under a selected variant (`component_set.rs`).
+    pub component_sets: component_set::SetOverlayState,
     /// The open board's variables, per revision (`variables::palette`).
     pub palette: variables::PaletteCache,
     /// The Variables window (kit G-11).
@@ -235,6 +238,7 @@ pub fn canvas_layer(app: &mut FrankApp, ui: &mut egui::Ui, painter: &egui::Paint
     }
     layout_guides::paint(app, &painter.with_clip_rect(rect), rect);
     overlay::paint(app, ui, painter, rect);
+    component_set::show(app, ui, painter, rect);
     guides::paint(app, painter, rect);
     rulers::show(app, ui, rect);
     assets::accept_drop(app, ui, rect);

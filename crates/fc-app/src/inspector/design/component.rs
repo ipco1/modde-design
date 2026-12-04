@@ -59,7 +59,10 @@ pub(super) fn section_for(app: &mut FrankApp, ui: &mut egui::Ui, item: &Item) {
             binding::section_for(&app.doc, app.doc_revision, ui, item, &mut actions);
             slots::part_section(&app.doc, ui, item, &mut actions);
         }
-        Some(ComponentRole::Main(main)) => main_panel::main_panel(app, ui, item, &main, &mut actions),
+        Some(ComponentRole::Main(main)) => {
+            let wants_focus = app.design_ui.component_sets.take_focus(item.id);
+            main_panel::main_panel(app, ui, item, (&main, wants_focus), &mut actions);
+        }
         Some(ComponentRole::Set(set)) => main_panel::set_panel(app, ui, item, &set, &mut actions),
         Some(ComponentRole::Part(part)) => {
             instance::part_panel(app, ui, item, part.source);
@@ -77,7 +80,9 @@ fn run(app: &mut FrankApp, actions: Vec<Action>) {
                 let apply = DesignApply { board: app.current, ops: vec![*op] };
                 canvas::emit(app, Command::Design(DesignCommand::Apply(apply)));
             }
-            Action::Ops(ops) => crate::design::components::apply_ops(app, ops, None),
+            Action::Ops(ops) => {
+                crate::design::components::apply_ops(app, ops, None);
+            }
             Action::Select(id) => app.sel.set(id),
             Action::OpenPage(page, id) => {
                 crate::design::open_design_space(app, page);

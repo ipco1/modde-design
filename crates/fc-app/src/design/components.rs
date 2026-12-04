@@ -277,13 +277,14 @@ pub fn combine_selection(app: &mut FrankApp) {
 /// Key the new set gets in [`combine_selection`].
 const COMBINED_KEY: &str = "variants";
 
-/// Applies `ops` as one `design_apply` on the current board and selects the node the outcome names `select_key`.
-pub fn apply_ops(app: &mut FrankApp, ops: Vec<DesignOp>, select_key: Option<&str>) {
+/// Applies `ops` as one `design_apply` on the current board and selects the node the outcome names `select_key`,
+/// returning it.
+pub fn apply_ops(app: &mut FrankApp, ops: Vec<DesignOp>, select_key: Option<&str>) -> Option<Id> {
     let board = app.current;
-    let Ok(outcome) = app.dispatch(Command::Design(DesignCommand::Apply(DesignApply { board, ops }))) else { return };
-    if let Some(id) = select_key.and_then(|key| outcome.names.get(key)) {
-        app.sel.set(*id);
-    }
+    let outcome = app.dispatch(Command::Design(DesignCommand::Apply(DesignApply { board, ops }))).ok()?;
+    let id = *select_key.and_then(|key| outcome.names.get(key))?;
+    app.sel.set(id);
+    Some(id)
 }
 
 /// A component of another page of the space, as the Assets tab and the instance's swap list show it.

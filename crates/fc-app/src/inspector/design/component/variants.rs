@@ -35,9 +35,24 @@ pub(super) fn commit_field(
     current: &str,
     width: f32,
 ) -> Option<String> {
+    commit_field_focused(ui, id_salt, current, width, false)
+}
+
+/// [`commit_field`] that takes the keyboard focus when `wants_focus` (a variant just added: its value is typed
+/// next).
+pub(super) fn commit_field_focused(
+    ui: &mut egui::Ui,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
+    current: &str,
+    width: f32,
+    wants_focus: bool,
+) -> Option<String> {
     let id = ui.make_persistent_id(id_salt);
     let mut buffer: String = ui.data(|data| data.get_temp(id)).unwrap_or_else(|| current.to_owned());
     let response = ui.add(egui::TextEdit::singleline(&mut buffer).desired_width(width));
+    if wants_focus {
+        response.request_focus();
+    }
     if response.has_focus() {
         ui.data_mut(|data| data.insert_temp(id, buffer));
         return None;
@@ -49,7 +64,13 @@ pub(super) fn commit_field(
 
 /// A main's variant values as two fields per property (name, value). Inside a set the property's name is the
 /// set's: it changes for every variant from the set's "Variant properties" rows.
-pub(super) fn main_rows(ui: &mut egui::Ui, doc: &Document, item: &Item, main: &MainComponent, actions: &mut Vec<Action>) {
+pub(super) fn main_rows(
+    ui: &mut egui::Ui,
+    doc: &Document,
+    item: &Item,
+    (main, wants_focus): (&MainComponent, bool),
+    actions: &mut Vec<Action>,
+) {
     let node = NodeRef::Id(item.id);
     for (name, value) in &main.variant {
         ui.horizontal(|ui| {
@@ -64,7 +85,7 @@ pub(super) fn main_rows(ui: &mut egui::Ui, doc: &Document, item: &Item, main: &M
                     })));
                 }
             });
-            if let Some(new_value) = commit_field(ui, ("fc-variant-value", item.id, name), value, width) {
+            if let Some(new_value) = commit_field_focused(ui, ("fc-variant-value", item.id, name), value, width, wants_focus) {
                 let values = BTreeMap::from([(name.clone(), new_value)]);
                 actions.push(op(fc_core::design_tree::DesignOp::VariantSet(VariantSetOp {
                     node: node.clone(),

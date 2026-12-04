@@ -66,7 +66,13 @@ fn usage_text(app: &FrankApp, component: Id) -> String {
 }
 
 /// The panel of a main component.
-pub(super) fn main_panel(app: &FrankApp, ui: &mut egui::Ui, item: &Item, main: &components::MainComponent, out: &mut Vec<Action>) {
+pub(super) fn main_panel(
+    app: &FrankApp,
+    ui: &mut egui::Ui,
+    item: &Item,
+    (main, wants_focus): (&components::MainComponent, bool),
+    out: &mut Vec<Action>,
+) {
     let doc = &app.doc;
     let is_in_set = doc.item(item.id).and_then(|found| found.frame).and_then(|frame| doc.item(frame)).is_some_and(
         |holder| matches!(holder.component, Some(ComponentRole::Set(_))),
@@ -101,7 +107,7 @@ pub(super) fn main_panel(app: &FrankApp, ui: &mut egui::Ui, item: &Item, main: &
                     }
                 });
                 slots::description_row(ui, item.id, main.description.as_deref(), out);
-                variants::main_rows(ui, doc, item, main, out);
+                variants::main_rows(ui, doc, item, (main, wants_focus), out);
             }
         }
         hint(ui, &usage);
