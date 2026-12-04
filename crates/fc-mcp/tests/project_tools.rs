@@ -36,6 +36,33 @@ fn project_duplicate_copies_the_boards_and_returns_the_new_project_first() {
 }
 
 #[test]
+fn project_import_sample_adds_the_built_in_project_each_time_it_is_called() {
+    let mut session = Session::new();
+    let first = session.ok("project_import_sample", json!({}));
+    let second = session.ok("project_import_sample", json!({ "name": "Sample for the video" }));
+
+    let first_project = first["boards"][0].as_u64().unwrap();
+    let second_project = second["boards"][0].as_u64().unwrap();
+    assert_ne!(first_project, second_project);
+    let tree = session.ok("workspace_tree", json!({}));
+    let projects: Vec<(u64, &str)> = tree["result"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|node| (node["id"].as_u64().unwrap(), node["name"].as_str().unwrap()))
+        .collect();
+    assert_eq!(projects.len(), 2, "{projects:?}");
+    assert_eq!(projects[0].0, first_project);
+    assert_eq!((projects[1].0, projects[1].1), (second_project, "Sample for the video"));
+    // Every board the tool reports is in the workspace, so an agent can open each one.
+    for board in first["boards"].as_array().unwrap().iter().chain(second["boards"].as_array().unwrap()) {
+        let board = board.as_u64().unwrap();
+        let read = session.ok("board_read", json!({ "board": board }));
+        assert!(read.is_object(), "board {board}: {read}");
+    }
+}
+
+#[test]
 fn project_list_filters_by_status_and_sorts_like_the_dashboard() {
     let mut session = Session::new();
     let manor = session.project();

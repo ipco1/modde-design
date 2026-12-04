@@ -150,6 +150,8 @@ enum Action {
     OpenBoard(fc_core::BoardId),
     OpenDocumentTab,
     OpenProject,
+    /// Adds a fresh copy of the sample project and opens it.
+    OpenSampleProject,
     /// Paste an invite link someone sent (`collab::ui::ask_for_invite`).
     JoinLiveSession,
     ToggleEditingLock,
@@ -330,6 +332,8 @@ fn logo_menu(app: &mut FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
         });
         submenu(ui, "Open recent", true, |ui| open_recent_rows(app, ui, actions));
         menu_entry(ui, actions, "Open project…", "", Action::OpenProject);
+        // ponytail: the kit's app menu (`Zn6xX`) has no sample row; it sits beside Open project….
+        menu_entry(ui, actions, "Open sample project", "", Action::OpenSampleProject);
         menu_entry(ui, actions, "Join live session…", "", Action::JoinLiveSession);
         menu_entry(ui, actions, "Open current board in tab", "", Action::OpenDocumentTab);
         menu_separator(ui);
@@ -715,6 +719,7 @@ fn apply(app: &mut FrankApp, ctx: &egui::Context, action: Action) {
         Action::Redo => app.redo(),
         Action::OpenBoard(board) => app.open_board(board),
         Action::OpenProject => crate::boards::tabs::open_project(app),
+        Action::OpenSampleProject => crate::dashboard::apply(app, crate::dashboard::Action::OpenSample),
         Action::JoinLiveSession => crate::collab::ui::ask_for_invite(app),
         Action::OpenDocumentTab => {
             let board = app.current;

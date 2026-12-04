@@ -139,6 +139,8 @@ pub(crate) enum Action {
     RemoveFromRecents(BoardId),
     AskDelete(BoardId),
     NewProject,
+    /// Adds a fresh copy of the sample project and opens it (`sample.rs`).
+    OpenSample,
     /// The new project modal with this template chosen.
     NewProjectFrom(TemplateRef),
     Close,
@@ -229,6 +231,7 @@ pub(crate) fn apply(app: &mut FrankApp, action: Action) {
         }
         Action::AskDelete(project) => app.dashboard_ui.confirm_delete = Some(project),
         Action::NewProject => new_empty_project(app),
+        Action::OpenSample => crate::sample::open_sample(app),
         Action::NewProjectFrom(template) => dialog::open_new(app, Some(template)),
         Action::Close => app.dashboard_ui.is_open = false,
         Action::ShowSection(section) => app.dashboard_ui.section = section,

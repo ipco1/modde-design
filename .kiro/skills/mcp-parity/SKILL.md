@@ -155,6 +155,7 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Frame menu "Set as cover" / "Remove as cover"; the Design space card's picture | `frame_update` `is_cover`; `space_preview_read` (read, MCP image) | [x] |
 | Image viewer "Download original" on an image with drawings (PNG with the strokes baked in) | `image_export` | [x] |
 | Export / import a project as one file (canvas menu) | `project_export`, `project_import` | [x] |
+| Open sample project (Home, app menu); the first run opens the same project | `project_import_sample` | [x] |
 
 ### Story (parked) and Motion (a launch mode; its tool list is MO26 in `docs/motion-funciones.md`)
 | Action (UI) | Planned tool | Status |

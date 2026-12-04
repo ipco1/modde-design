@@ -1,6 +1,7 @@
 //! Showing and taking a board out of the app: `present` (DR13, live only), `board_export` (DR14.1: pictures are
 //! drawn by the app, so live only; a document or a zip of the files is written from the data, live or offline),
-//! `project_export` and `project_import` (DR14.4, one-file project archives, live or offline).
+//! `project_export`, `project_import` (DR14.4, one-file project archives, live or offline) and
+//! `project_import_sample` (the sample project the program carries).
 //! Locking editing for the user is `view_set` `editing_locked`.
 
 use super::{Desc, Tool, parse, to_json};
@@ -8,7 +9,7 @@ use crate::Server;
 use fc_core::export::board_document::{SubBoards, only_items};
 use fc_core::export::board_files::write_file;
 use fc_core::remote::{BoardExport, PresentSet, Request, ViewCommand};
-use fc_core::{BoardId, Document, project, project_archive};
+use fc_core::{BoardId, Document, project, project_archive, sample};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -32,6 +33,16 @@ pub struct ProjectImportArgs {
     /// Absolute path of the `.fcproject` file.
     pub path: String,
     /// A new name for the imported project. Default: its name in the file.
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+/// Adds a fresh copy of the sample project that ships with the program (Home's and the app menu's "Open sample
+/// project"), as a new last project. Its files go into this project folder's assets. Returns the new project first,
+/// then its boards.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectImportSampleArgs {
+    /// A name for the new project. Default: the sample's own name (the app numbers a second copy, "… 2").
     #[serde(default)]
     pub name: Option<String>,
 }
@@ -82,6 +93,12 @@ pub(super) fn tools() -> Vec<Tool> {
             desc: Desc::Schema("Adds a project from a .fcproject file."),
             schema: || schemars::schema_for!(ProjectImportArgs),
             run: project_import,
+        },
+        Tool {
+            name: "project_import_sample",
+            desc: Desc::Schema("Adds a copy of the built-in sample project."),
+            schema: || schemars::schema_for!(ProjectImportSampleArgs),
+            run: project_import_sample,
         },
     ]
 }
@@ -137,5 +154,12 @@ fn project_import(server: &mut Server, args: Value) -> Result<Value, String> {
     if let fc_core::Command::Project(fc_core::project_info::ProjectCommand::Import(import)) = &mut command {
         import.name = args.name;
     }
+    server.apply(command).and_then(to_json)
+}
+
+fn project_import_sample(server: &mut Server, args: Value) -> Result<Value, String> {
+    let args = parse::<ProjectImportSampleArgs>(args)?;
+    let assets_dir = project::assets_dir(server.root());
+    let command = sample::import_command(sample::ARCHIVE, &assets_dir, args.name)?;
     server.apply(command).and_then(to_json)
 }

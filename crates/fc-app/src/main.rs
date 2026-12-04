@@ -37,6 +37,7 @@ mod projects;
 mod reminders;
 mod remote;
 mod resume;
+mod sample;
 mod richtext;
 mod search;
 mod shortcuts;

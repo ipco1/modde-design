@@ -156,9 +156,14 @@ impl FrankApp {
         let root = root.unwrap_or_else(project::default_root);
         let loaded = project::load(&root);
         let unreadable = loaded.as_ref().err().cloned();
+        let mut is_first_run_sample = false;
         let (ws, status) = match loaded {
             Ok(Some(ws)) if !ws.projects.is_empty() => (ws, format!("Opened {}", root.display())),
-            Ok(_) => (demo::workspace(), "New workspace".to_owned()),
+            Ok(_) => {
+                let first_run = crate::sample::first_run(&project::assets_dir(&root));
+                is_first_run_sample = first_run.is_sample;
+                (first_run.ws, first_run.status)
+            }
             Err(e) => (
                 demo::workspace(),
                 format!("Could not open {}: {e}. This window shows a sample and saves nothing there.", root.display()),
@@ -218,7 +223,8 @@ impl FrankApp {
             story: None,
             remote: None,
             autosave,
-            dirty_since_save: false,
+            // The sample project isn't on disk yet; the first autosave writes it.
+            dirty_since_save: is_first_run_sample,
             has_uncommitted_changes: false,
         };
         app.journal.reset(&app.ws);
