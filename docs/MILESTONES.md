@@ -112,8 +112,8 @@ From the official rules (2026-11-16 version). Target 2026-12-03 to keep a day of
 - [x] `LICENSE` (AGPL-3.0, every commit since the first) at the root
 - [ ] Repository public on GitHub, and the licence shows in the About box
 - [ ] Check `app/workspace.json` (tracked) for personal test data before going public
-- [ ] Credit third-party assets in the README (Phosphor icons, Inter and Geist Mono fonts)
-- [ ] README: what it is, how to build and run, ffmpeg requirement, how to connect the MCP server
+- [x] Credit third-party assets in the README (Phosphor icons, Inter and Geist Mono fonts)
+- [x] README: what it is, how to build and run, ffmpeg requirement, how to connect the MCP server
 
 **Running app for the judges**
 - [ ] A URL to a working build: GitHub Releases with binaries (Linux at least; Windows and macOS if they build),

@@ -318,9 +318,14 @@ fn paint_frame(app: &mut FrankApp, ui: &egui::Ui, painter: &egui::Painter, rect:
     };
     let mut is_picture_drawn = false;
     let mut is_blur_drawn = false;
+    let faded_by = inherited_opacity(posed);
     for &index in &order {
         let Some(item) = posed.items.get(index) else { continue };
         if item.is_hidden || frames.is_hidden_by_frame(item.id) || matted.hidden.contains(&item.id) {
+            continue;
+        }
+        let fade = faded_by.get(&item.id).copied().unwrap_or(1.0);
+        if fade <= 0.0 {
             continue;
         }
         if matted.in_picture.contains(&item.id) {
@@ -345,7 +350,13 @@ fn paint_frame(app: &mut FrankApp, ui: &egui::Ui, painter: &egui::Painter, rect:
         }
         let clip = frames.clipping_frame(item.id).and_then(|clipper| clip_painters.get(&clipper));
         paint.painter = clip.unwrap_or(&clipped);
-        paint_card(&mut paint, item, &cam, rect);
+        if fade < 1.0 {
+            let mut faded = item.clone();
+            faded.transform.opacity *= fade;
+            paint_card(&mut paint, &faded, &cam, rect);
+        } else {
+            paint_card(&mut paint, item, &cam, rect);
+        }
     }
     // The onion skin: the copies' layers faded over the frame, farthest first, each with an outline.
     // ponytail: copies ignore a nested frame's clipping, mattes and blur (they are hints, not renders).
@@ -373,6 +384,28 @@ fn paint_frame(app: &mut FrankApp, ui: &egui::Ui, painter: &egui::Painter, rect:
     if is_loading {
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
     }
+}
+
+/// How much the frames and groups holding each node fade it: the product of its ancestors' opacities, as the
+/// export's nested `<g opacity>` does (a pose fades only the node's own opacity). Only nodes under a faded
+/// ancestor are listed.
+fn inherited_opacity(doc: &fc_core::Document) -> HashMap<Id, f32> {
+    let by_id: HashMap<Id, &fc_core::Item> = doc.items.iter().map(|item| (item.id, item)).collect();
+    let mut faded = HashMap::new();
+    for item in &doc.items {
+        let mut product = 1.0;
+        let mut parent = fc_core::design_tree::tree_parent(item);
+        // Bounded by the item count, so a broken parent loop can't hang the viewer.
+        for _ in 0..doc.items.len() {
+            let Some(holder) = parent.and_then(|id| by_id.get(&id)) else { break };
+            product *= holder.transform.opacity;
+            parent = fc_core::design_tree::tree_parent(holder);
+        }
+        if product < 1.0 {
+            faded.insert(item.id, product.max(0.0));
+        }
+    }
+    faded
 }
 
 /// Paints one item's card in the viewer; the sizes cards measure are Design's business, so they are dropped.
@@ -871,4 +904,28 @@ fn paint_recording(painter: &egui::Painter, rect: Rect) {
     painter.circle_filled(dot, 3.0, Color32::WHITE);
     let text_at = pos2(dot.x + 9.0, pill.center().y - galley.size().y * 0.5);
     painter.galley(text_at, galley, Color32::WHITE);
+}
+
+#[cfg(test)]
+mod inherited_opacity_tests {
+    use super::inherited_opacity;
+    use fc_core::v2;
+    use fc_core::{Document, Item, ItemKind, Transform};
+
+    fn rect(id: u64, frame: Option<u64>, opacity: f32) -> Item {
+        let mut item = Item::new(id, "Node".into(), ItemKind::Rect { radius: 0.0 }, Transform::new(v2(0.0, 0.0), v2(10.0, 10.0)));
+        item.frame = frame;
+        item.transform.opacity = opacity;
+        item
+    }
+
+    #[test]
+    fn a_faded_holder_fades_everything_inside_it_and_nothing_else() {
+        let items = vec![rect(1, None, 0.5), rect(2, Some(1), 0.0), rect(3, Some(2), 1.0), rect(4, None, 1.0)];
+        let doc = Document { items, ..Document::default() };
+        let faded = inherited_opacity(&doc);
+        assert_eq!(faded.get(&2), Some(&0.5));
+        assert_eq!(faded.get(&3), Some(&0.0), "a node inside a hidden holder doesn't show");
+        assert!(!faded.contains_key(&1) && !faded.contains_key(&4), "a node's own opacity isn't counted twice");
+    }
 }
