@@ -398,15 +398,20 @@ pub fn update(app: &mut FrankApp, point: V2, held: Held) {
                 let step = ROTATE_SNAP_DEGREES.to_radians();
                 rotation = (rotation / step).round() * step;
             }
-            let cmd = command::ItemTransform {
-                board: app.current,
-                item: *id,
-                rotation: Some(rotation),
-                time: app.time,
-                record: app.record,
-                ..Default::default()
+            // In a design space a frame or group turns its content with it.
+            let layer = app.doc.item(*id).filter(|_| crate::design::is_design_board(app) && !app.record);
+            let turn = match layer {
+                Some(layer) => crate::design::keys::set_rotation_command(app.current, layer, rotation),
+                None => Command::ItemTransform(command::ItemTransform {
+                    board: app.current,
+                    item: *id,
+                    rotation: Some(rotation),
+                    time: app.time,
+                    record: app.record,
+                    ..Default::default()
+                }),
             };
-            emit(app, Command::ItemTransform(cmd));
+            emit(app, turn);
         }
         Drag::Radius { id, corner, original, grabbed } => {
             crate::design::handles::drag_radius(app, *id, *corner, *original, (*grabbed, point), held.is_alt);
@@ -511,6 +516,16 @@ fn update_resize(app: &mut FrankApp, resize: &Resize, point: V2, held: Held) {
         size = keep_aspect(original.size, size, corner);
     }
     size = snap::snap_size(app, size).max(v2(MIN_RESIZE, MIN_RESIZE));
+    if !keeps_aspect && !is_from_center {
+        // An edge handle leaves the other axis alone: grid snapping must not nudge it (a frame that hugs it would
+        // turn Fixed on that axis).
+        if corner.x == 0.0 {
+            size.x = original.size.x;
+        }
+        if corner.y == 0.0 {
+            size.y = original.size.y;
+        }
+    }
     if rule == ResizeRule::WidthOnly {
         size.y = original.size.y;
     }
@@ -556,7 +571,9 @@ fn update_resize(app: &mut FrankApp, resize: &Resize, point: V2, held: Held) {
         item: id,
         pos: Some(center),
         size: Some(size),
-        scale_content: text_font.is_none(),
+        // A text box set by its handles (Design) keeps its font: the core would scale it with the height otherwise, so a
+        // corner drag turned a 16 px label into a 36 px one (QA 0.1.5b H6).
+        scale_content: text_font.is_none() && !resizes_text_box,
         time: app.time,
         record: app.record,
         ..Default::default()

@@ -142,7 +142,8 @@ pub fn layer(
     events: &mut Vec<MarkerEvent>,
 ) {
     for marker in composition.markers.iter().filter(|marker| marker.layer == Some(node)) {
-        marker_widget(app, ui, time, composition, marker, time.top() + 4.0, LAYER_FLAG_SIZE, events);
+        let clip = app.motion_ui.timeline.composition_clip(time, composition.duration_ms, LAYER_FLAG_SIZE.x * 0.5 + 1.0);
+        marker_widget(app, ui, clip, composition, marker, time.top() + 4.0, LAYER_FLAG_SIZE, events);
     }
 }
 

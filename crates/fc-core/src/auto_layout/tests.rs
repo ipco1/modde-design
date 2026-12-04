@@ -219,6 +219,74 @@ fn a_child_pinned_right_follows_the_right_edge_of_a_resized_frame() {
 }
 
 #[test]
+fn resizing_a_hugging_frame_makes_the_axes_it_changed_fixed() {
+    let (mut workspace, board, frame, ..) = frame_with_two_rects();
+    run(&mut workspace, Command::Layout(LayoutCommand::Set(layout_set(board, frame))));
+    let hugged = bounds(&workspace, board, frame);
+    let width = hugged.max.x - hugged.min.x;
+    let height = hugged.max.y - hugged.min.y;
+    // An edge handle changes the width only: the height keeps hugging.
+    let wider = ItemTransform { board, item: frame, size: Some(v2(width + 100.0, height)), ..Default::default() };
+    run(&mut workspace, Command::ItemTransform(wider));
+    let doc = &workspace.board(board).unwrap().doc;
+    let ItemKind::Frame(Frame { layout: Some(layout), .. }) = &doc.item(frame).unwrap().kind else { panic!() };
+    assert_eq!((layout.width, layout.height), (FrameSizing::Fixed, FrameSizing::Hug));
+    assert_eq!(doc.item(frame).unwrap().transform.size, v2(width + 100.0, height));
+    // A corner handle changes both.
+    let bigger = ItemTransform { board, item: frame, size: Some(v2(width + 100.0, height + 40.0)), ..Default::default() };
+    run(&mut workspace, Command::ItemTransform(bigger));
+    let doc = &workspace.board(board).unwrap().doc;
+    let ItemKind::Frame(Frame { layout: Some(layout), .. }) = &doc.item(frame).unwrap().kind else { panic!() };
+    assert_eq!((layout.width, layout.height), (FrameSizing::Fixed, FrameSizing::Fixed));
+    assert_eq!(doc.item(frame).unwrap().transform.size, v2(width + 100.0, height + 40.0));
+}
+
+/// Turns `items` around `center` as one `design_apply` (what the rotate handle sends).
+fn rotate_nodes(workspace: &mut Workspace, board: BoardId, items: &[Id], center: V2, angle: f32) {
+    use crate::design_tree::transform::RotateOp;
+    use crate::design_tree::{DesignApply, DesignCommand, DesignOp, NodeRef};
+    let nodes = items.iter().map(|id| NodeRef::Id(*id)).collect();
+    let ops = vec![DesignOp::Rotate(RotateOp { nodes, center, angle })];
+    run(workspace, Command::Design(DesignCommand::Apply(DesignApply { board, ops })));
+}
+
+#[test]
+fn a_turned_auto_layout_frame_keeps_its_children_in_its_own_axes() {
+    let (mut workspace, board, frame, first, second) = frame_with_two_rects();
+    run(&mut workspace, Command::Layout(LayoutCommand::Set(layout_set(board, frame))));
+    let doc = |workspace: &Workspace| workspace.board(board).unwrap().doc.clone();
+    let before = doc(&workspace);
+    let frame_before = before.item(frame).unwrap().transform;
+    // Where each child sits in the frame's own axes, from the frame's centre.
+    let local = |doc: &crate::model::Document, id: Id| {
+        doc.item(frame).unwrap().transform.world_to_local(doc.item(id).unwrap().transform.pos)
+    };
+    let (first_local, second_local) = (local(&before, first), local(&before, second));
+
+    let angle = 0.5;
+    rotate_nodes(&mut workspace, board, &[frame], frame_before.pos, angle);
+    let turned = doc(&workspace);
+    let frame_turned = turned.item(frame).unwrap().transform;
+    assert_eq!(frame_turned.size, frame_before.size, "the frame hugs the same content");
+    assert!((frame_turned.rotation - angle).abs() < 1e-5);
+    for (child, expected) in [(first, first_local), (second, second_local)] {
+        let item = turned.item(child).unwrap();
+        assert!((item.transform.rotation - angle).abs() < 1e-5, "the child turns with the frame");
+        assert!((local(&turned, child) - expected).length() < 1e-2, "{child}: {:?} vs {expected:?}", local(&turned, child));
+    }
+
+    // Another edit lays the content out again, still in the turned frame's axes.
+    let wider_gap = LayoutSet { gap: Some(40.0), ..layout_set(board, frame) };
+    run(&mut workspace, Command::Layout(LayoutCommand::Set(wider_gap)));
+    let spread = doc(&workspace);
+    let gap_in_frame = local(&spread, second) - local(&spread, first);
+    // The tops line up in the frame's axes (the rects are 50 and 80 high), and the second sits further right.
+    assert!((gap_in_frame.y - (40.0 - 25.0)).abs() < 1e-2, "{gap_in_frame:?}");
+    assert!(gap_in_frame.x > 100.0, "{gap_in_frame:?}");
+    assert!((spread.item(second).unwrap().transform.rotation - angle).abs() < 1e-5);
+}
+
+#[test]
 fn bad_layout_values_and_other_kinds_are_refused() {
     let (mut workspace, board, frame, first, _) = frame_with_two_rects();
     let bad_gap = LayoutSet { gap: Some(f32::INFINITY), ..layout_set(board, frame) };

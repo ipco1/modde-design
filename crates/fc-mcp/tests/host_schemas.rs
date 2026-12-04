@@ -67,7 +67,9 @@ fn the_paste_tools_describe_a_clip_in_a_few_lines_and_the_whole_list_stays_under
     // back down.
     // ponytail: raised from 980 000 on 2026-12-04 for the stroke stack: `Paint` carries `strokes` and the two hidden
     // colours, and `paint_update` the eyes, in every schema that embeds a paint (984 KB).
-    const BUDGET_BYTES: usize = 990_000;
+    // ponytail: raised from 990 000 on 2026-12-04 for Selection colors (`paint_replace_color`,
+    // `selection_colors_read`), after shortening their docs (991 KB with them).
+    const BUDGET_BYTES: usize = 995_000;
     assert!(total < BUDGET_BYTES, "tools/list is {total} bytes; its budget is {BUDGET_BYTES}");
 }
 
