@@ -264,6 +264,19 @@ pub enum Icon {
     FlipHorizontal,
     FlipVertical,
     RectangleDashed,
+    // Design properties panel, kit match: component and layout buttons, text alignment and resizing.
+    Target,
+    ArrowArcRight,
+    ArrowArcLeft,
+    LockSimple,
+    AlignTopSimple,
+    AlignCenterVerticalSimple,
+    AlignBottomSimple,
+    DotsThreeOutline,
+    /// The kit's hand-drawn `icon/layout/auto-layout`.
+    AutoLayout,
+    /// The kit's hand-drawn `icon/layout/padding-individual`.
+    PaddingIndividual,
 }
 
 macro_rules! icon_table {
@@ -524,6 +537,17 @@ icon_table! {
     FlipHorizontal => "flip-horizontal",
     FlipVertical => "flip-vertical",
     RectangleDashed => "rectangle-dashed",
+    Target => "target",
+    ArrowArcRight => "arrow-arc-right",
+    ArrowArcLeft => "arrow-arc-left",
+    LockSimple => "lock-simple",
+    AlignTopSimple => "align-top-simple",
+    AlignCenterVerticalSimple => "align-center-vertical-simple",
+    AlignBottomSimple => "align-bottom-simple",
+    DotsThreeOutline => "dots-three-outline",
+    // The kit's own drawings, not Phosphor's: stroked in the same 256 box, in `assets/icons/regular/kit-*.svg`.
+    AutoLayout => "kit-auto-layout",
+    PaddingIndividual => "kit-padding-individual",
 }
 
 /// Largest raster we cache; bigger requests are drawn from this size (icons are chrome, not content).

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::kinds::frame::{self, Frame};
+use crate::layout_guides::{GuideKind, LayoutGuide};
 use crate::math::{Aabb, V2, v2};
 use crate::model::ItemKind;
 use crate::workspace::BoardId;
@@ -251,4 +252,140 @@ fn a_hidden_child_takes_no_room_in_the_flow() {
     run(&mut workspace, Command::Layer(crate::layers::LayerCommand::Hide(hide)));
     run(&mut workspace, Command::Layout(LayoutCommand::Set(layout_set(board, frame))));
     assert_eq!(bounds(&workspace, board, second).min, v2(-184.0, -134.0));
+}
+
+// ------------------------------------------------------------------ constraints bound to a layout guide band
+
+/// A frame with a guide of four stretching columns, and a 40 × 20 rect centred in the third column.
+fn frame_with_a_rect_in_its_third_column() -> (Workspace, BoardId, Id, Id) {
+    let mut workspace = Workspace::default();
+    let board = workspace.add_project("Design");
+    let frame = create(&mut workspace, board, ItemKind::Frame(Frame::default()), V2::ZERO, v2(400.0, 300.0));
+    // The frame's corner is (-200, -150), so its third column (200–300 from the corner) is centred at x = 50.
+    let child = create(&mut workspace, board, rect(), v2(50.0, 0.0), v2(40.0, 20.0));
+    set_guides(&mut workspace, board, frame, vec![columns_guide(4), rows_guide(2)]);
+    (workspace, board, frame, child)
+}
+
+fn columns_guide(count: u16) -> LayoutGuide {
+    LayoutGuide { count, gutter: 0.0, ..LayoutGuide::default() }
+}
+
+fn rows_guide(count: u16) -> LayoutGuide {
+    LayoutGuide { kind: GuideKind::Rows, count, gutter: 0.0, ..LayoutGuide::default() }
+}
+
+fn set_guides(workspace: &mut Workspace, board: BoardId, frame: Id, guides: Vec<LayoutGuide>) {
+    let doc = &mut workspace.board_mut(board).unwrap().doc;
+    let ItemKind::Frame(data) = &mut doc.item_mut(frame).unwrap().kind else { panic!("not a frame") };
+    data.guides = guides;
+}
+
+fn bind_horizontal(workspace: &mut Workspace, board: BoardId, child: Id, track: u16) {
+    let reference = ConstraintReference::Track { guide: 0, track };
+    let bind = LayoutChild {
+        board,
+        item: child,
+        horizontal: Some(Constraint::Center),
+        horizontal_reference: Some(reference),
+        ..Default::default()
+    };
+    run(workspace, Command::Layout(LayoutCommand::Child(bind)));
+}
+
+/// Widens the frame to 800 keeping its left edge.
+fn widen(workspace: &mut Workspace, board: BoardId, frame: Id) {
+    let resize = ItemTransform {
+        board,
+        item: frame,
+        pos: Some(v2(200.0, 0.0)),
+        size: Some(v2(800.0, 300.0)),
+        ..Default::default()
+    };
+    run(workspace, Command::ItemTransform(resize));
+}
+
+#[test]
+fn a_child_bound_to_a_column_stays_centred_in_that_column_when_the_frame_is_resized() {
+    let (mut workspace, board, frame, child) = frame_with_a_rect_in_its_third_column();
+    bind_horizontal(&mut workspace, board, child, 2);
+    widen(&mut workspace, board, frame);
+    // The third column now spans 400–600 from the corner (x = 200–400), so its centre is x = 300.
+    assert_eq!(bounds(&workspace, board, child).min.x + 20.0, 300.0);
+}
+
+#[test]
+fn the_same_child_bound_to_the_frame_follows_the_frames_centre_instead() {
+    let (mut workspace, board, frame, child) = frame_with_a_rect_in_its_third_column();
+    let centre = LayoutChild { board, item: child, horizontal: Some(Constraint::Center), ..Default::default() };
+    run(&mut workspace, Command::Layout(LayoutCommand::Child(centre)));
+    widen(&mut workspace, board, frame);
+    assert_eq!(bounds(&workspace, board, child).min.x + 20.0, 250.0);
+}
+
+#[test]
+fn a_child_bound_to_a_row_follows_that_row_vertically() {
+    let (mut workspace, board, frame, child) = frame_with_a_rect_in_its_third_column();
+    // Rows of 150 each: the child sits in the middle of the first (corner y -150, so y = -75).
+    let place = ItemTransform { board, item: child, pos: Some(v2(50.0, -75.0)), ..Default::default() };
+    run(&mut workspace, Command::ItemTransform(place));
+    let reference = Some(ConstraintReference::Track { guide: 1, track: 0 });
+    let bind = LayoutChild {
+        board,
+        item: child,
+        vertical: Some(Constraint::Scale),
+        vertical_reference: reference,
+        ..Default::default()
+    };
+    run(&mut workspace, Command::Layout(LayoutCommand::Child(bind)));
+    let size = Some(v2(400.0, 600.0));
+    let taller = ItemTransform { board, item: frame, pos: Some(v2(0.0, 150.0)), size, ..Default::default() };
+    run(&mut workspace, Command::ItemTransform(taller));
+    // The first row is now 300 high, so the child doubles in height and sits in its middle (y = 0).
+    let moved = bounds(&workspace, board, child);
+    assert_eq!((moved.max.y - moved.min.y, (moved.min.y + moved.max.y) * 0.5), (40.0, 0.0));
+}
+
+#[test]
+fn a_binding_to_a_band_that_is_gone_falls_back_to_the_frame() {
+    let (mut workspace, board, frame, child) = frame_with_a_rect_in_its_third_column();
+    bind_horizontal(&mut workspace, board, child, 2);
+    set_guides(&mut workspace, board, frame, Vec::new());
+    widen(&mut workspace, board, frame);
+    assert_eq!(bounds(&workspace, board, child).min.x + 20.0, 250.0);
+}
+
+#[test]
+fn a_reference_to_no_such_band_is_refused_and_changes_nothing() {
+    let (mut workspace, board, frame, child) = frame_with_a_rect_in_its_third_column();
+    let band = |guide, track| Some(ConstraintReference::Track { guide, track });
+    let bad = [
+        LayoutChild { horizontal_reference: band(0, 4), ..Default::default() },
+        LayoutChild { horizontal_reference: band(3, 0), ..Default::default() },
+        // A rows guide can't hold a horizontal constraint, nor a columns guide a vertical one.
+        LayoutChild { horizontal_reference: band(1, 0), ..Default::default() },
+        LayoutChild { vertical_reference: band(0, 0), ..Default::default() },
+    ];
+    for update in bad {
+        let update = LayoutChild { board, item: child, horizontal: Some(Constraint::End), ..update };
+        assert!(command::apply(&mut workspace, &Command::Layout(LayoutCommand::Child(update)), &stamp()).is_err());
+    }
+    let doc = &workspace.board(board).unwrap().doc;
+    let ItemKind::Frame(data) = &doc.item(frame).unwrap().kind else { panic!("not a frame") };
+    assert_eq!(data.children.get(&child).copied().unwrap_or_default().constraints, Constraints::default());
+}
+
+#[test]
+fn a_binding_is_saved_and_a_file_without_one_loads_unbound() {
+    let bound = Constraints {
+        horizontal: Constraint::Center,
+        horizontal_reference: ConstraintReference::Track { guide: 1, track: 3 },
+        ..Constraints::default()
+    };
+    let json = serde_json::to_string(&bound).unwrap();
+    assert_eq!(serde_json::from_str::<Constraints>(&json).unwrap(), bound);
+    let old: Constraints = serde_json::from_str(r#"{"horizontal":"end","vertical":"both"}"#).unwrap();
+    assert_eq!(old.horizontal_reference, ConstraintReference::Frame);
+    let saved = serde_json::to_string(&Constraints::default()).unwrap();
+    assert!(!saved.contains("reference"), "an unbound constraint saves what it saved before: {saved}");
 }

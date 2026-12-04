@@ -1,7 +1,11 @@
 //! Applied after every board command (`command.rs`): membership of frames with auto layout, then layout inside
 //! out for hug sizes and outside in for places and fill sizes, then constraints of frames that changed size.
 
-use super::{AutoLayout, ChildLayout, FlowChild, FrameSizing, MIN_ITEM_SIZE, Sizing, arrange, constrain};
+use super::{
+    AutoLayout, ChildLayout, Constraint, ConstraintReference, FlowChild, FrameSizing, MIN_ITEM_SIZE, Sizing, arrange,
+    constrain, track,
+};
+use crate::layout_guides::{GuideKind, LayoutGuide};
 use crate::design_tree::apply::FittedFrames;
 use crate::kinds::frame::{self, Frame};
 use crate::math::{Aabb, V2, v2};
@@ -301,6 +305,7 @@ fn follow_constraints(doc: &mut Document, before: &Before, frame_id: Id, members
     let Some(data) = frame_data(doc, frame_id) else { return };
     let settings: Vec<(Id, ChildLayout)> =
         members.iter().map(|member| (*member, data.children.get(member).copied().unwrap_or_default())).collect();
+    let guides = data.guides.clone();
     for (member, child) in settings {
         let Some(child_item) = doc.item(member) else { continue };
         let Some((pos, size)) = before.was(member).or_else(|| before.created.get(&member).copied()) else { continue };
@@ -316,24 +321,51 @@ fn follow_constraints(doc: &mut Document, before: &Before, frame_id: Id, members
             continue;
         }
         let bounds = Aabb { min: pos - size * 0.5, max: pos + size * 0.5 };
-        let (left, right) = constrain(
-            child.constraints.horizontal,
-            (old_box.min.x, old_box.max.x),
-            (frame_box.min.x, frame_box.max.x),
-            bounds.min.x,
-            bounds.max.x,
-        );
-        let (top, bottom) = constrain(
-            child.constraints.vertical,
-            (old_box.min.y, old_box.max.y),
-            (frame_box.min.y, frame_box.max.y),
-            bounds.min.y,
-            bounds.max.y,
-        );
+        let constraints = child.constraints;
+        let horizontal = Axis {
+            constraint: constraints.horizontal,
+            reference: (&guides, GuideKind::Columns, constraints.horizontal_reference),
+            old: (old_box.min.x, old_box.max.x),
+            new: (frame_box.min.x, frame_box.max.x),
+        };
+        let vertical = Axis {
+            constraint: constraints.vertical,
+            reference: (&guides, GuideKind::Rows, constraints.vertical_reference),
+            old: (old_box.min.y, old_box.max.y),
+            new: (frame_box.min.y, frame_box.max.y),
+        };
+        let (left, right) = horizontal.follow(bounds.min.x, bounds.max.x);
+        let (top, bottom) = vertical.follow(bounds.min.y, bounds.max.y);
         place_item(doc, member, Aabb { min: v2(left, top), max: v2(right, bottom) });
     }
 }
 
+
+/// One axis of a frame that was resized, and how a child follows it.
+struct Axis<'a> {
+    constraint: Constraint,
+    /// The frame's layout guides, the kind of guide this axis takes, and what the child is bound to.
+    reference: (&'a [LayoutGuide], GuideKind, ConstraintReference),
+    /// The frame's edges on this axis before and after.
+    old: (f32, f32),
+    new: (f32, f32),
+}
+
+impl Axis<'_> {
+    /// Where a child's span `[start, end]` goes. Bound to a band of a layout guide, the band's edges before and
+    /// after stand in for the frame's, so the child keeps its place in the band (B12.4).
+    fn follow(&self, start: f32, end: f32) -> (f32, f32) {
+        let (guides, kind, reference) = self.reference;
+        let band = |(min, max): (f32, f32)| {
+            let length = max - min;
+            track::span(guides, kind, reference, length).map(|(from, to)| (min + from, min + to))
+        };
+        match (band(self.old), band(self.new)) {
+            (Some(old), Some(new)) => constrain(self.constraint, old, new, start, end),
+            _ => constrain(self.constraint, self.old, self.new, start, end),
+        }
+    }
+}
 
 /// Puts an item in a box. Pen paths keep their size (their points would need scaling) and are only moved.
 fn place_item(doc: &mut Document, id: Id, placed: Aabb) {

@@ -4,8 +4,8 @@
 
 use super::spec::{Align, NodeProps, NumberValue, TrackValue, TracksValue};
 use crate::auto_layout::grid::{GridCell, MAX_TRACKS, Track};
-use crate::auto_layout::{AutoLayout, ChildLayout, Direction, Place};
-use crate::layout_guides::MAX_GUIDES;
+use crate::auto_layout::{AutoLayout, ChildLayout, Direction, Place, track};
+use crate::layout_guides::{GuideKind, LayoutGuide, MAX_GUIDES};
 use crate::model::{Item, ItemKind};
 use crate::variables::Palette;
 
@@ -131,8 +131,17 @@ pub(super) fn has_child_props(props: &NodeProps) -> bool {
         || props.constraints.is_some()
 }
 
-/// Writes the node's cell and constraints into its settings in the parent frame.
-pub(super) fn set_child(settings: &mut ChildLayout, props: &NodeProps) {
+/// Writes the node's cell and constraints into its settings in the parent frame. A reference to a layout guide band
+/// is checked against the frame's `guides` first, so a refused one changes nothing.
+pub(super) fn set_child(settings: &mut ChildLayout, guides: &[LayoutGuide], props: &NodeProps) -> Result<()> {
+    if let Some(constraints) = &props.constraints {
+        if let Some(reference) = constraints.horizontal_reference {
+            track::check(guides, GuideKind::Columns, reference)?;
+        }
+        if let Some(reference) = constraints.vertical_reference {
+            track::check(guides, GuideKind::Rows, reference)?;
+        }
+    }
     let has_cell = props.grid_column.is_some()
         || props.grid_row.is_some()
         || props.is_grid_cell_auto.is_some()
@@ -172,7 +181,14 @@ pub(super) fn set_child(settings: &mut ChildLayout, props: &NodeProps) {
         if let Some(vertical) = constraints.vertical {
             settings.constraints.vertical = vertical;
         }
+        if let Some(reference) = constraints.horizontal_reference {
+            settings.constraints.horizontal_reference = reference;
+        }
+        if let Some(reference) = constraints.vertical_reference {
+            settings.constraints.vertical_reference = reference;
+        }
     }
+    Ok(())
 }
 
 fn place(align: Align) -> Place {
