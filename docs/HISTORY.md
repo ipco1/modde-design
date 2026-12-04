@@ -2,6 +2,30 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-04 · Comments, Figma's way: kit, core + MCP, app (branch `comments/v2`, lead)
+Owner: "haz una rama en la cual miras esto y mejoras el sistema de collabing, concretamente el de comments" (kit
+`CrUcg`, with the full comment behaviour). Spec, decisions K1–K18 and acceptance: `docs/design/comments-behaviour.md`.
+Three Sonnet 5.5 (high) agents on Kiro SEIS, one after another (kit and core at once, then the app).
+- Kit (`modde ui.pen`, `52 · Collaboration`): `Collab/CommentPin`, `CommentPreview`, `CommentArea`,
+  `CommentPopover` (single, thread, long, resolved), message, reply, reaction, thread/message/sort/mention menus,
+  `CommentRow`, `CommentsPanel`, and the screen `Design/Comment mode` light `BJ73N` and dark `ZEFQz` (spec § 7).
+  Sample names and messages invented.
+- Core + MCP (712a1778): pin threads (`Presentation::Pin`, point or `Area`, free or tied to the frame under the
+  point via `container_at`, no stacking), `comment_move`, `comment_delete_thread` (first author only; admins wait
+  for collab roles), deleting a pin's first message deletes it, `comment_read unread`, `comment_list query/sort`.
+  Lead: two app call sites fixed, tools/list budget raised to 1 012 000 (1 008 KB; shrinking the schemas is due).
+- App (b000e285): `canvas/comment_mode/`: comment mode (C in Design, balloon in Design and Draft bars), ghost pin
+  cursor, click or drag to place (a draft thread starts only on the first send), pins 32 px with avatar, unread ring
+  and dot, clusters, hover preview, dark popover (resolve, Copy link, Mark as unread, Delete thread, edit with
+  "(edited)", delete, reactions, reply with @, emoji and ↑), area outline, drag a pin to move it, Shift+C, the
+  comment-mode panel (Open/Resolved, search with `@name`/`@me`, sort). Corner count pins skip pin threads.
+- Verified on the remote builder: `clippy --workspace --all-targets` clean, `test --workspace --no-fail-fast`
+  4 433 passed, 0 failed (49 `comment_mode` tests). Not verified: nobody has used it in the app.
+- Not done: Motion's viewer keeps its own timed-comment popover (K18); comment mode and "open this thread" are view
+  state without an MCP field; Draft's C stays Line (shared `tool.connect` entry).
+- Flagged for the owner: clusters at every zoom when pins overlap (not only zoomed out), the ghost pin instead of an
+  OS cursor, the dark popover in both themes, the 320 px panel in Design.
+
 ## 2026-12-05 · Design components UI (spec section 8, kit `05d · Design components system`)
 - Brief `docs/agents/components-ui.md`. Built on the rebuilt core, one `design_apply` operation per action (MCP parity),
   no core change.
