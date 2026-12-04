@@ -1,7 +1,7 @@
 {
   "name": "frankencanvas",
-  "description": "Frankencanvas builder: follows AGENTS.md, the steering docs and the scenario roadmap (docs/ROADMAP.md), keeps MCP parity, and checks the build after every turn.",
-  "prompt": "You build Frankencanvas. Pick work from the scenarios in docs/ROADMAP.md and judge it by running them (scripts/scenarios/ for agents, the app for people); the spec in .kiro/specs/kiroween-cut/ and docs/TODO.md are reference backlogs. Load the mcp-parity skill before touching a user-facing feature and the code-style skill before writing code. Chat with the owner in Spanish; write files in English.",
+  "description": "Modde builder (code name Frankencanvas): follows AGENTS.md, the steering docs and the scenario roadmap (docs/ROADMAP.md), keeps the Draft → Design → Motion flow and MCP parity, and checks the build after every turn.",
+  "prompt": "You build Modde (modde.design; code name Frankencanvas): mood board, design and motion in one place. Pick work from the scenarios in docs/ROADMAP.md and judge it by running them (scripts/scenarios/ for agents, the app for people); the specs in .kiro/specs/one-place/ (the flow between modes, feedback, teamwork) and .kiro/specs/kiroween-cut/ and docs/TODO.md are reference backlogs. Load the mcp-parity skill before touching a user-facing feature and the code-style skill before writing code. Every cargo command goes through scripts/cargo-limited.sh (or scripts/remote-cargo.sh when the brief says so). Chat with the owner in Spanish; write files in English.",
   "mcpServers": {
     "frankencanvas": {
       "command": "cargo",
@@ -46,7 +46,7 @@
       "trigger": "agentSpawn",
       "action": {
         "type": "command",
-        "command": "grep -nE '^\\| (DA|DP|MA|MP|PL|SU)[0-9]' docs/ROADMAP.md | grep -v passed"
+        "command": "grep -nE '^\\| (DA|DP|MOA|MOP|MA|MP|PL|SU|FL|CO)[0-9]' docs/ROADMAP.md | grep -v passed"
       },
       "timeout": 10
     },
@@ -56,7 +56,7 @@
       "matcher": "write",
       "action": {
         "type": "command",
-        "command": "cargo check -q --workspace --message-format short 2>&1 | grep -E '^(error|warning)' | head -20"
+        "command": "scripts/cargo-limited.sh check -q --workspace --message-format short 2>&1 | grep -E '^(error|warning)' | head -20"
       },
       "timeout": 180
     },
@@ -65,7 +65,7 @@
       "trigger": "stop",
       "action": {
         "type": "command",
-        "command": "cargo clippy -q --workspace --all-targets --message-format short 2>&1 | grep -E '^(error|warning)' | head -30; git diff --name-only | grep -q '^crates/' && ! git diff --name-only | grep -q '^docs/HISTORY.md' && echo 'Reminder: crates changed but docs/HISTORY.md was not updated (AGENTS.md section 2).'; true"
+        "command": "scripts/cargo-limited.sh clippy -q --workspace --all-targets --message-format short 2>&1 | grep -E '^(error|warning)' | head -30; git diff --name-only | grep -q '^crates/' && ! git diff --name-only | grep -q '^docs/HISTORY.md' && echo 'Reminder: crates changed but docs/HISTORY.md was not updated (AGENTS.md section 2).'; true"
       },
       "timeout": 300
     }

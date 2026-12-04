@@ -2,10 +2,14 @@
 
 ## Introduction
 
-What Frankencanvas ships for Kiroween 2026 (deadline 2026-12-04). This spec formalises the "Kiroween cut" in
-`docs/TODO.md` (written 2026-11-23); the `DRx.y` ids point at the owner's Draft spec backlog there. Story, design tools
-and motion are out of this cut, except SVG export (Requirement 5, added 2026-11-23), whose `Kx.y` ids point at part K
-of `docs/design-funciones.md`, and a basic Design mode (Requirement 6, added 2026-11-26).
+The first cut of Modde (code name Frankencanvas) for Kiroween 2026 (deadline 2026-12-04). This spec formalises the
+"Kiroween cut" in `docs/TODO.md` (written 2026-11-23); the `DRx.y` ids point at the owner's Draft spec backlog there.
+It covers the parts: the mood board, the operation log, MCP, collaboration, SVG export (Requirement 5, added
+2026-11-23, `Kx.y` ids from part K of `docs/design-funciones.md`) and a basic Design mode (Requirement 6, added
+2026-11-26). Motion became a launch mode on 2026-11-30 (`docs/motion-funciones.md`, scenarios MOA/MOP).
+
+The seams between the parts (Draft → Design → Motion → back to Draft), feedback and teamwork are in the successor
+spec, `.kiro/specs/one-place/`.
 
 ## Requirements
 
@@ -103,7 +107,8 @@ export it.
 
 1. WHEN the user adds a design space on a Draft board (toolbar, DR5.21) THEN the system SHALL create a child board of
    the Design kind with a card that shows a thumbnail of its content and "Open in Design".
-2. WHEN the user opens a design space THEN the top bar's mode switcher SHALL show Design (Motion stays "Soon"), the
+2. WHEN the user opens a design space THEN the top bar's mode switcher SHALL show Design (Motion is a launch mode
+   since 2026-11-30 and is never shown as "Soon"), the
    toolbar SHALL be the Design toolbar (Move, Hand, Frame, Rectangle, Ellipse, Line, Pen, Text, Image), and "Back
    to Draft" SHALL return to the board the design space lives on.
 3. WHEN the user draws a frame or picks a preset (Desktop 1440×1024, Tablet 768×1024, Phone 390×844) THEN the
