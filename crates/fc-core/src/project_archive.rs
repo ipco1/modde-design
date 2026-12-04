@@ -10,8 +10,10 @@
 //!
 //! [`export`] writes the file. [`read`] checks it, copies its assets into the project folder (each one only if its
 //! bytes hash to its name) and returns the `project_import` command, which adds the project to the workspace with
-//! fresh ids, like `project_duplicate` (`project_copy::import_project`). The command carries the archive's
-//! workspace as JSON, so it means the same on every replica that applies it (code-style 8.1).
+//! fresh ids, like `project_duplicate` (`project_copy::import_project`), except that an import keeps the project's
+//! comment threads and brings the people its boards name (a person already in the workspace with the same name is
+//! reused, anyone else is added; `people/remap.rs`). The command carries the archive's workspace, people included, as
+//! JSON, so it means the same on every replica that applies it (code-style 8.1).
 //!
 //! An archive is outside data: entry names, counts and sizes are capped, and nothing in it can name a path outside
 //! the assets folder (`assets::write_with_id`).
@@ -22,7 +24,7 @@ use crate::workspace::{BoardId, Workspace};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
-use std::io::{Read, Write};
+use std::io::{Read, Seek, Write};
 use std::path::Path;
 
 /// The file extension of a project archive.
@@ -100,7 +102,7 @@ pub fn export(ws: &Workspace, project: BoardId, assets_dir: &Path, path: &Path) 
 /// Every string in the workspace JSON that names an asset: kinds, covers, backgrounds and icons all store asset
 /// ids as strings, so a kind added later is covered. A string that only looks like an id is dropped by the export
 /// when no such file exists.
-fn named_assets(json: &str) -> BTreeSet<String> {
+pub fn named_assets(json: &str) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
     if let Ok(value) = serde_json::from_str::<serde_json::Value>(json) {
         collect_asset_ids(&value, &mut found);
@@ -151,10 +153,18 @@ fn write_zip(path: &Path, json: &str, asset_ids: &BTreeSet<String>, assets_dir: 
     Ok(missing)
 }
 
-/// Reads a project archive: copies its assets into `assets_dir` and returns the command that adds the project.
+/// Reads a project archive file: copies its assets into `assets_dir` and returns the command that adds the project.
 pub fn read(path: &Path, assets_dir: &Path) -> Result<crate::command::Command, String> {
     let file = std::fs::File::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
-    let reader = std::io::BufReader::new(file);
+    read_from(std::io::BufReader::new(file), assets_dir)
+}
+
+/// [`read`] for an archive held in memory (the sample project the app carries), with the same checks and caps.
+pub fn read_bytes(bytes: &[u8], assets_dir: &Path) -> Result<crate::command::Command, String> {
+    read_from(std::io::Cursor::new(bytes), assets_dir)
+}
+
+fn read_from<R: Read + Seek>(reader: R, assets_dir: &Path) -> Result<crate::command::Command, String> {
     let mut zip = zip::ZipArchive::new(reader).map_err(|error| format!("not a project archive: {error}"))?;
     if zip.len() > MAX_ENTRIES {
         return Err(format!("the archive has more than {MAX_ENTRIES} files"));
@@ -207,8 +217,8 @@ pub(crate) fn apply(ws: &mut Workspace, import: &ProjectImport) -> Result<Outcom
         return Err(CommandError("the archive's project board is missing".into()));
     }
     let name = import.name.as_deref().map(str::trim).filter(|name| !name.is_empty());
-    let boards = crate::project_copy::import_project(ws, &source, *project, name).map_err(CommandError)?;
-    Ok(Outcome { boards, ..Default::default() })
+    let imported = crate::project_copy::import_project(ws, &source, *project, name).map_err(CommandError)?;
+    Ok(Outcome { boards: imported.boards, people: imported.people, ..Default::default() })
 }
 
 #[cfg(test)]
@@ -280,5 +290,56 @@ mod tests {
         let mut workspace = Workspace::default();
         let cmd = Command::Project(crate::project_info::ProjectCommand::Import(not_a_workspace));
         assert!(command::apply(&mut workspace, &cmd, &stamp()).is_err());
+    }
+
+    #[test]
+    fn an_archive_read_from_bytes_gives_the_same_command_and_assets_as_one_read_from_a_file() {
+        let from = tempfile::tempdir().unwrap();
+        let (workspace, project, asset) = project_with_an_image(&from.path().join("assets"));
+        let file = from.path().join("house.fcproject");
+        export(&workspace, project, &from.path().join("assets"), &file).unwrap();
+        let bytes = std::fs::read(&file).unwrap();
+        let (to_file, to_bytes) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+
+        let from_file = read(&file, &to_file.path().join("assets")).unwrap();
+        let from_bytes = read_bytes(&bytes, &to_bytes.path().join("assets")).unwrap();
+
+        assert_eq!(from_file, from_bytes);
+        assert!(assets::asset_path(&to_bytes.path().join("assets"), &asset).is_file());
+    }
+
+    #[test]
+    fn bytes_that_are_not_an_archive_are_refused_and_write_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let assets_dir = dir.path().join("assets");
+        assert!(read_bytes(b"", &assets_dir).is_err());
+        assert!(read_bytes(b"PK\x03\x04 truncated", &assets_dir).is_err());
+        assert!(!assets_dir.exists());
+    }
+
+    #[test]
+    fn an_archive_without_a_workspace_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        zip.start_file("notes.txt", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(b"not a project").unwrap();
+        let bytes = zip.finish().unwrap().into_inner();
+        let error = read_bytes(&bytes, &dir.path().join("assets")).unwrap_err();
+        assert!(error.contains("no workspace.json"), "{error}");
+    }
+
+    #[test]
+    fn an_entry_that_names_a_path_outside_the_assets_folder_is_not_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let assets_dir = dir.path().join("assets");
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file("assets/../escape.png", options).unwrap();
+        zip.write_all(b"x").unwrap();
+        let bytes = zip.finish().unwrap().into_inner();
+        // Refused for lacking a workspace, and nothing was written on the way.
+        assert!(read_bytes(&bytes, &assets_dir).is_err());
+        assert!(!dir.path().join("escape.png").exists());
+        assert!(!assets_dir.join("escape.png").exists());
     }
 }

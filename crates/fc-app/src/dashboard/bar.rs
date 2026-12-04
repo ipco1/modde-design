@@ -47,6 +47,13 @@ pub(super) fn show(app: &mut FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
     if new_project.clicked() {
         actions.push(Action::NewProject);
     }
+    // ponytail: the kit's Home bar (H-01..H-06) has no sample entry; a ghost button beside New project, until the
+    // owner draws one.
+    let sample_label = "Open sample project";
+    let sample = widgets::button(&mut right, ButtonKind::Ghost, ButtonSize::Medium, Some(Icon::Sparkle), sample_label);
+    if sample.clicked() {
+        actions.push(Action::OpenSample);
+    }
     let right_edge = right.min_rect().left();
 
     let brand_edge = brand(ui, inner, actions);
