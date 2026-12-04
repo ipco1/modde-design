@@ -44,7 +44,7 @@ pub enum SelectionKind {
     /// One or several instances placed on a page (not nested ones).
     Instances { ids: Vec<Id>, has_changes: bool },
     /// One layer inside an instance (a part, or a nested instance).
-    Part { id: Id, instance: Id, is_overridden: bool, has_changes: bool },
+    Part { id: Id, instance: Id, is_overridden: bool },
 }
 
 /// What the selection is. `None` outside design spaces and for an empty selection.
@@ -63,14 +63,12 @@ pub fn selection_kind(app: &FrankApp) -> Option<SelectionKind> {
             Some(ComponentRole::Part(part)) => {
                 let instance = root_instance_of(doc, only.id)?;
                 let is_overridden = !part.overridden.is_empty();
-                let has_changes = components::has_changes(doc, instance);
-                return Some(SelectionKind::Part { id: only.id, instance, is_overridden, has_changes });
+                return Some(SelectionKind::Part { id: only.id, instance, is_overridden });
             }
             Some(ComponentRole::Instance(inner)) if inner.source.is_some() => {
                 let instance = root_instance_of(doc, only.id)?;
                 let is_overridden = !inner.overridden.is_empty();
-                let has_changes = components::has_changes(doc, instance);
-                return Some(SelectionKind::Part { id: only.id, instance, is_overridden, has_changes });
+                return Some(SelectionKind::Part { id: only.id, instance, is_overridden });
             }
             _ => {}
         }

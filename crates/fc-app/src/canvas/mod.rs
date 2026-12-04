@@ -37,6 +37,7 @@ pub(crate) mod keyboard;
 pub(crate) mod items;
 mod links;
 mod comment_marks;
+mod component_menu;
 mod comment_pins;
 mod comments_panel;
 mod comment_quotes;
