@@ -329,8 +329,14 @@ pub struct Welcome {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum WelcomeStart {
-    /// The whole room as of `seq`.
-    Snapshot { workspace: Box<Workspace>, cursors: IdCursors },
+    /// The whole room as of `seq`. Both fields travel as JSON text inside the message: serde reads an internally
+    /// tagged enum through a buffer in which map keys are strings, and a workspace's maps are keyed by numbers.
+    Snapshot {
+        #[serde(with = "json_string")]
+        workspace: Box<Workspace>,
+        #[serde(with = "json_string")]
+        cursors: IdCursors,
+    },
     /// The operations after the replica's `since_seq`, up to `seq`.
     Ops { ops: Vec<SequencedOp> },
 }
@@ -397,6 +403,22 @@ pub enum ByeReason {
     BadMessage,
     /// The same member connected again (another window or a reconnect): this older connection is closed.
     Replaced,
+}
+
+/// A value that travels as a string holding its own JSON (see [`WelcomeStart::Snapshot`]).
+mod json_string {
+    use serde::de::{DeserializeOwned, Error as _};
+    use serde::ser::Error as _;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<T: Serialize, S: Serializer>(value: &T, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&serde_json::to_string(value).map_err(S::Error::custom)?)
+    }
+
+    pub fn deserialize<'de, T: DeserializeOwned, D: Deserializer<'de>>(deserializer: D) -> Result<T, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        serde_json::from_str(&text).map_err(D::Error::custom)
+    }
 }
 
 /// Reads one message from an app: size-checked, parsed and validated (see [`ClientMessage::validate`]).

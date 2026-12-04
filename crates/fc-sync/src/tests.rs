@@ -535,3 +535,29 @@ fn what_comes_off_the_wire_is_cleaned_before_the_room_sees_it() {
     let sender = members[0].sender.clone();
     assert!(room.submit(&sender, submit, NOW_MS).is_err());
 }
+
+#[test]
+fn a_welcome_with_a_snapshot_survives_the_wire() {
+    let (mut room, board) = new_room();
+    let mut members = join_all(&mut room, &[("Ana", Role::Editor)]);
+    edit(&mut room, &mut members, 0, note(board, "Over the wire", 0.0)).unwrap();
+    let welcome = protocol::Welcome {
+        replica: ReplicaId(1),
+        person: members[0].sender.person,
+        role: Role::Editor,
+        seq: room.seq(),
+        member_token: None,
+        members: Vec::new(),
+        capabilities: protocol::Capabilities::self_hosted(),
+        start: protocol::WelcomeStart::Snapshot {
+            workspace: Box::new(room.workspace().clone()),
+            cursors: room.cursors().clone(),
+        },
+        applied_local_seq: 0,
+    };
+    let text = protocol::to_text(&ServerMessage::Welcome(Box::new(welcome.clone())));
+    let ServerMessage::Welcome(back) = protocol::parse::<ServerMessage>(&text, protocol::MAX_WELCOME_BYTES).unwrap() else {
+        panic!("a welcome comes back as a welcome")
+    };
+    assert_eq!(*back, welcome);
+}
