@@ -59,6 +59,8 @@ impl Run<'_> {
         let main_corner = main.transform.pos - main.transform.size * 0.5;
         let mut block: Vec<Item> = Vec::with_capacity(sources.len());
         let mut nested: Vec<Id> = Vec::new();
+        // Instances the user put in this instance's slots: rebuilt from their own mains after this one.
+        let mut slotted: Vec<Id> = Vec::new();
         for source_id in &sources {
             let Some(source) = self.doc.item(*source_id) else { continue };
             let mirror_id = mirror_of[source_id];
@@ -87,7 +89,30 @@ impl Run<'_> {
                 Some(old) if is_laid_out(self.doc, &tree, source) => old.transform.pos,
                 _ => target,
             };
+            let slot_shift = old.map(|old| item.transform.pos - old.transform.pos);
+            if components::is_slot(source)
+                && let Some(old) = old
+                && let (ItemKind::Frame(data), ItemKind::Frame(old_data)) = (&mut item.kind, &old.kind)
+            {
+                // The layout settings of what the instance put in the slot (the main's slot is empty).
+                data.children.extend(old_data.children.iter().map(|(child, layout)| (*child, *layout)));
+            }
             block.push(item);
+            if components::is_slot(source)
+                && let (Some(old), Some(shift)) = (old, slot_shift)
+            {
+                // The slot's content stays, moved along with the slot. A slot the main no longer has, or no longer
+                // marks, takes its content with it.
+                for inner in tree.descendants(old.id) {
+                    let Some(mut content) = old_items.get(&inner).cloned() else { continue };
+                    content.transform.pos = content.transform.pos + shift;
+                    let is_own_instance = components::instance(&content).is_some_and(|held| held.source.is_none());
+                    if is_own_instance && tree.nearest_instance(self.doc, inner) == Some(id) {
+                        slotted.push(inner);
+                    }
+                    block.push(content);
+                }
+            }
             if let Some(old) = old.filter(|_| nested.last() == Some(&mirror_id)) {
                 // A nested instance brings its own parts along; its sync below brings them up to date.
                 let inner_ids = tree.descendants(old.id);
@@ -123,6 +148,9 @@ impl Run<'_> {
             root.component = Some(ComponentRole::Instance(Box::new(instance.clone())));
         }
         self.apply_changes(id, &instance, &nested, depth);
+        for inner in slotted {
+            self.sync_instance(inner, depth + 1);
+        }
     }
 
     /// Lays an instance's property values, own changes and overrides over its rebuilt content, nested instances'
@@ -188,14 +216,15 @@ impl Run<'_> {
 }
 
 /// The nodes of a main an instance mirrors, in tree order: everything below it, but not below a nested instance
-/// (that one is rebuilt from its own main).
+/// (that one is rebuilt from its own main) or a slot (its content is each instance's own).
 pub(super) fn sources(doc: &Document, tree: &Tree, main: Id) -> Vec<Id> {
     let mut found = Vec::new();
     let mut stack: Vec<Id> = tree.children_of(main).iter().rev().copied().collect();
     while let Some(id) = stack.pop() {
         found.push(id);
         let is_nested_instance = doc.item(id).and_then(components::instance).is_some();
-        if !is_nested_instance && found.len() < crate::design_tree::apply::MAX_NEW_NODES {
+        let is_slot = doc.item(id).is_some_and(components::is_slot);
+        if !is_nested_instance && !is_slot && found.len() < crate::design_tree::apply::MAX_NEW_NODES {
             stack.extend(tree.children_of(id).iter().rev());
         }
     }
@@ -253,7 +282,7 @@ pub(crate) fn clear_stray_parts(doc: &mut Document) {
     }
     for item in doc.items.iter_mut() {
         if strays.contains(&item.id) {
-            item.component = None;
+            components::make_plain(item);
         } else if loose.contains(&item.id)
             && let Some(ComponentRole::Instance(instance)) = &mut item.component
         {

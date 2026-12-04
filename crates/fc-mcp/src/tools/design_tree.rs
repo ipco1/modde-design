@@ -465,4 +465,14 @@ Call `history_checkpoint` when the request is done: everything since the last on
 - A component on another page of the space: `{"op": "component_link", "page": <board>, "node": <main or set id>,
   "key": "btn"}`, then an instance of `"@btn"`. The copy is hidden and read-only; it follows the source, and so do its
   instances. `instance_set` `component` swaps an instance to another main (a linked copy too).
+- Slots (a card or section with free content; `children` in React): inside a main, `{"op": "slot", "node": <empty
+  frame of the main>, "slot": true}` marks the frame (`false` unmarks it); `design_read` gives it `slot: true`, also
+  on its copy inside every instance. In an instance the slot's content is the instance's own: `insert` with the
+  slot as `parent`, `move`, `copy`, `delete` and `replace` work on it, and `{"op": "slot", "node": <the slot inside
+  the instance>, "children": [ … ]}` replaces everything in it (`[]` empties it). It stays through every change to
+  the main. The slot's own layout (place, size, auto layout) follows the main: `update` refuses it on the slot in an
+  instance, while its fill, stroke, opacity and radius can change per instance.
+- Describe a component for whoever reads it next: `description` on a `component` or `component_set` node, or
+  `component_properties` `{"node": <main or set>, "description": "…"}` (`""` removes it). `design_read` gives it as
+  `component.description`, on the main and on its instances.
 "##;

@@ -6,10 +6,11 @@
 //! another.
 //!
 //! Every edit is one `design_apply` (`instance_set`, `variant_*`, `component_properties`, `reset_overrides`,
-//! `detach`), as agents send them. The variant fields are `component/variants.rs`, the property fields
-//! `component/properties.rs`.
+//! `detach`, `slot`), as agents send them. The variant fields are `component/variants.rs`, the property fields
+//! `component/properties.rs`, the slot and description parts `component/slots.rs`.
 
 mod properties;
+mod slots;
 mod variants;
 
 use super::super::{hint, section, wide_button};
@@ -41,8 +42,13 @@ enum Action {
 
 /// The section, for a main, a set, an instance or a node inside an instance. Nothing for other items.
 pub(super) fn section_for(app: &mut FrankApp, ui: &mut egui::Ui, item: &Item) {
-    let Some(role) = item.component.clone() else { return };
     let mut actions = Vec::new();
+    let Some(role) = item.component.clone() else {
+        // A plain frame inside a main can be made a slot.
+        slots::frame_section(&app.doc, ui, item, &mut actions);
+        run(app, actions);
+        return;
+    };
     if matches!(role, ComponentRole::Instance(_)) {
         crate::design::assets::refresh_library_pages(app);
     }
@@ -58,7 +64,10 @@ pub(super) fn section_for(app: &mut FrankApp, ui: &mut egui::Ui, item: &Item) {
                 hint(ui, &format!("{count} variants"));
                 match &set.linked {
                     Some(link) => linked_hint(ui, link.page, link.source, &mut actions),
-                    None => variants::set_rows(ui, item, &mut actions),
+                    None => {
+                        variants::set_rows(ui, item, &mut actions);
+                        slots::description_row(ui, item.id, set.description.as_deref(), &mut actions);
+                    }
                 }
             });
             if set.linked.is_none() {
@@ -72,8 +81,14 @@ pub(super) fn section_for(app: &mut FrankApp, ui: &mut egui::Ui, item: &Item) {
                     actions.push(Action::Select(part.source));
                 }
             });
+            slots::part_section(&app.doc, ui, item, &mut actions);
         }
     }
+    run(app, actions);
+}
+
+/// Sends what the section asked for.
+fn run(app: &mut FrankApp, actions: Vec<Action>) {
     for action in actions {
         match action {
             Action::Op(op) => {
@@ -178,7 +193,10 @@ fn main_section(
         title(ui, &item.name);
         match &main.linked {
             Some(link) => linked_hint(ui, link.page, link.source, actions),
-            None => variants::main_rows(ui, doc, item, main, actions),
+            None => {
+                variants::main_rows(ui, doc, item, main, actions);
+                slots::description_row(ui, item.id, main.description.as_deref(), actions);
+            }
         }
         hint(ui, &format!("{} instances on this space", instances.len()));
         if let Some(first) = instances.first()

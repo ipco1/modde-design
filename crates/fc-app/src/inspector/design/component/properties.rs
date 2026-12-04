@@ -109,7 +109,7 @@ fn properties_op(
     update: Vec<PropertyUpdate>,
     delete: Vec<String>,
 ) -> ComponentPropertiesOp {
-    ComponentPropertiesOp { node: node.clone(), add, update, delete }
+    ComponentPropertiesOp { node: node.clone(), add, update, delete, description: None }
 }
 
 /// The layers a property can drive: every node below the main (the first variant, for a set), by key path.
