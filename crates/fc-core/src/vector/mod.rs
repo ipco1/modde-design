@@ -80,16 +80,15 @@ pub struct VectorEdit {
     pub closed: Option<bool>,
 }
 
-/// Cuts a pen path at one of its points (vector edit mode's Cut tool, `X`). A closed path opens there: it keeps its
-/// shape and gains a copy of that point as its other end. An open path splits into two: the first keeps the item
-/// (its points up to the cut), and the second is a new path with the same name, style and paint (its points from the
-/// cut on), placed right over it. The cut point is shared, so no curve changes. Returns the new path, if any.
+/// Cuts a path at a point: a closed path opens there, an open path splits in two. Returns the new path, if any.
+// The first piece keeps the item (its points up to the cut); the second is a new path with the same name, style and
+// paint, placed right over it. The cut point is shared, so no curve changes. A closed path keeps its shape and gains a
+// copy of that point as its other end.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct VectorCut {
     pub board: BoardId,
     pub item: Id,
-    /// Which point to cut at, counted in the path's own order from 0. An open path can only be cut at a point
-    /// between its two ends.
+    /// The point to cut at, from 0. An open path can't be cut at an end.
     pub index: usize,
 }
 
