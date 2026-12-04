@@ -166,3 +166,49 @@ fn view_state_read_returns_where_the_user_left_each_project() {
     assert_eq!(read["cameras"][0]["zoom"], json!(0.5));
     assert_eq!(read["recent"][0]["target"], json!({ "type": "board", "board": manor }));
 }
+
+#[test]
+fn project_import_keeps_comment_threads_and_brings_the_people_the_boards_name() {
+    use fc_core::ItemKind;
+    let dir = tempfile::tempdir().unwrap();
+    let archive = dir.path().join("manor.fcproject");
+
+    // A project with Ana, a task for her and a comment thread on a note.
+    let mut from = Session::new();
+    let manor = from.project();
+    let ana = from.ok("people_add", json!({ "name": "Ana" }))["people"][0].as_u64().unwrap();
+    let note = from.create(manor, json!({ "Note": { "text": "The lantern is too dark" } }));
+    let tasks = json!({ "Todo": { "tasks": [{ "text": "Hang lanterns", "assignees": [ana] }] } });
+    let todo = from.create(manor, tasks);
+    from.ok("comment_start", json!({ "board": manor, "item": note, "text": "Make it warmer" }));
+    from.ok("project_export", json!({ "project": manor, "path": archive }));
+
+    // Another project folder, where somebody else already has an id like Ana's.
+    let mut to = Session::new();
+    to.ok("people_add", json!({ "name": "Zed" }));
+    to.ok("people_add", json!({ "name": "Yan" }));
+    let outcome = to.ok("project_import", json!({ "path": archive }));
+    let imported = outcome["boards"][0].as_u64().unwrap();
+    let new_ana = outcome["people"][0].as_u64().unwrap();
+    assert_eq!(outcome["people"].as_array().unwrap().len(), 1, "only Ana is added; Me stays the local person");
+
+    let ws = fc_core::project::load(to.root()).unwrap().unwrap();
+    let names: Vec<&str> = ws.people.iter().map(|person| person.name.as_str()).collect();
+    assert_eq!(names, vec!["Me", "Zed", "Yan", "Ana"]);
+    let doc = &ws.board(imported).unwrap().doc;
+    let comments: Vec<_> = doc.items.iter().filter_map(|item| match &item.kind {
+        ItemKind::Comment(thread) => Some(thread),
+        _ => None,
+    }).collect();
+    assert_eq!(comments.len(), 1, "the comment thread comes in");
+    assert_eq!(comments[0].anchor, Some(note));
+    assert_eq!(comments[0].messages[0].text, "Make it warmer");
+    let ItemKind::Todo(list) = &doc.item(todo).unwrap().kind else { panic!("a to-do list") };
+    assert_eq!(list.tasks[0].assignees, vec![fc_core::ids::PersonId(new_ana)]);
+
+    // Importing it again finds Ana by name instead of adding her twice.
+    let again = to.ok("project_import", json!({ "path": archive }));
+    assert!(again.get("people").is_none(), "{again}");
+    let ws = fc_core::project::load(to.root()).unwrap().unwrap();
+    assert_eq!(ws.people.iter().filter(|person| person.name == "Ana").count(), 1);
+}

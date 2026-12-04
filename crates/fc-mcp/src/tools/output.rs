@@ -25,8 +25,9 @@ pub struct ProjectExportArgs {
 }
 
 /// Adds a project from a `.fcproject` file made by `project_export` (canvas menu "Import project…"), as a new last
-/// project with fresh ids. Its files go into this project folder's assets. Returns the new project first, then its
-/// boards.
+/// project with fresh ids. Keeps its comment threads and adds the people it names (a person with the same name is
+/// reused; `people` lists those added). Its files go into this project folder's assets. Returns the new project
+/// first, then its boards.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ProjectImportArgs {
     /// Absolute path of the `.fcproject` file.

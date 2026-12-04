@@ -5,7 +5,10 @@
 //! [`PeopleCommand`] is wrapped by `Command::People` and serialized as `{"type": "people", "op": "add", ...}`; the
 //! MCP tool of an op is `people_<op>` (`people_add`, `people_rename`, `people_remove`).
 
+mod remap;
 mod remove;
+
+pub(crate) use remap::{PersonResolver, remap_document};
 
 use crate::command::{CommandError, Outcome};
 use crate::ids::PersonId;
