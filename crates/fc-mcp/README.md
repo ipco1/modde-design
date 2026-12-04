@@ -1,6 +1,6 @@
-# fc-mcp: Frankencanvas MCP server
+# fc-mcp: Modde MCP server
 
-`fc-mcp` exposes everything a user can do in Frankencanvas as [MCP](https://modelcontextprotocol.io) tools,
+`fc-mcp` exposes everything a user can do in Modde as [MCP](https://modelcontextprotocol.io) tools,
 so an agent in your harness (Kiro, T3 Code or another ACP client, Claude Code, any MCP host) can build
 mood boards with you. It speaks MCP over stdio: JSON-RPC 2.0, one JSON message per line. stdout carries
 only protocol messages; logs go to stderr.
@@ -16,7 +16,7 @@ window. Releases ship only `modde-design` (`modde-design.exe` on Windows), and S
 agent) copies a config that names the app's full path, so nothing has to be on `$PATH`:
 
 ```json
-{ "mcpServers": { "frankencanvas": { "command": "C:\\Program Files\\Modde\\modde-design.exe", "args": ["mcp", "--project", "C:\\Users\\me\\Documents\\Frankencanvas"] } } }
+{ "mcpServers": { "modde": { "command": "C:\\Program Files\\Modde\\modde-design.exe", "args": ["mcp", "--project", "C:\\Users\\me\\Documents\\Frankencanvas"] } } }
 ```
 
 `fc-mcp` is the same server on its own, for development and for machines without the app. The examples below use it;
@@ -61,7 +61,7 @@ Use the absolute path of the binary if it isn't on `$PATH`.
 ```json
 {
   "mcpServers": {
-    "frankencanvas": {
+    "modde": {
       "command": "fc-mcp",
       "args": ["--project", "~/Documents/Frankencanvas"],
       "disabled": false,
@@ -75,13 +75,13 @@ Use the absolute path of the binary if it isn't on `$PATH`.
 agent in ACP `session/new` as:
 
 ```json
-{ "name": "frankencanvas", "command": "fc-mcp", "args": ["--project", "~/Documents/Frankencanvas"], "env": [] }
+{ "name": "modde", "command": "fc-mcp", "args": ["--project", "~/Documents/Frankencanvas"], "env": [] }
 ```
 
 **Claude Code**:
 
 ```bash
-claude mcp add frankencanvas -- fc-mcp --project ~/Documents/Frankencanvas
+claude mcp add modde -- fc-mcp --project ~/Documents/Frankencanvas
 ```
 
 or commit a `.mcp.json` at the repo root with the same `mcpServers` block as the Kiro example, without `autoApprove`
@@ -103,7 +103,7 @@ experimental setting `chat.mcp.workspaceRootConfig.enabled`). Both take:
 ```json
 {
   "mcpServers": {
-    "frankencanvas": { "type": "stdio", "command": "fc-mcp", "args": ["--project", "~/Documents/Frankencanvas"] }
+    "modde": { "type": "stdio", "command": "fc-mcp", "args": ["--project", "~/Documents/Frankencanvas"] }
   }
 }
 ```
@@ -114,14 +114,14 @@ The older editor files (`.vscode/mcp.json` and the profile's `mcp.json`) use a `
 **Gemini CLI**, from <https://github.com/google-gemini/gemini-cli/blob/main/docs/tools/mcp-server.md>:
 
 ```bash
-gemini mcp add frankencanvas fc-mcp -- --project ~/Documents/Frankencanvas
+gemini mcp add modde fc-mcp -- --project ~/Documents/Frankencanvas
 ```
 
 The command writes to the project's `.gemini/settings.json` by default (`-s user` for `~/.gemini/settings.json`).
 By hand, add to either file:
 
 ```json
-{ "mcpServers": { "frankencanvas": { "command": "fc-mcp", "args": ["--project", "~/Documents/Frankencanvas"] } } }
+{ "mcpServers": { "modde": { "command": "fc-mcp", "args": ["--project", "~/Documents/Frankencanvas"] } } }
 ```
 
 The page says a stdio server connects only in a trusted folder (`gemini trust`), and `"trust": true` skips every
@@ -133,13 +133,13 @@ as its protocols. `fc-mcp` speaks stdio only today (Streamable HTTP is DR16.1.1)
 it yet. OpenAI's **Codex CLI** runs stdio servers (<https://developers.openai.com/codex/mcp>):
 
 ```bash
-codex mcp add frankencanvas -- fc-mcp --project ~/Documents/Frankencanvas
+codex mcp add modde -- fc-mcp --project ~/Documents/Frankencanvas
 ```
 
 or in `~/.codex/config.toml` (a project's `.codex/config.toml` works for trusted projects only):
 
 ```toml
-[mcp_servers.frankencanvas]
+[mcp_servers.modde]
 command = "fc-mcp"
 args = ["--project", "~/Documents/Frankencanvas"]
 ```
@@ -152,7 +152,7 @@ into `.cursor/mcp.json` in the project, or into `~/.cursor/mcp.json` for every p
 ```json
 {
   "mcpServers": {
-    "frankencanvas": { "type": "stdio", "command": "fc-mcp", "args": ["--project", "${userHome}/Documents/Frankencanvas"] }
+    "modde": { "type": "stdio", "command": "fc-mcp", "args": ["--project", "${userHome}/Documents/Frankencanvas"] }
   }
 }
 ```
@@ -797,7 +797,7 @@ The server decides the mode on every call:
   an in-process journal of the changes made by this server, one step per turn. If `workspace.json` changed on disk
   since the last save, the server reloads it and clears that history.
 - The live-only tools (`board_open`, `selection_set`, `view_set`, `app_status`) fail offline with
-  "Frankencanvas isn't running; open the app to use this tool".
+  "Modde isn't running; open the app to use this tool".
 
 If the app accepts the connection but doesn't answer within 12 s, the call fails. It doesn't fall back to offline,
 because the app may already have applied the change.

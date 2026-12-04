@@ -133,6 +133,8 @@ pub struct FrankApp {
     pub prefs_ui: crate::prefs_window::PrefsWindowState,
     /// The Settings window (`settings/`).
     pub settings: crate::settings::SettingsState,
+    /// The first-run onboarding and the tips after it (`onboarding/`).
+    pub onboarding_ui: crate::onboarding::OnboardingState,
     pub show_inspector: bool,
     pub show_projects: bool,
     /// Animation clock (kept for animated props; the Motion timeline UI is parked).
@@ -216,6 +218,7 @@ impl FrankApp {
             export_ui: crate::board_export::ExportState::default(),
             prefs_ui: crate::prefs_window::PrefsWindowState::default(),
             settings: crate::settings::SettingsState::default(),
+            onboarding_ui: crate::onboarding::OnboardingState::at_start(is_first_run_sample),
             show_inspector: false,
             show_projects: true,
             time: 0.0,
@@ -842,7 +845,10 @@ impl FrankApp {
         // in the middle with the floating toolbar and zoom. Home (the dashboard) replaces the whole Draft shell.
         self.media.frame_previews.begin_frame(self.doc_revision);
         self.media.glasses.begin_frame(self.doc_revision);
-        let toast_area = if dashboard::covers_window(self) {
+        let toast_area = if crate::onboarding::covers_window(self) {
+            egui::CentralPanel::no_frame().show(ui, |ui| crate::onboarding::show(self, ui));
+            ctx.content_rect()
+        } else if dashboard::covers_window(self) {
             egui::CentralPanel::no_frame().show(ui, |ui| dashboard::show_home(self, ui));
             ctx.content_rect()
         } else if crate::motion::is_active(self) {
@@ -870,6 +876,7 @@ impl FrankApp {
         crate::templates::show(self, &ctx);
         crate::prefs_window::show(self, &ctx);
         crate::settings::show(self, &ctx);
+        crate::onboarding::show_tips(self, &ctx);
         // Toasts last, over every window, on Home as on a board (E-03). The import progress sits at their foot.
         self.show_status(&ctx);
         let import_progress = import::progress(self);

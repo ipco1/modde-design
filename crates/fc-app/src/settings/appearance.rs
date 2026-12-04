@@ -60,20 +60,7 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
     let mut set = PrefsSet::default();
 
     rows::section_title(ui, "Theme");
-    let current = if prefs.theme_follows_system {
-        ThemeChoice::System
-    } else {
-        match theme::mode() {
-            ThemeMode::Light => ThemeChoice::Light,
-            ThemeMode::Dark => ThemeChoice::Dark,
-        }
-    };
-    match theme_cards(ui, current) {
-        Some(ThemeChoice::Light) => crate::prefs::set_theme(ui.ctx(), ThemeMode::Light),
-        Some(ThemeChoice::Dark) => crate::prefs::set_theme(ui.ctx(), ThemeMode::Dark),
-        Some(ThemeChoice::System) => set.theme_follows_system = Some(true),
-        None => {}
-    }
+    theme_picker(app, ui);
     rows::divider(ui);
 
     rows::section_title(ui, "Interface");
@@ -101,6 +88,29 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
         }
     });
     super::apply(app, &set);
+}
+
+/// The three theme cards (`Settings/ThemeCard`), applying the one picked at once: Settings › Appearance and the
+/// onboarding's Make it yours. 536 wide.
+pub(crate) fn theme_picker(app: &mut FrankApp, ui: &mut Ui) {
+    let follows_system = crate::prefs::with(|prefs| prefs.theme_follows_system);
+    let current = if follows_system {
+        ThemeChoice::System
+    } else {
+        match theme::mode() {
+            ThemeMode::Light => ThemeChoice::Light,
+            ThemeMode::Dark => ThemeChoice::Dark,
+        }
+    };
+    match theme_cards(ui, current) {
+        Some(ThemeChoice::Light) => crate::prefs::set_theme(ui.ctx(), ThemeMode::Light),
+        Some(ThemeChoice::Dark) => crate::prefs::set_theme(ui.ctx(), ThemeMode::Dark),
+        Some(ThemeChoice::System) => {
+            let set = PrefsSet { theme_follows_system: Some(true), ..Default::default() };
+            super::apply(app, &set);
+        }
+        None => {}
+    }
 }
 
 /// The three theme cards in a row. Returns the one picked this frame, if it isn't `current`.

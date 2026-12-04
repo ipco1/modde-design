@@ -36,7 +36,7 @@ fn stdio_session() {
     // Four requests → four replies, in order; the notification got none.
     assert_eq!(replies.iter().map(|r| r["id"].clone()).collect::<Vec<_>>(), vec![json!(1), json!(2), json!(3), json!(4)]);
     assert_eq!(replies[0]["result"]["protocolVersion"], "2025-06-18");
-    assert_eq!(replies[0]["result"]["serverInfo"]["name"], "frankencanvas");
+    assert_eq!(replies[0]["result"]["serverInfo"]["name"], "modde");
     let tools = replies[1]["result"]["tools"].as_array().unwrap();
     assert!(tools.iter().any(|t| t["name"] == "media_import"));
     let created = &replies[2]["result"];

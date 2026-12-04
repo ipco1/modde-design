@@ -546,7 +546,7 @@ impl<'a> Builder<'a> {
 
 // ------------------------------------------------------------------ the files
 
-const HEADER: &str = "// Exported from Frankencanvas Design.\n";
+const HEADER: &str = "// Exported from Modde.\n";
 
 /// The names of the components an element and what is in it calls, or passes as a prop.
 fn collect_calls(react: &State, element: &Element, found: &mut BTreeSet<String>) {

@@ -240,7 +240,7 @@ mod tests {
         let config = mcp_config_for(Path::new(executable), Path::new(path));
         assert_eq!(config.lines().count(), 1);
         let parsed: serde_json::Value = serde_json::from_str(&config).unwrap();
-        let server = &parsed["mcpServers"]["frankencanvas"];
+        let server = &parsed["mcpServers"]["modde"];
         assert_eq!(server["command"], executable);
         assert_eq!(server["args"], serde_json::json!(["mcp", "--project", path]));
     }

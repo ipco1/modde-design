@@ -174,6 +174,11 @@ fn default_person(app: &FrankApp) -> String {
     app.ws.people.first().map(|person| person.name.clone()).filter(|name| !name.trim().is_empty()).unwrap_or_else(|| "Me".to_owned())
 }
 
+/// The colour the user picked for themselves (onboarding › Make it yours, `prefs_set` `cursor_color`).
+fn own_color() -> usize {
+    usize::from(crate::prefs::with(|prefs| prefs.cursor_color))
+}
+
 /// `#RRGGBB` of the `index`-th colour a person can pick.
 fn color_hex(index: usize) -> String {
     let [r, g, b, _] = widgets::person_color(index).to_array();
@@ -236,7 +241,7 @@ fn upload(
         public_server: public,
         admin_token,
         name: default_person(app),
-        color: color_hex(0),
+        color: color_hex(own_color()),
         opened_from: app.root.clone(),
     };
     let progress = Arc::new(Progress::default());
@@ -260,7 +265,7 @@ pub fn begin_host(app: &mut FrankApp, ctx: &egui::Context) -> Result<(), String>
 pub fn prompt_join(app: &mut FrankApp, link: JoinLink) {
     app.collab.join.error = None;
     let name = default_person(app);
-    app.collab.join.prompt = Some(JoinPrompt { link, name, color: 0 });
+    app.collab.join.prompt = Some(JoinPrompt { link, name, color: own_color() });
 }
 
 /// Join with a name and colour already chosen (`collab_join`).
@@ -275,7 +280,7 @@ pub fn begin_join(app: &mut FrankApp, ctx: &egui::Context, link: JoinLink, name:
     if name.is_empty() || name.chars().count() > MAX_NAME_CHARS {
         return Err(format!("the name must have 1 to {MAX_NAME_CHARS} characters"));
     }
-    let color = color.unwrap_or_else(|| color_hex(0));
+    let color = color.unwrap_or_else(|| color_hex(own_color()));
     let progress = Arc::new(Progress::default());
     let worker_progress = progress.clone();
     let opened_from = app.root.clone();

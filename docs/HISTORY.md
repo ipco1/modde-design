@@ -2,6 +2,28 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-04 · Onboarding built, and no "Frankencanvas" on screen
+- Owner: "construye el onboarding y revisa en donde muestra la app frankencanvas y cámbialo por modde". Branch
+  `onboarding`, from `t3/ship-sample-project` (the onboarding's last step opens the sample project).
+- Onboarding (pen `54 · Onboarding`, `docs/design/onboarding.md`): `crates/fc-app/src/onboarding.rs` (state, steps,
+  Skip setup, the start), `onboarding/steps.rs` (left column), `onboarding/preview.rs` (pictures on the right),
+  `onboarding/coach.rs` (three tips on the board after it, pointing at the toolbar, the mode switcher and Share).
+  It opens on a first run (empty projects folder, sample project loaded) until finished or skipped once
+  (`prefs.has_finished_onboarding`); Help › Welcome tour opens it again. Make it yours renames person 0 and sets the
+  new `prefs_set` `cursor_color` (used by the Share and Join windows of `collab/ui.rs`); the theme cards are
+  Settings › Appearance's (`appearance::theme_picker`). Connect your agent shows the MCP config and whether an agent
+  is connected. Spanish lines in `i18n/es.tsv`. Toolbar and top bar note where their parts are drawn for the tips.
+- Visible strings: Modde instead of Frankencanvas in the "newer version" error, the code export headers, the Lottie
+  generator, the user agent, fc-mcp's messages, instructions, guides and `serverInfo.name` (`modde`), the crash log
+  header, the demo board, and the MCP config key (`"modde"`, Share and Settings) plus fc-mcp's README. Kept on purpose:
+  the default projects folder `~/Documents/Frankencanvas`, prefs and font cache folders, env vars, socket names, the
+  window class (eframe's app id); renaming those moves people's data.
+- Verified on the remote builder: `clippy --workspace --all-targets` clean in these files (the `fc-server` warning is
+  on main), `test --workspace` passed (fc-app 1830, fc-core 1925, fc-mcp and the rest), 8 onboarding tests including
+  a click-through of every step and the tips. Headless captures of each step, light and dark
+  (`onboarding_captures`, ignored). Not verified: by a person in the app window (the window opened on another
+  workspace, so no screenshot was taken).
+
 ## 2026-12-04 · A variant stays in its component set
 - Owner's screenshot: dragging variants around left the set empty (a 32×32 dashed box) and the variants loose on
   the canvas. A drag ended in geometric adoption (`kinds/frame.rs`), which took a variant out of its set, and a drop

@@ -949,3 +949,73 @@ Rename…	Cambiar nombre…
 Delete this set	Eliminar este conjunto
 Add another key combination	Añadir otra combinación de teclas
 Remove the keys	Quitar las teclas
+# Onboarding (onboarding/)
+Skip setup	Saltar configuración
+No account needed. Projects stay on this computer.	No hace falta una cuenta. Los proyectos se quedan en este equipo.
+Get started	Empezar
+Continue	Continuar
+Open the sample project	Abrir el proyecto de ejemplo
+Create the board	Crear el tablero
+Choose files…	Elegir archivos…
+Skip for now	Ahora no
+Step {} of {}	Paso {} de {}
+Welcome to Modde	Te damos la bienvenida a Modde
+One infinite canvas for your references, your story, your web designs and their motion. Your agent can work on it with you.	Un lienzo infinito para tus referencias, tu historia, tus diseños web y su movimiento. Tu agente puede trabajar en él contigo.
+Collect images, videos, GIFs and notes on a mood board	Reúne imágenes, vídeos, GIF y notas en un mood board
+Turn them into web pages with frames and components	Conviértelos en páginas web con marcos y componentes
+Animate a frame on an After Effects style timeline	Anima un marco en una línea de tiempo al estilo de After Effects
+Every action is also an MCP tool for your agent	Cada acción es también una herramienta MCP para tu agente
+Make it yours	Hazlo tuyo
+Your name shows on the tasks you take and the comments you write; your colour on your cursor when you share a board live.	Tu nombre aparece en las tareas que tomas y en los comentarios que escribes; tu color, en tu cursor cuando compartes un tablero en vivo.
+Your name	Tu nombre
+Your colour	Tu color
+Colour {}	Color {}
+Three modes, one project	Tres modos, un proyecto
+Switch modes from the top bar. A frame you design can be animated in Motion and sent back to the mood board as a preview card.	Cambia de modo desde la barra superior. Un marco que diseñas se puede animar en Motion y volver al mood board como tarjeta de vista previa.
+Mood boards and story. Drop images, videos, GIFs and notes, then link scenes into a branching story.	Mood boards e historia. Suelta imágenes, vídeos, GIF y notas, y enlaza escenas en una historia con ramas.
+Web pages with frames, auto layout, components and variables. Export to SVG and code.	Páginas web con marcos, auto layout, componentes y variables. Exporta a SVG y a código.
+Animate a frame on an After Effects style timeline, with eased keys and a graph editor.	Anima un marco en una línea de tiempo al estilo de After Effects, con claves suavizadas y un editor de curvas.
+Work next to your agent	Trabaja junto a tu agente
+Every action in Modde is also an MCP tool. Connect Kiro or any MCP host and it builds boards next to you, live. You can undo a whole agent turn.	Cada acción de Modde es también una herramienta MCP. Conecta Kiro o cualquier host MCP y construirá tableros a tu lado, en vivo. Puedes deshacer un turno entero del agente.
+Paste the config into .kiro/settings/mcp.json in your project.	Pega la configuración en .kiro/settings/mcp.json de tu proyecto.
+Another MCP host	Otro host MCP
+Paste the config into the host's MCP settings.	Pega la configuración en los ajustes MCP del host.
+MCP config	Configuración MCP
+Agents can reach this project while the app is closed.	Los agentes pueden usar este proyecto mientras la app está cerrada.
+The server for agents is stopped. Start it in Settings.	El servidor para agentes está detenido. Inícialo en Ajustes.
+{} is connected	{} está conectado
+Waiting for an agent to connect…	Esperando a que se conecte un agente…
+How do you want to start?	¿Cómo quieres empezar?
+You can open the sample again from Home at any time.	Puedes volver a abrir el ejemplo desde Inicio cuando quieras.
+Hollow Pines: a game launch kit with a mood board, a trailer story, a website and a hero animation.	Hollow Pines: un kit de lanzamiento de un juego con un mood board, la historia de un tráiler, una web y una animación principal.
+Start with an empty board	Empezar con un tablero vacío
+A blank mood board in a new project.	Un mood board en blanco en un proyecto nuevo.
+Import files	Importar archivos
+Images, videos, GIFs and PDFs, in a new project.	Imágenes, vídeos, GIF y PDF, en un proyecto nuevo.
+{} of {}	{} de {}
+Add anything to the board	Añade lo que quieras al tablero
+Pick a tool here, or drop images, videos, GIFs and PDFs from your computer. Paste a link to make a card.	Elige una herramienta aquí, o suelta imágenes, vídeos, GIF y PDF desde tu equipo. Pega un enlace para crear una tarjeta.
+Switch modes	Cambia de modo
+Draft for boards and story, Design for web pages, Motion to animate a frame.	Draft para tableros e historia, Design para páginas web, Motion para animar un marco.
+Share and connect agents	Comparte y conecta agentes
+Share a board live, or copy the MCP config so your agent works here with you.	Comparte un tablero en vivo, o copia la configuración MCP para que tu agente trabaje aquí contigo.
+Skip tips	Saltar consejos
+Welcome tour	Recorrido de bienvenida
+Trailer story	Historia del tráiler
+A lantern in the fog. Cozy, never gory.	Un farol en la niebla. Acogedor, nunca sangriento.
+Opening shot: the lantern	Plano inicial: el farol
+swings into frame.	entra en cuadro.
+Added by {}	Añadido por {}
+This is how others see you on a shared board.	Así te ven los demás en un tablero compartido.
+Draft · Mood board	Draft · Mood board
+Design · Landing page	Design · Página de inicio
+Motion · Hero	Motion · Animación principal
+Cozy, never gory.	Acogedor, nunca sangriento.
+Grouped the night shots. The pumpkins could go on their own wall.	He agrupado las tomas nocturnas. Las calabazas podrían ir en su propio muro.
+Kiro added 6 images and a note	Kiro añadió 6 imágenes y una nota
+Undo turn	Deshacer turno
+Sample project	Proyecto de ejemplo
+Mood board	Mood board
+Website	Web
+Hero animation	Animación principal
+Drop files here	Suelta archivos aquí

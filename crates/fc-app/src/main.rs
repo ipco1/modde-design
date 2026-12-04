@@ -27,6 +27,7 @@ mod media;
 mod motion;
 mod my_tasks;
 mod net;
+mod onboarding;
 mod organise;
 mod page_editor;
 mod prefs;

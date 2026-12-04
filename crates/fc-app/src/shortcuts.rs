@@ -374,6 +374,7 @@ fn is_escape_for_popup(ctx: &egui::Context) -> bool {
 /// this frame, so canvas keys (Delete, arrows, Escape, tool keys) must not act on the board or the selection.
 fn is_canvas_covered(app: &FrankApp, ctx: &egui::Context) -> bool {
     app.dashboard_ui.is_open
+        || crate::onboarding::covers_window(app)
         || crate::my_tasks::is_open(app)
         || app.canvas.editing.is_some()
         || crate::page_editor::is_open(app)

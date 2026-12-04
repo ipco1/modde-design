@@ -187,6 +187,7 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui, canvas: Rect) {
     }
     let is_design = crate::design::is_design_board(app);
     let chrome = layout(canvas, theme::is_compact(&ctx), is_design);
+    crate::onboarding::note_target(&ctx, crate::onboarding::Target::Toolbar, chrome.toolbar);
     let more_id = Id::unique("fc-toolbar-more");
     let slots = bar_slots(chrome.is_compact, is_design);
     island(&ctx, "fc-toolbar", chrome.toolbar.min, BAR_PADDING, |ui| toolbar_buttons(app, ui, more_id, slots));

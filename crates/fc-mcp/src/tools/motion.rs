@@ -493,7 +493,7 @@ fn write_png(path: &std::path::Path, time_ms: f32, count: usize, bytes: &[u8]) -
 // ------------------------------------------------------------------ the guide
 
 /// The workflow `motion_guide` explains (also summed up in the server's `instructions`).
-pub const GUIDE: &str = r##"# Animating with Frankencanvas (Motion)
+pub const GUIDE: &str = r##"# Animating with Modde (Motion)
 
 Motion animates a Design frame: the frame becomes a **composition** (duration, fps, repeat), its nodes get
 **keys** on a timeline, and `composition_frame_render` shows any instant as a PNG. Build the screen first with

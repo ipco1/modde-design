@@ -27,7 +27,7 @@ pub(super) fn variable_name(name: &str) -> String {
 
 /// `@font-face` rules, the tokens and the base rules every page needs.
 fn preamble(page: &Page<'_>) -> String {
-    let mut css = String::from("/* Exported from Frankencanvas Design. */\n");
+    let mut css = String::from("/* Exported from Modde. */\n");
     for font in page.fonts {
         let _ = writeln!(
             css,

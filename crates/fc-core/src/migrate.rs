@@ -70,7 +70,7 @@ fn check_not_newer(version: u32) -> Result<(), serde_json::Error> {
         return Ok(());
     }
     Err(<serde_json::Error as serde::de::Error>::custom(format!(
-        "this project was saved by a newer Frankencanvas (file version {version}; this build reads up to {CURRENT}). \
+        "this project was saved by a newer version of Modde (file version {version}; this build reads up to {CURRENT}). \
          Update the app to open it; nothing was changed"
     )))
 }
@@ -284,7 +284,7 @@ mod tests {
     fn a_file_from_a_newer_build_is_refused_instead_of_opened_lossily() {
         let newer = VERSION_1.replacen("\"version\": 1,", &format!("\"version\": {},", CURRENT + 1), 1);
         let error = Workspace::from_json(&newer).unwrap_err().to_string();
-        assert!(error.contains("newer Frankencanvas"), "{error}");
+        assert!(error.contains("newer version of Modde"), "{error}");
         let document = format!("{{\"version\": {}, \"items\": [], \"links\": [], \"next_id\": 1}}", CURRENT + 1);
         assert!(Document::from_json(&document).is_err(), "a single-board file too");
     }

@@ -176,7 +176,7 @@ fn get(url: &str, limits: Limits, user_agent: &str) -> Result<(ureq::http::Respo
 }
 
 /// Sent with every request. Map tile servers ask apps to name themselves; some sites refuse library defaults.
-pub const USER_AGENT: &str = concat!("Frankencanvas/", env!("CARGO_PKG_VERSION"), " (desktop mood board)");
+pub const USER_AGENT: &str = concat!("Modde/", env!("CARGO_PKG_VERSION"), " (desktop mood board)");
 
 /// An absolute `http` or `https` URL with a host.
 fn is_web_url(url: &str) -> bool {

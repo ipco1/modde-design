@@ -167,6 +167,8 @@ enum Action {
     OpenSettings(crate::settings::Section),
     /// Help entries that open a page in the browser.
     OpenLink(&'static str),
+    /// Help › Welcome tour: the onboarding again.
+    WelcomeTour,
     Quit,
     ToggleProjects,
     ToggleInspector,
@@ -430,6 +432,8 @@ fn help_rows(ui: &mut Ui, actions: &mut Vec<Action>) {
     menu_entry(ui, actions, "Help and documentation", "", help);
     let releases = Action::OpenLink(crate::settings::updates::RELEASES_PAGE);
     menu_entry(ui, actions, "What's new", "", releases);
+    // ponytail: the kit's Help menu has no tour row; it sits after What's new.
+    menu_entry(ui, actions, "Welcome tour", "", Action::WelcomeTour);
     menu_separator(ui);
     let about = format!("About {}", crate::settings::APP_NAME);
     menu_entry(ui, actions, &about, "", Action::OpenSettings(crate::settings::Section::About));
@@ -469,6 +473,7 @@ fn mode_switcher(app: &FrankApp, ui: &mut Ui, is_compact: bool) -> Option<Mode> 
         .collect();
     let mut current = active;
     let response = widgets::segmented_as(ui, SegmentedKind::ModeSwitcher, &mut current, &segments);
+    crate::onboarding::note_target(ui.ctx(), crate::onboarding::Target::ModeSwitcher, response.rect);
     if response.changed() { Some(current) } else { None }
 }
 
@@ -490,7 +495,9 @@ fn right_group(app: &mut FrankApp, ui: &mut Ui, is_compact: bool, actions: &mut 
         present_button(ui);
     }
     ui.add_space(GROUP_GAP);
-    if widgets::button(ui, ButtonKind::Primary, ButtonSize::Medium, None, "Share").clicked() {
+    let share = widgets::button(ui, ButtonKind::Primary, ButtonSize::Medium, None, "Share");
+    crate::onboarding::note_target(ui.ctx(), crate::onboarding::Target::Share, share.rect);
+    if share.clicked() {
         actions.push(Action::OpenShare);
     }
     if !is_compact {
@@ -751,6 +758,7 @@ fn apply(app: &mut FrankApp, ctx: &egui::Context, action: Action) {
         }
         Action::OpenSettings(section) => crate::settings::open_at(app, section),
         Action::OpenLink(url) => ctx.open_url(egui::OpenUrl::new_tab(url)),
+        Action::WelcomeTour => crate::onboarding::open_tour(app),
         Action::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
         Action::ToggleProjects => app.show_projects = !app.show_projects,
         Action::ToggleInspector => app.show_inspector = !app.show_inspector,

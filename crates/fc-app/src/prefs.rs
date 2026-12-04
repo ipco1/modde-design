@@ -277,6 +277,16 @@ pub struct Prefs {
     // ponytail: off by default because MO5.6 and MO10.4 say Shift makes the thing stick.
     #[serde(default)]
     pub snaps_in_time: bool,
+
+    // -- You, and the onboarding --
+    /// Your colour among the person colours (`widgets::person_color`): your cursor's in a live session and the one
+    /// the Join window starts with. 0 to [`crate::widgets::PERSON_COLOR_COUNT`] - 1.
+    #[serde(default)]
+    pub cursor_color: u8,
+    /// The first-run onboarding was finished or skipped, so an empty projects folder doesn't show it again. Not a
+    /// `prefs_set` field: the app writes it (Help › Welcome tour shows it again on demand).
+    #[serde(default)]
+    pub has_finished_onboarding: bool,
 }
 
 impl Default for Prefs {
@@ -365,6 +375,10 @@ impl Default for Prefs {
             default_composition_duration_ms: default_composition_duration_ms(),
             default_composition_fps: default_composition_fps(),
             snaps_in_time: false,
+
+            // -- You, and the onboarding --
+            cursor_color: 0,
+            has_finished_onboarding: false,
         }
     }
 }
@@ -634,6 +648,14 @@ pub(crate) fn check(set: &fc_core::remote::PrefsSet) -> Result<(), String> {
         return Err(format!("default_composition_fps must be {min}–{max}"));
     }
 
+    // -- You, and the onboarding --
+    if let Some(color) = set.cursor_color
+        && usize::from(color) >= crate::widgets::PERSON_COLOR_COUNT
+    {
+        let last = crate::widgets::PERSON_COLOR_COUNT - 1;
+        return Err(format!("cursor_color must be 0–{last}, one of the person colours"));
+    }
+
     // -- Agent and MCP, Notifications, Language and region --
     // Nearly every field is a switch or a closed list (serde refuses unknown names), so nothing is out of range. Who
     // may set the agent access fields is checked where agents' requests arrive (`remote.rs`), not here: the
@@ -726,6 +748,9 @@ pub(crate) fn patch(prefs: &mut Prefs, set: &fc_core::remote::PrefsSet) {
     fc_core::patch::set(&mut prefs.default_composition_duration_ms, &set.default_composition_duration_ms);
     fc_core::patch::set(&mut prefs.default_composition_fps, &set.default_composition_fps);
     fc_core::patch::set(&mut prefs.snaps_in_time, &set.snaps_in_time);
+
+    // -- You, and the onboarding --
+    fc_core::patch::set(&mut prefs.cursor_color, &set.cursor_color);
 }
 
 /// Shortest composition Settings › Motion accepts as the default: under a tenth of a second, a render is a still.

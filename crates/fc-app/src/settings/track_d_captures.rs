@@ -43,9 +43,10 @@ fn textures(delta: &egui::TexturesDelta) -> HashMap<TextureId, epaint::ColorImag
 }
 
 /// Premultiplied RGBA in 0..=1.
-type Pixel = [f32; 4];
+pub(crate) type Pixel = [f32; 4];
 
-fn rasterize(harness: &mut AppHarness) -> (Vec<Pixel>, usize, usize) {
+/// The last frame drawn by a small CPU rasterizer: premultiplied pixels, the width and the height.
+pub(crate) fn rasterize(harness: &mut AppHarness) -> (Vec<Pixel>, usize, usize) {
     let output = harness.last_output.take().expect("a frame ran");
     let pixels_per_point = 1.0;
     let primitives = harness.ctx.tessellate(output.shapes, pixels_per_point);

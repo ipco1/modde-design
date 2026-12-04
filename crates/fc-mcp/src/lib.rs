@@ -53,7 +53,7 @@ pub const PROTOCOL_VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-0
 /// The app gives up on a request after 10 s and says so; wait a bit longer so its message gets through.
 const LIVE_TIMEOUT: Duration = Duration::from_secs(12);
 
-pub const NOT_RUNNING: &str = "Frankencanvas isn't running; open the app to use this tool";
+pub const NOT_RUNNING: &str = "Modde isn't running; open the app to use this tool";
 
 /// An agent's turn ends after this long without a change. Agents often think for 10–30 s
 /// between tool calls; a new user request usually comes later than this.
@@ -77,7 +77,7 @@ const MAX_CLIENT_NAME: usize = 64;
 /// `serverInfo.version`: the crate version and the git commit it was built from.
 pub const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "+", env!("FC_GIT_COMMIT"));
 
-const INSTRUCTIONS: &str = "Frankencanvas is an infinite-canvas mood board. The workspace is a tree of boards: \
+const INSTRUCTIONS: &str = "Modde is an infinite-canvas mood board. The workspace is a tree of boards: \
 top-level boards are projects, and a board can hold child boards, which appear as cards on its canvas. \
 Each board has its own items (notes, walls, media, scenes, text, shapes, pen paths, board cards) and links between items. \
 Boards are addressed by board id; items and links by id, which is unique only within its board, so always pass both. \
@@ -161,7 +161,7 @@ pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Option<Confi
 
 pub const USAGE: &str = "usage: fc-mcp [--project <dir>] [--offline] [--toolset all|draft] [--only-tools <prefixes>] \
 [--without-tools <prefixes>]\n\
-  Frankencanvas MCP server over stdio.\n\
+  Modde MCP server over stdio.\n\
   --project <dir>         project folder (default: $FRANKENCANVAS_HOME or ~/Documents/Frankencanvas)\n\
   --offline               never talk to a running app; edit the project folder directly\n\
   --toolset <name>        `all` (default) lists every tool; `draft` leaves out the tools of Design and Motion\n\
@@ -376,7 +376,7 @@ impl Server {
         json!({
             "protocolVersion": version,
             "capabilities": { "tools": { "listChanged": false } },
-            "serverInfo": { "name": "frankencanvas", "version": VERSION },
+            "serverInfo": { "name": "modde", "version": VERSION },
             "instructions": self.instructions(),
         })
     }
@@ -453,7 +453,7 @@ impl Server {
                     #[cfg(not(windows))]
                     K::NotFound | K::ConnectionRefused | K::Unsupported | K::InvalidInput => None,
                     // Connected but no proper answer: the app may have applied it, so don't retry offline.
-                    _ => Some(Err(format!("Frankencanvas didn't answer: {e}"))),
+                    _ => Some(Err(format!("Modde didn't answer: {e}"))),
                 }
             }
         }
@@ -489,7 +489,7 @@ impl Server {
         let turn = self.begin_change()?;
         match self.live(&Request::Apply { command: cmd, agent: Some(turn) }) {
             Some(r) => r.and_then(outcome),
-            None => Err("Frankencanvas closed during the import".into()),
+            None => Err("Modde closed during the import".into()),
         }
     }
 
@@ -506,7 +506,7 @@ impl Server {
                 cmds.iter().map(|cmd| self.apply_live(cmd.clone())).collect()
             }
             Some(Err(error)) => Err(error),
-            None => Err("Frankencanvas closed during the import".into()),
+            None => Err("Modde closed during the import".into()),
         }
     }
 
