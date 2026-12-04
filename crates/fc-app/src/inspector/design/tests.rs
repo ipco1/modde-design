@@ -298,20 +298,26 @@ fn the_panels_segments_are_32_wide_and_2_apart_so_four_make_138_and_three_make_1
 fn an_instances_header_has_go_to_main_reset_and_detach_and_a_linked_copy_cannot_detach() {
     use super::component::{InstanceButton, instance_buttons};
     let order = |buttons: Vec<(InstanceButton, _)>| buttons.into_iter().map(|(button, _)| button).collect::<Vec<_>>();
-    // The first button is the rightmost, so these read Go to main, Reset, Detach from the left.
+    // The first button is the rightmost, so these read Go to main, Reset, Detach, More from the left.
     assert_eq!(
-        order(instance_buttons(true, true, true)),
-        [InstanceButton::Detach, InstanceButton::ResetChanges, InstanceButton::GoToMain]
+        order(instance_buttons(true, true, Some(true))),
+        [InstanceButton::More, InstanceButton::Detach, InstanceButton::ResetChanges, InstanceButton::GoToMain]
     );
     assert_eq!(
-        order(instance_buttons(false, true, true)),
-        [InstanceButton::ResetChanges, InstanceButton::GoToMain],
+        order(instance_buttons(false, true, Some(true))),
+        [InstanceButton::More, InstanceButton::ResetChanges, InstanceButton::GoToMain],
         "a copy of a component of another page has no detach"
     );
-    let buttons = instance_buttons(true, false, false);
-    assert!(!buttons[1].1.is_enabled, "nothing to reset until something is overridden");
-    assert!(!buttons[2].1.is_enabled, "a missing main has nothing to go to");
-    assert!(buttons[0].1.is_enabled);
+    assert_eq!(
+        order(instance_buttons(true, true, None)),
+        [InstanceButton::More, InstanceButton::Detach, InstanceButton::ResetChanges],
+        "several instances have no main to go to"
+    );
+    let buttons = instance_buttons(true, false, Some(false));
+    assert!(buttons[0].1.is_enabled, "the menu is always there");
+    assert!(buttons[1].1.is_enabled);
+    assert!(!buttons[2].1.is_enabled, "nothing to reset until something is overridden");
+    assert!(!buttons[3].1.is_enabled, "a missing main has nothing to go to");
 }
 
 #[test]
@@ -409,4 +415,63 @@ fn a_binding_the_guides_no_longer_back_reads_as_the_frame() {
     assert!(stale(0, 1).is_bound());
     assert!(!stale(0, 2).is_bound(), "the guide has two bands now");
     assert!(!stale(5, 0).is_bound(), "the guide is gone");
+}
+
+#[test]
+fn the_component_panels_fit_the_column_in_every_state() {
+    let mut panel = Panel::new("component-states");
+    let variant = |key: &str, state: &str, x: i32| {
+        serde_json::json!({ "op": "insert", "node": { "type": "component", "key": key, "name": "Button",
+            "variant": { "state": state }, "x": x, "layout": "horizontal", "gap": 8, "padding": 12, "fill": "#2563EB",
+            "children": [
+                { "type": "text", "key": "label", "name": "label", "text": "Save", "color": "#FFFFFF" },
+                { "type": "ellipse", "key": "dot", "name": "dot", "width": 8, "height": 8, "fill": "#FFFFFF" },
+                { "type": "frame", "key": "body", "name": "Trailing", "layout": "vertical", "width": 40, "height": 20 }
+            ] } })
+    };
+    let ops = serde_json::json!([
+        variant("v1", "default", 0), variant("v2", "hover", 300),
+        { "op": "component_combine", "nodes": ["@v1", "@v2"], "key": "set" },
+        { "op": "slot", "node": "@v1/body", "slot": true },
+        { "op": "slot", "node": "@v2/body", "slot": true },
+        { "op": "component_properties", "node": "@set", "add": [
+            { "name": "Label", "kind": "text", "target": "label", "default": "Save" },
+            { "name": "Has dot", "kind": "boolean", "target": "dot", "default": true } ] },
+        { "op": "insert", "node": { "type": "instance", "key": "a", "component": "@v1", "y": 400 } },
+        { "op": "insert", "node": { "type": "instance", "key": "b", "component": "@v1", "x": 300, "y": 400 } },
+        { "op": "insert", "node": { "type": "instance", "key": "gone", "component": "@v2", "y": 600 } },
+    ]);
+    let apply: DesignApply =
+        serde_json::from_value(serde_json::json!({ "board": panel.app.current, "ops": ops })).unwrap();
+    let names = panel.app.dispatch(Command::Design(DesignCommand::Apply(apply))).unwrap().names;
+    let (a, b, v1, set) = (names["a"], names["b"], names["v1"], names["set"]);
+    // Changes on the first instance: a property value and a fill.
+    let dot = {
+        let doc = &panel.app.doc;
+        fc_core::components::Tree::of(doc).find(doc, a, "dot").unwrap()
+    };
+    let ops = serde_json::json!([
+        { "op": "update", "node": dot, "fill": "#FF0000" },
+        { "op": "instance_set", "node": a, "properties": { "Label": "Go" } },
+    ]);
+    let apply: DesignApply =
+        serde_json::from_value(serde_json::json!({ "board": panel.app.current, "ops": ops })).unwrap();
+    panel.app.dispatch(Command::Design(DesignCommand::Apply(apply))).unwrap();
+    panel.assert_fits("an instance with changes", &[a]);
+    panel.assert_fits("several instances (Mixed)", &[a, b]);
+    panel.assert_fits("a variant main", &[v1]);
+    panel.assert_fits("a component set", &[set]);
+    panel.assert_fits("a layer inside an instance", &[dot]);
+    let doc = &panel.app.doc;
+    let label = fc_core::components::Tree::of(doc).find(doc, v1, "label").unwrap();
+    let slot = fc_core::components::Tree::of(doc).find(doc, v1, "body").unwrap();
+    panel.assert_fits("a layer inside a main", &[label]);
+    panel.assert_fits("a slot inside a main", &[slot]);
+    // The missing main: its instance keeps the look and shows the warning.
+    let gone = names["gone"];
+    let ops = serde_json::json!([{ "op": "delete", "node": names["v2"] }]);
+    let apply: DesignApply =
+        serde_json::from_value(serde_json::json!({ "board": panel.app.current, "ops": ops })).unwrap();
+    panel.app.dispatch(Command::Design(DesignCommand::Apply(apply))).unwrap();
+    panel.assert_fits("an instance whose main was deleted", &[gone]);
 }

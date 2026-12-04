@@ -59,7 +59,7 @@ const ALL_TOOLS: &[&str] = &[
     "kanban_ticket_detach", "kanban_ticket_attach",
     "drawing_stroke_add", "drawing_strokes_erase", "drawing_erase", "drawing_update",
     "comment_add", "comment_edit", "comment_delete", "comment_resolve", "comment_start", "comment_anchor", "comment_list",
-    "comment_react", "comment_attach", "comment_read",
+    "comment_react", "comment_attach", "comment_read", "comment_move", "comment_delete_thread",
     "audio_update",
     // Web: URLs, link and map previews.
     "url_add", "bookmark_preview_fetch", "map_preview_fetch",
@@ -126,7 +126,8 @@ const ALL_TOOLS: &[&str] = &[
     "group_create", "group_ungroup", "polygon_update", "paint_update", "paint_replace_color", "selection_colors_read", "vector_edit", "vector_flatten", "vector_boolean",
     "vector_outline", "vector_cut",
     // Design v2: the node tree, checks, renders, icons and variables.
-    "design_apply", "design_move", "design_read", "design_check", "design_render", "design_guide", "icon_search",
+    "design_apply", "design_move", "design_read", "design_check", "component_instances", "design_render", "design_guide",
+    "icon_search",
     "variables_set", "variables_mode_set", "variables_replace_font", "variables_read", "moodboard_read",
     // Design colour picker and tokens: a variable from a colour, variables as CSS.
     "variables_from_color", "variables_css", "variables_duplicate", "variables_import_css",

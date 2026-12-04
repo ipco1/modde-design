@@ -409,16 +409,16 @@ fn design_structure_entries(app: &mut FrankApp, ui: &mut egui::Ui) -> ControlFlo
     if count >= 2 && entry(ui, "Use as mask", &hint("design.mask")) {
         run = Some(|app| groups::group_selection(app, true));
     }
-    divider(ui);
-    if entry(ui, "Add auto layout", &hint("design.auto_layout")) {
-        run = Some(crate::design::add_auto_layout);
-    }
-    if entry(ui, "Create component", &hint("design.create_component")) {
-        run = Some(crate::design::components::create_component);
-    }
-    if let Some(run) = run {
+    if let Some(run) = run.take() {
         ui.close();
         run(app);
+    }
+    divider(ui);
+    super::component_menu::section(app, ui);
+    divider(ui);
+    if entry(ui, "Add auto layout", &hint("design.auto_layout")) {
+        ui.close();
+        crate::design::add_auto_layout(app);
     }
     ControlFlow::Continue(())
 }
@@ -687,8 +687,15 @@ fn lock_and_delete(app: &mut FrankApp, ui: &mut egui::Ui) {
 }
 
 fn delete_entry(app: &mut FrankApp, ui: &mut egui::Ui) {
+    use crate::design::component_actions::{SelectionKind, selection_kind};
     let has_unlocked = app.sel.items.iter().any(|id| !clipboard::is_locked(app, *id));
-    if danger_entry(ui, has_unlocked, "Delete", "Del", DELETE_LOCKED_HINT) {
+    // A layer inside an instance can't be removed: Delete hides it (the core does it), so the row says so.
+    let label = match selection_kind(app) {
+        Some(SelectionKind::Part { .. }) => "Hide layer",
+        Some(SelectionKind::Main { .. }) => "Delete main component",
+        _ => "Delete",
+    };
+    if danger_entry(ui, has_unlocked, label, "Del", DELETE_LOCKED_HINT) {
         clipboard::delete_selection(app);
         ui.close();
     }

@@ -66,14 +66,19 @@ fn is_hidden_comment(app: &FrankApp, id: Id) -> bool {
     app.canvas.view.are_comments_hidden && is_comment
 }
 
-/// `ids` without the comment cards the view hides, for a selection (marquee, lasso, Ctrl+A): what the user can't
-/// see must not be selected, or Delete would remove it unseen.
+/// `ids` without the comment cards the view hides and without pin threads, for a selection (marquee, lasso,
+/// Ctrl+A): what the user can't see, or can only open from its pin, must not be selected, or Delete would remove it
+/// unseen.
 pub(super) fn without_hidden_comments(app: &FrankApp, ids: Vec<Id>) -> Vec<Id> {
-    if !app.canvas.view.are_comments_hidden {
+    let are_cards_hidden = app.canvas.view.are_comments_hidden;
+    let is_unselectable = |item: &&fc_core::Item| match &item.kind {
+        fc_core::ItemKind::Comment(thread) => are_cards_hidden || thread.is_pin(),
+        _ => false,
+    };
+    let comments: HashSet<Id> = app.doc.items.iter().filter(is_unselectable).map(|item| item.id).collect();
+    if comments.is_empty() {
         return ids;
     }
-    let is_comment = |item: &&fc_core::Item| matches!(item.kind, fc_core::ItemKind::Comment(_));
-    let comments: HashSet<Id> = app.doc.items.iter().filter(is_comment).map(|item| item.id).collect();
     ids.into_iter().filter(|id| !comments.contains(id)).collect()
 }
 

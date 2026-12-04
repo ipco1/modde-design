@@ -213,6 +213,7 @@ pub enum Icon {
     ArrowBendUpRight,
     // fix-chrome
     ArrowUp,
+    At,
     ChatCenteredText,
     ScribbleLoop,
     // design-layout (typography, auto layout, tool flyouts, rulers)
@@ -261,6 +262,10 @@ pub enum Icon {
     // Motion transport (previous and next frame)
     ArrowLineLeft,
     ArrowLineRight,
+    // Components: push to main, a text property, a new property from a field
+    ArrowLineUp,
+    Textbox,
+    PlusCircle,
     // Design properties panel (flip buttons, independent sides)
     FlipHorizontal,
     FlipVertical,
@@ -514,6 +519,7 @@ icon_table! {
     ArrowBendUpRight => "arrow-bend-up-right",
     // fix-chrome
     ArrowUp => "arrow-up",
+    At => "at",
     ChatCenteredText => "chat-centered-text",
     ScribbleLoop => "scribble-loop",
     TextAlignLeft => "text-align-left",
@@ -556,6 +562,9 @@ icon_table! {
     SquareHalf => "square-half",
     ArrowLineLeft => "arrow-line-left",
     ArrowLineRight => "arrow-line-right",
+    ArrowLineUp => "arrow-line-up",
+    Textbox => "textbox",
+    PlusCircle => "plus-circle",
     FlipHorizontal => "flip-horizontal",
     FlipVertical => "flip-vertical",
     RectangleDashed => "rectangle-dashed",

@@ -95,12 +95,13 @@ pub(crate) fn paste(ws: &mut Workspace, paste: &DesignPaste, stamp: &Stamp) -> R
     let palette = crate::variables::Palette::of(ws, paste.board);
     let doc = super::super::doc_mut(ws, paste.board)?;
     let before = crate::auto_layout::Before::note(doc);
+    let watch = components::watch::Watch::start(doc, &[], true);
     let root_ids: HashSet<_> = roots.iter().copied().collect();
     let mut outcome = Outcome::default();
     for target in targets {
         paste_at(doc, &clip, &root_ids, center, target, &mut outcome);
     }
-    finish(doc, &palette, before, None);
+    finish(doc, &palette, before, watch, &outcome.items)?;
     Ok(outcome)
 }
 
@@ -365,13 +366,17 @@ pub(super) fn design_doc(ws: &Workspace, board: BoardId) -> Result<&Document, Co
 
 pub(super) fn finish(
     doc: &mut Document, palette: &crate::variables::Palette, before: crate::auto_layout::Before,
-    edits: Option<components::Before>,
-) {
+    watch: Option<components::watch::Watch>, created: &[Id],
+) -> Result<(), CommandError> {
     crate::variables::resolve(doc, palette);
-    crate::design_tree::apply::sync_components(doc, palette, edits);
+    if let Some(watch) = watch {
+        let dirty = watch.finish(doc, created)?;
+        crate::design_tree::apply::sync_components(doc, &dirty);
+    }
     before.reflow(doc, Adoption::Explicit);
     crate::design_tree::apply::place_component_parts(doc);
     crate::variables::resolve(doc, palette);
+    Ok(())
 }
 
 fn error(message: impl Into<String>) -> CommandError {

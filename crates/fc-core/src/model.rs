@@ -25,7 +25,7 @@ pub type Id = u64;
 /// (`Item::frame`) instead of working it out from geometry (see `migrate.rs`); version 6 adds Motion (compositions,
 /// their output settings and render queue, frame preview cards). A build refuses a file newer than its own version
 /// instead of opening it and dropping what it doesn't know on the next save.
-pub const FILE_VERSION: u32 = 7;
+pub const FILE_VERSION: u32 = 8;
 
 /// The body text size of a note nobody resized the text of (world units); `Item::font_size` is `None` at it.
 pub const NOTE_FONT_SIZE: f32 = 14.0;

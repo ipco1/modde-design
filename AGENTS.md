@@ -159,6 +159,14 @@ cargo clippy --workspace --all-targets
     server and `modde-design serve` the room server. `fc-mcp` and `fc-server` still build for development and VPSs.
   - Share shows only what works: no public read-only link, embed code, board link or disabled invite ("que tenga
     coherencia"). `cloudflared` ships with the app; nothing asks the user to install it.
+- **2026-12-04 (comments, Figma's way)**
+  - "Haz una rama en la cual miras esto y mejoras el sistema de collabing, concretamente el de comments" (kit
+    `CrUcg`), with the full comment behaviour: C mode and balloon icon, Shift+C hides all, the right panel becomes
+    the thread list (Open / Resolved, search, sort), pins with the author's avatar at a fixed screen size and
+    clusters, hover preview, one popover at a time (✓ resolve, ••• Copy link / Mark as unread / Delete thread, ✕),
+    per-message ••• Edit "(edited)" / Delete, reactions, reply with @, emoji and ↑, point or area, tied to the frame
+    it is placed in, pins dragged to move. Spec and decisions: `docs/design/comments-behaviour.md`; branch
+    `comments/v2`.
 
 - **2026-12-04 (QA Modde v0.1.5, second list)**
   - "Este es el nuevo QA file. Revisa lo que ya está hecho y solo procede con arreglar lo que falta." Done items

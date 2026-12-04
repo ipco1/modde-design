@@ -308,6 +308,11 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Comment on an item (item menu or inspector "Comment"): a thread anchored next to it, following it; detach; the open-comment count on each item; the thread's colour (inspector) | `comment_start`, `comment_anchor`, `comment_list` (read; `open_counts`), `item_style` `fill` | [x] |
 | Comment on some words of a note or a heading (the text bar's Comment button with a selection; the canvas marks the words, the card quotes them) | `comment_start` / `comment_anchor` `quote`; `comment_list` shows `quote` and `is_quote_in_text` | [x] |
 | Comment on a place of an item (item menu "Comment at this point"; a pin on the item) | `comment_start` / `comment_anchor` `spot` (fractions of the item's width and height); `comment_list` shows `spot` | [x] |
+| Comment tool: a click places a pin thread (free at a world point, or on a frame at a spot, or about a dragged area) | `comment_start` `presentation: "pin"` with `at`, or `item` + `spot`, or `area`; `comment_list` shows `presentation`, `area`, `at` | [x] |
+| Drag a pin to another place or frame (one undo step) | `comment_move` (`to`: `free` or `anchored`) | [x] |
+| Popover menu: Delete thread (first author only); deleting a pin's first message | `comment_delete_thread`, `comment_delete` | [x] |
+| Popover menu: Mark as unread | `comment_read` `unread: true` | [x] |
+| Comment mode panel: search by text or person (`@me`), sort Newest / Unread, Open / Resolved | `comment_list` `query`, `sort`, `filter` | [x] |
 | Mentions in comments (`@name`): a notice when an agent mentions the user; `@` in a reply offers the people list | notices are UI-only (Settings > Notifications); the text is `comment_start` / `comment_add` | UI-only |
 | Agent review comments on a board: anchored, marked as the agent's | `comment_start` (`quote`, `spot`), `comment_list`; `draft_guide` §7 says how | [x] |
 
@@ -401,6 +406,7 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | — (agent help) | `design_guide` (read) | UI-only for agents: the workflow text |
 | Create component (Ctrl+Alt+K; a selection that isn't one frame is wrapped first), component sets, variants | `design_apply` `component_create`, `component_combine`, nodes `component` / `component_set` | [x] |
 | Place an instance (Assets tab: click or drag a component) | `design_apply` insert `{"type": "instance", "component": …, "overrides": …}` | [x] |
+| Components UI (kit `05d · Design components system`): the context menu (Create multiple components, Add variant, Copy as instance, Swap instance, Push changes to main, Select all instances, Reset changes on a layer), the instance panel's per-group reset, Mixed, Restore main component, the swap, slot and property pickers, the canvas "+", a layer's Component property rows, Delete hiding a layer of an instance | `design_apply` `component_create_multiple`, `variant_add`, `insert`/`copy`, `instance_set`, `instance_push`, `instance_reset` (`groups`, `properties`), `main_restore`, `property_bind`, `component_properties` (`preferred`), `slot` (`preferred`), `delete`; `component_instances` for Select all instances | [x] |
 | Instance section: variant selects, component properties, Go to main component, Reset all changes, Detach (Ctrl+Alt+B) | `design_apply` `instance_set`, `reset_overrides`, `detach`; go to main = `design_read`'s `component.main` + `selection_set` | [x] |
 | Combine as variants (Ctrl+Alt+Shift+V, the multi-selection panel; plain frames get `Property 1=Default`, `Variant2`…) | `design_apply` `component_combine` | [x] |
 | Main component panel: set a variant's values, rename a variant property or value, "Add variant" (copies a variant into its set) | `design_apply` `variant_set`, `variant_rename`, `variant_add` | [x] |

@@ -215,10 +215,9 @@ fn slot_content_is_free_per_instance_but_the_slots_layout_follows_the_main() {
     assert_eq!(texts_in(&read, names["one"]), ["Title", "Swapped"]);
     assert_eq!(texts_in(&read, names["two"]), ["Title", "B"]);
 
-    // Nodes outside the slots stay the main's: still no replace, move or delete.
+    // Nodes outside the slots stay the main's: still no replace or move (a delete hides the node).
     let title_part = node(&read, names["one"]).children[0];
     for op in [
-        json!({ "op": "delete", "node": title_part }),
         json!({ "op": "move", "node": title_part, "parent": two_slot }),
         json!({ "op": "replace", "node": title_part, "with": { "type": "text", "text": "No" } }),
     ] {

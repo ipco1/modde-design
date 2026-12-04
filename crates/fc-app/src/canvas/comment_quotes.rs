@@ -95,7 +95,7 @@ mod tests {
         let note = app.dispatch(Command::ItemCreate(item)).unwrap().items[0];
         let thread = words.map(|text| {
             let quote = Some(TextQuote { text: text.into(), start: 0 });
-            let start = CommentStart { board, item: note, text: "Hm".into(), quote, ..Default::default() };
+            let start = CommentStart { board, item: Some(note), text: "Hm".into(), quote, ..Default::default() };
             app.dispatch(Command::Comment(CommentCommand::Start(start))).unwrap().items[0]
         });
         (app, note, thread)

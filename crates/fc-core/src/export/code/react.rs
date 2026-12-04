@@ -28,7 +28,7 @@ use super::{Body, Builder, Element, Placement, ReactFile, Tag, emit};
 use crate::auto_layout::AutoLayout;
 use crate::command::CommandError;
 use crate::components::{self, ComponentProperty, ComponentRole, PropertyKind, PropertyValue, Tree};
-use crate::design_tree::{self, spec::NodeProps};
+use crate::design_tree;
 use crate::model::{Document, Id, Item, ItemKind};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write;
@@ -371,18 +371,20 @@ impl<'a> Builder<'a> {
         if item.transform.opacity < 1.0 {
             element.styles.push(("opacity", super::number(item.transform.opacity)));
         }
-        if !instance.overrides.is_empty() {
+        let overrides: usize = design_tree::subtree(doc, item.id)
+            .into_iter()
+            .filter_map(|id| doc.item(id))
+            .map(|node| crate::components::watch::overridden_of(node).len())
+            .sum();
+        if overrides > 0 {
             self.note(
                 item.id,
                 format!(
-                    "{} override(s) of this instance's parts are not props of {}; it draws its main component",
-                    instance.overrides.len(),
+                    "{overrides} override(s) of this instance and its parts are not props of {}; it draws its main \
+                     component",
                     component.name
                 ),
             );
-        }
-        if instance.own != NodeProps::default() {
-            self.note(item.id, format!("changes made to this instance itself are not props of {}", component.name));
         }
         let react = self.react.as_mut().expect("the React walk has its state");
         react.classes.insert(item.id, element.class.clone());

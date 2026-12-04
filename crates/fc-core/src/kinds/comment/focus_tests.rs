@@ -18,7 +18,7 @@ fn note(doc: &mut Document, text: &str) -> Id {
 }
 
 fn start(item: Id, quote: Option<TextQuote>, spot: Option<Spot>) -> CommentCommand {
-    CommentCommand::Start(CommentStart { board: 1, item, text: "Hm".to_owned(), quote, spot, time: None })
+    CommentCommand::Start(CommentStart { board: 1, item: Some(item), text: "Hm".to_owned(), quote, spot, time: None, ..Default::default() })
 }
 
 fn anchor(item: Id, target: Option<Id>, quote: Option<TextQuote>, spot: Option<Spot>) -> CommentCommand {

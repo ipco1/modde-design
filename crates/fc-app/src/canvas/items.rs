@@ -109,7 +109,9 @@ pub fn draw(app: &mut FrankApp, ui: &egui::Ui, painter: &Painter, rect: Rect, ho
         }
         let is_left_out = shown_only.is_some_and(|only| !only.contains(&item.id));
         let is_hidden_comment = are_comments_hidden && matches!(item.kind, ItemKind::Comment(_));
-        let is_hidden = item.is_hidden || is_hidden_comment || frames.is_hidden_by_frame(item.id);
+        // A pin thread is drawn as a pin by `comment_mode`, never as a card.
+        let is_pin_thread = matches!(&item.kind, ItemKind::Comment(thread) if thread.is_pin());
+        let is_hidden = item.is_hidden || is_hidden_comment || is_pin_thread || frames.is_hidden_by_frame(item.id);
         if is_hidden || masks.is_mask(item.id) || is_left_out {
             continue;
         }

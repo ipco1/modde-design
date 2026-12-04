@@ -16,6 +16,7 @@
 //! thousands of items costs one scan per edit, not three per frame.
 
 use crate::app::FrankApp;
+use crate::canvas::comment_mode::mention;
 use crate::icons::{self, Icon};
 use crate::theme;
 use crate::widgets::{self, ButtonKind, ButtonSize, IconButtonSize, MenuRowKind};
@@ -23,12 +24,11 @@ use eframe::egui::{self, Align2, Color32, Pos2, Rect, Sense, Stroke, Ui, Vec2, p
 use fc_core::author::unix_ms_now;
 use fc_core::ids::CommentId;
 use fc_core::kinds::CommentCommand;
-use fc_core::kinds::comment::inbox::{CommentsRead, agents_in_comments};
+use fc_core::kinds::comment::inbox::CommentsRead;
 use fc_core::kinds::comment::{
     CommentAdd, CommentAnchor, CommentDelete, CommentEdit, CommentResolve, CommentStart, CommentThread, Spot,
     TimeAnchor, author_name, timed_threads,
 };
-use fc_core::richtext::complete::{self, TriggerKind};
 use fc_core::{Author, Command, Id, ItemKind};
 
 /// Diameter of a pin on the ruler and in the viewer (points, 4 px grid).
@@ -44,8 +44,6 @@ const OPEN_RING_GAP: f32 = 3.0;
 const POPOVER_WIDTH: f32 = 280.0;
 /// Gap between a pin and its popover.
 const POPOVER_GAP: f32 = 8.0;
-/// Rows the `@` list shows.
-const MAX_MENTIONS: usize = 5;
 /// Longest message shown in a pin's tooltip.
 const TOOLTIP_CHARS: usize = 80;
 
@@ -271,7 +269,7 @@ fn open_thread(app: &mut FrankApp, card: Id, at_ms: f32, at: Pos2) {
     comments.open = Some(Open { target: Target::Thread(card), at, is_new: true });
     comments.reply.clear();
     comments.edit = None;
-    let read = CommentsRead { board: app.current, threads: vec![card] };
+    let read = CommentsRead { board: app.current, threads: vec![card], ..Default::default() };
     if let Err(error) = crate::resume::mark_comments_read(app, &read) {
         app.status = error;
     }
@@ -525,25 +523,12 @@ fn message_row(
         }
         _ => {
             let text = fc_core::richtext::plain_text(&message.text);
-            ui.label(mention_job(&text, ui.available_width()));
+            ui.label(mention::mention_job(&text, ui.available_width(), theme::regular(theme::UI_SM), theme::text_primary()));
         }
     }
     if is_cancelled {
         state.edit = None;
     }
-}
-
-/// `text` with the `@mentions` in the accent colour.
-fn mention_job(text: &str, width: f32) -> egui::text::LayoutJob {
-    let font = theme::regular(theme::UI_SM);
-    let mut job = egui::text::LayoutJob::default();
-    job.wrap.max_width = width;
-    for word in text.split_inclusive(char::is_whitespace) {
-        let is_mention = word.starts_with('@') && word.trim().len() > 1;
-        let color = if is_mention { theme::accent_text() } else { theme::text_primary() };
-        job.append(word, 0.0, egui::text::TextFormat::simple(font.clone(), color));
-    }
-    job
 }
 
 /// The reply box (the first message of a new comment): Enter posts, Shift+Enter is a new line, `@` offers people and
@@ -590,31 +575,7 @@ fn reply_box(app: &FrankApp, ui: &mut Ui, state: &mut CommentUi, is_new: bool, i
 
 /// The people and agents that match the `@word` under the caret; a click puts the mention in the text.
 fn mention_list(app: &FrankApp, ui: &mut Ui, state: &mut CommentUi, field: egui::Id, caret_chars: usize) {
-    let text = state.reply.clone();
-    let caret = text.char_indices().nth(caret_chars).map_or(text.len(), |(byte, _)| byte);
-    let Some(trigger) = complete::trigger_at(&text, caret).filter(|trigger| trigger.kind == TriggerKind::Mention) else {
-        return;
-    };
-    let people: Vec<String> = app.ws.people.iter().map(|person| person.name.clone()).collect();
-    let agents = agents_in_comments(&app.ws, Some(&app.doc));
-    let is_known = |agent: &&String| !people.iter().any(|person| person.eq_ignore_ascii_case(agent));
-    let mut names: Vec<&String> = people.iter().chain(agents.iter().filter(is_known)).collect();
-    names.retain(|name| complete::match_rank(&trigger.query, name, "").is_some());
-    names.truncate(MAX_MENTIONS);
-    for name in names {
-        let detail = if people.contains(name) { "" } else { "Agent" };
-        let label = if detail.is_empty() { name.to_owned() } else { format!("{name} · {detail}") };
-        if widgets::menu_row_verbatim(ui, MenuRowKind::Default, None, &label, "").clicked() {
-            let edited = complete::replace_trigger(&text, &trigger, caret, &complete::Snippet::new(complete::mention_source(name)));
-            state.reply = edited.text;
-            let caret = state.reply[..state.reply.len().min(trigger.start + complete::mention_source(name).len())].chars().count();
-            let mut field_state = egui::text_edit::TextEditState::load(ui.ctx(), field).unwrap_or_default();
-            let cursor = egui::text::CCursor::new(caret);
-            field_state.cursor.set_char_range(Some(egui::text::CCursorRange::one(cursor)));
-            field_state.store(ui.ctx(), field);
-            ui.memory_mut(|memory| memory.request_focus(field));
-        }
-    }
+    mention::mention_list(app, ui, &mut state.reply, field, caret_chars);
 }
 
 /// Runs what the popover asked for, each as one command.
@@ -631,7 +592,7 @@ fn run(app: &mut FrankApp, target: Target, action: Action) {
             CommentCommand::Add(CommentAdd { board, item, text, attachments: Vec::new() })
         }
         (Action::Post(text), Target::New(draft)) => {
-            let start = CommentStart { board, item: frame_of(app), text, spot: draft.spot, time: Some(draft.time), ..Default::default() };
+            let start = CommentStart { board, item: Some(frame_of(app)), text, spot: draft.spot, time: Some(draft.time), ..Default::default() };
             match app.dispatch(Command::Comment(CommentCommand::Start(start))) {
                 Ok(outcome) => {
                     // The comment exists now: the popover goes on showing it, as its thread.

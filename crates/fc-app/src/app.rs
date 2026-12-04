@@ -622,6 +622,8 @@ impl FrankApp {
         if self.tool == Tool::Pen && tool != Tool::Pen {
             canvas::finish_pen(self, canvas::PathEnd::Open);
         }
+        // Picking any tool ends comment mode (`canvas::comment_mode::enter` sets Select first, then turns it on).
+        self.canvas.view.comment_mode.deactivate();
         self.tool = tool;
     }
 
@@ -672,9 +674,9 @@ impl FrankApp {
         if self.show_inspector && !is_compact {
             egui::Panel::right("inspector")
                 .resizable(false)
-                .exact_size(theme::PANEL_RIGHT_WIDTH)
+                .exact_size(right_panel_width(self))
                 .frame(widgets::docked_frame())
-                .show(ui, |ui| inspector::show(self, ui));
+                .show(ui, |ui| right_panel(self, ui));
         }
         let mut canvas_rect = ui.max_rect();
         egui::CentralPanel::no_frame().show(ui, |ui| {
@@ -715,11 +717,31 @@ impl FrankApp {
             sheet(ctx, "fc-sheet-projects", egui::Rect::from_min_size(corner, size), |ui| left_panel(self, ui));
         }
         if self.show_inspector {
-            let left = canvas.right() - SHEET_MARGIN - theme::PANEL_RIGHT_WIDTH;
+            let width = right_panel_width(self);
+            let left = canvas.right() - SHEET_MARGIN - width;
             let corner = egui::pos2(left, canvas.top() + SHEET_MARGIN);
-            let size = egui::vec2(theme::PANEL_RIGHT_WIDTH, height);
-            sheet(ctx, "fc-sheet-inspector", egui::Rect::from_min_size(corner, size), |ui| inspector::show(self, ui));
+            let size = egui::vec2(width, height);
+            sheet(ctx, "fc-sheet-inspector", egui::Rect::from_min_size(corner, size), |ui| right_panel(self, ui));
         }
+    }
+}
+
+/// The right panel: the inspector, or in comment mode the list of the board's comment threads
+/// (`canvas::comment_mode::panel`).
+fn right_panel(app: &mut FrankApp, ui: &mut egui::Ui) {
+    if canvas::comment_mode::panel::replaces_inspector(app) {
+        canvas::comment_mode::panel::show(app, ui);
+    } else {
+        inspector::show(app, ui);
+    }
+}
+
+/// The right panel's width: the comment list is wider than the inspector.
+fn right_panel_width(app: &FrankApp) -> f32 {
+    if canvas::comment_mode::panel::replaces_inspector(app) {
+        canvas::comment_mode::panel::WIDTH
+    } else {
+        theme::PANEL_RIGHT_WIDTH
     }
 }
 

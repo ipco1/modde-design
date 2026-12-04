@@ -17,12 +17,18 @@
 //! An anchored thread is about the whole item, about some of the words of a note or a text card
 //! ([`TextQuote`], found again by its words, so editing the text needs no bookkeeping) or about a place on the
 //! item ([`Spot`], a fraction of its size, so it follows the item). It is never about both.
+//!
+//! A thread made with the comment tool is a **pin thread** ([`Presentation::Pin`], module [`pin`]): drawn as a pin and
+//! a popover, never as a card, at a free world point or at a spot of an item, optionally about a rectangle
+//! ([`Area`]). Its place is its transform, and `follow_anchors` keeps it on its spot without stacking it beside the
+//! item. [`CommentMove`] drags it, [`CommentDeleteThread`] deletes it, and deleting its first message does too.
 
+pub mod pin;
 mod quote;
 mod spot;
 mod time;
 
-use super::{error, kind_command, kind_mut, wrong_kind};
+use super::{error, kind_mut, wrong_kind};
 use crate::author::{Author, Stamp};
 use crate::command::{CommandError, Outcome};
 use crate::ids::{CommentId, PersonId, next_part_id};
@@ -35,12 +41,13 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+pub use pin::{Area, CommentMove, PIN_SIZE, PinTarget, Presentation, WORLD_LIMIT, container_at};
 pub use quote::{MAX_QUOTE_CHARS, QuoteMark, TextQuote, open_quote_marks, quotable_text, quote_range};
 pub use spot::{Spot, SpotMark, open_spots};
 pub use time::{TimeAnchor, TimedThread, timed_threads};
 
 pub mod inbox;
-pub use inbox::{ThreadFilter, ThreadQuery, ThreadSummary, list_threads};
+pub use inbox::{ThreadFilter, ThreadQuery, ThreadSort, ThreadSummary, list_threads};
 
 /// Images one message can carry. Four fit under a message in a 280-unit card as a row of thumbnails.
 pub const MAX_ATTACHMENTS: usize = 4;
@@ -70,6 +77,14 @@ pub struct CommentThread {
     /// of the frame in the viewer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub time: Option<TimeAnchor>,
+    /// How the thread is drawn: a card (default; every file from before pins) or a pin with a popover. A pin's
+    /// transform is its place (see [`pin`]).
+    #[serde(default, skip_serializing_if = "Presentation::is_card")]
+    pub presentation: Presentation,
+    /// The rectangle a pin thread is about: fractions of the anchored item when it has an `anchor`, world units
+    /// when it hasn't. `None`: a point. Only a pin thread has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub area: Option<Area>,
 }
 
 /// Space between an anchored thread and its item (world units).
@@ -137,6 +152,8 @@ impl CommentThread {
         if self.anchor.is_none() {
             self.quote = None;
             self.spot = None;
+            // Fractions of an item that isn't there mean nothing; the pin stays a point where it is.
+            self.area = None;
         }
         // The copy of a frame has copies of its compositions with their own ids (a default one is known by the
         // frame's id, so it follows the frame); a composition that isn't one of the copied ids is not the copy's.
@@ -170,7 +187,7 @@ impl CommentThread {
         if let Some(spot) = self.spot {
             spot.check()?;
         }
-        Ok(())
+        self.check_pin_shape()
     }
 
     fn index_of(&self, comment: CommentId) -> Result<usize, CommandError> {
@@ -206,19 +223,58 @@ pub fn author_name(author: &Author, people: &[Person]) -> String {
     }
 }
 
-kind_command!(
-    /// Edits a comment card's thread.
-    CommentCommand {
-        Add(CommentAdd),
-        Edit(CommentEdit),
-        Delete(CommentDelete),
-        Resolve(CommentResolve),
-        Start(CommentStart),
-        Anchor(CommentAnchor),
-        React(CommentReact),
-        Attach(CommentAttach),
+/// Edits a comment card's thread.
+///
+/// Written by hand instead of with `kind_command!`: a pin thread can start on empty canvas, where there is no item
+/// to name, so [`CommentCommand::item`] may answer `None`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum CommentCommand {
+    Add(CommentAdd),
+    Edit(CommentEdit),
+    Delete(CommentDelete),
+    Resolve(CommentResolve),
+    Start(CommentStart),
+    Anchor(CommentAnchor),
+    React(CommentReact),
+    Attach(CommentAttach),
+    Move(CommentMove),
+    DeleteThread(CommentDeleteThread),
+}
+
+impl CommentCommand {
+    /// The board the edited item is on.
+    pub fn board(&self) -> BoardId {
+        match self {
+            CommentCommand::Add(args) => args.board,
+            CommentCommand::Edit(args) => args.board,
+            CommentCommand::Delete(args) => args.board,
+            CommentCommand::Resolve(args) => args.board,
+            CommentCommand::Start(args) => args.board,
+            CommentCommand::Anchor(args) => args.board,
+            CommentCommand::React(args) => args.board,
+            CommentCommand::Attach(args) => args.board,
+            CommentCommand::Move(args) => args.board,
+            CommentCommand::DeleteThread(args) => args.board,
+        }
     }
-);
+
+    /// The edited item: the thread, or for `Start` the item it is about (`None` for a pin on empty canvas).
+    pub fn item(&self) -> Option<Id> {
+        match self {
+            CommentCommand::Add(args) => Some(args.item),
+            CommentCommand::Edit(args) => Some(args.item),
+            CommentCommand::Delete(args) => Some(args.item),
+            CommentCommand::Resolve(args) => Some(args.item),
+            CommentCommand::Start(args) => args.item,
+            CommentCommand::Anchor(args) => Some(args.item),
+            CommentCommand::React(args) => Some(args.item),
+            CommentCommand::Attach(args) => Some(args.item),
+            CommentCommand::Move(args) => Some(args.item),
+            CommentCommand::DeleteThread(args) => Some(args.item),
+        }
+    }
+}
 
 /// Comments on an item: a new thread anchored to `item`, next to it, with `text` as its first message (select an
 /// item, then "Comment" in its menu). An agent's review comment is signed as the agent's. Returns the thread's card
@@ -231,8 +287,10 @@ kind_command!(
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct CommentStart {
     pub board: BoardId,
-    /// The item commented on. Not a comment card.
-    pub item: Id,
+    /// The item commented on. Not a comment card. Leave out only for a free pin (`presentation` `pin` with `at` or
+    /// `area`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<Id>,
     /// The first message, rich text as Markdown; `@name` mentions a person. Empty starts an empty thread.
     #[serde(default)]
     pub text: String,
@@ -250,11 +308,23 @@ pub struct CommentStart {
     /// together with `quote`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub time: Option<TimeAnchor>,
+    /// `card` (default) or `pin`, what the comment tool makes: a pin and a popover, with no card beside the item. A
+    /// pin on an item needs `spot` or `area`; a free pin needs `at` or `area`. A pin can't quote words.
+    #[serde(default)]
+    pub presentation: Presentation,
+    /// World point of a free pin (no `item`). Not together with `area`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<V2>,
+    /// A rectangle for a pin: world units without `item`, fractions of the item with it; the pin sits on its
+    /// top-left corner. Instead of `at` or `spot`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub area: Option<Area>,
 }
 
 /// Anchors a comment card to an item, so it sits next to it and follows it, or detaches it (`target` left out).
 /// `quote` and `spot` say which part of the item the thread is about, as in `comment_start`; they replace what the
-/// thread was about before, so leaving both out makes it about the whole item.
+/// thread was about before, so leaving both out makes it about the whole item. A pin thread needs a `spot` with a
+/// `target` and loses its area; move a pin with `comment_move`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct CommentAnchor {
     pub board: BoardId,
@@ -335,12 +405,21 @@ pub struct CommentEdit {
     pub text: String,
 }
 
-/// Deletes one of your own messages.
+/// Deletes one of your own messages. Deleting the first message of a pin thread deletes the thread.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct CommentDelete {
     pub board: BoardId,
     pub item: Id,
     pub comment: CommentId,
+}
+
+/// Deletes a whole thread with every message, from its menu's "Delete thread". Only the author of its first message
+/// can (a thread without messages can be deleted by anyone). Undo brings it back.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct CommentDeleteThread {
+    pub board: BoardId,
+    /// The comment card.
+    pub item: Id,
 }
 
 /// Marks a thread resolved or open again.
@@ -352,12 +431,18 @@ pub struct CommentResolve {
 }
 
 pub(crate) fn apply(doc: &mut Document, cmd: &CommentCommand, stamp: &Stamp) -> Result<Outcome, CommandError> {
-    match cmd {
+    let item = match cmd {
         CommentCommand::Start(start) => return start_thread(doc, start, stamp),
         CommentCommand::Anchor(anchor) => return set_anchor(doc, anchor),
-        _ => {}
-    }
-    let item = cmd.item();
+        CommentCommand::Move(command) => return pin::move_pin(doc, command),
+        CommentCommand::DeleteThread(delete) => return delete_thread(doc, delete, stamp),
+        CommentCommand::Add(args) => args.item,
+        CommentCommand::Edit(args) => args.item,
+        CommentCommand::Delete(args) => args.item,
+        CommentCommand::Resolve(args) => args.item,
+        CommentCommand::React(args) => args.item,
+        CommentCommand::Attach(args) => args.item,
+    };
     let thread = match kind_mut(doc, item)? {
         ItemKind::Comment(thread) => thread,
         other => return Err(wrong_kind(item, "comment card", other)),
@@ -395,11 +480,41 @@ pub(crate) fn apply(doc: &mut Document, cmd: &CommentCommand, stamp: &Stamp) -> 
         }
         CommentCommand::Delete(delete) => {
             let index = thread.own_message(delete.comment, stamp)?;
-            thread.messages.remove(index);
+            // The first message of a pin is the pin: without it the popover has no start, so the thread goes.
+            if thread.is_pin() && index == 0 {
+                doc.remove(&[item]);
+            } else {
+                thread.messages.remove(index);
+            }
         }
         CommentCommand::Resolve(resolve) => thread.is_resolved = resolve.is_resolved,
-        CommentCommand::Start(_) | CommentCommand::Anchor(_) => {}
+        CommentCommand::Start(_)
+        | CommentCommand::Anchor(_)
+        | CommentCommand::Move(_)
+        | CommentCommand::DeleteThread(_) => {}
     }
+    Ok(Outcome::default())
+}
+
+/// `comment_delete_thread`: removes the thread's item. Only the author of its first message may.
+///
+/// The item is removed outright, not sent to the trash: a thread is a conversation, and undo (the journal) brings it
+/// back whole.
+// ponytail: K7 also lets the file's admins delete a thread. There are no roles on main (a project has one local
+// person, `Author::User`), so today only the first author can; collab roles (`collab/v1`) add the admin check here.
+fn delete_thread(doc: &mut Document, delete: &CommentDeleteThread, stamp: &Stamp) -> Result<Outcome, CommandError> {
+    match doc.item(delete.item).map(|item| &item.kind) {
+        Some(ItemKind::Comment(thread)) => {
+            if let Some(first) = thread.messages.first()
+                && first.posted.by != stamp.by
+            {
+                return error("only the author of the first message can delete the thread");
+            }
+        }
+        Some(other) => return Err(wrong_kind(delete.item, "comment card", other)),
+        None => return error(format!("item {} does not exist on this board", delete.item)),
+    }
+    doc.remove(&[delete.item]);
     Ok(Outcome::default())
 }
 
@@ -504,15 +619,11 @@ fn checked_focus(
 }
 
 fn start_thread(doc: &mut Document, start: &CommentStart, stamp: &Stamp) -> Result<Outcome, CommandError> {
-    check_anchor_target(doc, start.item)?;
-    let focus = checked_focus(doc, start.item, start.quote.as_ref(), start.spot, start.time.as_ref())?;
-    let mut thread = CommentThread {
-        anchor: Some(start.item),
-        quote: focus.quote,
-        spot: focus.spot,
-        time: focus.time,
-        ..Default::default()
+    let thread = match start.presentation {
+        Presentation::Card => card_thread(doc, start)?,
+        Presentation::Pin => pin_thread(doc, start)?,
     };
+    let (mut thread, place) = thread;
     let mut parts = Vec::new();
     if !start.text.trim().is_empty() {
         let id = CommentId(1);
@@ -521,9 +632,71 @@ fn start_thread(doc: &mut Document, start: &CommentStart, stamp: &Stamp) -> Resu
     }
     // ponytail: the card's id comes from the document's counter, like every created item; with sync the issuer will
     // choose it and put it in the command (code-style 8.3).
-    let card = doc.add_item(ItemKind::Comment(thread), V2::ZERO, NEW_THREAD_SIZE);
+    let size = if thread.is_pin() { PIN_SIZE } else { NEW_THREAD_SIZE };
+    let card = doc.add_item(ItemKind::Comment(thread), place, size);
     follow_anchors(doc);
     Ok(Outcome { items: vec![card], parts, ..Default::default() })
+}
+
+/// The checked thread of a card start and where to put its item (`follow_anchors` then places it beside its item).
+fn card_thread(doc: &Document, start: &CommentStart) -> Result<(CommentThread, V2), CommandError> {
+    let Some(item) = start.item else { return error("a card thread is about an item: send `item`") };
+    if start.at.is_some() || start.area.is_some() {
+        return error("`at` and `area` are for a pin: send `presentation` `pin`");
+    }
+    check_anchor_target(doc, item)?;
+    let focus = checked_focus(doc, item, start.quote.as_ref(), start.spot, start.time.as_ref())?;
+    let thread = CommentThread {
+        anchor: Some(item),
+        quote: focus.quote,
+        spot: focus.spot,
+        time: focus.time,
+        ..Default::default()
+    };
+    Ok((thread, V2::ZERO))
+}
+
+/// The checked thread of a pin start and the pin's world place: at `spot` of the item (or the corner of `area`
+/// on it), or at the free `at` (or the corner of a world `area`).
+fn pin_thread(doc: &Document, start: &CommentStart) -> Result<(CommentThread, V2), CommandError> {
+    if start.quote.is_some() {
+        return error("a pin points at a place, not at words: send `spot` or `area`");
+    }
+    let Some(item) = start.item else {
+        if start.spot.is_some() || start.time.is_some() {
+            return error("a spot or a moment is about an item: send `item`, or `at` for a free pin");
+        }
+        let area = start.area.map(|area| area.check(false)).transpose()?;
+        let place = match (start.at, area) {
+            (Some(_), Some(_)) => return error("send `at` or `area`, not both: the area's top-left corner is the place"),
+            (Some(at), None) => pin::check_world_point(at)?,
+            (None, Some(area)) => area.world_top_left(),
+            (None, None) => return error("a free pin needs `at` (a world point) or `area`"),
+        };
+        return Ok((CommentThread { presentation: Presentation::Pin, area, ..Default::default() }, place));
+    };
+    if start.at.is_some() {
+        return error("`at` is for a free pin; on an item send `spot` or `area`");
+    }
+    check_anchor_target(doc, item)?;
+    let area = start.area.map(|area| area.check(true)).transpose()?;
+    let spot = match (start.spot, area) {
+        (Some(_), Some(_)) => return error("send `spot` or `area`, not both: the area's top-left corner is the spot"),
+        (Some(spot), None) => spot,
+        (None, Some(area)) => area.top_left_spot(),
+        (None, None) => return error("a pin on an item needs a `spot` or an `area`"),
+    };
+    let focus = checked_focus(doc, item, None, Some(spot), start.time.as_ref())?;
+    let place = doc.item(item).zip(focus.spot).map_or(V2::ZERO, |(target, spot)| spot.world(&target.transform));
+    let thread = CommentThread {
+        anchor: Some(item),
+        spot: focus.spot,
+        time: focus.time,
+        presentation: Presentation::Pin,
+        area,
+        ..Default::default()
+    };
+    Ok((thread, place))
 }
 
 fn set_anchor(doc: &mut Document, anchor: &CommentAnchor) -> Result<Outcome, CommandError> {
@@ -542,10 +715,15 @@ fn set_anchor(doc: &mut Document, anchor: &CommentAnchor) -> Result<Outcome, Com
     };
     match kind_mut(doc, anchor.item)? {
         ItemKind::Comment(thread) => {
-            thread.anchor = anchor.target;
-            thread.quote = focus.quote;
-            thread.spot = focus.spot;
-            thread.time = focus.time;
+            let mut updated = thread.clone();
+            updated.anchor = anchor.target;
+            updated.quote = focus.quote;
+            updated.spot = focus.spot;
+            updated.time = focus.time;
+            // An area means fractions of one item or world units of none: it doesn't survive a new anchor.
+            updated.area = None;
+            updated.check_pin_shape()?;
+            *thread = updated;
         }
         other => return Err(wrong_kind(anchor.item, "comment card", other)),
     }
@@ -558,19 +736,26 @@ fn anchored_center(item_right: f32, top: f32, size: V2) -> V2 {
     v2(item_right + ANCHOR_GAP + size.x * 0.5, top + size.y * 0.5)
 }
 
-/// Moves every anchored thread next to its item, the threads of one item stacked down its right side in board order.
-/// Threads whose item is gone stay where they are. An anchor on a thread (or on itself), which only a hand-edited
-/// file holds, is ignored: two threads would chase each other.
+/// Puts every thread where it belongs. Card threads sit next to their item, stacked down its right side in board
+/// order. Pin threads sit on their spot of the item (no stacking: a pin is a point, so a pin never pushes a card),
+/// free pins about an area sit on its corner, and every pin has [`PIN_SIZE`]. Threads whose item is gone stay where
+/// they are. An anchor on a thread (or on itself), which only a hand-edited file holds, is ignored: two threads
+/// would chase each other.
 pub(crate) fn follow_anchors(doc: &mut Document) {
-    // The anchored threads of each item, as their places in `doc.items`, in board order.
+    // The anchored threads of each item, as their places in `doc.items`, in board order; and the free pins.
     let mut stacks: BTreeMap<Id, Stack> = BTreeMap::new();
+    let mut free_pins: Vec<usize> = Vec::new();
     for (index, item) in doc.items.iter().enumerate() {
-        if let ItemKind::Comment(CommentThread { anchor: Some(target), .. }) = &item.kind {
-            stacks.entry(*target).or_default().threads.push(index);
+        let ItemKind::Comment(thread) = &item.kind else { continue };
+        match (thread.anchor, thread.presentation) {
+            (Some(target), Presentation::Card) => stacks.entry(target).or_default().threads.push(index),
+            (Some(target), Presentation::Pin) => stacks.entry(target).or_default().pins.push(index),
+            (None, Presentation::Pin) => free_pins.push(index),
+            (None, Presentation::Card) => {}
         }
     }
     // Most boards have no thread: they stop here. This runs after every command, a drag's included.
-    if stacks.is_empty() {
+    if stacks.is_empty() && free_pins.is_empty() {
         return;
     }
     // The place of each item that has threads (the first one if a hand-edited file repeats an id). A lookup in the
@@ -580,13 +765,27 @@ pub(crate) fn follow_anchors(doc: &mut Document) {
             stack.item.get_or_insert(index);
         }
     }
+    for index in free_pins {
+        let at = match &doc.items[index].kind {
+            ItemKind::Comment(CommentThread { area: Some(area), .. }) => Some(area.world_top_left()),
+            _ => None,
+        };
+        place_pin(&mut doc.items[index], at);
+    }
     for stack in stacks.into_values() {
-        let Some(item_place) = stack.item else { continue };
+        let Some(item_place) = stack.item else {
+            // The item is gone: its pins stay where they are, at their size.
+            for pin in stack.pins {
+                place_pin(&mut doc.items[pin], None);
+            }
+            continue;
+        };
         let item = &doc.items[item_place];
         if matches!(item.kind, ItemKind::Comment(_)) {
             continue;
         }
-        let bounds = item.transform.aabb();
+        let item_transform = item.transform;
+        let bounds = item_transform.aabb();
         let mut top = bounds.min.y;
         for thread in stack.threads {
             let card = &mut doc.items[thread];
@@ -597,6 +796,25 @@ pub(crate) fn follow_anchors(doc: &mut Document) {
             }
             top += size.y + STACK_GAP;
         }
+        for pin in stack.pins {
+            let spot = match &doc.items[pin].kind {
+                ItemKind::Comment(thread) => thread.spot,
+                _ => None,
+            };
+            place_pin(&mut doc.items[pin], spot.map(|spot| spot.world(&item_transform)));
+        }
+    }
+}
+
+/// Gives a pin thread's item its size and, if `at` is known, its place.
+fn place_pin(pin: &mut crate::model::Item, at: Option<V2>) {
+    if pin.transform.size != PIN_SIZE {
+        pin.transform.size = PIN_SIZE;
+    }
+    if let Some(at) = at
+        && pin.transform.pos != at
+    {
+        pin.transform.pos = at;
     }
 }
 
@@ -605,8 +823,10 @@ pub(crate) fn follow_anchors(doc: &mut Document) {
 struct Stack {
     /// The item's own place; `None` when it is gone.
     item: Option<usize>,
-    /// The threads, in board order.
+    /// The card threads, in board order.
     threads: Vec<usize>,
+    /// The pin threads, in board order.
+    pins: Vec<usize>,
 }
 
 /// The anchored threads of `target`, in board order.
@@ -656,7 +876,7 @@ mod tests {
 
     /// `comment_start` on `item` of board 1 with `text` as its first message.
     fn start_command(item: Id, text: &str) -> CommentCommand {
-        CommentCommand::Start(CommentStart { board: 1, item, text: text.to_owned(), ..Default::default() })
+        CommentCommand::Start(CommentStart { board: 1, item: Some(item), text: text.to_owned(), ..Default::default() })
     }
 
     /// `comment_anchor` of comment card `item` of board 1 to `target`, about the whole item.
@@ -867,7 +1087,7 @@ mod tests {
         doc.add_item(free, v2(900.0, 0.0), NEW_THREAD_SIZE);
         let all = list_threads(&doc, 1, &ThreadQuery::default(), &[]);
         assert_eq!(all.len(), 2);
-        let query = ThreadQuery { anchor: Some(note), filter: ThreadFilter::Open };
+        let query = ThreadQuery { anchor: Some(note), filter: ThreadFilter::Open, ..Default::default() };
         let on_note = list_threads(&doc, 1, &query, &[]);
         assert_eq!(on_note.len(), 1);
         assert_eq!(on_note[0].thread, thread);

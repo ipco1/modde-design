@@ -37,6 +37,8 @@ pub(crate) mod keyboard;
 pub(crate) mod items;
 mod links;
 mod comment_marks;
+pub mod comment_mode;
+pub(crate) mod component_menu;
 mod comment_pins;
 mod comments_panel;
 mod comment_quotes;
@@ -122,6 +124,14 @@ pub const BINDINGS: &[Binding] = &[
         keys: Keys::Pressed(&[Key::Escape]),
         scope: Scope::Canvas,
         run: escape,
+    },
+    Binding {
+        id: "comments.toggle_pins",
+        name: "Hide or show every comment pin",
+        group: Group::View,
+        keys: Keys::Exact(&[egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, Key::C)]),
+        scope: Scope::Canvas,
+        run: comment_mode::toggle_pins_visible,
     },
     Binding {
         id: "edit.enter",
@@ -350,6 +360,9 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     } else if !app.canvas.view.is_space_panning {
         if is_locked {
             pointer::inspect(app, ui, &response, rect);
+        } else if comment_mode::is_active(app) {
+            // Comment mode: a click places a pin, a drag draws an area; nothing is selected or moved.
+            comment_mode::handle(app, ui, rect);
         } else {
             pointer::handle(app, ui, &response, rect);
         }
@@ -383,8 +396,10 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     agent_cursor::paint(app, ui.ctx(), &painter, rect);
     crate::collab::presence::show(app, ui.ctx(), &painter, rect);
     crate::design::canvas_layer(app, ui, &painter, rect);
+    crate::design::file_notes::show(app, ui.ctx());
     crate::organise::badges::show(app, ui, &painter, rect);
     comment_pins::show(app, ui, &painter, rect);
+    comment_mode::show(app, ui, &painter, rect);
     comments_panel::show(app, ui.ctx(), rect);
     minimap::show(app, ui, rect);
     scrollbars::show(app, ui, rect);
@@ -440,6 +455,9 @@ pub fn request_fit(app: &mut FrankApp) {
 
 /// Escape: ends the pen path in progress, or else clears the selection and goes back to the Select tool.
 fn escape(app: &mut FrankApp) {
+    if comment_mode::escape(app) {
+        return;
+    }
     if is_drawing_a_path(app) {
         finish_pen(app, PathEnd::Open);
     } else {

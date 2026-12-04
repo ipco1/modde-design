@@ -32,6 +32,14 @@
 //!   `richtext::escape_plain` once: a label such as `- step`, `1. there` or `a*b*c` keeps reading as those
 //!   characters instead of turning into a list, a numbered list or italics.
 //!
+//! Version 7 → 8:
+//! - Overrides of component instances move onto their parts. An instance's `own` and `overrides` (a patch map by
+//!   layer name path) become the groups its parts and the instance itself override (`components::legacy`), on typed
+//!   data. A path that finds no part is dropped and reported in `Workspace::open_notes`.
+//!
+//! Every file, whatever its version, is checked for loops of components (a main that holds an instance of itself,
+//! directly or through others) and one instance of each loop is detached (`open_notes` says which).
+//!
 //! Files that already have the current version skip the JSON pass. Each step runs on files older than it.
 
 use crate::model::Document;
@@ -70,42 +78,58 @@ fn check_not_newer(version: u32) -> Result<(), serde_json::Error> {
 pub(crate) fn workspace_from_json(text: &str) -> Result<Workspace, serde_json::Error> {
     let header: Header = serde_json::from_str(text)?;
     check_not_newer(header.version)?;
-    if header.version >= CURRENT {
-        return serde_json::from_str(text);
-    }
-    let mut value: Value = serde_json::from_str(text)?;
-    if let Some(boards) = value.get_mut("boards").and_then(Value::as_object_mut) {
-        for board in boards.values_mut() {
-            if let Some(doc) = board.get_mut("doc") {
-                migrate_document(doc, header.version);
+    let mut ws: Workspace = if header.version >= CURRENT {
+        serde_json::from_str(text)?
+    } else {
+        let mut value: Value = serde_json::from_str(text)?;
+        if let Some(boards) = value.get_mut("boards").and_then(Value::as_object_mut) {
+            for board in boards.values_mut() {
+                if let Some(doc) = board.get_mut("doc") {
+                    migrate_document(doc, header.version);
+                }
             }
         }
+        serde_json::from_value(value)?
+    };
+    let mut notes = Vec::new();
+    for (id, board) in ws.boards.iter_mut() {
+        notes.extend(migrate_typed_document(&mut board.doc, header.version).into_iter().map(|note| format!("Board {id}: {note}")));
     }
-    let mut ws: Workspace = serde_json::from_value(value)?;
-    for board in ws.boards.values_mut() {
-        migrate_typed_document(&mut board.doc, header.version);
-    }
+    ws.open_notes = notes;
     Ok(ws)
 }
 
 pub(crate) fn document_from_json(text: &str) -> Result<Document, serde_json::Error> {
     let header: Header = serde_json::from_str(text)?;
     check_not_newer(header.version)?;
-    if header.version >= CURRENT {
-        return serde_json::from_str(text);
-    }
-    let mut value: Value = serde_json::from_str(text)?;
-    migrate_document(&mut value, header.version);
-    let mut doc: Document = serde_json::from_value(value)?;
+    let mut doc: Document = if header.version >= CURRENT {
+        serde_json::from_str(text)?
+    } else {
+        let mut value: Value = serde_json::from_str(text)?;
+        migrate_document(&mut value, header.version);
+        serde_json::from_value(value)?
+    };
     migrate_typed_document(&mut doc, header.version);
     Ok(doc)
 }
 
-/// The steps that work on typed data, after the JSON pass.
-fn migrate_typed_document(doc: &mut Document, version: u32) {
+/// The steps that work on typed data, after the JSON pass. Returns what the user should be told.
+fn migrate_typed_document(doc: &mut Document, version: u32) -> Vec<String> {
+    let mut notes = Vec::new();
     if version < 5 {
         crate::kinds::frame::write_geometric_parents(doc);
     }
+    if version < 8 {
+        let converted = crate::components::legacy::convert(doc);
+        if converted.dropped > 0 {
+            notes.push(format!(
+                "{} component override(s) pointed at a layer that no longer exists and were dropped.",
+                converted.dropped
+            ));
+        }
+    }
+    notes.extend(crate::design_tree::apply::repair_cycles(doc));
+    notes
 }
 
 /// Runs every step a board's document from `version` needs. The workspace's version decides for the documents in

@@ -12,6 +12,10 @@
 
 pub mod actions;
 pub mod assets;
+pub mod component_actions;
+pub mod component_picker;
+pub mod component_set;
+pub mod component_property_popover;
 pub mod components;
 pub mod check_panel;
 pub mod code_export;
@@ -20,6 +24,7 @@ pub mod export_presets;
 pub mod color;
 pub mod empty;
 pub mod export;
+pub mod file_notes;
 pub mod figma_keys;
 pub mod flow;
 pub mod flyouts;
@@ -52,6 +57,8 @@ pub mod vector_bar;
 pub mod vector_edit;
 #[cfg(test)]
 mod canvas_handles_tests;
+#[cfg(test)]
+mod component_ui_tests;
 #[cfg(test)]
 mod canvas_tests;
 #[cfg(test)]
@@ -183,6 +190,10 @@ pub struct DesignState {
     pub tree: tree::DesignTree,
     /// The icon picker.
     pub icon_picker: icon_picker::IconPickerState,
+    /// The swap, slot and property popovers of components (`component_picker.rs`).
+    pub picker: component_picker::PickerState,
+    /// What the canvas draws around component sets, and the "+" under a selected variant (`component_set.rs`).
+    pub component_sets: component_set::SetOverlayState,
     /// The open board's variables, per revision (`variables::palette`).
     pub palette: variables::PaletteCache,
     /// The Variables window (kit G-11).
@@ -230,6 +241,7 @@ pub fn canvas_layer(app: &mut FrankApp, ui: &mut egui::Ui, painter: &egui::Paint
     }
     layout_guides::paint(app, &painter.with_clip_rect(rect), rect);
     overlay::paint(app, ui, painter, rect);
+    component_set::show(app, ui, painter, rect);
     guides::paint(app, painter, rect);
     rulers::show(app, ui, rect);
     assets::accept_drop(app, ui, rect);
@@ -237,6 +249,7 @@ pub fn canvas_layer(app: &mut FrankApp, ui: &mut egui::Ui, painter: &egui::Paint
     color::sample::poll(app, ui.ctx());
     variables::show(app, ui.ctx());
     icon_picker::show(app, ui.ctx());
+    component_picker::show(app, ui.ctx());
     code_export::show(app, ui.ctx());
     keys::show_rename(app, ui.ctx());
     actions::show(app, ui.ctx());

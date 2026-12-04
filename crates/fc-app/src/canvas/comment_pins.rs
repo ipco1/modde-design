@@ -47,7 +47,7 @@ const CLUSTER_BELOW_ZOOM: f32 = 0.4;
 /// the pin's diameter would overlap, so the square is a little bigger than that.
 const CLUSTER_CELL: f32 = 32.0;
 /// A click on a cluster zooms in by this factor around it, so its pins spread out.
-const CLUSTER_ZOOM_STEP: f32 = 2.5;
+pub(super) const CLUSTER_ZOOM_STEP: f32 = 2.5;
 
 /// The pin of each item with an open thread, kept for as long as the board and the read marks stay as they are.
 #[derive(Default)]
@@ -77,24 +77,24 @@ impl PinCounts {
 
 /// One pin as it sits on screen.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct ScreenPin {
-    item: Id,
-    center: Pos2,
-    info: PinInfo,
+pub(super) struct ScreenPin {
+    pub(super) item: Id,
+    pub(super) center: Pos2,
+    pub(super) info: PinInfo,
 }
 
 /// Pins that sit close together, drawn as one.
 #[derive(Clone, Debug, PartialEq)]
-struct Cluster {
-    center: Pos2,
-    items: Vec<Id>,
-    open: usize,
-    has_unread: bool,
+pub(super) struct Cluster {
+    pub(super) center: Pos2,
+    pub(super) items: Vec<Id>,
+    pub(super) open: usize,
+    pub(super) has_unread: bool,
 }
 
 /// Groups pins by the [`CLUSTER_CELL`] square their centre falls in; a cluster sits at the mean of its pins. Linear
 /// in the number of pins, and the result order follows the first pin of each group.
-fn cluster(pins: &[ScreenPin]) -> Vec<Cluster> {
+pub(super) fn cluster(pins: &[ScreenPin]) -> Vec<Cluster> {
     let mut groups: Vec<Cluster> = Vec::new();
     let mut by_cell: std::collections::HashMap<(i32, i32), usize> = std::collections::HashMap::new();
     for pin in pins {

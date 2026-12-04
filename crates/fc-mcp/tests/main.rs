@@ -14,6 +14,7 @@ mod branch_tools;
 mod clip_host;
 mod collab_tools;
 mod component_authoring;
+mod component_rebuild;
 mod component_slots;
 mod component_tools;
 mod connectors_drawing;

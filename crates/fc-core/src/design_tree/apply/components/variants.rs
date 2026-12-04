@@ -2,7 +2,7 @@
 //! default values `component_combine` gives frames that have none (Design: Combine as variants, "+ Add variant", the
 //! variant fields of the main component's panel). The model is `crate::components`.
 
-use super::super::{Holder, Result, Run};
+use super::super::{Anchor, Holder, Result, Run};
 use super::variant_name;
 use crate::components::{self, ComponentRole, Tree};
 use crate::design_tree::spec::NodeRef;
@@ -19,7 +19,8 @@ const DEFAULT_PROPERTY: &str = "Property 1";
 const DEFAULT_VALUE: &str = "Default";
 
 /// Sets the variant values of a main component (Design: the Variant section of a main's panel). Properties not named
-/// stay. Two variants of a set can't have the same values.
+/// stay. Two variants of a set can't have the same values. `make_default` moves the variant to the first place of
+/// its set (the top-left), which makes it the variant a new instance shows.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct VariantSetOp {
     /// The main component.
@@ -30,11 +31,15 @@ pub struct VariantSetOp {
     /// Variant properties to take off this variant.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub remove: Vec<String>,
+    /// Makes this variant the set's default: moves it to the top-left.
+    #[serde(default)]
+    pub make_default: bool,
 }
 
-/// Adds a variant to a component set by copying one (Design: "+ Add variant"). The copy follows the variant it came
-/// from, with `variant` laid over its values; without values it gets the next free `Variant2`, `Variant3`… for the
-/// first property. Its key, if given, names the new main.
+/// Adds a variant to a component set by copying one (Design: the "+" under a selected variant, "+ Add variant").
+/// The copy goes right after the variant it came from (or after `beside`), with `variant` laid over its values;
+/// without values it gets a new value of `property` (the first one): `Default` becomes `Default 2`, then
+/// `Default 3`…, so the set never repeats a combination. Its key, if given, names the new main.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct VariantAddOp {
     /// The variant to copy, or the set (its last variant is copied).
@@ -44,6 +49,12 @@ pub struct VariantAddOp {
     /// A local name for the new variant.
     #[serde(default)]
     pub key: Option<String>,
+    /// The variant property that gets the new value. Default: the first one.
+    #[serde(default)]
+    pub property: Option<String>,
+    /// Put the copy right after this variant of the set. Default: after the one copied.
+    #[serde(default)]
+    pub beside: Option<NodeRef>,
 }
 
 /// Renames a variant property, and/or some of its values, in every variant of the set (Design: rename in the set's
@@ -75,10 +86,16 @@ impl Run<'_> {
         let tree = Tree::of(self.doc);
         self.check_variant_is_free(&tree, id, &variant)?;
         self.write_variant(id, variant);
+        if op.make_default {
+            let Some(set) = tree.parent.get(&id).copied().filter(|set| self.is_set(*set)) else {
+                return Err(format!("component {id} is not in a component set, so it has no default variant"));
+            };
+            self.move_node(id, Holder::Frame(set), Anchor::Index(Some(0)))?;
+        }
         Ok(())
     }
 
-    pub(in super::super) fn variant_add(&mut self, op: &VariantAddOp) -> Result<()> {
+    pub(in super::super) fn variant_add(&mut self, op: &VariantAddOp) -> Result<Id> {
         let id = self.resolve(&op.node)?;
         let tree = Tree::of(self.doc);
         let (set, source) = match self.doc.item(id).and_then(components::role) {
@@ -99,19 +116,29 @@ impl Run<'_> {
         };
         let mut variant = self.editable_variant(source)?;
         if op.variant.is_empty() {
-            variant = self.next_variant(&tree, set, variant)?;
+            variant = self.next_variant(&tree, set, variant, op.property.as_deref())?;
         }
         for (name, value) in &op.variant {
             variant.insert(check_word(name, "property name")?, check_word(value, "value")?);
         }
         self.check_variant_is_free(&tree, source, &variant)?;
-        let index = self.index_in_holder(source).map(|index| index + 1);
+        let after = match &op.beside {
+            Some(beside) => {
+                let beside = self.resolve(beside)?;
+                if tree.parent.get(&beside) != Some(&set) {
+                    return Err(format!("node {beside} is not a variant of set {set}"));
+                }
+                beside
+            }
+            None => source,
+        };
+        let index = self.index_in_holder(after).map(|index| index + 1);
         let copy = self.copy(source, Holder::Frame(set), index)?;
         self.write_variant(copy, variant);
-        match &op.key {
-            Some(key) => self.register(key, copy),
-            None => Ok(()),
+        if let Some(key) = &op.key {
+            self.register(key, copy)?;
         }
+        Ok(copy)
     }
 
     pub(in super::super) fn variant_rename(&mut self, op: &VariantRenameOp) -> Result<()> {
@@ -252,16 +279,28 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// `variant` with its first property's value changed to the first free `Variant2`, `Variant3`… of the set.
+    /// `variant` with the value of `property` (the first one) changed to the first free `Default 2`, `Default 3`…
+    /// of the set, built from the value it has.
     fn next_variant(
         &self,
         tree: &Tree,
         set: Id,
         variant: BTreeMap<String, String>,
+        property: Option<&str>,
     ) -> Result<BTreeMap<String, String>> {
-        let Some(name) = variant.keys().next().cloned() else {
-            return Err("the variant has no values to copy; give `variant`".into());
+        let name = match property {
+            Some(name) => name.trim().to_owned(),
+            None => variant.keys().next().cloned().ok_or("the variant has no values to copy; give `variant`")?,
         };
+        let Some(current) = variant.get(&name) else {
+            return Err(format!("the variant has no property `{name}`"));
+        };
+        // `Default` becomes `Default 2`; a value that already ends in digits keeps its style (`Variant2` → `Variant3`).
+        let stem = current.trim_end_matches(|ch: char| ch.is_ascii_digit());
+        let has_digits = stem.len() < current.len();
+        let separator = if has_digits && !stem.ends_with(' ') && !stem.is_empty() { "" } else { " " };
+        let base = stem.trim_end().to_owned();
+        let base = if base.is_empty() { current.clone() } else { base };
         let taken: Vec<BTreeMap<String, String>> = tree
             .children_of(set)
             .iter()
@@ -272,7 +311,7 @@ impl Run<'_> {
             .collect();
         let fresh = (2..).map(|number| {
             let mut next = variant.clone();
-            next.insert(name.clone(), format!("Variant{number}"));
+            next.insert(name.clone(), format!("{base}{separator}{number}"));
             next
         });
         Ok(fresh.into_iter().find(|next| !taken.contains(next)).expect("the candidates never run out"))

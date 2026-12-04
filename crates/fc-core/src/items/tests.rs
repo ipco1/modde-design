@@ -562,7 +562,7 @@ fn a_synced_wall_syncs_each_of_its_cards() {
 fn thread_on(ws: &mut Workspace, board: BoardId, target: Id) -> Id {
     let start = crate::kinds::comment::CommentStart {
         board,
-        item: target,
+        item: Some(target),
         text: "Darker?".into(),
         ..Default::default()
     };
@@ -611,7 +611,7 @@ fn focused_thread_on(
     spot: Option<crate::kinds::comment::Spot>,
 ) -> Id {
     let quote = words.map(|text| crate::kinds::comment::TextQuote { text: text.into(), start: 0 });
-    let start = crate::kinds::comment::CommentStart { board, item: target, quote, spot, ..Default::default() };
+    let start = crate::kinds::comment::CommentStart { board, item: Some(target), quote, spot, ..Default::default() };
     run(ws, Command::Comment(crate::kinds::CommentCommand::Start(start))).items[0]
 }
 

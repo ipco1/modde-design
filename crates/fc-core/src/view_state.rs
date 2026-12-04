@@ -258,6 +258,25 @@ impl PersonView {
         true
     }
 
+    /// Moves the read mark of `thread` back to `before`, so every message after it is unread again ("Mark as
+    /// unread"). `CommentId(0)` (before every message) forgets the mark. A mark that is already at or before `before`
+    /// stays. Returns whether anything changed.
+    pub fn mark_comment_unread(&mut self, board: BoardId, thread: Id, before: CommentId) -> bool {
+        let Some(index) = self.comment_reads.iter().position(|read| read.board == board && read.thread == thread)
+        else {
+            return false;
+        };
+        if self.comment_reads[index].last_read <= before {
+            return false;
+        }
+        if before == CommentId(0) {
+            self.comment_reads.remove(index);
+        } else {
+            self.comment_reads[index].last_read = before;
+        }
+        true
+    }
+
     /// Replaces the locked boards: sorted, without repeats, at most [`MAX_LOCKED_BOARDS`] (the lowest ids stay).
     /// Returns whether the saved list changed.
     pub fn set_locked_boards(&mut self, boards: impl IntoIterator<Item = BoardId>) -> bool {

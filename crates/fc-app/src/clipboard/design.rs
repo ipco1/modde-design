@@ -145,7 +145,34 @@ fn apply_fresh(app: &mut FrankApp, placement: Placement) {
     apply(app, placement);
 }
 
+/// The mains of this board the clip holds, when it holds nothing else: pasting those makes instances (C3.5).
+fn copied_mains(app: &FrankApp) -> Option<Vec<Id>> {
+    let copied = app.clipboard_ui.copied.as_ref()?;
+    if copied.board != app.current || copied.clip.items.is_empty() {
+        return None;
+    }
+    // The clip holds each main with its layers; the mains are the ones whose parent isn't in the clip.
+    let held: HashSet<Id> = copied.clip.items.iter().map(|item| item.id).collect();
+    let is_root = |item: &&fc_core::Item| fc_core::design_tree::tree_parent(item).is_none_or(|parent| !held.contains(&parent));
+    let ids: Vec<Id> = copied.clip.items.iter().filter(is_root).map(|item| item.id).collect();
+    let is_main = |id: &Id| app.doc.item(*id).is_some_and(|item| {
+        fc_core::components::is_main(item) && fc_core::components::linked(item).is_none()
+    });
+    (!ids.is_empty() && ids.iter().all(is_main)).then_some(ids)
+}
+
 fn apply(app: &mut FrankApp, placement: Placement) {
+    if !matches!(placement, Placement::Replace { .. })
+        && let Some(mains) = copied_mains(app)
+    {
+        let at = match placement {
+            Placement::Here { at } => Some(at),
+            _ => None,
+        };
+        crate::design::component_actions::paste_as_instances(app, &mains, at);
+        app.status = "Pasted instances".into();
+        return;
+    }
     let Some(copied) = &app.clipboard_ui.copied else { return };
     let is_replacing = matches!(placement, Placement::Replace { .. });
     let cmd = DesignPaste { board: app.current, source_board: copied.board, clip: copied.clip.clone(), placement };

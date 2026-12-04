@@ -30,11 +30,12 @@ fn note_with_agent_thread(app: &mut FrankApp) -> (Id, Id) {
     let note = app.dispatch(Command::ItemCreate(create)).unwrap().items[0];
     let start = CommentStart {
         board: app.current,
-        item: note,
+        item: Some(note),
         text: "Too dark?".into(),
         quote: None,
         spot: None,
         time: None,
+        ..Default::default()
     };
     let agent = fc_core::Author::Agent { client: "kiro".into() };
     let command = Command::Comment(CommentCommand::Start(start));
@@ -45,7 +46,7 @@ fn note_with_agent_thread(app: &mut FrankApp) -> (Id, Id) {
 
 fn threads_in(app: &FrankApp, filter: ThreadFilter) -> Vec<Id> {
     let reads = crate::resume::comment_reads(&app.dashboard_ui.resume);
-    let query = ThreadQuery { anchor: None, filter };
+    let query = ThreadQuery { anchor: None, filter, ..Default::default() };
     fc_core::kinds::comment::list_threads(&app.doc, app.current, &query, reads)
         .iter()
         .map(|thread| thread.thread)
@@ -168,7 +169,7 @@ fn second_board_with_agent_thread(app: &mut FrankApp) -> (BoardId, Id) {
         index: None,
     };
     let note = app.dispatch(Command::ItemCreate(create)).unwrap().items[0];
-    let start = CommentStart { board, item: note, text: "Smaller".into(), quote: None, spot: None, time: None };
+    let start = CommentStart { board, item: Some(note), text: "Smaller".into(), quote: None, spot: None, time: None, ..Default::default() };
     let agent = fc_core::Author::Agent { client: "kiro".into() };
     let command = Command::Comment(CommentCommand::Start(start));
     let thread = app.dispatch_as(command, agent, fc_core::TransactionKey::Gesture).unwrap().items[0];
