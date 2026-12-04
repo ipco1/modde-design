@@ -420,7 +420,7 @@ fn moodboard_read(server: &mut Server, args: Value) -> Result<Value, String> {
 // ------------------------------------------------------------------ the guide
 
 /// The workflow `design_guide` explains (also summed up in the server's `instructions`).
-pub const GUIDE: &str = r##"# Designing with Frankencanvas
+pub const GUIDE: &str = r##"# Designing with Modde
 
 A design space is a board created with `board_create` and `kind: "Design"`. Everything in it is a tree of
 nodes: frames hold children, children are drawn in order (first = bottom layer, first in auto layout).

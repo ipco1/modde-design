@@ -159,7 +159,7 @@ fn darken(color: Color32, amount: f32) -> Color32 {
 }
 
 /// `top` painted over `bottom`, as one colour (both may be translucent; `Color32` is premultiplied).
-pub(super) fn over(top: Color32, bottom: Color32) -> Color32 {
+pub(crate) fn over(top: Color32, bottom: Color32) -> Color32 {
     let keep = 1.0 - f32::from(top.a()) / 255.0;
     let channel = |upper: u8, lower: u8| (f32::from(upper) + f32::from(lower) * keep).round().min(255.0) as u8;
     Color32::from_rgba_premultiplied(
@@ -549,6 +549,9 @@ pub fn initials(name: &str) -> String {
     let letters: String = name.split_whitespace().take(2).filter_map(|word| word.chars().next()).collect();
     if letters.is_empty() { "?".to_owned() } else { letters.to_uppercase() }
 }
+
+/// How many person colours there are: the palette's solid colours. [`person_color`] wraps around after them.
+pub const PERSON_COLOR_COUNT: usize = 12;
 
 /// The colour of the person at `position` in the workspace's people list: the palette's solid colours in turn, in
 /// their dark variant so white initials keep their contrast. The board's top bar and Home both use it, so a person
@@ -975,6 +978,13 @@ mod tests {
         assert_eq!(initials("Sebastian Castro Vega"), "SC");
         assert_eq!(initials("ana"), "A");
         assert_eq!(initials("  "), "?");
+    }
+
+    #[test]
+    fn the_person_colour_count_is_the_palettes_solid_colours() {
+        let solids = PALETTE.iter().filter(|entry| entry.group == PaletteGroup::Solid).count();
+        assert_eq!(PERSON_COLOR_COUNT, solids);
+        assert_eq!(person_color(PERSON_COLOR_COUNT), person_color(0), "the colours wrap around after the last");
     }
 
     #[test]

@@ -770,6 +770,13 @@ pub struct PrefsSet {
     /// the per-session switch over it.
     #[serde(default)]
     pub snaps_in_time: Option<bool>,
+
+    // -- You (the onboarding's Make it yours) --
+    /// Your colour: your cursor's when you share a board live, and the one the Join window starts with (onboarding
+    /// › Make it yours). One of the twelve person colours, 0 (default, blue) to 11, in the palette's solid order.
+    /// Your name is the people list's first person (`people_rename` on person 0).
+    #[serde(default)]
+    pub cursor_color: Option<u8>,
 }
 
 impl PrefsSet {

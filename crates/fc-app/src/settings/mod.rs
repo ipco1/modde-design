@@ -12,8 +12,8 @@
 
 mod about;
 mod account;
-mod agent;
-mod appearance;
+pub(crate) mod agent;
+pub(crate) mod appearance;
 mod canvas;
 mod general;
 mod keyboard;

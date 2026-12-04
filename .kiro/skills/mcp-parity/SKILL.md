@@ -131,6 +131,7 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Lock editing for me (canvas menu, window menu, Draft inspector); select and inspect while locked; the lock is remembered across restarts | `view_set` `editing_locked`, `app_status`, `selection_set` (live); `view_state_read` lists `locked_boards` | [x] local only; server roles not included |
 | Local agent cursor | Live command side effect, not a document edit | [x] Unix socket and same-user Windows named pipe; remote people need a server |
 | Hide or show all comments (canvas menu View ▸ Show comments) | `view_set` `comments_hidden` (live) | [x] |
+| Onboarding (first run, Help › Welcome tour): your name, your colour, the theme, how to start (sample, empty board, files) | `people_rename` (person 0), `prefs_set` `cursor_color`, `view_set` `theme` / `prefs_set` `theme_follows_system`, `project_import_sample`, `project_create`, `media_import` | [x] (the steps and the tips after them are UI-only view state) |
 | Preferences: undo/redo buttons, 12/24 h clock, shortcuts on/off, new board grid and zoom; Settings › General (open on start, restore zoom and position, projects folder, check for updates) and Appearance (System theme, interface scale, reduce motion) | `prefs_set` (live) | [x] |
 | Settings: Show in folder, Check now, About's links and Report a problem | — | UI-only: this computer's file manager, browser and network; no shared data changes |
 | Shortcuts window (`?`) | — | UI-only: a reference; switching a shortcut off is `prefs_set` | 

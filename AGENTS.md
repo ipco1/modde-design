@@ -152,6 +152,13 @@ cargo clippy --workspace --all-targets
 
 ## 3. Owner feedback log (newest first)
 
+- **2026-12-04 (onboarding, and no "Frankencanvas" on screen)**
+  - "Haz un diseño de un onboarding de la app en Pencildev" → "construye el onboarding": the first run shows the
+    onboarding of `54 · Onboarding` (`mzJBQ`, notes in `docs/design/onboarding.md`) and then opens the sample project.
+  - "Revisa en donde muestra la app frankencanvas y cámbialo por modde": no visible string, message, export header
+    or MCP text a person or an agent reads says Frankencanvas. Internal names (crates, data folders, env vars,
+    socket and prefs paths) keep it until the code rename.
+
 - **2026-12-04 (a sample project that ships)**
   - "Cuando se manda, la idea es que venga con un proyecto de ejemplo que esté bien hecho, que sea para el video
     también." The app ships one polished sample project, opened on a first run and from "Open sample project", and

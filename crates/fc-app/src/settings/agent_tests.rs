@@ -124,7 +124,7 @@ fn copy_config_copies_a_config_that_runs_this_app_in_mcp_mode_on_this_project() 
     assert!(harness.shows("Copied the MCP config"));
     let config = super::mcp_config(&harness.app.root);
     let parsed: serde_json::Value = serde_json::from_str(&config).expect("the config is JSON");
-    let server = &parsed["mcpServers"]["frankencanvas"];
+    let server = &parsed["mcpServers"]["modde"];
     let executable = std::env::current_exe().unwrap();
     assert_eq!(server["command"], executable.display().to_string());
     let project = std::path::absolute(&harness.app.root).unwrap();

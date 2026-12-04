@@ -673,7 +673,7 @@ fn a_project_from_a_newer_build_is_refused_and_never_written_over() {
     let newer = format!("{{\"version\": {}, \"boards\": {{}}, \"projects\": [], \"next_id\": 1}}", fc_core::FILE_VERSION + 1);
     std::fs::write(fc_core::project::workspace_path(&dir), &newer).unwrap();
     let mut app = FrankApp::new(Some(dir.clone()));
-    assert!(app.status.contains("newer Frankencanvas"), "{}", app.status);
+    assert!(app.status.contains("newer version of Modde"), "{}", app.status);
     let note = command::ItemCreate {
         board: app.current,
         kind: ItemKind::Note { text: "edit".into() },

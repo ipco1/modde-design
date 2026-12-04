@@ -137,7 +137,7 @@ pub fn export_range(
         assets,
         layers: top,
         markers: file_markers(composition, span),
-        meta: format::Meta { g: "Frankencanvas" },
+        meta: format::Meta { g: "Modde" },
     };
     let json = serde_json::to_string(&animation).expect("a Lottie animation is always serializable");
     let frame_count = u32::try_from(times.len().saturating_sub(1)).unwrap_or(u32::MAX);

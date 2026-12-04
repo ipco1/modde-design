@@ -344,7 +344,7 @@ pub(crate) fn mcp_config_for(executable: &std::path::Path, root: &std::path::Pat
     let command_json = json_string(&executable.display().to_string());
     let project_json = json_string(&project.display().to_string());
     format!(
-        "{{ \"mcpServers\": {{ \"frankencanvas\": {{ \"command\": {command_json}, \
+        "{{ \"mcpServers\": {{ \"modde\": {{ \"command\": {command_json}, \
          \"args\": [\"mcp\", \"--project\", {project_json}] }} }} }}"
     )
 }
@@ -355,7 +355,7 @@ fn json_string(text: &str) -> String {
 
 #[cfg(test)]
 #[path = "full_app.rs"]
-pub(super) mod full_app;
+pub(crate) mod full_app;
 
 #[cfg(test)]
 #[path = "agent_tests.rs"]
@@ -363,4 +363,4 @@ mod tests;
 
 #[cfg(all(test, unix))]
 #[path = "track_d_captures.rs"]
-mod captures;
+pub(crate) mod captures;

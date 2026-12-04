@@ -7,7 +7,7 @@ pub fn build() -> Document {
 
     // --- Title (Pen text) ---
     d.add_item(
-        ItemKind::Text { text: "Kiroween Frankencanvas".into(), font_size: 44.0 },
+        ItemKind::Text { text: "Kiroween Modde".into(), font_size: 44.0 },
         v2(80.0, -420.0),
         v2(520.0, 56.0),
     );

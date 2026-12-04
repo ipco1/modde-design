@@ -42,7 +42,7 @@ fn report(info: &PanicHookInfo<'_>) -> String {
         .map(|elapsed| elapsed.as_secs())
         .unwrap_or_default();
     format!(
-        "--- Frankencanvas {version} ({os} {arch}) crashed at unix time {secs_since_epoch}\n\
+        "--- Modde {version} ({os} {arch}) crashed at unix time {secs_since_epoch}\n\
          thread '{thread_name}' panicked at {place}:\n{message}\n\nbacktrace:\n{backtrace}\n"
     )
 }

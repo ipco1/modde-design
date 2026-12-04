@@ -241,7 +241,7 @@ fn initialize_negotiates_the_version() {
     let res = &r["result"];
     assert_eq!(res["protocolVersion"], "2025-03-26");
     assert_eq!(res["capabilities"], json!({ "tools": { "listChanged": false } }));
-    assert_eq!(res["serverInfo"]["name"], "frankencanvas");
+    assert_eq!(res["serverInfo"]["name"], "modde");
     assert_eq!(res["serverInfo"]["version"], fc_mcp::VERSION);
     assert!(fc_mcp::VERSION.starts_with(env!("CARGO_PKG_VERSION")));
     assert!(res["instructions"].as_str().unwrap().contains("centers"));
