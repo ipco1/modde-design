@@ -1,6 +1,29 @@
 # History of work (newest first)
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
+
+## 2026-12-04 · Canvas text at every zoom; the sample after import (lead, two agents)
+- Owner: "el texto tiene un wobbly effect en zoom out zoom in y también hace wrap", and overlaps and "The frame was
+  deleted" on the imported Hollow Pines sample.
+- Text (`t3/canvas-text-zoom-stability`): every text has one reference layout at scale 1 that decides its rows
+  (`richtext/rows.rs`); other scales force those breaks. While zooming the step's layout is drawn scaled to the exact
+  zoom; 150 ms after the zoom stops it is laid out exactly and drawn on whole pixels (`richtext/zoom.rs`). Covers
+  rich cards, `Geo::galley`/`line_mid`/`text_block`, link cards, guide cards and the inline editor. Zoom sweep
+  0.25–4×: row changes 918 → 0 of 32 085 samples, worst glyph move between frames 986 px → 1.8 px. Justified text now
+  spreads over spaces only (owner to confirm); `SETTLE` (150 ms) to tune by hand.
+- Sample (`t3/sample-import-layout-fixes`): `fc-core/src/board_refs.rs` rewrites every board id an item names
+  (frame previews, tray board cards, linked components; an exhaustive match) on import, duplicate, board duplicate
+  and templates; the archive is rebuilt so picture cards already have the app's size; a card growing in a wall makes
+  room; `draft_check.rs` and headless `canvas/sample_layout_tests.rs` fail on overlaps or dangling references.
+- Earlier today, same thread: the sample project ships (S1 `fc-core/src/sample.rs`, first run and "Open sample
+  project", MCP `project_import_sample`; S2 `scripts/sample/build_hollow_pines.py` and the archive; S3 import keeps
+  comments and people, `people/remap.rs`), and release 0.1.9 (version bump, tag `v0.1.9`).
+- Verified on the remote builder: `clippy --workspace --all-targets` clean in these files (the `fc-server` warning is
+  on main); `test --workspace` 4 587 passed, 1 failed (`settings::media` reads "2" instead of "6" videos: shared prefs
+  between parallel tests; it passes alone and neither branch touches settings or prefs). Not verified: nobody has
+  zoomed or opened the sample in the app.
+- Open: `items_create` with a caption doesn't grow a picture card by the caption row (agent-built boards shift on first
+  show); canvas font hinting still shifts tiny glyphs ~3 px between steps.
 ## 2026-12-04 · Settings: the Account section removed
 - Owner: ship without accounts; Modde is open-source and local, and onboarding's name is what collaborators see.
   Removed Settings › Account ("Sign in", the disabled Create an account / Sign in page): `settings/account.rs`
