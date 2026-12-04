@@ -49,12 +49,46 @@ fn typography_of(item: &Item) -> Typography {
     item.typeface.as_ref().map(|typeface| typeface.typography.clone()).unwrap_or_default()
 }
 
-/// How the layout draws a label's settings. `None` for a label without any (a Draft heading).
+/// The font families the words of a label set for themselves (E12.1).
+fn span_families_of(item: &Item) -> Vec<String> {
+    let ItemKind::Text { text, .. } = &item.kind else { return Vec::new() };
+    fc_core::richtext::span_families_of(text)
+}
+
+/// Starts loading the faces of the families the label's words set for themselves; `typesetting_of` reads them back.
+fn resolve_span_faces(ctx: &egui::Context, project_fonts: &[fc_core::project_info::ProjectFont], item: &Item) {
+    let fallback = fc_core::typeface::Typeface::default();
+    let typeface = item.typeface.as_ref().unwrap_or(&fallback);
+    for family in span_families_of(item) {
+        let is_italic = typeface.typography.is_italic;
+        crate::design::typefaces::resolve_family(ctx, project_fonts, &family, typeface.weight, is_italic);
+    }
+}
+
+/// How the layout draws a label's settings. `None` for a label without any (a Draft heading), unless its words set
+/// a family of their own (E12.1).
 fn typesetting_of(item: &Item) -> Option<Typesetting> {
-    let typeface = item.typeface.as_ref()?;
+    let families = span_families_of(item);
+    let fallback;
+    let typeface = match item.typeface.as_ref() {
+        Some(typeface) => typeface,
+        None if !families.is_empty() => {
+            fallback = fc_core::typeface::Typeface::default();
+            &fallback
+        }
+        None => return None,
+    };
     let typography = &typeface.typography;
+    let span_faces = families
+        .into_iter()
+        .filter_map(|family| {
+            let faces = crate::design::typefaces::cached_family(&family, typeface.weight, typography.is_italic)?;
+            Some((family, faces))
+        })
+        .collect();
     Some(Typesetting {
         faces: crate::design::typefaces::cached(Some(typeface)),
+        span_faces,
         line_height: typography.line_height_percent.map(|percent| percent / 100.0),
         letter_spacing: typography.letter_spacing_percent / 100.0,
         paragraph_spacing: typography.paragraph_spacing,
@@ -81,6 +115,7 @@ impl Card for TextCard {
         // Starts loading the label's faces; `rich_text` reads them back through `typefaces::cached`.
         let project_fonts = &paint.ws.project_info(paint.board).fonts;
         crate::design::typefaces::resolve(ctx, project_fonts, view.item.typeface.as_ref());
+        resolve_span_faces(ctx, project_fonts, view.item);
         let context = RichContext::for_board(ctx, paint.ws, paint.board);
         let mut rich = self.rich_text(view.item, Field::Main, view.transform.size, &context)?;
         let typography = typography_of(view.item);

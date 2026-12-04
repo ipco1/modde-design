@@ -95,6 +95,10 @@ pub struct StyledPiece {
     /// World units.
     pub font_size: f32,
     pub weight: u16,
+    /// The span's own family; `None` keeps the label's.
+    pub family: Option<String>,
+    /// The span's own letter spacing (world units); `None` keeps the label's.
+    pub letter_spacing: Option<f32>,
     pub is_italic: bool,
     pub is_underlined: bool,
     pub is_struck: bool,
@@ -171,13 +175,17 @@ pub fn styled(item: &Item) -> Option<Styled> {
     Some(Styled { rows, width: measured.width, height: measured.height })
 }
 
-/// A span set in its size and weight: the label's where the span names none, bold's 700 for `**`.
+/// A span set in its size, weight, family and spacing: the label's where the span names none, bold's 700 for `**`.
+/// A span's letter spacing is a percent of the span's own size.
 fn run_of(span: &Span, setting: &TextSetting<'_>, case: crate::typography::TextCase) -> text_metrics::Run {
     let style = &span.style;
+    let font_size = style.font_size.map_or(setting.font_size, f32::from);
     text_metrics::Run {
         text: crate::typography::apply_case(&span.display_text(), case),
-        font_size: style.font_size.map_or(setting.font_size, f32::from),
+        font_size,
         weight: style.effective_weight().unwrap_or(setting.weight),
+        family: style.font_family.clone(),
+        letter_spacing: style.letter_spacing.map(|percent| f32::from(percent) / 100.0 * font_size),
     }
 }
 
@@ -187,6 +195,8 @@ fn piece_of(span: &Span, text: &str, run: &text_metrics::Run) -> StyledPiece {
         text: text.to_owned(),
         font_size: run.font_size,
         weight: run.weight,
+        family: run.family.clone(),
+        letter_spacing: run.letter_spacing,
         is_italic: style.is_italic,
         is_underlined: style.is_underlined,
         is_struck: style.is_struck,

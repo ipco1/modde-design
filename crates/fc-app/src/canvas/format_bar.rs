@@ -33,7 +33,12 @@ const BLOCK_BUTTON_WIDTH: f32 = 112.0;
 /// Widths of the size and weight dropdown buttons ("24 ▾", "Semibold ▾").
 const SIZE_BUTTON_WIDTH: f32 = 64.0;
 const WEIGHT_BUTTON_WIDTH: f32 = 96.0;
-/// Width of the size and weight lists.
+/// Widths of the family and letter-spacing dropdown buttons ("Inter ▾", "-5% ▾").
+const FAMILY_BUTTON_WIDTH: f32 = 120.0;
+const SPACING_BUTTON_WIDTH: f32 = 80.0;
+/// Longest family name the button shows whole (characters); longer ones end in "…".
+const FAMILY_LABEL_CHARS: usize = 12;
+/// Width of the size, weight, family and spacing lists.
 const FONT_LIST_WIDTH: f32 = 160.0;
 /// Width of the link popover's address field.
 const LINK_FIELD_WIDTH: f32 = 280.0;
@@ -53,14 +58,17 @@ const DROPDOWN_WIDTH: f32 = 240.0;
 const SWATCH_SIDE: f32 = 24.0;
 /// Space between buttons.
 const BUTTON_GAP: f32 = 4.0;
-// ponytail: the sizes and weights the toolbar offers are my pick (the kit's bar has no size or weight control);
-// any whole size from 4 to 1000 and weight from 100 to 900 still reads and draws, an agent can set those through
-// `design_apply` `rich_text`. Review with the design pass.
+// ponytail: the sizes, weights, families and spacings the toolbar offers are my pick (the kit's bar has no such
+// controls); any whole size from 4 to 1000, weight from 100 to 900, family name and spacing from -50 to 200 still
+// reads and draws, an agent can set those through `design_apply` `rich_text`. Review with the design pass.
 /// Text sizes in the size list (world units).
 const SIZES: [u16; 11] = [12, 14, 16, 18, 20, 24, 32, 40, 48, 64, 96];
 /// Weights in the weight list: name and CSS weight.
 const WEIGHTS: [(&str, u16); 6] =
     [("Light", 300), ("Regular", 400), ("Medium", 500), ("Semibold", 600), ("Bold", 700), ("Heavy", 800)];
+
+/// Letter spacings in the spacing list (percent of the text size).
+const SPACINGS: [i16; 8] = [-5, -2, 0, 2, 5, 10, 20, 50];
 
 /// A note with more words than this suggests becoming a page (DR5.1.3), the same number as the item menu's
 /// suggestion. Words are counted on the source, so markup like `**` counts as part of a word, which is close enough.
@@ -185,6 +193,10 @@ enum Dropdown {
     Colors(ColorAttribute),
     /// The size or weight list of a span (E3.3, E12.1).
     Font(FontAttribute),
+    /// The font families a span can take (E12.1).
+    Family,
+    /// The letter spacings a span can take (E12.1).
+    Spacing,
 }
 
 /// Remembered between frames (view state): which list is open, and the link popover's field.
@@ -337,6 +349,23 @@ fn button_row(
             state.dropdown = toggled(state.dropdown, Dropdown::Font(attribute));
         }
     }
+    let (family, spacing) = span_edit::family_and_spacing_at(buffer, caret);
+    let family_label = family.map_or_else(|| "Font".to_owned(), |family| shortened(&family));
+    let spacing_label = spacing.map_or_else(|| "Spacing".to_owned(), |percent| format!("{percent}%"));
+    let look_buttons = [
+        (Dropdown::Family, family_label, FAMILY_BUTTON_WIDTH, "Text font"),
+        (Dropdown::Spacing, spacing_label, SPACING_BUTTON_WIDTH, "Letter spacing"),
+    ];
+    for (list, label, width, tooltip) in look_buttons {
+        let is_open = state.dropdown == list;
+        let response = dropdown_button(ui, &label, width, is_open, tooltip);
+        if is_open {
+            open_button_left = Some(response.rect.left());
+        }
+        if response.clicked() {
+            state.dropdown = toggled(state.dropdown, list);
+        }
+    }
     for group in GROUPS.iter() {
         divider(ui);
         for bar_button in group.iter() {
@@ -442,6 +471,22 @@ fn dropdown(
                 });
             });
         }
+        Dropdown::Family | Dropdown::Spacing => {
+            widgets::menu_frame().show(ui, |ui| {
+                ui.vertical(|ui| {
+                    ui.set_width(FONT_LIST_WIDTH);
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    let is_picked = if state.dropdown == Dropdown::Family {
+                        family_rows(ui, frame, buffer, output)
+                    } else {
+                        spacing_rows(ui, frame, buffer, output)
+                    };
+                    if is_picked {
+                        state.dropdown = Dropdown::Closed;
+                    }
+                });
+            });
+        }
         Dropdown::Colors(attribute) => {
             widgets::menu_frame().show(ui, |ui| {
                 ui.spacing_mut().item_spacing = vec2(BUTTON_GAP, BUTTON_GAP);
@@ -489,6 +534,72 @@ fn font_rows(
     }
     let Some(value) = picked else { return false };
     let edit = |text: &str, selection| span_edit::set_font(text, selection, attribute, value);
+    output.is_changed |= edit_source(ui.ctx(), frame.editor_id, buffer, edit);
+    true
+}
+
+/// A family name cut to what a bar button shows.
+fn shortened(family: &str) -> String {
+    if family.chars().count() <= FAMILY_LABEL_CHARS {
+        return family.to_owned();
+    }
+    let kept: String = family.chars().take(FAMILY_LABEL_CHARS - 1).collect();
+    format!("{kept}…")
+}
+
+/// The families the list offers: the bundled ones, then the project's fonts, each once.
+fn family_choices(project: &ProjectInfo) -> Vec<String> {
+    let bundled = fc_core::text_metrics::BUNDLED_FACES.iter().map(|(family, _, _)| *family);
+    let project_fonts = project.fonts.iter().map(|font| font.family.as_str());
+    let mut families: Vec<String> = Vec::new();
+    for family in bundled.chain(project_fonts) {
+        if !families.iter().any(|known| known.eq_ignore_ascii_case(family)) {
+            families.push(family.to_owned());
+        }
+    }
+    families
+}
+
+/// The family rows: "Default" first (it clears the span's own family), then one row per family, the caret's
+/// current one checked. Returns true when one was picked.
+fn family_rows(ui: &mut egui::Ui, frame: &BarFrame<'_>, buffer: &mut String, output: &mut BarOutput) -> bool {
+    let caret = caret_byte(ui.ctx(), frame.editor_id, buffer);
+    let (current, _) = span_edit::family_and_spacing_at(buffer, caret);
+    let mut rows: Vec<Option<String>> = vec![None];
+    rows.extend(family_choices(frame.project).into_iter().map(Some));
+    let mut picked = None;
+    for row in &rows {
+        let is_current = match (&current, row) {
+            (Some(current), Some(family)) => current.eq_ignore_ascii_case(family),
+            (None, None) => true,
+            _ => false,
+        };
+        let kind = if is_current { MenuRowKind::Checked } else { MenuRowKind::Default };
+        if widgets::menu_row(ui, kind, None, row.as_deref().unwrap_or("Default"), "").clicked() {
+            picked = Some(row.clone());
+        }
+    }
+    let Some(family) = picked else { return false };
+    let edit = |text: &str, selection| span_edit::set_font_family(text, selection, family.as_deref());
+    output.is_changed |= edit_source(ui.ctx(), frame.editor_id, buffer, edit);
+    true
+}
+
+/// The letter-spacing rows, like [`family_rows`]. Returns true when one was picked.
+fn spacing_rows(ui: &mut egui::Ui, frame: &BarFrame<'_>, buffer: &mut String, output: &mut BarOutput) -> bool {
+    let caret = caret_byte(ui.ctx(), frame.editor_id, buffer);
+    let (_, current) = span_edit::family_and_spacing_at(buffer, caret);
+    let mut rows: Vec<(String, Option<i16>)> = vec![("Default".to_owned(), None)];
+    rows.extend(SPACINGS.iter().map(|percent| (format!("{percent}%"), Some(*percent))));
+    let mut picked = None;
+    for (label, value) in &rows {
+        let kind = if *value == current { MenuRowKind::Checked } else { MenuRowKind::Default };
+        if widgets::menu_row(ui, kind, None, label, "").clicked() {
+            picked = Some(*value);
+        }
+    }
+    let Some(value) = picked else { return false };
+    let edit = |text: &str, selection| span_edit::set_letter_spacing(text, selection, value);
     output.is_changed |= edit_source(ui.ctx(), frame.editor_id, buffer, edit);
     true
 }
@@ -732,6 +843,14 @@ mod tests {
         assert_eq!(weight_label(None), "Weight");
         assert_eq!(weight_label(Some(600)), "Semibold");
         assert_eq!(weight_label(Some(650)), "650");
+    }
+
+    #[test]
+    fn the_family_list_has_the_bundled_families_once_and_a_long_name_is_cut_for_the_button() {
+        let families = family_choices(&ProjectInfo::default());
+        assert_eq!(families, vec!["Inter".to_owned(), "Geist Mono".to_owned(), "Geist".to_owned()]);
+        assert_eq!(shortened("Inter"), "Inter");
+        assert_eq!(shortened("Playfair Display"), "Playfair Di…");
     }
 
     #[test]

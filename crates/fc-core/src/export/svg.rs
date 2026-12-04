@@ -744,6 +744,12 @@ fn write_piece(
     if piece.weight != label_weight {
         let _ = write!(attributes, r#" font-weight="{}""#, piece.weight);
     }
+    if let Some(family) = &piece.family {
+        let _ = write!(attributes, r#" font-family="{}""#, escape(family));
+    }
+    if let Some(spacing) = piece.letter_spacing {
+        let _ = write!(attributes, r#" letter-spacing="{}""#, num(spacing));
+    }
     if piece.is_italic {
         attributes.push_str(r#" font-style="italic""#);
     }
@@ -1101,6 +1107,20 @@ mod tests {
         let tall = crate::design_tree::text::styled(doc.item(label).unwrap()).unwrap();
         assert_eq!(tall.rows.len(), 2);
         assert!(tall.rows[0].line_height > tall.rows[1].line_height * 1.9, "{:?}", tall.rows);
+    }
+
+    #[test]
+    fn a_word_with_its_own_family_and_letter_spacing_is_a_tspan_with_both() {
+        let mut doc = board();
+        let text = ItemKind::Text { text: "a [fancy]{family=\"Open Sans\" spacing=10} word".into(), font_size: 20.0 };
+        let label = add(&mut doc, text, v2(0.0, 0.0), v2(200.0, 30.0));
+        let export = export(&doc, &[label], &no_assets).unwrap();
+        // Ten percent of the 20-unit size is 2 units after each letter.
+        assert!(
+            export.svg.contains(r#"<tspan font-family="Open Sans" letter-spacing="2">fancy</tspan>"#),
+            "{}",
+            export.svg
+        );
     }
 
     #[test]

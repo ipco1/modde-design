@@ -16,13 +16,20 @@
 //! calls [`agent_finished`]), and an agent commented on a board (read from the operation log like assignments).
 //! Each kind has its switch there ([`NoticeSwitches`]), notices can also go to the desktop, and a chime can play
 //! with them; both run on the notifier's worker thread.
+//!
+//! Every notice is also kept in the list behind the top bar's bell (`history.rs`, I3.12): newest first, with what the
+//! person hasn't looked at yet. A notice from an agent's reply or from resolving a thread is as much news as a
+//! comment, so those two have kinds of their own.
 // ponytail: notifications by email or push, and for other people, are DR10.7. A mention of anyone but the local user
 // (and every mention by the user) has nobody to tell without accounts and a server.
 //
 // The reminders shown are remembered in the project folder (`reminders/shown.rs`), so a restart shows only the
 // ones missed since (up to `CATCH_UP` back), once.
 
+mod history;
 mod shown;
+
+pub use history::{bell, open_list, unread_count};
 
 use crate::app::FrankApp;
 use crate::icons::{self, Icon};
@@ -84,6 +91,8 @@ pub struct RemindersState {
     /// The newest operation of the log at the last scan.
     last_operation: Option<OperationId>,
     notices: Vec<Notice>,
+    /// Every notice of this run, for the list behind the bell.
+    history: history::History,
     desktop: desktop::Notifier,
 }
 
@@ -149,8 +158,12 @@ pub enum NoticeKind {
     Assigned { by: String },
     /// An agent ended a turn that changed something ("12 changes on Moodboard").
     AgentFinished { detail: String },
-    /// An agent commented on a board.
+    /// An agent started a comment thread on a board.
     Commented { by: String },
+    /// An agent replied in a comment thread.
+    Replied { by: String },
+    /// An agent resolved a comment thread.
+    Resolved { by: String },
     /// An agent's comment mentions the user (`@Me`).
     Mentioned { by: String },
 }
@@ -189,6 +202,7 @@ pub fn show(app: &mut FrankApp, ctx: &egui::Context) {
     }
     let mut opened = None;
     draw(ctx, app.canvas.rect, &mut app.reminders_ui, &mut opened);
+    opened = opened.or_else(|| history::show_list(ctx, &mut app.reminders_ui.history));
     if let Some(target) = opened {
         open(app, target);
     }
@@ -232,8 +246,18 @@ fn rescan(app: &mut FrankApp, switches: NoticeSwitches) {
     state.schedule = scan.schedule;
     for comment in comments {
         let by = comment.by;
-        let kind = if comment.mentions_user { NoticeKind::Mentioned { by } } else { NoticeKind::Commented { by } };
-        let notice = Notice { kind, target: comment.target, title: comment.text };
+        let kind = match (comment.event, comment.mentions_user) {
+            (CommentEvent::Resolved, _) => NoticeKind::Resolved { by },
+            (_, true) => NoticeKind::Mentioned { by },
+            (CommentEvent::Replied, false) => NoticeKind::Replied { by },
+            (CommentEvent::Started, false) => NoticeKind::Commented { by },
+        };
+        // Resolving carries no words: the notice quotes the thread's first message.
+        let title = match comment.event {
+            CommentEvent::Resolved => thread_title(&app.ws, (app.current, &app.doc), comment.target),
+            CommentEvent::Started | CommentEvent::Replied => comment.text,
+        };
+        let notice = Notice { kind, target: comment.target, title };
         push_notice(state, notice, switches);
     }
     let now_assigned: HashSet<TaskRef> = scan.assigned_to_me.iter().map(|(task, _)| *task).collect();
@@ -267,17 +291,39 @@ fn agents_since(journal: &Journal, after: Option<OperationId>) -> HashMap<BoardI
     agents
 }
 
-/// A comment an agent posted.
+/// What an agent did to a comment thread.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CommentEvent {
+    /// A new thread on an item.
+    Started,
+    /// A reply in a thread.
+    Replied,
+    /// The thread was marked resolved.
+    Resolved,
+}
+
+/// A comment an agent posted, or a thread it resolved.
 struct AgentComment {
     by: String,
     target: NoticeTarget,
+    event: CommentEvent,
+    /// Empty for a resolved thread.
     text: String,
     /// Its text mentions the local user (DR10.5.4).
     mentions_user: bool,
 }
 
-/// The comments agents posted after operation `after`, oldest first: a reply in a thread (`comment_add`) or a new
-/// thread on an item (`comment_start`). With `None` (the first scan) there are none: what was in the log before
+/// The first message of the comment thread `target` points at, without markup, for a notice about the thread.
+fn thread_title(ws: &Workspace, open: (BoardId, &Document), target: NoticeTarget) -> String {
+    let NoticeTarget::Item { board, item } = target else { return String::new() };
+    let doc = if open.0 == board { Some(open.1) } else { ws.board(board).map(|found| &found.doc) };
+    let thread = doc.and_then(|doc| doc.item(item)).map(|card| &card.kind);
+    let Some(ItemKind::Comment(thread)) = thread else { return "A comment thread".to_owned() };
+    thread.messages.first().map_or_else(|| "A comment thread".to_owned(), |first| richtext::plain_text(&first.text))
+}
+
+/// The comments agents posted after operation `after`, oldest first: a reply in a thread (`comment_add`), a new
+/// thread on an item (`comment_start`), or a thread marked resolved (`comment_resolve`). With `None` (the first scan) there are none: what was in the log before
 /// the app looked is not news. `people` tells which mentions are of the local user.
 fn agent_comments_since(journal: &Journal, after: Option<OperationId>, people: &[Person]) -> Vec<AgentComment> {
     let Some(after) = after else { return Vec::new() };
@@ -286,14 +332,18 @@ fn agent_comments_since(journal: &Journal, after: Option<OperationId>, people: &
         .filter_map(|operation| {
             let Author::Agent { client } = &operation.stamp.by else { return None };
             let fc_core::Command::Comment(command) = &operation.command else { return None };
-            let (board, item, text) = match command {
-                CommentCommand::Add(add) => (add.board, add.item, &add.text),
-                CommentCommand::Start(start) => (start.board, start.item, &start.text),
+            let (board, item, text, event) = match command {
+                CommentCommand::Add(add) => (add.board, add.item, add.text.as_str(), CommentEvent::Replied),
+                CommentCommand::Start(start) => (start.board, start.item, start.text.as_str(), CommentEvent::Started),
+                CommentCommand::Resolve(resolve) if resolve.is_resolved => {
+                    (resolve.board, resolve.item, "", CommentEvent::Resolved)
+                }
                 _ => return None,
             };
             let mentions_user = people::mentioned(text, people).contains(&PersonId::LOCAL);
             let target = NoticeTarget::Item { board, item };
-            Some(AgentComment { by: client.clone(), target, text: richtext::plain_text(text), mentions_user })
+            let by = client.clone();
+            Some(AgentComment { by, target, event, text: richtext::plain_text(text), mentions_user })
         })
         .collect();
     comments.reverse();
@@ -343,6 +393,7 @@ fn push_notice(state: &mut RemindersState, notice: Notice, switches: NoticeSwitc
     if switches.plays_sound {
         state.desktop.send(desktop::Message::Chime);
     }
+    state.history.push(notice.clone(), fc_core::author::unix_ms_now());
     state.notices.push(notice);
     if state.notices.len() > MAX_NOTICES {
         state.notices.remove(0);
@@ -359,6 +410,8 @@ fn desktop_text(notice: &Notice) -> (String, String) {
         NoticeKind::Assigned { by } => (format!("Assigned to you: {}", notice.title), format!("By {by}")),
         NoticeKind::AgentFinished { detail } => (notice.title.clone(), detail.clone()),
         NoticeKind::Commented { by } => (format!("{by} commented"), notice.title.clone()),
+        NoticeKind::Replied { by } => (format!("{by} replied"), notice.title.clone()),
+        NoticeKind::Resolved { by } => (format!("{by} resolved a thread"), notice.title.clone()),
         NoticeKind::Mentioned { by } => (format!("{by} mentioned you"), notice.title.clone()),
     }
 }
@@ -549,6 +602,12 @@ fn draw(ctx: &egui::Context, canvas: egui::Rect, state: &mut RemindersState, ope
             }
         });
     let dismissed: HashSet<usize> = dismissed.into_iter().collect();
+    // A notice the person opened or dismissed is looked at: it is read in the bell's list too.
+    for &index in &dismissed {
+        if let Some(notice) = state.notices.get(index) {
+            state.history.mark_matching_read(notice);
+        }
+    }
     let mut index = 0;
     state.notices.retain(|_| {
         let keeps = !dismissed.contains(&index);
@@ -562,20 +621,22 @@ enum NoticeChoice {
     Dismiss,
 }
 
+/// What a notice says besides its title: the kind's name, a detail line (who, or when it is due) and its icon. Shown
+/// on the corner card and in the bell's list.
+fn describe(notice: &Notice) -> (&'static str, Option<String>, Icon) {
+    match &notice.kind {
+        NoticeKind::Reminder { due } => ("Reminder", due.as_ref().map(|due| format!("Due {due}")), Icon::Clock),
+        NoticeKind::Assigned { by } => ("Assigned to you", Some(format!("By {by}")), Icon::User),
+        NoticeKind::AgentFinished { detail } => ("Agent finished", Some(detail.clone()), Icon::Robot),
+        NoticeKind::Commented { by } => ("Comment", Some(format!("By {by}")), Icon::ChatCircle),
+        NoticeKind::Replied { by } => ("Reply", Some(format!("By {by}")), Icon::ChatCircle),
+        NoticeKind::Resolved { by } => ("Resolved", Some(format!("By {by}")), Icon::CheckCircle),
+        NoticeKind::Mentioned { by } => ("Mention", Some(format!("By {by}")), Icon::ChatCircle),
+    }
+}
+
 fn notice_card(ui: &mut Ui, notice: &Notice) -> Option<NoticeChoice> {
-    let (kind_label, detail) = match &notice.kind {
-        NoticeKind::Reminder { due } => ("Reminder", due.as_ref().map(|due| format!("Due {due}"))),
-        NoticeKind::Assigned { by } => ("Assigned to you", Some(format!("By {by}"))),
-        NoticeKind::AgentFinished { detail } => ("Agent finished", Some(detail.clone())),
-        NoticeKind::Commented { by } => ("Comment", Some(format!("By {by}"))),
-        NoticeKind::Mentioned { by } => ("Mention", Some(format!("By {by}"))),
-    };
-    let icon = match notice.kind {
-        NoticeKind::Reminder { .. } => Icon::Clock,
-        NoticeKind::Assigned { .. } => Icon::User,
-        NoticeKind::AgentFinished { .. } => Icon::Robot,
-        NoticeKind::Commented { .. } | NoticeKind::Mentioned { .. } => Icon::ChatCircle,
-    };
+    let (kind_label, detail, icon) = describe(notice);
     let mut choice = None;
     ui.spacing_mut().item_spacing.y = NOTICE_LINE_GAP;
     ui.horizontal(|ui| {
@@ -931,7 +992,7 @@ mod tests {
         rescan(&mut app, NoticeSwitches::default());
         let notices = &app.reminders_ui.notices;
         assert_eq!(notices.len(), 1);
-        assert_eq!(notices[0].kind, NoticeKind::Commented { by: "kiro".into() });
+        assert_eq!(notices[0].kind, NoticeKind::Replied { by: "kiro".into() });
         assert_eq!(notices[0].title, "Try red");
         assert_eq!(notices[0].target, NoticeTarget::Item { board, item: thread });
 
@@ -956,5 +1017,59 @@ mod tests {
         assert_eq!(notice.kind, NoticeKind::AgentFinished { detail: format!("12 changes on {name}") });
         assert_eq!(notice.target, NoticeTarget::Board(board));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn an_agents_reply_and_a_resolved_thread_are_notices_of_their_own_and_the_list_keeps_them_unread() {
+        let dir = std::env::temp_dir().join(format!("fc-reminders-resolved-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut app = FrankApp::new(Some(dir.clone()));
+        let board = app.current;
+        let kind: ItemKind = serde_json::from_value(serde_json::json!({ "Comment": {} })).unwrap();
+        let pos = Some(v2(0.0, 0.0));
+        let create = ItemCreate { board, kind, pos, size: None, name: None, wall: None, index: None };
+        let thread = app.dispatch(Command::ItemCreate(create)).unwrap().items[0];
+        rescan(&mut app, NoticeSwitches::default());
+        let agent = Author::Agent { client: "kiro".into() };
+        let key = TransactionKey::AgentTurn { turn: 1 };
+        let text = "Try **red**".into();
+        let reply = fc_core::kinds::comment::CommentAdd { board, item: thread, text, ..Default::default() };
+        app.dispatch_as(Command::Comment(CommentCommand::Add(reply)), agent.clone(), key).unwrap();
+        let resolve = fc_core::kinds::comment::CommentResolve { board, item: thread, is_resolved: true };
+        app.dispatch_as(Command::Comment(CommentCommand::Resolve(resolve)), agent.clone(), key).unwrap();
+        let reopen = fc_core::kinds::comment::CommentResolve { board, item: thread, is_resolved: false };
+        app.dispatch_as(Command::Comment(CommentCommand::Resolve(reopen)), agent, key).unwrap();
+        rescan(&mut app, NoticeSwitches::default());
+        let notices = &app.reminders_ui.notices;
+        let kinds: Vec<&NoticeKind> = notices.iter().map(|notice| &notice.kind).collect();
+        assert_eq!(kinds, [&NoticeKind::Replied { by: "kiro".into() }, &NoticeKind::Resolved { by: "kiro".into() }]);
+        assert_eq!(notices[1].title, "Try red", "a resolved thread quotes its first message");
+        assert_eq!(notices[1].target, NoticeTarget::Item { board, item: thread });
+
+        let history = &mut app.reminders_ui.history;
+        assert_eq!(history.unread_count(), 2, "every notice is unread in the bell's list");
+        history.mark_matching_read(&notices[0].clone());
+        assert_eq!(app.reminders_ui.history.unread_count(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dismissing_a_corner_notice_reads_it_in_the_list_and_a_task_reminder_is_in_the_list_too() {
+        let ws = workspace_with_tasks(serde_json::json!([{ "text": "Light candles", "reminder": "2026-11-26T09:00" }]));
+        let mut state = state_for(&ws);
+        let at = crate::clock::unix_ms_of_local("2026-11-26T09:00").unwrap();
+        fire_due_on(&mut state, at, at - MINUTE_MS, "2026-11-26");
+        assert_eq!(state.history.unread_count(), 1);
+        let ctx = egui::Context::default();
+        let mut opened = None;
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let ctx = ui.ctx().clone();
+            draw(&ctx, egui::Rect::NOTHING, &mut state, &mut opened);
+        });
+        output.textures_delta.clear();
+        assert_eq!(opened, None, "drawing the card opens nothing");
+        let notice = state.notices[0].clone();
+        state.history.mark_matching_read(&notice);
+        assert_eq!(state.history.unread_count(), 0);
+        assert_eq!(state.history.entries()[0].notice.title, "Light candles");
     }
 }

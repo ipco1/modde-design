@@ -44,6 +44,7 @@
 //! | Internal link | `[text](fc://board/12)`, `[text](fc://item/12/345)` (board, then item) |
 //! | Text colour, highlight | `[text]{color=red}`, `[text]{highlight=yellow}`, `[text]{color=red highlight=mint}` |
 //! | Size, weight of a span | `[text]{size=24}` (world units, 4–1000), `[text]{weight=700}` (100–900), alone or with the rest |
+//! | Family, letter spacing of a span | `[text]{family="Playfair Display"}` (quotes when it has spaces), `[text]{spacing=12}` (percent of the size, −50–200) |
 //! | Colour values | a palette name, `#rrggbb` or `project-<id>` (see [`crate::color::ColorRef::parse`]) |
 //! | Highlight shorthand | `==text==` (yellow) |
 //! | Mention | `@handle` after a space or at the start, or `@{Full Name}` anywhere |
@@ -55,7 +56,7 @@
 //! # Where the rest lives
 //!
 //! - [`command`]: `Command::RichText`, edits by structure (tick a box, open a toggle) for the UI and MCP.
-//! - [`span_edit`]: a span's size and weight, and a link's address, edited in the source (E12.1, E3.3, E9.3).
+//! - [`span_edit`]: a span's size, weight, family and letter spacing, and a link's address, edited in the source (E12.1, E3.3, E9.3).
 //! - [`complete`]: `@` mentions, `/` commands and `:` emoji search while typing (DR6.6, DR6.7, DR6.9).
 //! - [`edit`]: pure editing functions on (text, selection) → (text, selection) for the editor's shortcuts and
 //!   typing conversions (DR6.5), so they are tested without a UI.
@@ -77,8 +78,9 @@ pub use command::{RichTextCheckToggle, RichTextCommand, RichTextFoldToggle, rich
 pub use serialize::to_markdown;
 pub use tree::{
     Align, BOLD_FONT_WEIGHT, Block, BlockKind, BulletMarker, CalloutTone, ColumnAlign, HeadingLevel, LinkTarget,
-    MAX_INDENT, MAX_SPAN_FONT_SIZE, MAX_SPAN_FONT_WEIGHT, MIN_SPAN_FONT_SIZE, MIN_SPAN_FONT_WEIGHT, RichText, Span,
-    SpanContent, SpanStyle, Table, TextSize, VideoSource, normalize_spans,
+    MAX_INDENT, MAX_SPAN_FAMILY_LEN, MAX_SPAN_FONT_SIZE, MAX_SPAN_FONT_WEIGHT, MAX_SPAN_LETTER_SPACING,
+    MIN_SPAN_FONT_SIZE, MIN_SPAN_FONT_WEIGHT, MIN_SPAN_LETTER_SPACING, RichText, Span, SpanContent, SpanStyle, Table,
+    TextSize, VideoSource, clean_span_family, normalize_spans,
 };
 
 impl RichText {
@@ -106,10 +108,31 @@ impl RichText {
         lines
     }
 
+    /// The font families the spans of this text set for themselves (E12.1), each once, in order of first use.
+    pub fn span_families(&self) -> Vec<String> {
+        let mut families: Vec<String> = Vec::new();
+        for span in self.span_lines().iter().flatten() {
+            let Some(family) = &span.style.font_family else { continue };
+            if !families.iter().any(|known| known.eq_ignore_ascii_case(family)) {
+                families.push(family.clone());
+            }
+        }
+        families
+    }
+
     /// Words in [`Self::plain_text`] (DR5.3 word count): runs of characters between whitespace.
     pub fn word_count(&self) -> usize {
         self.plain_text().split_whitespace().count()
     }
+}
+
+/// The font families the spans of a Markdown source set for themselves ([`RichText::span_families`]). Skips the
+/// parse for the common source that has none.
+pub fn span_families_of(source: &str) -> Vec<String> {
+    if !source.contains("family=") {
+        return Vec::new();
+    }
+    parse(source).span_families()
 }
 
 /// Plain text of a Markdown source (see [`RichText::plain_text`]).
@@ -252,6 +275,14 @@ mod tests {
         assert_eq!(joined.join("\n"), text.plain_text());
         assert_eq!(text.span_lines()[0][1].style.font_size, None);
         assert_eq!(text.span_lines()[0][2].style.font_size, Some(40));
+    }
+
+    #[test]
+    fn the_families_spans_set_are_listed_once_each() {
+        let source = "[a]{family=Inter} [b]{family=\"Open Sans\"}\n[c]{family=inter} plain";
+        assert_eq!(parse(source).span_families(), vec!["Inter".to_owned(), "Open Sans".to_owned()]);
+        assert_eq!(span_families_of(source).len(), 2);
+        assert!(span_families_of("**bold** only").is_empty());
     }
 
     #[test]

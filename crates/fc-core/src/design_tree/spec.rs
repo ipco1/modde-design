@@ -317,7 +317,8 @@ pub struct NodeProps {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
     /// A text's words with per-span formatting, as the rich-text Markdown dialect: `**bold**`, `*italic*`,
-    /// `[word]{size=32 weight=800 color=red}`, `[docs](https://…)`. Size is in world units (4–1000), weight 100–900.
+    /// `[word]{size=32 weight=800 color=red}`, `[word]{family="Open Sans" spacing=-5}`, `[docs](https://…)`. Size is
+    /// in world units (4–1000), weight 100–900, spacing in percent of the size (−50–200).
     /// Replaces `text`; give one of the two. `design_read` returns it for texts that have formatting.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rich_text: Option<String>,

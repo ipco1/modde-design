@@ -222,29 +222,38 @@ fn write_as_attributes(spans: &[Span]) -> String {
 
 /// The key=value attributes of a `[text]{...}` span: what a style sets besides the delimiter marks and the link.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Attributes {
+struct Attributes<'a> {
     color: Option<ColorRef>,
     highlight: Option<ColorRef>,
     font_size: Option<u16>,
     font_weight: Option<u16>,
+    font_family: Option<&'a str>,
+    letter_spacing: Option<i16>,
 }
 
-impl Attributes {
-    fn of(style: &SpanStyle) -> Self {
+impl<'a> Attributes<'a> {
+    fn of(style: &'a SpanStyle) -> Self {
         Attributes {
             color: style.color,
             highlight: style.highlight,
             font_size: style.font_size,
             font_weight: style.font_weight,
+            font_family: style.font_family.as_deref(),
+            letter_spacing: style.letter_spacing,
         }
     }
 
     fn is_set(&self) -> bool {
-        self.color.is_some() || self.highlight.is_some() || self.font_size.is_some() || self.font_weight.is_some()
+        self.color.is_some()
+            || self.highlight.is_some()
+            || self.font_size.is_some()
+            || self.font_weight.is_some()
+            || self.font_family.is_some()
+            || self.letter_spacing.is_some()
     }
 }
 
-impl std::fmt::Display for Attributes {
+impl std::fmt::Display for Attributes<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut parts = Vec::new();
         if let Some(color) = self.color {
@@ -258,6 +267,12 @@ impl std::fmt::Display for Attributes {
         }
         if let Some(weight) = self.font_weight {
             parts.push(format!("weight={weight}"));
+        }
+        if let Some(family) = self.font_family {
+            parts.push(format!("family=\"{family}\""));
+        }
+        if let Some(spacing) = self.letter_spacing {
+            parts.push(format!("spacing={spacing}"));
         }
         f.write_str(&parts.join(" "))
     }
@@ -396,6 +411,23 @@ mod tests {
     }
 
     #[test]
+    fn family_and_letter_spacing_are_written_as_attributes_and_read_back() {
+        let styled = SpanStyle {
+            font_family: Some("Playfair Display".into()),
+            letter_spacing: Some(-5),
+            font_size: Some(32),
+            ..Default::default()
+        };
+        let text = paragraph(vec![Span::plain("a "), Span::text("big", styled), Span::plain(" word")]);
+        let written = to_markdown(&text);
+        assert_eq!(written, "a [big]{size=32 family=\"Playfair Display\" spacing=-5} word");
+        assert_eq!(parse(&written), text);
+        assert_eq!(round_trip("[x]{spacing=12 family=Inter}"), "[x]{family=\"Inter\" spacing=12}");
+        let out_of_range = parse("[x]{spacing=201}");
+        assert_eq!(out_of_range.plain_text(), "[x]{spacing=201}", "out of range is text");
+    }
+
+    #[test]
     fn size_and_weight_are_written_as_attributes_and_read_back() {
         let big = SpanStyle { font_size: Some(32), font_weight: Some(800), ..Default::default() };
         let text = paragraph(vec![Span::plain("a "), Span::text("big", big), Span::plain(" word")]);
@@ -524,6 +556,12 @@ mod tests {
                 }
                 if random.chance(6) {
                     style.font_weight = Some([100, 400, 700, 900][random.below(4)]);
+                }
+                if random.chance(8) {
+                    style.font_family = Some(["Inter", "Playfair Display", "Geist Mono"][random.below(3)].into());
+                }
+                if random.chance(8) {
+                    style.letter_spacing = Some([-50, -5, 0, 12, 200][random.below(5)]);
                 }
                 if random.chance(5) {
                     style.link = Some(if random.chance(2) {

@@ -20,7 +20,7 @@ const LIST_CHIP_SIDE: f32 = 14.0;
 const LIST_INSET: f32 = 8.0;
 
 /// The project's variables, and the mode the item resolves them in (for the list's swatches).
-pub(super) struct PaintVariables<'a> {
+pub(in crate::inspector) struct PaintVariables<'a> {
     pub palette: &'a Palette,
     pub mode: String,
 }
