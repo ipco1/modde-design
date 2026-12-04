@@ -18,6 +18,8 @@ use std::collections::BTreeMap;
 
 /// A window the size the harness uses; the inspector docks at its right edge.
 const WINDOW_WIDTH: f32 = 1200.0;
+/// Tall enough that the whole instance panel is on screen, so a click reaches any row of it.
+const WINDOW_HEIGHT: f32 = 2000.0;
 
 /// An app on a design space, with helpers to apply operations, draw a panel and click its text.
 struct Scene {
@@ -59,7 +61,7 @@ impl Scene {
     fn frame(&mut self, events: Vec<egui::Event>, show: &mut dyn FnMut(&mut FrankApp, &mut egui::Ui)) -> Vec<(String, Rect)> {
         self.harness.time_secs += 1.0 / 60.0;
         let input = egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(WINDOW_WIDTH, 800.0))),
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(WINDOW_WIDTH, WINDOW_HEIGHT))),
             time: Some(self.harness.time_secs),
             events,
             ..Default::default()
@@ -185,14 +187,17 @@ fn the_changes_list_names_each_changed_layer_and_group_and_its_reset_clears_only
     scene.app().sel.set(a);
     let texts = scene.settle(&mut inspector);
     let shown = names_of(&texts);
-    for expected in ["Changes", "label", "Text", "dot", "Fill", "Reset all"] {
+    // The label's text is the Label property's value, so it is listed under the property's name.
+    for expected in ["Changes", "Label", "Text", "dot", "Fill", "Reset all"] {
         assert!(shown.contains(&expected), "`{expected}` in the Changes list: {shown:?}");
     }
     // The row's own reset is the icon button at the right end of the row, level with its text.
     let row = texts.iter().find(|(text, _)| text == "dot").unwrap().1;
     scene.click_at(Pos2::new(WINDOW_WIDTH - 24.0, row.center().y), &mut inspector);
     assert_eq!(scene.groups(dot), Vec::<Group>::new(), "the dot is back to the main's fill");
-    assert_eq!(scene.groups(label), [Group::Text], "the label keeps its own text");
+    let instance = components::instance(scene.harness.app.doc.item(a).unwrap()).unwrap();
+    assert_eq!(instance.properties.get("Label"), Some(&PropertyValue::Text("Hi".into())), "the label keeps its text");
+    let _ = label;
 }
 
 #[test]
@@ -247,8 +252,8 @@ fn a_boolean_that_differs_between_instances_is_the_mixed_checkbox_and_a_click_ch
     scene.app().sel.items = vec![a, b];
     let texts = scene.settle(&mut inspector);
     let label = texts.iter().find(|(text, _)| text == "Has dot").expect("the row is drawn").1;
-    // The checkbox box sits at the field's left edge, level with the label.
-    let box_at = Pos2::new(WINDOW_WIDTH - theme::PANEL_RIGHT_WIDTH + 12.0 + 216.0 / 3.0 + 8.0, label.center().y);
+    // The checkbox box sits where the field starts: a third of the 216 px column (72) and the 8 px gap after the label.
+    let box_at = Pos2::new(label.left() + 72.0 + 8.0 + 8.0, label.center().y);
     scene.click_at(box_at, &mut inspector);
     for id in [a, b] {
         let instance = components::instance(scene.harness.app.doc.item(id).unwrap()).unwrap();
@@ -374,9 +379,9 @@ fn the_swap_picker_lists_preferred_values_first_for_an_instance_swap_property() 
             { "op": "insert", "node": { "type": "instance", "key": "i", "component": "@button", "y": 200 } }
         ]),
     );
-    let (i, heart) = (scene.names["i"], scene.names["heart"]);
-    scene.apply(json!([{ "op": "component_properties", "node": "@button",
-        "update": [{ "name": "Icon", "preferred": ["@heart"] }] }]));
+    let (i, heart, button) = (scene.names["i"], scene.names["heart"], scene.names["button"]);
+    scene.apply(json!([{ "op": "component_properties", "node": button,
+        "update": [{ "name": "Icon", "preferred": [heart] }] }]));
     let kind = Kind::SwapProperty { instances: vec![i], property: "Icon".into() };
     component_picker::open(scene.app(), kind, Pos2::new(400.0, 200.0));
     let texts = scene.settle(&mut pickers);
@@ -511,6 +516,8 @@ fn the_menu_for_a_main_component_adds_a_variant_selects_instances_and_copies_as_
     assert_eq!(after, before + 1, "a variant joined the set");
     scene.app().sel.set(v1);
     scene.click_text("Copy as instance", &mut menu);
+    // A copy of a variant is an instance, not one more variant.
+    assert_eq!(scene.harness.app.doc.items.iter().filter(|item| components::is_main(item)).count(), after);
     let copy = scene.harness.app.sel.single().expect("the copy is selected");
     assert!(components::instance(scene.harness.app.doc.item(copy).unwrap()).is_some_and(|inner| inner.main == v1));
 }
@@ -524,20 +531,17 @@ fn the_menu_for_an_instance_resets_pushes_selects_all_and_detaches() {
     for expected in ["Go to main component", "Swap instance", "Reset all changes", "Push changes to main", "Select all instances", "Detach instance"] {
         assert!(labels.contains(&expected.to_owned()), "`{expected}`: {labels:?}");
     }
-    // Nothing is changed yet: the reset and the push do nothing.
-    let label = scene.part(a, "label");
-    update(&mut scene, label, json!({ "text": "Hi" }));
+    let dot = scene.part(a, "dot");
+    let main_dot = Tree::of(&scene.harness.app.doc).find(&scene.harness.app.doc, scene.names["button"], "dot").unwrap();
+    let red = fc_core::Rgba::rgb(255, 0, 0);
+    let fill = |scene: &Scene, id: Id| scene.harness.app.doc.item(id).unwrap().style.fill;
+    update(&mut scene, dot, json!({ "fill": "#FF0000" }));
     scene.click_text("Push changes to main", &mut menu);
-    let main_label = Tree::of(&scene.harness.app.doc).find(&scene.harness.app.doc, scene.names["button"], "label").unwrap();
-    let words = |scene: &Scene, id: Id| match &scene.harness.app.doc.item(id).unwrap().kind {
-        fc_core::ItemKind::Text { text, .. } => text.clone(),
-        other => panic!("{other:?}"),
-    };
-    assert_eq!(words(&scene, main_label), "Hi", "the main took the instance's text");
-    assert!(!components::has_changes(&scene.harness.app.doc, a));
-    update(&mut scene, label, json!({ "text": "Again" }));
+    assert_eq!(fill(&scene, main_dot), red, "the main took the instance's fill");
+    assert!(!components::has_changes(&scene.harness.app.doc, a), "and the instance has nothing of its own left");
+    update(&mut scene, dot, json!({ "fill": "#00FF00" }));
     scene.click_text("Reset all changes", &mut menu);
-    assert_eq!(words(&scene, label), "Hi", "reset brings back the main's text");
+    assert_eq!(fill(&scene, dot), red, "reset brings back the main's fill");
     scene.click_text("Select all instances", &mut menu);
     assert_eq!(scene.harness.app.sel.items.len(), 2, "both instances");
     scene.app().sel.set(b);
@@ -629,7 +633,8 @@ fn the_plus_under_a_selected_variant_adds_a_variant_selects_it_and_asks_for_its_
 fn delete_on_a_layer_of_an_instance_hides_it_and_the_layers_panel_marks_the_instances_layer_with_a_dot() {
     let mut scene = button_scene("ui-delete-hides");
     let a = scene.names["a"];
-    let dot = scene.part(a, "dot");
+    // The label: the dot's visibility is the `Has dot` property's, which the instance records as a property value.
+    let dot = scene.part(a, "label");
     assert!(!actions::is_overridden(scene.harness.app.doc.item(dot).unwrap()), "no dot before a change");
     scene.app().sel.set(dot);
     scene.harness.key(egui::Key::Delete, Modifiers::NONE);
@@ -638,12 +643,15 @@ fn delete_on_a_layer_of_an_instance_hides_it_and_the_layers_panel_marks_the_inst
     assert!(actions::is_overridden(item), "and the layers panel's dot says the instance changed it");
     assert_eq!(scene.groups(dot), [Group::Visible]);
     assert!(scene.harness.app.doc.item(a).is_some(), "the instance itself is untouched");
+    let main_label = Tree::of(&scene.harness.app.doc).find(&scene.harness.app.doc, scene.names["button"], "label").unwrap();
+    update(&mut scene, main_label, json!({ "color": "#00FF00" }));
+    assert!(scene.harness.app.doc.item(dot).unwrap().is_hidden, "a later edit of the main keeps it hidden");
 }
 
 #[test]
 fn layers_of_components_show_the_kits_icons() {
     use crate::icons::Icon;
-    let mut scene = Scene::new("ui-icons", variants_ops());
+    let scene = Scene::new("ui-icons", variants_ops());
     let doc = &scene.harness.app.doc;
     assert_eq!(super::components::layer_icon(doc.item(scene.names["set"]).unwrap()), Some(Icon::Stack), "a set");
     assert_eq!(super::components::layer_icon(doc.item(scene.names["v1"]).unwrap()), Some(Icon::DiamondsFour), "a main");
@@ -680,11 +688,13 @@ fn a_component_dropped_on_an_auto_layout_frame_lands_in_its_flow_and_on_a_plain_
     assert_eq!(super::components::drop_home(doc, at(&scene, plain)), super::components::DropHome::Frame(plain));
     assert_eq!(super::components::drop_home(doc, fc_core::v2(-900.0, -900.0)), super::components::DropHome::Board);
     let home = super::components::drop_home(&scene.harness.app.doc, at(&scene, row));
-    super::components::place_instance_in(scene.app(), pill, at(&scene, row), &home);
+    let row_at = at(&scene, row);
+    super::components::place_instance_in(scene.app(), pill, row_at, &home);
     let placed = scene.harness.app.sel.single().expect("the instance is selected");
     assert_eq!(scene.harness.app.doc.item(placed).unwrap().frame, Some(row), "it is in the row");
     let home = super::components::drop_home(&scene.harness.app.doc, at(&scene, plain));
-    super::components::place_instance_in(scene.app(), pill, at(&scene, plain), &home);
+    let plain_at = at(&scene, plain);
+    super::components::place_instance_in(scene.app(), pill, plain_at, &home);
     let placed = scene.harness.app.sel.single().unwrap();
     assert_eq!(scene.harness.app.doc.item(placed).unwrap().frame, Some(plain), "it is in the plain frame");
 }
@@ -695,7 +705,8 @@ fn an_alt_drop_over_an_instance_swaps_it_and_a_hit_on_a_layer_inside_it_counts()
     let i = scene.names["i"];
     let doc = &scene.harness.app.doc;
     let position = doc.item(i).unwrap().transform.pos;
-    assert!(super::components::swap_under(scene.app(), position, actions::SwapTarget::Local(scene.names["card"])));
+    let card = scene.names["card"];
+    assert!(super::components::swap_under(scene.app(), position, actions::SwapTarget::Local(card)));
     assert_eq!(main_of(&scene, i), scene.names["card"]);
     assert!(!super::components::swap_under(scene.app(), fc_core::v2(-900.0, -900.0), actions::SwapTarget::Local(1)));
 }

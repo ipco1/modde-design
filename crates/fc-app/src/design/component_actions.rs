@@ -11,15 +11,13 @@ use super::is_design_board;
 use crate::app::FrankApp;
 use fc_core::components::{self, ComponentRole, Group, PropertyKind, Tree};
 use fc_core::design_tree::apply::{
-    ComponentCreateMultipleOp, CopyOp, DetachOp, InstancePushOp, InstanceResetOp, InstanceSetOp, MainRestoreOp,
+    ComponentCreateMultipleOp, DeleteOp, DetachOp, InstancePushOp, InstanceResetOp, InstanceSetOp, MainRestoreOp,
     VariantAddOp,
 };
 use fc_core::design_tree::{DesignOp, NodeRef};
 use fc_core::{BoardId, Document, Id, ItemKind};
 use std::collections::BTreeMap;
 
-/// Key the instance a "Copy as instance" makes gets, so it can be selected.
-const COPIED_KEY: &str = "copied";
 /// Key the variant "Add variant" makes gets, so it can be selected.
 pub const ADDED_KEY: &str = "added";
 
@@ -180,18 +178,31 @@ pub fn select_all_instances(app: &mut FrankApp, node: Id) {
     app.sel.link = None;
 }
 
-/// Go to main component: selects the main, or opens the page a copy of it came from.
+/// Go to main component: from an instance, selects the main (or opens the page a copy of it came from); from a layer
+/// inside an instance, the layer it mirrors in the main.
 pub fn go_to_main(app: &mut FrankApp, node: Id) {
     let Some(instance) = root_instance_of(&app.doc, node).or(Some(node)) else { return };
     let main = app.doc.item(instance).and_then(components::instance).map(|inner| inner.main);
     let Some(main) = main else { return };
+    let mirrored = match app.doc.item(node).and_then(|item| item.component.as_ref()) {
+        Some(ComponentRole::Part(part)) => Some(part.source),
+        Some(ComponentRole::Instance(inner)) => inner.source,
+        _ => None,
+    };
     match app.doc.item(main).and_then(components::linked) {
         Some(link) => {
-            let (page, source) = (link.page, link.source);
+            let page = link.page;
+            // The copy's own node → the node it mirrors on the other page.
+            let target = match mirrored {
+                Some(here) => link.ids.iter().find(|(_, copy)| **copy == here).map(|(there, _)| *there),
+                None => Some(link.source),
+            };
             super::open_design_space(app, page);
-            app.sel.set(source);
+            if let Some(target) = target {
+                app.sel.set(target);
+            }
         }
-        None => app.sel.set(main),
+        None => app.sel.set(mirrored.unwrap_or(main)),
     }
 }
 
@@ -237,17 +248,34 @@ pub fn create_multiple(app: &mut FrankApp) {
     apply_ops(app, vec![DesignOp::ComponentCreateMultiple(create)], None);
 }
 
-/// Copy as instance: an instance of the main, next to it, selected.
+/// Space between a main and the instance "Copy as instance" puts beside it (world units).
+const COPY_GAP: f32 = 40.0;
+
+/// Copy as instance: an instance of the main, to the right of it, selected. (`copy` would add a variant to the set
+/// when the main is one of its variants.)
 pub fn copy_as_instance(app: &mut FrankApp, main: Id) {
-    let copy = CopyOp {
-        node: NodeRef::Id(main),
-        parent: None,
-        index: None,
-        key: Some(COPIED_KEY.into()),
-        props: fc_core::design_tree::NodeProps::default(),
-        overrides: BTreeMap::new(),
+    let Some(item) = app.doc.item(main) else { return };
+    let bounds = item.transform.aabb();
+    let corner = fc_core::v2(bounds.max.x + COPY_GAP, bounds.min.y);
+    super::components::place_instance(app, main, corner);
+}
+
+/// A delete of layers inside instances: hides them with one `delete` operation, which is how the core records the
+/// change as the instance's own. Returns the ids that are not such layers, for the caller to delete as usual.
+pub fn hide_layers_of_instances(app: &mut FrankApp, ids: Vec<Id>) -> Vec<Id> {
+    let is_layer = |id: &Id| {
+        app.doc.item(*id).is_some_and(|item| match item.component.as_ref() {
+            Some(ComponentRole::Part(_)) => true,
+            Some(ComponentRole::Instance(inner)) => inner.source.is_some(),
+            _ => false,
+        })
     };
-    apply_ops(app, vec![DesignOp::Copy(copy)], Some(COPIED_KEY));
+    let (layers, rest): (Vec<Id>, Vec<Id>) = ids.into_iter().partition(is_layer);
+    if !layers.is_empty() {
+        let ops = layers.into_iter().map(|id| DesignOp::Delete(DeleteOp { node: NodeRef::Id(id) })).collect();
+        apply_ops(app, ops, None);
+    }
+    rest
 }
 
 /// Swap instances to another main (this page's, or a copy of another page's linked first). The instances of this

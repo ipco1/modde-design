@@ -481,6 +481,8 @@ fn delete_unlocked(app: &mut FrankApp) -> Option<usize> {
     }
     // A design space's card goes and its space stays (DR5.21.9).
     let unlocked = crate::boards::space_card::delete_space_cards(app, unlocked);
+    // A layer inside an instance can't go: `design_apply` `delete` hides it and the instance records the change.
+    let unlocked = crate::design::component_actions::hide_layers_of_instances(app, unlocked);
     if !unlocked.is_empty() {
         is_ok &= app.dispatch(Command::ItemsDelete(command::ItemsDelete { board, items: unlocked })).is_ok();
     }

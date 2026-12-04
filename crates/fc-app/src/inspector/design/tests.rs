@@ -298,20 +298,26 @@ fn the_panels_segments_are_32_wide_and_2_apart_so_four_make_138_and_three_make_1
 fn an_instances_header_has_go_to_main_reset_and_detach_and_a_linked_copy_cannot_detach() {
     use super::component::{InstanceButton, instance_buttons};
     let order = |buttons: Vec<(InstanceButton, _)>| buttons.into_iter().map(|(button, _)| button).collect::<Vec<_>>();
-    // The first button is the rightmost, so these read Go to main, Reset, Detach from the left.
+    // The first button is the rightmost, so these read Go to main, Reset, Detach, More from the left.
     assert_eq!(
-        order(instance_buttons(true, true, true)),
-        [InstanceButton::Detach, InstanceButton::ResetChanges, InstanceButton::GoToMain]
+        order(instance_buttons(true, true, Some(true))),
+        [InstanceButton::More, InstanceButton::Detach, InstanceButton::ResetChanges, InstanceButton::GoToMain]
     );
     assert_eq!(
-        order(instance_buttons(false, true, true)),
-        [InstanceButton::ResetChanges, InstanceButton::GoToMain],
+        order(instance_buttons(false, true, Some(true))),
+        [InstanceButton::More, InstanceButton::ResetChanges, InstanceButton::GoToMain],
         "a copy of a component of another page has no detach"
     );
-    let buttons = instance_buttons(true, false, false);
-    assert!(!buttons[1].1.is_enabled, "nothing to reset until something is overridden");
-    assert!(!buttons[2].1.is_enabled, "a missing main has nothing to go to");
-    assert!(buttons[0].1.is_enabled);
+    assert_eq!(
+        order(instance_buttons(true, true, None)),
+        [InstanceButton::More, InstanceButton::Detach, InstanceButton::ResetChanges],
+        "several instances have no main to go to"
+    );
+    let buttons = instance_buttons(true, false, Some(false));
+    assert!(buttons[0].1.is_enabled, "the menu is always there");
+    assert!(buttons[1].1.is_enabled);
+    assert!(!buttons[2].1.is_enabled, "nothing to reset until something is overridden");
+    assert!(!buttons[3].1.is_enabled, "a missing main has nothing to go to");
 }
 
 #[test]
