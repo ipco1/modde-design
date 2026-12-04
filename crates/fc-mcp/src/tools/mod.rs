@@ -16,6 +16,7 @@ mod comment;
 mod core;
 mod design;
 mod design_import;
+mod design_import_layers;
 mod design_tree;
 mod design_pages;
 mod design_output;
@@ -148,8 +149,9 @@ pub fn tools() -> Vec<Tool> {
         image_bank::tools(),
         design::tools(),
         design_tree::tools(),
-        design_pages::tools(),
         design_import::tools(),
+        design_pages::tools(),
+        design_import_layers::tools(),
         design_output::tools(),
         draft_guide::tools(),
         free_wall::tools(),

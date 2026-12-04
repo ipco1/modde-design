@@ -337,6 +337,9 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Draw a free-placement section around layers | `design_apply` (`section` insert and `move`) | [x] |
 | Draw a slice and export its page region | `design_apply` (`slice` insert), `export_svg`, `design_render` | [x] |
 | Draw an arrow on a design page | `design_apply` (`arrow`) | [x] |
+| Design › Import web page… (URL, HTML file or pasted HTML as layers) | `design_import` (`url`, `file`, `html` sources), `design_apply` `import_layers` | [x] |
+| Design › Import SVG as layers… / Convert to layers on an SVG card | `design_import` (`svg`, `file`, `card` sources) | [x] |
+| Design › paste SVG or HTML from another tool builds layers | `items_paste_text` on a design space (routes to `design_import`) | [x] |
 | Design Pencil and Comment tools | Existing `drawing_*` and `comment_*` tools | [x] |
 | Properties: X, Y, W, H, rotation, opacity; radius, font size; fill, stroke, text colour, font family and weight; align to frame | `item_transform`, `item_update`, `item_style` (`font_family`, `font_weight`), `arrange_align` | [x] |
 | Export as SVG…, Copy as ▸ SVG | `export_svg` (read-only; the file or clipboard is the caller's) | [x] |

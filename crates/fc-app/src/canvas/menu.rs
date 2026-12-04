@@ -188,6 +188,9 @@ fn add_entries(app: &mut FrankApp, ui: &mut egui::Ui, point: V2) {
             ui.close();
             super::view_menu::add_upload_placeholder(app, point);
         }
+        if is_design {
+            crate::design::import_layers::menu_entries(app, ui, point);
+        }
     });
 }
 
