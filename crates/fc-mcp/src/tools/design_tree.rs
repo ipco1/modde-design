@@ -417,7 +417,9 @@ One call holds many operations; it is one undo step and all or nothing. Insert w
   `letter_spacing` (px), `text_align`. Without a width it grows with its words; `width: "fill"` or a number wraps.
   The answer gives measured sizes.
 - Words in different looks: `rich_text` instead of `text`, in the rich-text Markdown dialect: `**bold**`, `*italic*`,
-  `[a word]{size=48 weight=800 color=red}` (size in world units 4–1000, weight 100–900), `[docs](https://…)`.
+  `[a word]{size=48 weight=800 color=red}` (size in world units 4–1000, weight 100–900),
+  `[a word]{family="Playfair Display" spacing=-5}` (another family; letter spacing in percent of the size, −50–200),
+  `[docs](https://…)`.
   `design_read` with `fields: ["text"]` returns `rich_text` for a text that has formatting; send it back as it is
   to rewrite the same words. The layer grows to its tallest span.
 - Icons: `{"type": "icon", "icon": "magnifying-glass", "width": 16, "height": 16, "color": "$fg-2"}` (Phosphor;

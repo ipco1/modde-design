@@ -76,3 +76,21 @@ fn a_layer_named_after_its_words_follows_the_rich_text() {
     let name = ws.board(board).unwrap().doc.item(id).unwrap().name.clone();
     assert_eq!(name, "Hello world");
 }
+
+#[test]
+fn a_word_in_another_family_or_with_letter_spacing_makes_the_label_wider_and_reads_back() {
+    let mut ws = Workspace::default();
+    let board = ws.add_project("Design");
+    // Narrow letters: a monospace face gives each one the width of an "m".
+    let plain = insert(&mut ws, board, json!({ "key": "plain", "text": "iiiiiiii" }));
+    let mono_source = "[iiiiiiii]{family=\"Geist Mono\"}";
+    let mono = insert(&mut ws, board, json!({ "key": "mono", "rich_text": mono_source }));
+    let spaced_source = "[iiiiiiii]{spacing=50}";
+    let spaced = insert(&mut ws, board, json!({ "key": "spaced", "rich_text": spaced_source }));
+    let (plain, mono, spaced) =
+        (text_node(&ws, board, plain), text_node(&ws, board, mono), text_node(&ws, board, spaced));
+    assert!(mono.width > plain.width * 1.5, "{} vs {}", mono.width, plain.width);
+    assert!(spaced.width > plain.width * 1.5, "{} vs {}", spaced.width, plain.width);
+    assert_eq!(mono.text.unwrap().rich_text.as_deref(), Some(mono_source));
+    assert_eq!(spaced.text.unwrap().rich_text.as_deref(), Some(spaced_source));
+}

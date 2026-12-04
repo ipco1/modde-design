@@ -48,16 +48,27 @@ fn answers() -> &'static Mutex<HashMap<FaceRequest, FontFaces>> {
 pub fn resolve(ctx: &egui::Context, project_fonts: &[ProjectFont], typeface: Option<&Typeface>) -> Option<FontFaces> {
     let typeface = typeface?;
     let family = typeface.family.as_deref()?;
-    if let Some(bundled) = bundled(family, typeface.weight) {
+    resolve_family(ctx, project_fonts, family, typeface.weight, typeface.typography.is_italic)
+}
+
+/// The faces of `family` at `weight`, starting to load them if they aren't yet: what a label's family, or a span's
+/// own family (E12.1), draws with. `None` until the faces are ready.
+pub fn resolve_family(
+    ctx: &egui::Context,
+    project_fonts: &[ProjectFont],
+    family: &str,
+    weight: u16,
+    is_italic: bool,
+) -> Option<FontFaces> {
+    if let Some(bundled) = bundled(family, weight) {
         return Some(bundled);
     }
-    let is_italic = typeface.typography.is_italic;
-    let request = FaceRequest { family: family.to_owned(), weight: typeface.weight, is_italic };
+    let request = FaceRequest { family: family.to_owned(), weight, is_italic };
     let font = project_font(project_fonts, family);
     let library = fonts::library(ctx);
     let mut library = library.lock();
-    let regular = ready_family(library.face_in_style(ctx, &font, Style::new(typeface.weight, is_italic)))?;
-    let bold_weight = (typeface.weight + BOLDER_STEP).min(fc_core::typeface::MAX_WEIGHT);
+    let regular = ready_family(library.face_in_style(ctx, &font, Style::new(weight, is_italic)))?;
+    let bold_weight = (weight + BOLDER_STEP).min(fc_core::typeface::MAX_WEIGHT);
     // The bold face loads after the regular one; until then bold spans use the regular face.
     let bold_face = library.face_in_style(ctx, &font, Style::new(bold_weight, is_italic));
     let bold = ready_family(bold_face).unwrap_or_else(|| regular.clone());
@@ -74,11 +85,15 @@ pub fn resolve(ctx: &egui::Context, project_fonts: &[ProjectFont], typeface: Opt
 pub fn cached(typeface: Option<&Typeface>) -> Option<FontFaces> {
     let typeface = typeface?;
     let family = typeface.family.as_deref()?;
-    if let Some(bundled) = bundled(family, typeface.weight) {
+    cached_family(family, typeface.weight, typeface.typography.is_italic)
+}
+
+/// What [`resolve_family`] last answered for this family, weight and slant.
+pub fn cached_family(family: &str, weight: u16, is_italic: bool) -> Option<FontFaces> {
+    if let Some(bundled) = bundled(family, weight) {
         return Some(bundled);
     }
-    let is_italic = typeface.typography.is_italic;
-    let request = FaceRequest { family: family.to_owned(), weight: typeface.weight, is_italic };
+    let request = FaceRequest { family: family.to_owned(), weight, is_italic };
     answers().lock().get(&request).cloned()
 }
 

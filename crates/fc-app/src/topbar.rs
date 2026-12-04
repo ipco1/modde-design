@@ -167,6 +167,8 @@ enum Action {
     ToggleProjects,
     ToggleInspector,
     OpenShare,
+    /// The "⋮" menu's Notifications: the list under the window's top-right corner.
+    OpenNotifications,
     ZoomIn,
     ZoomOut,
     ZoomReset,
@@ -481,7 +483,7 @@ fn right_group(app: &mut FrankApp, ui: &mut Ui, is_compact: bool, actions: &mut 
     }
     if !is_compact {
         ui.add_space(GROUP_GAP);
-        notifications_button(ui);
+        crate::reminders::bell(app, ui);
     }
     ui.add_space(GROUP_GAP);
     let max_shown = if is_compact { AVATARS_SHOWN_COMPACT } else { AVATARS_SHOWN };
@@ -566,16 +568,8 @@ fn present_button(ui: &mut Ui) {
     });
 }
 
-/// Notifications, disabled: reminders show as notices in the corner, and there is no list of them to open yet.
-// ponytail: enable when `reminders.rs` keeps a list of past notices to open from here (DR8.2, DR10.7).
-fn notifications_button(ui: &mut Ui) {
-    let reason = "Notifications: coming soon. Reminders show in the bottom-right corner.";
-    ui.add_enabled_ui(false, |ui| {
-        widgets::icon_button(ui, Icon::Bell, IconButtonSize::Large, false, reason);
-    });
-}
-
-/// The compact bar's "⋮" menu: zoom and the minimap, then notifications and present (both "Soon").
+/// The compact bar's "⋮" menu: zoom and the minimap, then notifications (they open the list under the corner of
+/// the window, as the bell does) and present ("Soon").
 fn overflow_menu(app: &FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
     let response = widgets::icon_button(ui, Icon::DotsThreeVertical, IconButtonSize::Large, false, "More");
     Popup::menu(&response).frame(widgets::menu_frame()).width(MENU_WIDTH).show(|ui| {
@@ -584,8 +578,10 @@ fn overflow_menu(app: &FrankApp, ui: &mut Ui, actions: &mut Vec<Action>) {
         widgets::menu_header(ui, &format!("Zoom · {}", zoom_label(app.canvas.cam.zoom)));
         zoom_rows(app, ui, actions);
         menu_separator(ui);
+        let unread = crate::reminders::unread_count(app);
+        let unread_label = if unread == 0 { String::new() } else { format!("{unread} new") };
+        menu_action(ui, actions, Icon::Bell, "Notifications", &unread_label, Action::OpenNotifications);
         ui.add_enabled_ui(false, |ui| {
-            widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::Bell), "Notifications", "Soon");
             widgets::menu_row(ui, MenuRowKind::Default, Some(Icon::Play), "Present", "Soon");
         });
     });
@@ -705,6 +701,7 @@ fn apply(app: &mut FrankApp, ctx: &egui::Context, action: Action) {
             share.open(app);
             app.topbar_ui.share = share;
         }
+        Action::OpenNotifications => crate::reminders::open_list(app, ctx),
         Action::ZoomIn => zoom_by(app, ZOOM_STEP),
         Action::ZoomOut => zoom_by(app, 1.0 / ZOOM_STEP),
         Action::ZoomReset => app.canvas.set_zoom_centered(1.0),

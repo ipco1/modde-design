@@ -1,16 +1,19 @@
-//! Editing one span's font size, font weight and link address in a Markdown source (E3.3, E12.1, E9.3): pure
-//! functions on (text, selection) → (text, selection), like [`super::edit`], so the text toolbar and its link popover
-//! are tested without a UI.
+//! Editing one span's font size, weight, family, letter spacing and link address in a Markdown source (E3.3, E12.1,
+//! E9.3): pure functions on (text, selection) → (text, selection), like [`super::edit`], so the text toolbar and
+//! its link popover are tested without a UI.
 //!
-//! A size or weight is an attribute of a `[text]{size=24 weight=700}` span. Setting one on text that already is
-//! exactly such a span rewrites that span's attribute list instead of nesting a second bracket, so picking sizes
-//! one after the other keeps the source short.
+//! A size, weight, family or spacing is an attribute of a `[text]{size=24 weight=700}` span. Setting one on text
+//! that already is exactly such a span rewrites that span's attribute list instead of nesting a second bracket, so
+//! picking sizes one after the other keeps the source short.
 
 use super::edit::{Edited, Selection, apply_edits, insert, replace, trim_range};
-use super::inline::{self, RunRole};
+use super::inline::{self, RunRole, attribute_words};
 use super::lines::lines;
 use super::serialize::escape_url;
-use super::tree::{MAX_SPAN_FONT_SIZE, MAX_SPAN_FONT_WEIGHT, MIN_SPAN_FONT_SIZE, MIN_SPAN_FONT_WEIGHT};
+use super::tree::{
+    MAX_SPAN_FONT_SIZE, MAX_SPAN_FONT_WEIGHT, MAX_SPAN_LETTER_SPACING, MIN_SPAN_FONT_SIZE, MIN_SPAN_FONT_WEIGHT,
+    MIN_SPAN_LETTER_SPACING, SpanStyle, clean_span_family,
+};
 use std::ops::Range;
 
 /// The two font settings a span can carry besides marks and colours.
@@ -43,20 +46,46 @@ impl FontAttribute {
 /// when the selection covers several. With a caret only, a span is opened with the caret inside so typing comes out
 /// sized; clearing at a caret does nothing. Clearing text that no span of its own sets leaves it as it is.
 pub fn set_font(text: &str, selection: Selection, attribute: FontAttribute, value: Option<u16>) -> Edited {
-    let value = value.map(|value| attribute.clamp(value));
+    let value = value.map(|value| attribute.clamp(value).to_string());
+    set_attribute(text, selection, attribute.key(), value)
+}
+
+/// Sets (`Some`) or clears (`None`) the font family of the selected text: `[text]{family="Open Sans"}`, like
+/// [`set_font`]. A name the attribute can't carry (see [`clean_span_family`]) changes nothing.
+pub fn set_font_family(text: &str, selection: Selection, family: Option<&str>) -> Edited {
+    let value = match family {
+        Some(name) => match clean_span_family(name) {
+            Some(clean) => Some(format!("\"{clean}\"")),
+            None => return Edited { text: text.to_owned(), selection },
+        },
+        None => None,
+    };
+    set_attribute(text, selection, "family", value)
+}
+
+/// Sets (`Some`) or clears (`None`) the letter spacing of the selected text, in percent of its size:
+/// `[text]{spacing=12}`, like [`set_font`]. Values are kept inside the range the dialect reads back.
+pub fn set_letter_spacing(text: &str, selection: Selection, percent: Option<i16>) -> Edited {
+    let value = percent.map(|percent| percent.clamp(MIN_SPAN_LETTER_SPACING, MAX_SPAN_LETTER_SPACING).to_string());
+    set_attribute(text, selection, "spacing", value)
+}
+
+/// The shared edit behind the setters above: `key=value` on the selected text (`value` already written, quotes
+/// included), or the key removed when `value` is `None`.
+fn set_attribute(text: &str, selection: Selection, key: &str, value: Option<String>) -> Edited {
     let unchanged = || Edited { text: text.to_owned(), selection };
     if selection.is_caret() {
         let Some(value) = value else { return unchanged() };
         let at = selection.head;
-        let inserted = format!("[]{{{}={value}}}", attribute.key());
+        let inserted = format!("[]{{{key}={value}}}");
         return insert(text, at, &inserted, at + 1);
     }
     let (start, end) = trim_range(text, selection.start(), selection.end());
-    if let Some(edited) = rewrite_exact_span(text, start..end, attribute, value) {
+    if let Some(edited) = rewrite_exact_span(text, start..end, key, value.as_deref()) {
         return edited;
     }
     let Some(value) = value else { return unchanged() };
-    let suffix = format!("]{{{}={value}}}", attribute.key());
+    let suffix = format!("]{{{key}={value}}}");
     let mut edits = Vec::new();
     for line in &lines(text) {
         let from = selection.start().max(line.content.start);
@@ -74,13 +103,8 @@ pub fn set_font(text: &str, selection: Selection, attribute: FontAttribute, valu
 }
 
 /// When `content` is exactly the inside of a `[...]{attributes}` span on one line, rewrites its attribute list with
-/// `attribute` set to `value` (or removed). A list left empty unwraps the span.
-fn rewrite_exact_span(
-    text: &str,
-    content: Range<usize>,
-    attribute: FontAttribute,
-    value: Option<u16>,
-) -> Option<Edited> {
+/// `key` set to `value` (or removed). A list left empty unwraps the span.
+fn rewrite_exact_span(text: &str, content: Range<usize>, key: &str, value: Option<&str>) -> Option<Edited> {
     let infos = lines(text);
     let line = infos.get(super::edit::line_at(&infos, content.start))?;
     if content.end > line.content.end || content.start < line.content.start {
@@ -97,9 +121,9 @@ fn rewrite_exact_span(
             && text[run.range.clone()].starts_with("]{")
     })?;
     let list = &text[close.range.start + 2..close.range.end - 1];
-    let mut words: Vec<&str> =
-        list.split_whitespace().filter(|word| !word.starts_with(&format!("{}=", attribute.key()))).collect();
-    let new_word = value.map(|value| format!("{}={value}", attribute.key()));
+    let key_prefix = format!("{key}=");
+    let mut words: Vec<&str> = attribute_words(list).into_iter().filter(|word| !word.starts_with(&key_prefix)).collect();
+    let new_word = value.map(|value| format!("{key_prefix}{value}"));
     if let Some(word) = &new_word {
         words.push(word);
     }
@@ -171,22 +195,33 @@ pub fn remove_link(text: &str, offset: usize) -> Option<Edited> {
     Some(Edited { text: apply_edits(text, &edits), selection: Selection::caret(caret) })
 }
 
-/// The size and weight a span sets on the text at `offset` (a caret's neighbourhood), for the toolbar's buttons:
-/// `(font_size, font_weight)`, each `None` when the text keeps the label's. The weight is the span's own, else
-/// bold's 700.
-pub fn font_at(text: &str, offset: usize) -> (Option<u16>, Option<u16>) {
+/// The style of the text at `offset` (a caret's neighbourhood): the text before the caret is what typing continues;
+/// at the start of a line, the text after it. `None` for an empty line.
+fn style_at(text: &str, offset: usize) -> Option<SpanStyle> {
     let offset = offset.min(text.len());
     let infos = lines(text);
-    let Some(line) = infos.get(super::edit::line_at(&infos, offset)) else { return (None, None) };
+    let line = infos.get(super::edit::line_at(&infos, offset))?;
     let runs = inline::runs(text, line.content.clone());
     let at = |run: &&inline::Run| !matches!(run.role, RunRole::Marker { .. });
-    // The text before the caret is what typing continues; at the start of a line, the text after it.
     let run = runs
         .iter()
         .filter(at)
         .find(|run| run.range.start < offset && offset <= run.range.end)
         .or_else(|| runs.iter().filter(at).find(|run| run.range.start <= offset && offset < run.range.end));
-    run.map_or((None, None), |run| (run.style.font_size, run.style.effective_weight()))
+    run.map(|run| run.style.clone())
+}
+
+/// The size and weight a span sets on the text at `offset` (a caret's neighbourhood), for the toolbar's buttons:
+/// `(font_size, font_weight)`, each `None` when the text keeps the label's. The weight is the span's own, else
+/// bold's 700.
+pub fn font_at(text: &str, offset: usize) -> (Option<u16>, Option<u16>) {
+    style_at(text, offset).map_or((None, None), |style| (style.font_size, style.effective_weight()))
+}
+
+/// The family and letter spacing a span sets on the text at `offset`, for the toolbar's controls: each `None` when
+/// the text keeps the label's.
+pub fn family_and_spacing_at(text: &str, offset: usize) -> (Option<String>, Option<i16>) {
+    style_at(text, offset).map_or((None, None), |style| (style.font_family, style.letter_spacing))
 }
 
 #[cfg(test)]
@@ -258,6 +293,57 @@ mod tests {
     fn values_are_kept_inside_the_range_the_dialect_reads() {
         assert_eq!(size("«x»", Some(2)), "«[x]{size=4}»");
         assert_eq!(size("«x»", Some(5000)), "«[x]{size=1000}»");
+    }
+
+    #[test]
+    fn a_family_is_set_quoted_rewritten_in_the_same_span_and_cleared() {
+        let (text, selection) = at("a «big» word");
+        let edited = set_font_family(&text, selection, Some("Open Sans"));
+        assert_eq!(show(&edited), "a «[big]{family=\"Open Sans\"}» word");
+        let style = &parse(&edited.text).blocks[0].content().unwrap()[1].style;
+        assert_eq!(style.font_family.as_deref(), Some("Open Sans"));
+        let (inside, inside_selection) = at("a [«big»]{family=\"Open Sans\"} word");
+        let again = set_font_family(&inside, inside_selection, Some("Inter"));
+        assert_eq!(show(&again), "a [«big»]{family=\"Inter\"} word");
+        let cleared = set_font_family(&again.text, again.selection, None);
+        assert_eq!(show(&cleared), "a «big» word");
+    }
+
+    #[test]
+    fn a_family_shares_the_span_with_a_size_and_keeps_it_when_cleared() {
+        let (text, selection) = at("a [«big»]{family=\"Open Sans\" size=32} word");
+        let edited = set_font_family(&text, selection, None);
+        assert_eq!(show(&edited), "a [«big»]{size=32} word");
+        let sized = set_font(&text, selection, FontAttribute::Size, Some(40));
+        assert_eq!(show(&sized), "a [«big»]{family=\"Open Sans\" size=40} word");
+    }
+
+    #[test]
+    fn a_family_the_attribute_cannot_carry_changes_nothing() {
+        let (text, selection) = at("a «big» word");
+        for name in ["", "  ", "a\"b", "a}b"] {
+            assert_eq!(show(&set_font_family(&text, selection, Some(name))), "a «big» word", "{name:?}");
+        }
+    }
+
+    #[test]
+    fn letter_spacing_is_set_clamped_and_cleared() {
+        let (text, selection) = at("a «big» word");
+        let edited = set_letter_spacing(&text, selection, Some(-8));
+        assert_eq!(show(&edited), "a «[big]{spacing=-8}» word");
+        let style = &parse(&edited.text).blocks[0].content().unwrap()[1].style;
+        assert_eq!(style.letter_spacing, Some(-8));
+        assert_eq!(show(&set_letter_spacing(&text, selection, Some(900))), "a «[big]{spacing=200}» word");
+        assert_eq!(show(&set_letter_spacing(&edited.text, edited.selection, None)), "a «big» word");
+        assert_eq!(show(&set_letter_spacing("say |", Selection::caret(4), Some(5))), "say [|]{spacing=5}");
+    }
+
+    #[test]
+    fn the_toolbar_reads_the_family_and_spacing_at_the_caret() {
+        let text = "a [big]{family=\"Open Sans\" spacing=10} b";
+        assert_eq!(family_and_spacing_at(text, 5), (Some("Open Sans".to_owned()), Some(10)));
+        assert_eq!(family_and_spacing_at(text, 1), (None, None));
+        assert_eq!(family_and_spacing_at("", 0), (None, None));
     }
 
     #[test]

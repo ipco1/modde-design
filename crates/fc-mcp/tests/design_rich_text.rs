@@ -51,3 +51,22 @@ fn text_and_rich_text_together_are_refused_and_change_nothing() {
     assert!(message.contains("not both"), "{message}");
     assert_eq!(session.item_count(space), before);
 }
+
+#[test]
+fn a_word_in_another_family_with_letter_spacing_is_built_read_back_and_exported() {
+    let mut session = Session::new();
+    let space = design_space(&mut session);
+    let source = "A [fancy]{family=\"Geist Mono\" spacing=10} word";
+    let node = json!({ "type": "text", "key": "rich", "rich_text": source, "font_size": 20 });
+    let applied = session.ok("design_apply", json!({ "board": space, "ops": [{ "op": "insert", "node": node }] }));
+    assert_eq!(applied["problems"], json!([]));
+    let rich = applied["names"]["rich"].as_u64().unwrap();
+
+    let tree = session.ok("design_read", json!({ "board": space, "fields": ["text"] }));
+    let node = tree["nodes"].as_array().unwrap().iter().find(|node| node["id"] == rich).unwrap();
+    assert_eq!(node["text"]["rich_text"], source);
+
+    let exported = session.ok("export_svg", json!({ "board": space, "items": [rich] }));
+    let svg = exported["svg"].as_str().unwrap();
+    assert!(svg.contains(r#"font-family="Geist Mono" letter-spacing="2""#), "{svg}");
+}

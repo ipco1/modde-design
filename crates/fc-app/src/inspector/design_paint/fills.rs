@@ -113,21 +113,9 @@ pub(in crate::inspector) fn extra_fills(
     let mut fills = paint.fills.clone();
     let mut is_changed = false;
     menu_popup(add, |ui| {
-        let base = item.style.fill;
-        let [red, green, blue, _] = base.0;
-        let stops = vec![GradientStop::new(0.0, Rgba::rgb(red, green, blue)), GradientStop::new(1.0, GRADIENT_END)];
-        let gradients = [
-            ("Linear gradient", FillKind::Linear { angle_degrees: NEW_LINEAR_ANGLE, stops: stops.clone() }),
-            ("Radial gradient", FillKind::Radial { stops: stops.clone() }),
-            ("Angular gradient", FillKind::Angular { angle_degrees: NEW_ANGULAR_START, stops }),
-        ];
-        if ui.button("Solid").clicked() {
-            fills.push(Fill::solid(NEW_SOLID));
-            is_changed = true;
-        }
-        for (label, kind) in gradients {
+        for (label, fill) in new_fill_choices(item.style.fill) {
             if ui.button(label).clicked() {
-                fills.push(Fill { kind, opacity: 1.0, is_visible: true });
+                fills.push(fill);
                 is_changed = true;
             }
         }
@@ -142,12 +130,43 @@ pub(in crate::inspector) fn extra_fills(
             hint(ui, "Image fills use an image on this board: drop one in first.");
         }
     });
+    is_changed |= fill_list(ui, item.id, &mut fills, &context);
+    if is_changed {
+        let update = PaintUpdate { fills: Some(fills), ..paint_update(board, item) };
+        commands.push(Command::Paint(PaintCommand::Update(update)));
+    }
+}
+
+/// The fills a new one can be: a solid colour and the three gradients, which start from `base` (the item's own fill)
+/// fading to white.
+pub(in crate::inspector) fn new_fill_choices(base: Rgba) -> Vec<(&'static str, Fill)> {
+    let [red, green, blue, _] = base.0;
+    let stops = vec![GradientStop::new(0.0, Rgba::rgb(red, green, blue)), GradientStop::new(1.0, GRADIENT_END)];
+    let gradient = |kind| Fill { kind, opacity: 1.0, is_visible: true };
+    vec![
+        ("Solid", Fill::solid(NEW_SOLID)),
+        ("Linear gradient", gradient(FillKind::Linear { angle_degrees: NEW_LINEAR_ANGLE, stops: stops.clone() })),
+        ("Radial gradient", gradient(FillKind::Radial { stops: stops.clone() })),
+        ("Angular gradient", gradient(FillKind::Angular { angle_degrees: NEW_ANGULAR_START, stops })),
+    ]
+}
+
+/// The rows of a list of fills, top of the list first, each with its kind, eye, order and remove buttons. `owner`
+/// keeps the rows' widget ids apart (the item, or the first item of a multi-selection). Edits `fills` and returns
+/// whether it changed.
+pub(in crate::inspector) fn fill_list(
+    ui: &mut egui::Ui,
+    owner: fc_core::Id,
+    fills: &mut Vec<Fill>,
+    context: &PaintVariables<'_>,
+) -> bool {
+    let mut is_changed = false;
     let mut removed = None;
     let mut moved = None;
     let count = fills.len();
     for index in (0..count).rev() {
-        ui.push_id(("fc-design-fill", item.id, index), |ui| {
-            let row = FillRow { item: item.id, index, count, context: &context };
+        ui.push_id(("fc-design-fill", owner, index), |ui| {
+            let row = FillRow { item: owner, index, count, context };
             is_changed |= row.show(ui, &mut fills[index], &mut removed, &mut moved);
         });
     }
@@ -159,10 +178,7 @@ pub(in crate::inspector) fn extra_fills(
         fills.swap(from, to);
         is_changed = true;
     }
-    if is_changed {
-        let update = PaintUpdate { fills: Some(fills), ..paint_update(board, item) };
-        commands.push(Command::Paint(PaintCommand::Update(update)));
-    }
+    is_changed
 }
 
 /// One fill's place in the list, and the project's variables its stops can follow.

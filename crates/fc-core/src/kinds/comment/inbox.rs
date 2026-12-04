@@ -126,6 +126,71 @@ pub fn list_threads(doc: &Document, board: BoardId, query: &ThreadQuery, reads: 
     threads
 }
 
+/// One thread of a project, with the board it is on (the project-wide comment list, I3.7).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectThread {
+    /// The board the thread's card is on.
+    pub board: BoardId,
+    pub board_name: String,
+    #[serde(flatten)]
+    pub thread: ThreadSummary,
+}
+
+/// Every board of the project that holds `board`, the project's own board first, then each board below it in card
+/// order (a board's children before the next sibling).
+pub fn project_boards(ws: &Workspace, board: BoardId) -> Vec<BoardId> {
+    let mut boards = Vec::new();
+    let mut pending = vec![ws.project_of(board)];
+    while let Some(next) = pending.pop() {
+        if boards.contains(&next) || ws.board(next).is_none() {
+            continue;
+        }
+        boards.push(next);
+        // The stack pops the last pushed first, so push the children backwards to visit them in card order.
+        pending.extend(ws.children(next).into_iter().rev());
+    }
+    boards
+}
+
+/// Lists the comment threads of every board of the project that holds `board`, like [`list_threads`] does for one
+/// board: the boards in [`project_boards`] order, each board's threads in board order. `open` is the board on screen
+/// with its live document (the workspace doesn't hold it while it is open). `anchor` of the query is ignored: an
+/// item id is only unique within its board.
+pub fn list_project_threads(
+    ws: &Workspace,
+    open: Option<(BoardId, &Document)>,
+    board: BoardId,
+    query: &ThreadQuery,
+    reads: &[CommentRead],
+) -> Vec<ProjectThread> {
+    let boards = project_boards(ws, board).into_iter().filter_map(|id| {
+        let found = ws.board(id)?;
+        let doc = match open {
+            Some((open_id, open_doc)) if open_id == id => open_doc,
+            _ => &found.doc,
+        };
+        Some((id, found.name.as_str(), doc))
+    });
+    list_threads_of_boards(boards, query, reads)
+}
+
+/// The threads of several boards, each with its board id and name, in the order given. The boards come from the
+/// workspace or, for an MCP server talking to the running app, from the app's live documents.
+pub fn list_threads_of_boards<'a>(
+    boards: impl IntoIterator<Item = (BoardId, &'a str, &'a Document)>,
+    query: &ThreadQuery,
+    reads: &[CommentRead],
+) -> Vec<ProjectThread> {
+    let query = ThreadQuery { anchor: None, filter: query.filter };
+    let mut threads = Vec::new();
+    for (board, board_name, doc) in boards {
+        for thread in list_threads(doc, board, &query, reads) {
+            threads.push(ProjectThread { board, board_name: board_name.to_owned(), thread });
+        }
+    }
+    threads
+}
+
 fn passes(filter: ThreadFilter, thread: &CommentThread, unread: usize) -> bool {
     match filter {
         ThreadFilter::All => true,
