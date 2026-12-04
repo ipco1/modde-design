@@ -63,7 +63,7 @@ pub(super) fn apply(doc: &mut Document, room: &ItemsMakeRoom, stamp: &Stamp) -> 
         .items
         .iter()
         .enumerate()
-        .filter(|(at, item)| *at != source && item.parent.is_none() && !item.is_locked)
+        .filter(|(at, item)| *at != source && item.parent.is_none() && !item.is_locked && !holds_or_is_held(item))
         .map(|(at, item)| {
             let bounds = doc.transform_at(item, 0.0).aabb();
             Neighbour { index: at, bounds, pushes: 0, has_moved: false }
@@ -81,6 +81,16 @@ pub(super) fn apply(doc: &mut Document, room: &ItemsMakeRoom, stamp: &Stamp) -> 
     }
     relayout_if_walls(doc, &moved);
     Ok(Outcome::default())
+}
+
+/// Frames, groups and what is inside them never move to make room: a layer pushed out of its frame would leave it
+/// (and a frame pushed alone would leave its layers behind). Design pages, where nearly everything is in a frame,
+/// are not rearranged by it.
+fn holds_or_is_held(item: &crate::model::Item) -> bool {
+    item.frame.is_some()
+        || item.group.is_some()
+        || crate::kinds::frame::is_frame(&item.kind)
+        || crate::kinds::group::is_group(&item.kind)
 }
 
 /// Moves the neighbours' boxes until none overlaps the source or a box that was pushed. Breadth first from the
@@ -177,6 +187,30 @@ mod tests {
         let dropped_box = item(&ws, board, dropped).transform.aabb();
         assert_eq!(item(&ws, board, left).transform.aabb().max.x, dropped_box.min.x - 10.0);
         assert_eq!(item(&ws, board, right).transform.aabb().min.x, dropped_box.max.x + 10.0);
+    }
+
+    #[test]
+    fn frames_and_the_layers_inside_them_never_move_to_make_room() {
+        let (mut ws, board) = board();
+        let create = crate::command::ItemCreate {
+            board,
+            kind: crate::model::ItemKind::Frame(crate::kinds::Frame::default()),
+            pos: Some(v2(0.0, 0.0)),
+            size: Some(v2(400.0, 300.0)),
+            name: None,
+            wall: None,
+            index: None,
+        };
+        let user = super::super::test_support::user();
+        let frame = apply_command(&mut ws, &Command::ItemCreate(create), &user).unwrap().items[0];
+        let inside = note(&mut ws, board, v2(100.0, 100.0), v2(100.0, 50.0));
+        ws.board_mut(board).unwrap().doc.item_mut(inside).unwrap().frame = Some(frame);
+        let (frame_before, inside_before) = (top_left(&ws, board, frame), top_left(&ws, board, inside));
+        let grown = note(&mut ws, board, v2(110.0, 110.0), v2(200.0, 100.0));
+        arrange(&mut ws, make_room(board, grown, RoomDirection::DownOrRight)).unwrap();
+        assert_eq!(top_left(&ws, board, frame), frame_before);
+        assert_eq!(top_left(&ws, board, inside), inside_before);
+        assert_eq!(item(&ws, board, inside).frame, Some(frame), "the layer stays in its frame");
     }
 
     #[test]
