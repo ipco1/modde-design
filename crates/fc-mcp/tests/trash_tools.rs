@@ -1,9 +1,8 @@
 //! The trash tools (`trash_*`), called over MCP with the result checked in the saved workspace. Their rules are
 //! tested in fc-core (`trash/tests.rs`).
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use serde_json::json;
 
 #[test]

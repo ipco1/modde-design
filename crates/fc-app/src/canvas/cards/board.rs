@@ -656,7 +656,7 @@ fn paint_open_overlay(paint: &CardPaint<'_>, geo: &Geo) {
     let (preview_min, preview) = space_preview_box(geo);
     geo.fill(painter, preview_min, preview, paint::radius_top(CARD_RADIUS * geo.scale), theme::overlay_scrim());
     let Some((min, size)) = open_button(paint, geo) else { return };
-    geo.fill(painter, min, size, radius(f32::from(theme::RADIUS_MD) * geo.scale), theme::accent());
+    geo.fill(painter, min, size, radius(f32::from(theme::RADIUS_MD) * geo.scale), theme::accent_fill());
     let line = Line { text: "Open in Design", font: paint.fonts.strong(OPEN_FONT), color: theme::text_on_accent() };
     paint_centered(painter, geo, line, min.x + size.x * 0.5, min.y + size.y * 0.5, size.x);
 }

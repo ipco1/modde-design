@@ -4,7 +4,7 @@
 //!
 //! Every edit is one `component_properties` operation (`design_tree/apply/components/properties.rs`).
 
-use super::super::super::{hint, wide_button};
+use super::super::{hint, wide_button};
 use super::variants::commit_field;
 use super::{Action, FIELD_WIDTH, op};
 use crate::icons::Icon;

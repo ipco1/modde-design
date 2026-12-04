@@ -2,9 +2,8 @@
 //! the image bank (`image_bank_search`, `image_bank_add`), over MCP. These tests never reach the internet: previews are skipped or aimed at this computer, which
 //! fc-net refuses. The real fetches are checked by fc-net's ignored test.
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use fc_core::ItemKind;
 use serde_json::json;
 

@@ -1,9 +1,8 @@
 //! The rich text tools over MCP (DR6): toggles by line, the read view, the hashtag setting, and Markdown written
 //! with `item_update` read back as structure. The editing rules are tested in fc-core's `richtext`.
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use serde_json::json;
 
 fn note_text(session: &Session, board: u64, item: u64) -> String {

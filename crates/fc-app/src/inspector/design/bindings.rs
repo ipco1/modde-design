@@ -5,7 +5,7 @@
 //!
 //! Every pick is one `design_apply` update (`"$name"`, or the plain value), as agents send it.
 
-use super::super::section;
+use super::section;
 use crate::app::FrankApp;
 use crate::canvas;
 use crate::widgets::{self, SelectOption};

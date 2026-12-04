@@ -2,7 +2,7 @@
 //! other as "Mixed". An edit goes to every selected layer that has the property: opacity to all of them, the radius
 //! to rectangles, frames and images, as the single-layer panel does. Each commit is one `design_apply` batch.
 
-use super::super::super::section;
+use super::super::section;
 use super::{Action, field, number_updates, uniform};
 use crate::icons::Icon;
 use crate::widgets::{self, IconButtonSize};

@@ -2,9 +2,8 @@
 //! by headings, a file card's document imports beside it, and a PDF's pages need poppler. Also the web video stills
 //! of `video_frame_grab` (DR5.8.3) that need no network.
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use fc_core::ItemKind;
 use serde_json::json;
 use std::io::Write;

@@ -2,9 +2,8 @@
 //! `design_read`, `design_render`), reordering a child with a slot (`design_move`), and duplicating inside a flow
 //! (`items_duplicate`), checked in the saved workspace.
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use fc_core::ItemKind;
 use serde_json::{Value, json};
 

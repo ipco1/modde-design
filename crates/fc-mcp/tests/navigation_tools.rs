@@ -1,9 +1,8 @@
 //! Navigation over MCP: documents outside any board in the project tree (`project_page_create`, DR5.3.8) and
 //! `fc://` links (`link_open`, DR2.3.5). Opening a link or a window needs the running app, so offline it says so.
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use fc_core::{BoardKind, ItemKind, project};
 use fc_mcp::NOT_RUNNING;
 use serde_json::{Value, json};

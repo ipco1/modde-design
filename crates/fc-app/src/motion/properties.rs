@@ -1,7 +1,7 @@
 //! Motion's properties panel on the right (MO6, pen M-02, M-06; `RightPanel/Motion` and its three variants).
 //!
 //! The header is the "Properties" tab and the button that hides the panel. Under it come the sections, each a column
-//! inset 16 points from the left and 8 from the right of the 240 point panel (`inset_column_at`, which also keeps
+//! inset 16 points from the left and 8 from the right of the 240 point panel (`widgets::panel`, which also keeps
 //! a control that is too wide from widening the panel):
 //!
 //! - **Output** first (MO6.1): "Add to queue", "Export" and a one line summary ("MP4 · 1080 × 1350 · 60 fps · 2 s").
@@ -20,10 +20,11 @@
 
 use super::edit;
 use crate::app::FrankApp;
-use crate::icons::{self, Icon};
+use crate::icons::Icon;
 use crate::theme;
-use crate::widgets::{self, ButtonKind, ButtonSize, SelectOption, TooltipExt};
-use eframe::egui::{self, Align, Align2, Layout, Rect, Sense, Stroke, Ui, UiBuilder, Vec2, pos2, vec2};
+use crate::widgets::panel::{Column, inset_column};
+use crate::widgets::{self, ButtonKind, ButtonSize, SelectOption};
+use eframe::egui::{self, Align, Align2, Layout, Rect, Sense, Ui, Vec2, vec2};
 use fc_core::design_tree::spec::ColorValue;
 use fc_core::motion::apply::CompositionUpdate;
 use fc_core::motion::composition::{Composition, KeyValue, Property, Repeat};
@@ -36,17 +37,6 @@ mod tests;
 
 const DIAMOND_SIZE: f32 = 10.0;
 const NOTE_ICON_SIZE: f32 = 12.0;
-/// The header: its height, how far its tab and collapse button sit from the edges and from the top (pen
-/// `RightPanel/Motion` › Header).
-const HEADER_HEIGHT: f32 = 44.0;
-const HEADER_INSET: f32 = 8.0;
-const HEADER_TOP: f32 = 10.0;
-/// The separator line `egui::Panel` draws on the panel's left edge takes its first point of the 240.
-const PANEL_EDGE: f32 = 1.0;
-/// A section's column starts 16 points from the panel's left edge and ends 8 from its right, as the pen's sections
-/// (their rows are 216 wide in the 240 panel), so no row may be wider than that.
-const INSET_LEFT: f32 = 16.0 - PANEL_EDGE;
-const INSET_RIGHT: f32 = 8.0;
 /// Room under a section's last row, above the hairline.
 const SECTION_PADDING_BOTTOM: f32 = 10.0;
 /// A property line: the key diamond's cell, the label and the 4 point gaps put the fields 80 points in.
@@ -94,7 +84,7 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
         let selected = edit::selected_nodes(app);
         let has_selection = !selected.is_empty();
         let is_open = is_output_open(ui, has_selection);
-        let mut column = Column::default();
+        let mut column = Column::new(SECTION_PADDING_BOTTOM);
         let mut is_toggled = false;
         column.bare(ui, "motion-output", |ui| is_toggled = output(app, ui, &composition, is_open));
         if is_toggled {
@@ -123,119 +113,9 @@ pub fn show(app: &mut FrankApp, ui: &mut Ui) {
 /// The header: the "Properties" tab and, with a composition open, the button that hides the panel (the top bar's
 /// panel toggle shows it again).
 fn header(app: &mut FrankApp, ui: &mut Ui, can_collapse: bool) {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEADER_HEIGHT), Sense::hover());
-    let tab_area = Rect::from_min_size(
-        rect.min + vec2(HEADER_INSET - PANEL_EDGE, HEADER_TOP),
-        vec2(rect.width() - 2.0 * HEADER_INSET, theme::FIELD_HEIGHT),
-    );
-    let layout = Layout::left_to_right(Align::Center);
-    let mut tab_ui = ui.new_child(UiBuilder::new().id_salt("motion-props-tab").max_rect(tab_area).layout(layout));
-    let tab = widgets::Tab { value: (), label: "Properties", count: None, tooltip: "" };
-    widgets::tabs(&mut tab_ui, &mut (), &[tab]);
-    if !can_collapse {
-        return;
-    }
-    let button = Rect::from_min_size(
-        pos2(rect.right() - HEADER_INSET - theme::ICON_BUTTON_SIZE, rect.top() + HEADER_TOP),
-        Vec2::splat(theme::ICON_BUTTON_SIZE),
-    );
-    if collapse_button(ui, button).clicked() {
+    if widgets::panel::header(ui, "Properties", "motion-props", can_collapse) {
         app.show_inspector = false;
     }
-}
-
-/// The collapse button: the top bar's mirrored sidebar icon on an `IconButton/24`.
-// ponytail: `widgets::icon_button` takes an `Icon`, and Phosphor has no right-hand sidebar, so this paints the top
-// bar's SVG itself; it goes when the kit's icon button takes an SVG.
-fn collapse_button(ui: &mut Ui, rect: Rect) -> egui::Response {
-    let tooltip = "Hide the properties panel";
-    let response = ui.interact(rect, ui.scope_id().with("motion-props-collapse"), Sense::click());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), tooltip));
-    if ui.is_rect_visible(rect) {
-        let palette = theme::palette();
-        let fill = if response.is_pointer_button_down_on() {
-            palette.bg_pressed
-        } else if response.hovered() {
-            palette.bg_hover
-        } else {
-            egui::Color32::TRANSPARENT
-        };
-        let painter = ui.painter();
-        painter.rect_filled(rect, theme::RADIUS_SM, fill);
-        widgets::focus_ring(ui, &response, rect, theme::RADIUS_SM);
-        let icon = Rect::from_center_size(rect.center(), Vec2::splat(theme::ICON_SIZE));
-        icons::paint_svg(painter, icon, "motion-props-collapse", crate::topbar::SIDEBAR_RIGHT_SVG, palette.icon_default);
-    }
-    response.tooltip(tooltip)
-}
-
-/// The panel's sections, one under the other, each with a hairline above it. A section that draws nothing takes no
-/// room and no hairline.
-#[derive(Default)]
-struct Column {
-    has_content: bool,
-}
-
-/// What separates a section from the one above it.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Rule {
-    /// A full-width hairline (not above the first section).
-    Above,
-    /// Nothing: the section is the first, or draws its own hairline.
-    None,
-}
-
-impl Column {
-    /// A section under a full-width hairline.
-    fn section(&mut self, ui: &mut Ui, id_salt: &str, add_contents: impl FnOnce(&mut Ui)) {
-        self.place(ui, id_salt, Rule::Above, add_contents);
-    }
-
-    /// A section that is the first, or that draws its own hairline.
-    fn bare(&mut self, ui: &mut Ui, id_salt: &str, add_contents: impl FnOnce(&mut Ui)) {
-        self.place(ui, id_salt, Rule::None, add_contents);
-    }
-
-    fn place(&mut self, ui: &mut Ui, id_salt: &str, rule: Rule, add_contents: impl FnOnce(&mut Ui)) {
-        let rule_height = if rule == Rule::Above && self.has_content { 1.0 } else { 0.0 };
-        let outer = ui.available_rect_before_wrap();
-        let used = inset_column_at(ui, outer, rule_height, id_salt, add_contents);
-        if used <= 0.0 {
-            return;
-        }
-        if rule_height > 0.0 {
-            let stroke = Stroke::new(1.0, theme::border());
-            ui.painter().hline(outer.x_range(), outer.top() + 0.5, stroke);
-        }
-        ui.allocate_space(vec2(outer.width(), rule_height + used + SECTION_PADDING_BOTTOM));
-        self.has_content = true;
-    }
-}
-
-/// Runs `add_contents` in the panel's column and takes the room it used (the empty panel's text).
-fn inset_column(ui: &mut Ui, id_salt: &str, add_contents: impl FnOnce(&mut Ui)) {
-    let outer = ui.available_rect_before_wrap();
-    let used = inset_column_at(ui, outer, 0.0, id_salt, add_contents);
-    ui.allocate_space(vec2(outer.width(), used.max(0.0)));
-}
-
-/// Lays `add_contents` out in a child `Ui` of `outer`'s width less the insets, `skip` points down, and returns the
-/// height it used. The child is clipped to `outer` and its size is never reported to `ui`: a control wider than
-/// the column is cut off, where it would otherwise widen the panel (a right `egui::Panel` keeps its fixed edge and
-/// grows into the viewer, which then paints over the panel's left side).
-fn inset_column_at(ui: &mut Ui, outer: Rect, skip: f32, id_salt: &str, add_contents: impl FnOnce(&mut Ui)) -> f32 {
-    let left = outer.left() + INSET_LEFT;
-    let right = (outer.right() - INSET_RIGHT).max(left);
-    let column = Rect::from_min_max(pos2(left, outer.top() + skip), pos2(right, outer.bottom()));
-    let layout = Layout::top_down(Align::Min);
-    let mut child = ui.new_child(UiBuilder::new().id_salt(id_salt).max_rect(column).layout(layout));
-    child.shrink_clip_rect(outer);
-    child.spacing_mut().item_spacing = vec2(8.0, 4.0);
-    add_contents(&mut child);
-    #[cfg(test)]
-    tests::note_overflow(ui.ctx(), id_salt, child.min_rect().right() - right);
-    let height = child.min_rect().height();
-    if height.is_finite() { height.max(0.0) } else { 0.0 }
 }
 
 /// A label in a property row's first column, left-aligned and cut off at `width`.

@@ -2,7 +2,7 @@
 //! layers in it, and their words when every layer is a one-line plain text. In a mixed selection the fields change
 //! only the texts, and say so. Each commit is one `design_apply` batch.
 
-use super::super::super::{hint, section};
+use super::super::{hint, section};
 use super::super::text::weight_name;
 use super::{Action, FIELD_WIDTH, field, number_edit, uniform, updates, variant_option};
 use crate::widgets;

@@ -1,9 +1,8 @@
 //! The project tools behind the projects dashboard (DR1), called over MCP. Their rules are tested in fc-core
 //! (`project_info.rs`, `project_copy.rs`, `project_dashboard.rs`, `view_state.rs`).
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use fc_core::ids::PersonId;
 use fc_core::view_state::{BoardCamera, ViewState};
 use fc_core::v2;

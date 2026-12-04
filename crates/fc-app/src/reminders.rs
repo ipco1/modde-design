@@ -743,7 +743,7 @@ mod desktop {
 
     /// Plays the chime and waits for it, on the worker.
     fn chime() {
-        let played = std::process::Command::new("ffplay")
+        let played = fc_core::bundled::command("ffplay")
             .args(["-nodisp", "-autoexit", "-loglevel", "quiet", "-f", "lavfi", "-i", CHIME])
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())

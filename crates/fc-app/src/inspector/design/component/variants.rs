@@ -4,7 +4,7 @@
 //! Every edit is one `design_apply` operation: `variant_set`, `variant_rename`, `variant_add`, `instance_set`
 //! (see `design_tree/apply/components/variants.rs`).
 
-use super::super::super::{hint, wide_button};
+use super::super::{hint, wide_button};
 use super::{Action, FIELD_WIDTH, op};
 use crate::design::components::LibraryPage;
 use crate::widgets::{self, SelectOption};

@@ -111,12 +111,12 @@ fn explain(error: &RunError) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
 
     /// A tiny test clip of `seconds` seconds, or `None` (the test is skipped) when ffmpeg isn't installed.
     fn clip(folder: &Path, seconds: u32) -> Option<std::path::PathBuf> {
         let path = folder.join("clip.mp4");
-        let made = Command::new(fc_core::bundled::program("ffmpeg"))
+        let made = fc_core::bundled::command("ffmpeg")
             .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
             .arg(format!("testsrc=size=320x180:rate=10:duration={seconds}"))
             .args(["-pix_fmt", "yuv420p"])

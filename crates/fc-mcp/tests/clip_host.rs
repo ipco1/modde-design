@@ -2,9 +2,8 @@
 //! a pipe in each direction, the browser's own extra arguments, and a project folder that an MCP session reads back.
 //! The host's rules are tested in `fc_mcp::native_host`.
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use fc_mcp::native_host::{read_message, write_message};
 use serde_json::{Value, json};
 use std::process::{Command, Stdio};

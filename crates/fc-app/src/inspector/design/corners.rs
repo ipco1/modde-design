@@ -1,12 +1,18 @@
-//! Corner radii and the stroke width per side in the Design properties panel (C2.1, C2.2, D5.3, D6.2). One
-//! radius, or four with the "Independent corners" toggle; one stroke width, or four with "Independent sides".
+//! Opacity, corner radii and the stroke width per side in the Design properties panel (C2.1, C2.2, D5.3, D6.2).
+//!
+//! - **Appearance** (kit `Props/Appearance`): opacity and radius side by side, with the button that gives each
+//!   corner its own radius (four fields under them, Shift keeps them linked while one is typed in).
+//! - **Stroke weight** (kit `Props/Stroke`): the weight, the position select the stroke section passes in, and the
+//!   button that gives each side its own width.
+//!
 //! Every edit is one `design_apply` update, as an agent sends it (`radius`, `corner_radii`, `stroke_width`,
-//! `stroke_widths`).
+//! `stroke_widths`), or `item_transform` for the opacity.
 
-use super::{MAX_RADIUS, MAX_STROKE_WIDTH, labelled};
+use super::rows::{self, Num};
+use super::{MAX_RADIUS, MAX_STROKE_WIDTH, glyphs, transform};
 use crate::icons::Icon;
-use crate::widgets::{self, IconButtonSize};
-use eframe::egui;
+use eframe::egui::Ui;
+use fc_core::command::ItemTransform;
 use fc_core::corners::{CornerRadii, CornerRadiiUpdate, radii_of, takes_corner_radii};
 use fc_core::design_tree::apply::UpdateOp;
 use fc_core::design_tree::spec::NumberValue;
@@ -23,29 +29,33 @@ const CORNER_FIELDS: [(&str, usize, &str); 4] =
 const SIDE_FIELDS: [(&str, usize, &str); 4] =
     [("T", 0, "Top"), ("R", 1, "Right"), ("B", 2, "Bottom"), ("L", 3, "Left")];
 
-/// The radius of a rectangle, frame or image, and its four corners when they are independent.
-pub(super) fn radius_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mut Vec<Command>) {
-    if !takes_corner_radii(&item.kind) {
-        return;
-    }
+/// The Appearance rows: opacity, then the radius of a rectangle, frame or image with the independent corners button,
+/// and the four corners when they are independent.
+pub(super) fn appearance_rows(ui: &mut Ui, item: &Item, board: BoardId, commands: &mut Vec<Command>) {
+    let can_round = takes_corner_radii(&item.kind);
     let radii = radii_of(item);
     let toggle_id = ui.make_persistent_id(("fc-independent-corners", item.id));
     let was_open = ui.data(|data| data.get_temp::<bool>(toggle_id)).unwrap_or(false);
-    let is_open = item.corners.is_some() || was_open;
+    let is_open = can_round && (item.corners.is_some() || was_open);
     let mut wants_toggle = false;
-    ui.horizontal(|ui| {
-        if is_open {
-            ui.label(egui::RichText::new("Corners").color(crate::theme::text_secondary()));
-        } else {
-            let mut radius = radii.largest();
-            let field = egui::DragValue::new(&mut radius).speed(0.5).range(0.0..=MAX_RADIUS).fixed_decimals(0);
-            if labelled(ui, "Radius", field).changed() {
-                let props = NodeProps { radius: Some(NumberValue::Number(radius)), ..Default::default() };
-                update(commands, board, item.id, props);
-            }
+    rows::row(ui, |ui| {
+        let width = if can_round { rows::half_with_button(ui) } else { rows::half(ui) };
+        let mut percent = item.transform.opacity * 100.0;
+        let opacity = Num::icon(Icon::CircleHalf).range(0.0..=100.0).suffix("%").tip("Opacity");
+        if rows::number(ui, ("fc-design-opacity", item.id), &mut percent, &opacity, width) {
+            let opacity = Some(percent / 100.0);
+            commands.push(Command::ItemTransform(ItemTransform { opacity, ..transform(board, item.id) }));
         }
-        let tooltip = "Independent corners";
-        wants_toggle = widgets::icon_button(ui, Icon::CornersOut, IconButtonSize::Small, is_open, tooltip).clicked();
+        if !can_round {
+            return;
+        }
+        let mut radius = radii.largest();
+        let field = Num::glyph(glyphs::corner).range(0.0..=MAX_RADIUS).speed(0.5).tip("Corner radius");
+        if rows::number(ui, ("fc-design-radius", item.id), &mut radius, &field, width) {
+            let props = NodeProps { radius: Some(NumberValue::Number(radius)), ..Default::default() };
+            update(commands, board, item.id, props);
+        }
+        wants_toggle = rows::icon_button(ui, Icon::CornersOut, "Independent corners", is_open);
     });
     if is_open {
         corner_fields(ui, item.id, radii, board, commands);
@@ -61,15 +71,15 @@ pub(super) fn radius_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, comman
 }
 
 /// Two rows of two corner fields. Holding Shift while editing one sets all four (the corners are linked).
-fn corner_fields(ui: &mut egui::Ui, id: Id, radii: CornerRadii, board: BoardId, commands: &mut Vec<Command>) {
+fn corner_fields(ui: &mut Ui, id: Id, radii: CornerRadii, board: BoardId, commands: &mut Vec<Command>) {
     let current = radii.to_array();
     for row in CORNER_FIELDS.chunks(2) {
-        ui.horizontal(|ui| {
+        rows::row(ui, |ui| {
+            let width = rows::half_with_button(ui);
             for (label, index, tooltip) in row {
                 let mut value = current[*index];
-                let field = egui::DragValue::new(&mut value).speed(0.5).range(0.0..=MAX_RADIUS).fixed_decimals(0);
-                let response = labelled(ui, label, field).on_hover_text(*tooltip);
-                if !response.changed() {
+                let field = Num::text(label).range(0.0..=MAX_RADIUS).speed(0.5).tip(tooltip);
+                if !rows::number(ui, ("fc-design-corner", id, *index), &mut value, &field, width) {
                     continue;
                 }
                 let is_linked = ui.input(|input| input.modifiers.shift);
@@ -96,13 +106,20 @@ pub(super) fn one_corner(index: usize, value: f32) -> CornerRadiiUpdate {
     change
 }
 
-/// Whether the item's border has a width of its own per side (the single Width row gives way to four fields).
+/// Whether the item's border has a width of its own per side (the single weight gives way to four fields).
 pub(super) fn has_sides(item: &Item) -> bool {
     item.paint.as_ref().is_some_and(|paint| paint.stroke.sides.is_some())
 }
 
-/// The width of a stroke: one number, or four with "Independent sides" (rectangles and frames only).
-pub(super) fn width_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mut Vec<Command>) {
+/// The weight of a stroke: one number, or four with "Independent sides" (rectangles and frames only). `position`
+/// draws what goes between the weight and the button (the position select), `width` wide.
+pub(in crate::inspector) fn weight_row(
+    ui: &mut Ui,
+    item: &Item,
+    board: BoardId,
+    commands: &mut Vec<Command>,
+    position: impl FnOnce(&mut Ui, f32),
+) {
     let can_have_sides = matches!(item.kind, ItemKind::Rect { .. } | ItemKind::Frame(_));
     let sides = item
         .paint
@@ -113,21 +130,17 @@ pub(super) fn width_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, command
     let was_open = ui.data(|data| data.get_temp::<bool>(toggle_id)).unwrap_or(false);
     let is_open = can_have_sides && (has_sides(item) || was_open);
     let mut wants_toggle = false;
-    ui.horizontal(|ui| {
-        if is_open {
-            ui.label(egui::RichText::new("Sides").color(crate::theme::text_secondary()));
-        } else {
-            let mut width = item.style.stroke_width;
-            let field = egui::DragValue::new(&mut width).speed(0.2).range(0.0..=MAX_STROKE_WIDTH).fixed_decimals(1);
-            if labelled(ui, "Width", field).changed() {
-                let props = NodeProps { stroke_width: Some(NumberValue::Number(width)), ..Default::default() };
-                update(commands, board, item.id, props);
-            }
+    rows::row(ui, |ui| {
+        let width = rows::half_with_button(ui);
+        let mut weight = if is_open { sides.largest() } else { item.style.stroke_width };
+        let field = Num::glyph(glyphs::weight).range(0.0..=MAX_STROKE_WIDTH).speed(0.2).decimals(1).tip("Stroke weight");
+        if rows::number(ui, ("fc-design-weight", item.id), &mut weight, &field, width) {
+            let props = NodeProps { stroke_width: Some(NumberValue::Number(weight)), ..Default::default() };
+            update(commands, board, item.id, props);
         }
+        position(ui, width);
         if can_have_sides {
-            let tooltip = "Independent sides";
-            let toggle = widgets::icon_button(ui, Icon::SquaresFour, IconButtonSize::Small, is_open, tooltip);
-            wants_toggle = toggle.clicked();
+            wants_toggle = rows::icon_button(ui, Icon::RectangleDashed, "Independent sides", is_open);
         }
     });
     if is_open {
@@ -143,15 +156,15 @@ pub(super) fn width_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, command
 }
 
 /// Two rows of two side fields. Every edit sends the four widths, so the sides left alone keep what they show.
-fn side_fields(ui: &mut egui::Ui, id: Id, sides: SideWidths, board: BoardId, commands: &mut Vec<Command>) {
+fn side_fields(ui: &mut Ui, id: Id, sides: SideWidths, board: BoardId, commands: &mut Vec<Command>) {
     let current = sides.to_array();
     for row in SIDE_FIELDS.chunks(2) {
-        ui.horizontal(|ui| {
+        rows::row(ui, |ui| {
+            let width = rows::half_with_button(ui);
             for (label, index, tooltip) in row {
                 let mut value = current[*index];
-                let field = egui::DragValue::new(&mut value).speed(0.2).range(0.0..=MAX_STROKE_WIDTH).fixed_decimals(1);
-                let response = labelled(ui, label, field).on_hover_text(*tooltip);
-                if !response.changed() {
+                let field = Num::text(label).range(0.0..=MAX_STROKE_WIDTH).speed(0.2).decimals(1).tip(tooltip);
+                if !rows::number(ui, ("fc-design-side", id, *index), &mut value, &field, width) {
                     continue;
                 }
                 let mut widths = current;
@@ -174,6 +187,7 @@ fn update(commands: &mut Vec<Command>, board: BoardId, id: Id, props: NodeProps)
 #[cfg(test)]
 mod tests {
     use super::*;
+    use eframe::egui;
     use fc_core::corners::CornerRadii;
     use fc_core::design_tree::{DesignCommand, DesignOp};
     use fc_core::{Transform, v2};
@@ -182,13 +196,13 @@ mod tests {
         Item::new(7, "Rect".into(), ItemKind::Rect { radius: 0.0 }, Transform::new(v2(0.0, 0.0), v2(100.0, 60.0)))
     }
 
-    /// Runs the corner and side rows in a UI and returns the commands they queued.
+    /// Runs the appearance and weight rows in a UI and returns the commands they queued.
     fn rows_of(item: &Item) -> Vec<Command> {
         let ctx = egui::Context::default();
         let mut commands = Vec::new();
         let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
-            radius_rows(ui, item, 1, &mut commands);
-            width_rows(ui, item, 1, &mut commands);
+            appearance_rows(ui, item, 1, &mut commands);
+            weight_row(ui, item, 1, &mut commands, |_, _| {});
         });
         output.textures_delta.clear();
         commands

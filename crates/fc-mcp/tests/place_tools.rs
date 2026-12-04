@@ -1,9 +1,8 @@
 //! The `place_*` tools (create next, scale together, same size) and `items_find`, called over MCP with the result
 //! checked in the saved workspace. Their rules are tested in fc-core (`place/tests.rs`, `select.rs`).
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use serde_json::{Value, json};
 
 fn note_at(session: &mut Session, board: u64, x: f32, y: f32) -> u64 {

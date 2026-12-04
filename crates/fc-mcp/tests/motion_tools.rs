@@ -2,9 +2,8 @@
 //! tools of single operations, `timeline_read`, `composition_list`, `keys_copy` and `composition_frame_render`
 //! (one MCP image per instant). Their rules are tested in fc-core (`motion/tests.rs`).
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use serde_json::{Value, json};
 
 /// A design space with a 400 × 300 screen: a sidebar and a strip of three cards.

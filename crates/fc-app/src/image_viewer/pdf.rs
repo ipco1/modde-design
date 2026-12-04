@@ -808,7 +808,7 @@ trailer<</Root 1 0 R/Size 5>>\n%%EOF\n";
 
     #[test]
     fn a_pdf_renders_page_by_page_and_the_page_turn_shows_the_next_page() {
-        if std::process::Command::new("pdftoppm").arg("-v").output().is_err() {
+        if fc_core::bundled::hidden("pdftoppm").arg("-v").output().is_err() {
             println!("skipped: poppler isn't installed on this machine");
             return;
         }

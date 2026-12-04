@@ -33,7 +33,7 @@ pub fn refresh() {}
 /// The `Path` value under a registry key, read with `reg query` (no registry crate). Empty when missing.
 #[cfg(windows)]
 fn registry_path(key: &str) -> String {
-    let Ok(output) = std::process::Command::new("reg").args(["query", key, "/v", "Path"]).output() else {
+    let Ok(output) = fc_core::bundled::hidden("reg").args(["query", key, "/v", "Path"]).output() else {
         return String::new();
     };
     parse_reg_value(&String::from_utf8_lossy(&output.stdout)).unwrap_or_default()

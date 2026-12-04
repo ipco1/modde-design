@@ -13,7 +13,7 @@ use fc_core::motion::output::{ExportFormat, FitMode, FixedSize, Overwrite};
 use std::time::{Duration, Instant};
 
 fn has_ffmpeg() -> bool {
-    std::process::Command::new(fc_core::bundled::program("ffmpeg")).arg("-version").output().is_ok()
+    fc_core::bundled::command("ffmpeg").arg("-version").output().is_ok()
 }
 
 /// The Card with one composition of 500 ms at 10 fps (5 frames), and its queue tab showing.

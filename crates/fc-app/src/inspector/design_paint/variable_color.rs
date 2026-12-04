@@ -12,8 +12,6 @@ use eframe::egui::{self, Sense, vec2};
 use fc_core::Rgba;
 use fc_core::variables::{Palette, VariableKind};
 
-/// Gap between the colour field and the variable button (screen points).
-const BUTTON_GAP: f32 = 4.0;
 /// A row of the variable list: height, chip side, inset (screen points).
 const LIST_ROW_HEIGHT: f32 = 28.0;
 const LIST_CHIP_SIDE: f32 = 14.0;
@@ -34,7 +32,8 @@ pub(super) fn color_or_variable_row(
     context: &PaintVariables<'_>,
 ) -> bool {
     widgets::property_row(ui, label, |ui| {
-        let field_width = (ui.available_width() - theme::ICON_BUTTON_SIZE - BUTTON_GAP).max(0.0);
+        // The row's own item spacing sits between the field and the button, so the pair fits the column.
+        let field_width = (ui.available_width() - theme::ICON_BUTTON_SIZE - ui.spacing().item_spacing.x).max(0.0);
         let [red, green, blue, alpha] = color.0;
         let chip = egui::Color32::from_rgba_unmultiplied(red, green, blue, alpha);
         let hex = format!("{red:02X}{green:02X}{blue:02X}");
@@ -44,7 +43,6 @@ pub(super) fn color_or_variable_row(
             if variable.is_some() || is_opaque { None } else { Some((f32::from(alpha) / 2.55).round() as u8) };
         let value = ColorFieldValue { color: chip, label: &shown, is_variable: variable.is_some(), opacity_percent };
         let field = widgets::color_field(ui, &value, field_width);
-        ui.add_space(BUTTON_GAP);
         let tip = "Apply a variable";
         let button = widgets::icon_button(ui, Icon::Drop, IconButtonSize::Small, variable.is_some(), tip);
         let mut is_changed = false;
@@ -81,7 +79,7 @@ fn bind(color: &mut Rgba, variable: &mut Option<String>, choice: Option<String>,
 
 /// The colour picker under an unbound row's field (Design's picker, kit G-07). Returns the colour while it changes.
 /// No Variables tab: the row's own button lists the variables, and a stop or a shadow has no layer to bind.
-fn color_picker(field: &egui::Response, color: Rgba) -> Option<Rgba> {
+pub(super) fn color_picker(field: &egui::Response, color: Rgba) -> Option<Rgba> {
     let picked = super::super::popover(field, |ui| {
         let page_colors = color::current_page_colors(ui.ctx());
         let picker =

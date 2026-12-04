@@ -1,16 +1,17 @@
-//! The Text section of a Design text label (kit G-05): font family (the font picker), weight and size, line height
-//! and letter spacing, horizontal and vertical alignment, resizing mode, italic, case, paragraph spacing, max lines
-//! and colour.
+//! The Text section of a Design text label (kit G-05): the font family (the font picker), the weight and the size,
+//! line height and letter spacing, horizontal and vertical alignment, and the resizing mode. What the kit's "…" button
+//! holds (italic, case, paragraph spacing, most lines) opens from the same button here. The text's colour is the first
+//! row of the Fill section, as the kit has it.
 //!
 //! Family and weight go through `item_style`, the size through `item_update`, everything else through
 //! `text_typography` (`fc_core::typography`). Switching to auto height or fixed keeps the box the label has now.
 
-use super::tokens::{self, ColorToken, TokenContext};
-use super::{HALF_FIELD_WIDTH, labelled, style};
+use super::rows::{self, Num};
+use super::style;
 use crate::design::font_picker;
-use crate::widgets::{self, IconButtonSize, SelectOption, TooltipExt};
 use crate::icons::Icon;
-use eframe::egui;
+use crate::widgets::{self, Segment, SegmentContent, SelectOption};
+use eframe::egui::Ui;
 use fc_core::command::{ItemStyle, ItemUpdate};
 use fc_core::project_info::ProjectFont;
 use fc_core::typeface::DEFAULT_WEIGHT;
@@ -22,8 +23,8 @@ use fc_core::{BoardId, Command, Item};
 
 /// Font sizes a text label accepts (as `item_update` clamps them).
 const FONT_SIZES: std::ops::RangeInclusive<f32> = 4.0..=1000.0;
-/// Width of the case field, so it fits after the resizing and italic buttons in the panel's 208 px.
-const CASE_FIELD_WIDTH: f32 = 64.0;
+/// Width of the size field next to the weight (kit: 64).
+const SIZE_FIELD_WIDTH: f32 = 64.0;
 /// The line height a field shows for "the font's own": the body text's 20 px lines at 14 px.
 const AUTO_LINE_HEIGHT_PERCENT: f32 = 143.0;
 
@@ -54,82 +55,49 @@ fn typography_update(board: BoardId, item: &Item) -> TextTypography {
     TextTypography { board, item: item.id, ..Default::default() }
 }
 
+/// `choices` as the icon segments of a segmented control.
+fn icon_segments<'a, T: Copy>(choices: &'a [(T, Icon, &'a str)]) -> Vec<Segment<'a, T>> {
+    choices.iter().map(|(value, icon, tooltip)| Segment::new(*value, SegmentContent::Icon(*icon, tooltip))).collect()
+}
+
 /// The section's rows, pushing a command per change.
 pub(super) fn text_rows(
-    ui: &mut egui::Ui,
+    ui: &mut Ui,
     item: &Item,
     font_size: f32,
-    tokens: &TokenContext<'_>,
+    board: BoardId,
     project_fonts: &[ProjectFont],
     commands: &mut Vec<Command>,
 ) {
-    let board = tokens.board;
     let typeface = item.typeface.clone().unwrap_or_default();
-    let typography = &typeface.typography;
     let family = typeface.family.clone().unwrap_or_else(|| font_picker::BUNDLED_FAMILIES[0].to_owned());
     let width = ui.available_width();
     if let Some(picked) = font_picker::show(ui, ("fc-design-family", item.id), &family, project_fonts, width) {
         let font_family = Some(picked);
         commands.push(Command::ItemStyle(ItemStyle { font_family, ..style(board, item.id) }));
     }
-    ui.horizontal(|ui| {
-        weight_select(ui, item, &family, typeface.weight, project_fonts, board, commands);
+    rows::row(ui, |ui| {
+        let weight_width = (ui.available_width() - super::panel::ROW_GAP - SIZE_FIELD_WIDTH).max(0.0);
+        weight_select(ui, item, &family, typeface.weight, (project_fonts, weight_width), board, commands);
         let mut size = font_size;
-        let field = egui::DragValue::new(&mut size).speed(0.5).range(FONT_SIZES).fixed_decimals(0);
-        if labelled(ui, "Size", field).changed() {
+        let field = Num::bare().range(FONT_SIZES).speed(0.5).tip("Font size");
+        if rows::number(ui, ("fc-design-font-size", item.id), &mut size, &field, SIZE_FIELD_WIDTH) {
             let update = ItemUpdate { board, item: item.id, font_size: Some(size), ..Default::default() };
             commands.push(Command::ItemUpdate(update));
         }
     });
-    spacing_rows(ui, item, board, commands);
-    ui.horizontal(|ui| {
-        for (align, icon, tooltip) in ALIGNS {
-            if widgets::icon_button(ui, icon, IconButtonSize::Small, typography.align == align, tooltip).clicked() {
-                let update = TextTypography { align: Some(align), ..typography_update(board, item) };
-                commands.push(Command::TextTypography(update));
-            }
-        }
-        ui.add_space(8.0);
-        for (align, icon, tooltip) in VERTICAL_ALIGNS {
-            let is_active = typography.vertical_align == align;
-            if widgets::icon_button(ui, icon, IconButtonSize::Small, is_active, tooltip).clicked() {
-                let update = TextTypography { vertical_align: Some(align), ..typography_update(board, item) };
-                commands.push(Command::TextTypography(update));
-            }
-        }
-    });
-    ui.horizontal(|ui| {
-        for (resize, icon, tooltip) in RESIZES {
-            if widgets::icon_button(ui, icon, IconButtonSize::Small, typography.resize == resize, tooltip).clicked() {
-                let update = TextTypography { resize: Some(resize), ..typography_update(board, item) };
-                commands.push(Command::TextTypography(update));
-            }
-        }
-        ui.add_space(8.0);
-        let is_italic = typography.is_italic;
-        if widgets::icon_button(ui, Icon::TextItalic, IconButtonSize::Small, is_italic, "Italic").clicked() {
-            let update = TextTypography { is_italic: Some(!is_italic), ..typography_update(board, item) };
-            commands.push(Command::TextTypography(update));
-        }
-        let mut case = typography.case;
-        if widgets::select(ui, ("fc-design-case", item.id), &mut case, &CASES, CASE_FIELD_WIDTH).changed() {
-            let update = TextTypography { case: Some(case), ..typography_update(board, item) };
-            commands.push(Command::TextTypography(update));
-        }
-    });
-    let picked = tokens::color_row(ui, "Colour", item, ColorToken::Text, item.style.text_color, tokens, commands);
-    if let Some(color) = picked {
-        commands.push(Command::ItemStyle(ItemStyle { text_color: Some(color), ..style(board, item.id) }));
-    }
+    spacing_row(ui, item, board, commands);
+    alignment_row(ui, item, board, commands);
+    resize_row(ui, item, board, commands);
 }
 
 /// The weight field: the weights installed for the family.
 fn weight_select(
-    ui: &mut egui::Ui,
+    ui: &mut Ui,
     item: &Item,
     family: &str,
     weight: u16,
-    project_fonts: &[ProjectFont],
+    (project_fonts, width): (&[ProjectFont], f32),
     board: BoardId,
     commands: &mut Vec<Command>,
 ) {
@@ -138,7 +106,7 @@ fn weight_select(
     let options: Vec<SelectOption<'_, u16>> =
         weights.iter().map(|value| SelectOption { value: *value, label: weight_name(*value) }).collect();
     let mut picked = weight;
-    if widgets::select(ui, ("fc-design-weight", item.id), &mut picked, &options, HALF_FIELD_WIDTH + 28.0).changed() {
+    if widgets::select(ui, ("fc-design-weight", item.id), &mut picked, &options, width).changed() {
         commands.push(Command::ItemStyle(ItemStyle { font_weight: Some(picked), ..style(board, item.id) }));
     }
 }
@@ -148,37 +116,95 @@ pub(super) fn weight_name(weight: u16) -> &'static str {
     fc_core::typeface::weight_name(weight)
 }
 
-/// Line height and letter spacing, then paragraph spacing and max lines.
-fn spacing_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mut Vec<Command>) {
+/// Line height and letter spacing, side by side.
+fn spacing_row(ui: &mut Ui, item: &Item, board: BoardId, commands: &mut Vec<Command>) {
     let typography = item.typeface.as_ref().map(|typeface| typeface.typography.clone()).unwrap_or_default();
-    ui.horizontal(|ui| {
+    rows::row(ui, |ui| {
+        let width = rows::half(ui);
         let mut line_height = typography.line_height_percent.unwrap_or(AUTO_LINE_HEIGHT_PERCENT);
-        let field = egui::DragValue::new(&mut line_height).speed(1.0).range(LINE_HEIGHT_PERCENT).suffix("%");
-        if labelled(ui, "Line", field.fixed_decimals(0)).tooltip("Line height").changed() {
+        let field = Num::icon(Icon::ArrowsVertical).range(LINE_HEIGHT_PERCENT).suffix("%").tip("Line height");
+        if rows::number(ui, ("fc-design-line-height", item.id), &mut line_height, &field, width) {
             let update = TextTypography { line_height_percent: Some(line_height), ..typography_update(board, item) };
             commands.push(Command::TextTypography(update));
         }
         let mut spacing = typography.letter_spacing_percent;
-        let field = egui::DragValue::new(&mut spacing).speed(0.1).range(LETTER_SPACING_PERCENT).suffix("%");
-        if labelled(ui, "Letter", field.fixed_decimals(1)).tooltip("Letter spacing").changed() {
+        let field = Num::icon(Icon::ArrowsHorizontal)
+            .range(LETTER_SPACING_PERCENT)
+            .speed(0.1)
+            .decimals(1)
+            .suffix("%")
+            .tip("Letter spacing");
+        if rows::number(ui, ("fc-design-letter-spacing", item.id), &mut spacing, &field, width) {
             let update = TextTypography { letter_spacing_percent: Some(spacing), ..typography_update(board, item) };
             commands.push(Command::TextTypography(update));
         }
     });
+}
+
+/// Horizontal alignment and vertical alignment, two segmented controls.
+fn alignment_row(ui: &mut Ui, item: &Item, board: BoardId, commands: &mut Vec<Command>) {
+    let typography = item.typeface.as_ref().map(|typeface| typeface.typography.clone()).unwrap_or_default();
+    let (mut align, mut vertical) = (typography.align, typography.vertical_align);
+    rows::row(ui, |ui| {
+        if widgets::segmented(ui, &mut align, &icon_segments(&ALIGNS)).changed() {
+            let update = TextTypography { align: Some(align), ..typography_update(board, item) };
+            commands.push(Command::TextTypography(update));
+        }
+        if widgets::segmented(ui, &mut vertical, &icon_segments(&VERTICAL_ALIGNS)).changed() {
+            let update = TextTypography { vertical_align: Some(vertical), ..typography_update(board, item) };
+            commands.push(Command::TextTypography(update));
+        }
+    });
+}
+
+/// The resizing mode, and the "…" button with the rest of the typography.
+fn resize_row(ui: &mut Ui, item: &Item, board: BoardId, commands: &mut Vec<Command>) {
+    let typography = item.typeface.as_ref().map(|typeface| typeface.typography.clone()).unwrap_or_default();
+    let mut resize = typography.resize;
+    rows::row(ui, |ui| {
+        if widgets::segmented(ui, &mut resize, &icon_segments(&RESIZES)).changed() {
+            let update = TextTypography { resize: Some(resize), ..typography_update(board, item) };
+            commands.push(Command::TextTypography(update));
+        }
+        let more = widgets::icon_button(ui, Icon::DotsThree, widgets::IconButtonSize::Small, false, "More type settings");
+        super::super::popover(&more, |ui| more_rows(ui, item, board, commands));
+    });
+}
+
+/// Italic, case, paragraph spacing and the most lines shown.
+fn more_rows(ui: &mut Ui, item: &Item, board: BoardId, commands: &mut Vec<Command>) {
+    let typography = item.typeface.as_ref().map(|typeface| typeface.typography.clone()).unwrap_or_default();
+    let mut is_italic = typography.is_italic;
+    if widgets::switch(ui, &mut is_italic, "Italic").changed() {
+        let update = TextTypography { is_italic: Some(is_italic), ..typography_update(board, item) };
+        commands.push(Command::TextTypography(update));
+    }
+    let mut case = typography.case;
+    let changed = widgets::property_row(ui, "Case", |ui| {
+        let width = ui.available_width();
+        widgets::select(ui, ("fc-design-case", item.id), &mut case, &CASES, width).changed()
+    });
+    if changed {
+        let update = TextTypography { case: Some(case), ..typography_update(board, item) };
+        commands.push(Command::TextTypography(update));
+    }
+    let width = ((ui.available_width() - super::panel::ROW_GAP) / 2.0).max(0.0);
     ui.horizontal(|ui| {
         let mut spacing = typography.paragraph_spacing;
-        let field = egui::DragValue::new(&mut spacing).speed(0.5).range(PARAGRAPH_SPACING).fixed_decimals(0);
-        if labelled(ui, "Para", field).tooltip("Paragraph spacing").changed() {
+        let field = Num::text("Para").range(PARAGRAPH_SPACING).speed(0.5).tip("Paragraph spacing");
+        if rows::number(ui, ("fc-design-paragraph", item.id), &mut spacing, &field, width) {
             let update = TextTypography { paragraph_spacing: Some(spacing), ..typography_update(board, item) };
             commands.push(Command::TextTypography(update));
         }
-        let mut max_lines = typography.max_lines.unwrap_or(0);
-        let field = egui::DragValue::new(&mut max_lines).speed(0.1).range(0..=MAX_LINES).custom_formatter(
-            |value, _| if value == 0.0 { "All".to_owned() } else { format!("{value:.0}") },
-        );
-        let hint = "Truncate: the most lines shown, the last ending in \u{2026}";
-        if labelled(ui, "Lines", field).tooltip(hint).changed() {
-            let update = TextTypography { max_lines: Some(max_lines), ..typography_update(board, item) };
+        let field = Num::text("Lines")
+            .range(0.0..=MAX_LINES as f32)
+            .speed(0.1)
+            .zero_text("All")
+            .tip("Truncate: the most lines shown, the last ending in \u{2026}");
+        let mut lines = typography.max_lines.unwrap_or(0) as f32;
+        if rows::number(ui, ("fc-design-max-lines", item.id), &mut lines, &field, width) {
+            let max_lines = Some(lines.round().max(0.0) as u32);
+            let update = TextTypography { max_lines, ..typography_update(board, item) };
             commands.push(Command::TextTypography(update));
         }
     });

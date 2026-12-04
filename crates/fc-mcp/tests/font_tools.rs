@@ -2,9 +2,8 @@
 //! `design_apply` (download, copy into the project, report). Tests that download are `#[ignore]`: run them by hand
 //! with `cargo test -p fc-mcp --test font_tools -- --ignored`.
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use serde_json::{Value, json};
 
 fn design_space(session: &mut Session) -> u64 {

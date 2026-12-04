@@ -1,9 +1,8 @@
 //! The file, audio and video tools over MCP: `file_import` (any file, like a drop), `file_export` and
 //! `video_frame_grab`, checked in the saved workspace and the assets folder.
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use fc_core::{ItemKind, MediaKind};
 use serde_json::json;
 use std::process::{Command, Stdio};

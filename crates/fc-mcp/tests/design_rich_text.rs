@@ -1,9 +1,8 @@
 //! A Design text with spans in their own size and weight (E12.1, E3.3), through `design_apply`, `design_read` and
 //! `design_render`. The markup rules are tested in fc-core (`richtext/`, `design_tree/rich_text_tests.rs`).
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use serde_json::json;
 
 fn design_space(session: &mut Session) -> u64 {

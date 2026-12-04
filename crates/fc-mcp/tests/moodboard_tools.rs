@@ -1,9 +1,8 @@
 //! `moodboard_read`: a Draft board's colours, images and fonts, read from a design space's point of view, and an
 //! image node that uses one of its assets by reference. The read's rules are in fc-core (`moodboard.rs`).
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use serde_json::json;
 
 /// A 1x1 RGBA PNG as base64.

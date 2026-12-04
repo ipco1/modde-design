@@ -1,9 +1,8 @@
 //! Authoring components over MCP: variants made and extended, properties added to an existing main, components
 //! from another page. The rules are tested in fc-core (`design_tree/apply/components/authoring_tests.rs`).
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use serde_json::{Value, json};
 
 fn design_space(session: &mut Session) -> u64 {

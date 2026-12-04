@@ -12,6 +12,13 @@ fn git(args: &[&str]) -> Option<String> {
 }
 
 fn main() {
+    // The remote builder (scripts/builder/slot-run.sh) passes the sender's commit, because it rewrites its own
+    // `.git/HEAD` on every run and watching that would rebuild fc-mcp and every test that links it each time.
+    println!("cargo:rerun-if-env-changed=FC_GIT_COMMIT");
+    if let Ok(commit) = std::env::var("FC_GIT_COMMIT") {
+        println!("cargo:rustc-env=FC_GIT_COMMIT={commit}");
+        return;
+    }
     let commit = git(&["rev-parse", "--short=10", "HEAD"]).unwrap_or_else(|| "unknown".to_owned());
     let is_dirty = git(&["status", "--porcelain", "--untracked-files=no"]).is_some_and(|status| !status.is_empty());
     let suffix = if is_dirty { "-dirty" } else { "" };

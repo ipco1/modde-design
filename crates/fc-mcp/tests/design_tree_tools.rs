@@ -2,9 +2,8 @@
 //! `design_read`, `design_check`, `design_render` (an MCP image block), `icon_search` and `variables_*`. Their rules
 //! are tested in fc-core (`design_tree/tests.rs`, `variables.rs`, `kinds/icon.rs`).
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use serde_json::{Value, json};
 
 fn design_space(session: &mut Session) -> u64 {

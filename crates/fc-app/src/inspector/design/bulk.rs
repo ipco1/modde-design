@@ -1,7 +1,7 @@
 //! Shared properties of a Design multi-selection. Every committed field is a single `design_apply` batch.
 
 use super::super::design_paint::PaintVariables;
-use super::super::{hint, section};
+use super::{hint, section};
 use super::{MAX_SIZE, MIN_SIZE};
 use crate::app::FrankApp;
 use crate::canvas;

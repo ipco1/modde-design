@@ -1,9 +1,8 @@
 //! Design shapes over MCP: groups and masks, polygons and stars, paint (fills, gradients, stroke style, effects,
 //! blend), and vector edits (points, flatten, booleans, outline stroke), checked in the saved workspace.
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use serde_json::{Value, json};
 
 fn design_space(session: &mut Session) -> u64 {

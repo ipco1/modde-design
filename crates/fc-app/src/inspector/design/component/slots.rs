@@ -5,7 +5,7 @@
 //! `component_properties` (`design_tree/apply/components/slots.rs`, `properties.rs`). Layers dropped or pasted into a
 //! slot go through the same `move` and paste commands as any frame.
 
-use super::super::super::{hint, section, wide_button};
+use super::super::{hint, section, wide_button};
 use super::variants::commit_field;
 use super::{Action, FIELD_WIDTH, op};
 use crate::widgets;

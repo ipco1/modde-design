@@ -1,9 +1,8 @@
 //! The board and item tools that only the tool list mentioned (MCP parity: each Command has an MCP test), each
 //! called once with its result checked in the saved workspace.
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use fc_core::{ItemKind, project};
 use serde_json::json;
 

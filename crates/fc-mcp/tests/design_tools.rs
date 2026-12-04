@@ -1,9 +1,8 @@
 //! Design mode over MCP: a design space, a frame from a preset, frame settings, the layers panel's hide and reorder,
 //! the typeface on `item_style`, and `export_svg`, checked in the saved workspace.
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use serde_json::{Value, json};
 
 /// A design space inside a new project, and a phone frame with a rectangle drawn over it.

@@ -1254,19 +1254,19 @@ mod playback_prefs_tests {
 #[cfg(test)]
 mod video_tests {
     use super::*;
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
 
     /// Many selected videos: only MAX_PLAYING decode at once, plus the hovered one.
     #[test]
     fn playback_budget_caps_decoders() {
-        let ffmpeg_ok = Command::new(fc_core::bundled::program("ffmpeg")).arg("-version").stdout(Stdio::null()).stderr(Stdio::null()).status();
+        let ffmpeg_ok = fc_core::bundled::command("ffmpeg").arg("-version").stdout(Stdio::null()).stderr(Stdio::null()).status();
         if !ffmpeg_ok.is_ok_and(|s| s.success()) {
             eprintln!("skipping: ffmpeg not installed");
             return;
         }
         let dir = std::env::temp_dir().join(format!("fc-media-budget-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let ok = Command::new(fc_core::bundled::program("ffmpeg"))
+        let ok = fc_core::bundled::command("ffmpeg")
             .args(["-v", "error", "-nostdin", "-y", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=15"])
             .args(["-t", "1", "-pix_fmt", "yuv420p"])
             .arg(dir.join("a.mp4"))
@@ -1293,14 +1293,14 @@ mod video_tests {
 
     #[test]
     fn video_poster_then_live_frames() {
-        let ffmpeg_ok = Command::new(fc_core::bundled::program("ffmpeg")).arg("-version").stdout(Stdio::null()).stderr(Stdio::null()).status();
+        let ffmpeg_ok = fc_core::bundled::command("ffmpeg").arg("-version").stdout(Stdio::null()).stderr(Stdio::null()).status();
         if !ffmpeg_ok.is_ok_and(|s| s.success()) {
             eprintln!("skipping: ffmpeg not installed");
             return;
         }
         let dir = std::env::temp_dir().join(format!("fc-media-video-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let ok = Command::new(fc_core::bundled::program("ffmpeg"))
+        let ok = fc_core::bundled::command("ffmpeg")
             .args(["-v", "error", "-nostdin", "-y", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=15"])
             .args(["-t", "2", "-pix_fmt", "yuv420p"])
             .arg(dir.join("clip.mp4"))

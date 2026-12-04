@@ -1,9 +1,8 @@
 //! The table tools of DR5.14 beyond rows, columns and cells (those are in `kind_tools.rs`), each called over MCP
 //! with the result checked in the saved workspace. The rules themselves are tested in fc-core's `kinds/table`.
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use serde_json::{Value, json};
 
 /// A project board with a table imported from `csv`. Returns (board, table, column ids, row ids).

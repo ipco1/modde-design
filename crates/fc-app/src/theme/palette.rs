@@ -73,6 +73,11 @@ pub struct Palette {
     pub accent_pressed: Color32,
     pub accent_subtle: Color32,
     pub accent_text: Color32,
+    /// An orange fill that carries white text (primary buttons, count badges, today in the calendar): a darker step
+    /// of `brand/orange` so the text keeps 4.5:1 (owner's option B, 2026-12-03). Marks and icons stay `accent`.
+    pub accent_fill: Color32,
+    pub accent_fill_hover: Color32,
+    pub accent_fill_pressed: Color32,
     pub danger: Color32,
     pub warning: Color32,
     pub success: Color32,
@@ -155,7 +160,11 @@ pub const LIGHT: Palette = Palette {
     accent_hover: rgb(0xD94F00),
     accent_pressed: rgb(0xBF4500),
     accent_subtle: rgba(0xF25B021A),
-    accent_text: rgb(0xC94A00),
+    accent_text: rgb(0xBF4500),
+    // ponytail: the three fill steps are not pen variables; they darken `#F25B02` until white text passes 4.5:1.
+    accent_fill: rgb(0xC94A00),
+    accent_fill_hover: rgb(0xB84300),
+    accent_fill_pressed: rgb(0xA63C00),
     danger: rgb(0xDC2626),
     warning: rgb(0xD4B106),
     success: rgb(0x14AE5C),
@@ -225,7 +234,10 @@ pub const DARK: Palette = Palette {
     accent_hover: rgb(0xFF6E1F),
     accent_pressed: rgb(0xE05200),
     accent_subtle: rgba(0xFF6E1F33),
-    accent_text: rgb(0xFF8A47),
+    accent_text: rgb(0xFF9A60),
+    accent_fill: rgb(0xC94A00),
+    accent_fill_hover: rgb(0xB84300),
+    accent_fill_pressed: rgb(0xA63C00),
     danger: rgb(0xF87171),
     warning: rgb(0xFFE14D),
     success: rgb(0x3CCB7F),
@@ -260,7 +272,8 @@ mod tests {
             }
             assert!(contrast(palette.text_on_tooltip_secondary, palette.bg_tooltip) >= 4.5);
             assert!(contrast(palette.text_primary, palette.bg_banner_warning) >= 4.5);
-            assert!(contrast(palette.text_on_accent, palette.accent) >= 4.5);
+            assert!(contrast(palette.text_on_accent, palette.accent_fill) >= 4.5);
+            assert!(contrast(palette.text_on_accent, palette.accent_fill_hover) >= 4.5);
         }
     }
 

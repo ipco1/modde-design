@@ -2,9 +2,8 @@
 //! rules of the command are tested in fc-core (`tray/tests.rs`); the pages and pictures are fetched with fc-net, so
 //! these tests clip without previews and refuse the one picture they ask for (an address on this computer).
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use fc_core::project;
 use serde_json::json;
 

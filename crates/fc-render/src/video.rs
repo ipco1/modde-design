@@ -27,7 +27,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Stdio};
 
 /// Most frames one render draws (ten minutes at 60 fps): a cap so a long composition at a high frame rate can't
 /// keep a worker busy for hours.
@@ -484,7 +484,7 @@ fn start_ffmpeg(
 ) -> Result<Sink, String> {
     let size = format!("{}x{}", written.width, written.height);
     let fps = format!("{}", composition.fps);
-    let mut command = Command::new(fc_core::bundled::program("ffmpeg"));
+    let mut command = fc_core::bundled::command("ffmpeg");
     command.args(["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", &size, "-framerate", &fps]);
     command.args(["-i", "-"]);
     match format {

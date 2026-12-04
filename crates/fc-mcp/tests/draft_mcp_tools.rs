@@ -2,9 +2,8 @@
 //! beside another item; per-call and per-minute limits; idempotency keys; and the agent guidance in the
 //! server's instructions and `draft_guide`.
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use fc_mcp::Server;
 use fc_mcp::limits::Limits;
 use serde_json::{Value, json};

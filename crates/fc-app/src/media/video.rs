@@ -20,7 +20,7 @@ use eframe::egui;
 use serde_json::Value;
 use std::io::{ErrorKind, Read};
 use std::path::Path;
-use std::process::{Child, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdout, Stdio};
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -78,7 +78,7 @@ impl VideoPlayer {
         let (w, h) = fit_even(info.width, info.height, max_side);
         let fps = info.fps;
 
-        let mut child = Command::new(fc_core::bundled::program("ffmpeg"))
+        let mut child = fc_core::bundled::command("ffmpeg")
             .args(["-v", "error", "-nostdin", "-threads", "2", "-stream_loop", "-1", "-i"])
             .arg(path)
             .args(["-an", "-sn", "-dn", "-vf"])
@@ -259,7 +259,7 @@ fn position_ms(frames_taken: u64, fps: f32, duration_s: f32) -> u64 {
 /// The frame at `at_ms` as PNG bytes, at the video's own size, for "Grab frame" (DR5.8.3). Blocking: call off the
 /// UI thread. Same ffmpeg call as fc-mcp's `video_frame_grab`.
 pub fn frame_png(path: &Path, at_ms: u64) -> Result<Vec<u8>, String> {
-    let output = Command::new(fc_core::bundled::program("ffmpeg"))
+    let output = fc_core::bundled::command("ffmpeg")
         .args(["-v", "error", "-nostdin", "-ss"])
         .arg(format!("{:.3}", at_ms as f64 / 1000.0))
         .arg("-i")
@@ -288,7 +288,7 @@ pub fn poster(path: &Path, max_side: u32) -> Result<egui::ColorImage, String> {
 }
 
 fn grab_frame(path: &Path, at_s: f32, w: u32, h: u32) -> Result<egui::ColorImage, String> {
-    let out = Command::new(fc_core::bundled::program("ffmpeg"))
+    let out = fc_core::bundled::command("ffmpeg")
         .args(["-v", "error", "-nostdin", "-ss"])
         .arg(format!("{at_s:.3}"))
         .arg("-i")
@@ -346,7 +346,7 @@ fn first_line(bytes: &[u8]) -> String {
 }
 
 fn probe(path: &Path) -> Result<VideoInfo, String> {
-    let out = Command::new(fc_core::bundled::program("ffprobe"))
+    let out = fc_core::bundled::command("ffprobe")
         .args(["-v", "error", "-select_streams", "v:0", "-show_entries"])
         .arg("stream=width,height,r_frame_rate,avg_frame_rate:stream_side_data=rotation:stream_tags=rotate:format=duration")
         .args(["-of", "json"])
@@ -472,6 +472,7 @@ impl super::MediaCache {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
     use std::path::PathBuf;
 
     #[test]
@@ -534,7 +535,7 @@ mod tests {
             let dir = std::env::temp_dir().join(format!("fc-video-{name}-{}-{nanos}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
             let path = dir.join("out.mp4");
-            let ok = Command::new(fc_core::bundled::program("ffmpeg"))
+            let ok = fc_core::bundled::command("ffmpeg")
                 .args(["-v", "error", "-nostdin", "-y", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=15"])
                 .args(["-t", "2", "-pix_fmt", "yuv420p"])
                 .arg(&path)

@@ -782,7 +782,7 @@ fn system_opener(path: &Path) -> std::process::Command {
         return open;
     }
     if cfg!(windows) {
-        let mut start = std::process::Command::new("cmd");
+        let mut start = fc_core::bundled::hidden("cmd");
         start.args(["/C", "start", ""]).arg(path);
         return start;
     }

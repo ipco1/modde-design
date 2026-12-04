@@ -1,8 +1,7 @@
 //! `design_page_import`: a Sketch file on disk becomes Design pages, and files that aren't one are refused.
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use serde_json::{Value, json};
 use std::io::Write;
 use std::path::{Path, PathBuf};

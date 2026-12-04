@@ -1,9 +1,8 @@
 //! Every per-kind tool, called once over MCP with the result checked in the saved workspace (MCP parity: each
 //! Command has an MCP test). The kind's own rules (bounds, ids, clamping) are tested in fc-core's `kinds/`.
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use serde_json::{Value, json};
 
 /// The kind data of an item as JSON, without the kind's name (`{"title": ...}` for `{"Todo": {...}}`).

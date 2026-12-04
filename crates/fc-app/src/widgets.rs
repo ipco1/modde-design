@@ -4,7 +4,8 @@
 //! separators and the frames. The rest is split by topic and re-exported here, so every component is
 //! `widgets::<name>`:
 //! - `fields`: `Input` (text, search), `select`, `paint_color_chip`, `color_field`.
-//! - `number_input`: the draggable number field with its unit (`NumberInput`).
+//! - `number_input`: the draggable number field with its unit (`NumberInput`), and with a label inside (panels).
+//! - `panel`: the frame of the docked right panels (header, collapse button, the sections' column).
 //! - `choices`: `checkbox`, `radio`, `segmented`, `tabs`.
 //! - `hints`: kit tooltips (`TooltipExt::tooltip`, `tooltip_with_shortcut`) and `shortcut_keys`.
 //! - `surfaces`: `empty_state`, `popover_frame`, `modal_title_bar`, `modal_footer`, `collapsible_section`,
@@ -25,6 +26,7 @@ mod fields;
 mod hints;
 mod number_input;
 pub mod overlay;
+pub mod panel;
 pub(crate) mod number_entry;
 pub mod reorder;
 mod surfaces;
@@ -32,7 +34,7 @@ mod surfaces;
 pub use choices::*;
 pub use fields::*;
 pub use hints::*;
-pub use number_input::{NumberSpec, number_input};
+pub use number_input::{FieldLabel, FieldPrefix, NumberSpec, number_input, number_input_labelled};
 pub use surfaces::*;
 
 use crate::i18n::tr;
@@ -128,7 +130,7 @@ fn button_look(kind: ButtonKind, response: &Response, is_enabled: bool) -> (Colo
     }
     match kind {
         ButtonKind::Primary => {
-            let fill = pick(is_pressed, is_hovered, palette.accent_pressed, palette.accent_hover, palette.accent);
+            let fill = pick(is_pressed, is_hovered, palette.accent_fill_pressed, palette.accent_fill_hover, palette.accent_fill);
             (fill, None, palette.text_on_accent)
         }
         ButtonKind::Danger => {
@@ -488,7 +490,7 @@ pub fn paint_badge(painter: &egui::Painter, left_center: egui::Pos2, kind: Badge
     let palette = theme::palette();
     let (fill, color) = match kind {
         BadgeKind::Soon => (palette.bg_pressed, palette.text_primary),
-        BadgeKind::Count => (palette.accent, palette.text_on_accent),
+        BadgeKind::Count => (palette.accent_fill, palette.text_on_accent),
     };
     let size = vec2(badge_width(painter, text), BADGE_HEIGHT);
     let rect = Rect::from_min_size(pos2(left_center.x, left_center.y - BADGE_HEIGHT / 2.0), size);
@@ -936,7 +938,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_primary_button_is_the_accent_until_disabled() {
+    fn a_primary_button_is_the_accent_fill_until_disabled() {
         let ctx = egui::Context::default();
         let mut colors = None;
         let mut output = ctx.run_ui(Default::default(), |ui| {
@@ -948,9 +950,10 @@ mod tests {
         });
         output.textures_delta.clear(); // no renderer in tests
         let ((enabled_fill, _, enabled_text), (disabled_fill, _, _)) = colors.expect("the frame ran");
-        assert_eq!(enabled_fill, theme::accent());
+        // The fill under white text is the darker step of the accent (4.5:1, owner's option B).
+        assert_eq!(enabled_fill, theme::accent_fill());
         assert_eq!(enabled_text, theme::palette().text_on_accent);
-        assert_ne!(disabled_fill, theme::accent());
+        assert_ne!(disabled_fill, theme::accent_fill());
     }
 
     #[test]

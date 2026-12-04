@@ -5,9 +5,8 @@
 //! The server keeps the small pictures it makes, and that memory is shared by the tests of this file, so every test
 //! that counts pictures makes images no other test makes (the file name of an asset is its content hash).
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use image::{DynamicImage, GenericImageView, ImageFormat, Rgba, RgbaImage};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -653,6 +652,7 @@ fn save_jpeg(folder: &Path, name: &str, image: &RgbaImage) -> PathBuf {
 }
 
 #[test]
+#[ignore = "load test (~60 s in a debug build): 120 photos and 300 notes; run it with --ignored"]
 fn a_heavy_board_renders_and_its_second_render_comes_from_memory() {
     let mut session = Session::new();
     let board = session.project();

@@ -1,9 +1,8 @@
 //! `item_update`'s `shape`: the selection bar's Shape list turns a rectangle, ellipse, polygon or star into another
 //! of them (its rules are tested in fc-core).
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use fc_core::ItemKind;
 use serde_json::json;
 

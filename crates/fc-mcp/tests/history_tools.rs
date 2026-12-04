@@ -1,9 +1,8 @@
 //! The history and version tools (`history_list`, `history_transaction_undo`, `version_*`), called over MCP with the
 //! result checked in the saved project. Their rules are tested in fc-core (`journal/tests.rs`, `versions/tests.rs`).
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use serde_json::json;
 
 #[test]

@@ -2,9 +2,8 @@
 //! E7.5), through `variables_set`, `design_apply`, `variables_read` and `variables_replace_font`. The rules are
 //! tested in fc-core (`variables/text_style_tests.rs`).
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use serde_json::json;
 
 fn design_space(session: &mut Session) -> u64 {

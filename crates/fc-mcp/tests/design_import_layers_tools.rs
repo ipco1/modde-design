@@ -1,8 +1,7 @@
 //! `design_import` (I7.4, C12.1) and the Design paste of SVG/HTML (I7.3), over MCP.
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use fc_core::ItemKind;
 use serde_json::json;
 

@@ -2,6 +2,61 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-03 · Design properties panel rebuilt to the kit (G-03), one Sonnet agent
+- Owner: "este sidebar en design sigue dañado" (labels outside small fields, constraints in Layout, stock egui
+  Mode combo, Fill with only a swatch and hex, Vector and Export in the panel, no header).
+- New shared `widgets/panel.rs` (panel header with collapse, fixed 216 pt section column, section header with icon
+  buttons, an overflow hook for tests); `widgets/number_input.rs` fields with the label inside; Motion's panel uses
+  the same parts. `inspector/design.rs`, `design_paint.rs` rewritten; new `inspector/design/{panel,rows,glyphs,
+  tests}.rs`. Sections as G-03/04/05/06/08: header, Position (align, X/Y, rotation, flip), Layout (W/H lock,
+  Fixed/Fit/Fill, Min and max), Appearance (opacity, radius with corners, blend), Fill and Stroke paint rows (swatch,
+  hex, %, eye, minus, +), Effects, Text, Auto layout. Same Commands as before.
+- Not in G-03, kept (`ponytail`): Constraints, Vector and Frame presets in folded sections; Export at the end with
+  small buttons. Still in the old label layout: component properties/variants/slots, bindings, bulk edit, text Case.
+- Tests: the panel is 240 wide and never wider than its column in both themes at scales 1, 1.25, 1.5 and 2, for a
+  rectangle, text, a star, two layers, nothing selected, a frame and an auto-layout frame. The test found a gradient
+  stop row 16 pt too wide (fixed).
+- Builders: builder-2's disk is full (100 %), builder-1 at 98 %; runs used `FC_BUILDER_REGIONS=eu-south-2`.
+- Not verified: by a person, nor on Windows at 125/150/200 % scaling.
+
+## 2026-12-03 · Orange contrast: option B (lead's judgment, owner can revert)
+- The two `theme::palette` contrast tests failed since the orange accent: white on `#F25B02` is 3.35:1. The owner
+  was offered A (accept it on buttons), B (a darker fill under white text) and C (black text) and didn't pick; the
+  lead applied B, the recommended one (AGENTS: work alone, the owner corrects at the end).
+- `theme/palette.rs`: new `accent_fill` / `_hover` / `_pressed` `#C94A00` / `#B84300` / `#A63C00` (white 4.71 /
+  5.47 / 6.43:1; not pen variables, `ponytail`), used under white text only: primary buttons, count badges, today in
+  the calendar, unread comment pins, the "Open in Design" button. `#F25B02` stays for marks, icons, outlines and the
+  logo. `accent_text` `#BF4500` light / `#FF9A60` dark so a selected row's orange text passes on `accent/subtle`.
+- Verified: remote `test -p fc-app` theme, widgets, calendar, comment_pins: 73 passed. Not verified: by eye.
+
+## 2026-12-03 · Windows: no console window per video playback
+- Owner: on Windows every video action (drop, play, click, view) opened a cmd window, "inusable".
+- Cause: the helper programs (ffmpeg per frame and playback, ffprobe, ffplay, pdftoppm, `reg`, `cmd /c start`)
+  started without `CREATE_NO_WINDOW`. Fix at the root: `fc_core::bundled::command(name)` and
+  `fc_core::bundled::hidden(program)` build every such command with the flag on Windows; all call sites in
+  fc-app, fc-render and fc-mcp use them (plain `Command::new` is left only for GUI programs and tests).
+- Verified: remote `clippy --workspace --all-targets` clean (Linux build; the Windows flag compiles behind
+  `cfg(windows)`). Not verified: on Windows by a person.
+
+## 2026-12-04 · Faster tests and remote builds
+- Owner: builds and tests take very long, even on the remote builder. Measured on `modde-builder-2`: every remote
+  call spent ~20 s before cargo started (a new SSH handshake ~2 s each, four or more per run, plus the AWS lookups);
+  fc-mcp rebuilt on every run because its `build.rs` watched `.git/HEAD`, which the build slot rewrites each time;
+  a random slot often held another branch's build; and the tests ran ~121 s, of which 65 s was one load test and
+  32 s was 74 fc-mcp test binaries running one after another.
+- `crates/fc-mcp/tests/main.rs`: the 70 test files are modules of one binary `tools` (`autotests = false` in
+  `Cargo.toml`); the files stay where they were, `mod common;` became `use crate::common::…`. A test fails if a
+  file in `tests/` is not listed. One file: `cargo test -p fc-mcp --test tools board_render::`.
+- `tests/board_render.rs`: `a_heavy_board_renders_and_its_second_render_comes_from_memory` (65 s in a debug build)
+  is `#[ignore]` with the other load test; run it with `--ignored`.
+- `crates/fc-mcp/build.rs`: uses `FC_GIT_COMMIT` from the environment when set (the builder sets it).
+- Local scripts (not in git): `scripts/remote-cargo.sh` keeps one SSH connection per machine and returns to the
+  machine and slot a checkout used last; `scripts/builder/slot-run.sh` gives the slot back and exports
+  `FC_GIT_COMMIT` (`scripts/builder/README.md`, "Speed"). `remote-cargo.ps1` not updated.
+- Verified on the remote builder, on `main` after the Design web merge (70 files): `test --workspace` 44 s wall
+  (before ~150 s; tests 18 s summed, before ~121 s), 3 868 pass, the 2 known `theme` contrast tests fail;
+  `clippy --workspace --all-targets` clean, 34 s. Nothing visible changed, so the app was not run.
+
 ## 2026-12-03 · `design/web-8` merged into main
 - Owner: review the local branches with finished work not in main, merge it, clean up (not `collab/v1`).
 - Merged `design/web-8` (19 commits: slots, React export, canvas blend/blur, per-span text, project comments, CSS

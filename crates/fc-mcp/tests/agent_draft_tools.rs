@@ -2,9 +2,8 @@
 //! the graph layouts and the image view. Each tool is called over JSON-RPC on an offline project, and the result is
 //! checked in the saved workspace or the tool's answer.
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use fc_core::ItemKind;
 use serde_json::{Value, json};
 

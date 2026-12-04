@@ -2,9 +2,8 @@
 //! in the saved workspace or the tool's answer. Their rules are tested in fc-core (`labels/tests.rs`,
 //! `tray/tests.rs`, `reactions.rs`, `favourites.rs`).
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use fc_core::project;
 use serde_json::json;
 

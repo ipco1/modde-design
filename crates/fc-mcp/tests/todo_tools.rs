@@ -1,9 +1,8 @@
 //! To-do tools over MCP (DR5.13): what the card's keyboard, checkbox, drag handle and menus do, checked in the
 //! saved workspace. The list rules themselves are tested in fc-core's `kinds/todo.rs`.
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use fc_core::ItemKind;
 use fc_core::kinds::TodoList;
 use serde_json::json;

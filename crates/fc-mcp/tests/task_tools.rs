@@ -1,9 +1,8 @@
 //! Task tools over MCP (DR8): what My tasks, the calendar and a task's menu do, checked in the saved workspace. The
 //! rules themselves are tested in fc-core's `tasks/tests.rs`.
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use fc_core::ItemKind;
 use fc_core::kinds::{Kanban, TodoList};
 use serde_json::{Value, json};

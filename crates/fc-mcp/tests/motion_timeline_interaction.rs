@@ -2,9 +2,8 @@
 //! stretching a layer bar's end and dragging a layer row are operations an agent sends (`time_grid_set`,
 //! `keys_move`, `keys_scale` with `layer_timing_update`, `design_move`).
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use serde_json::{Value, json};
 
 /// A design space with a 400 × 300 screen holding three rectangles, animated for 2000 ms at 30 fps.

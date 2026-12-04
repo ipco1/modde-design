@@ -1,19 +1,20 @@
 //! The extra fills under the Fill section (kit G-03, G-07): the list of solid colours, gradients and images that
-//! paint over the item's own fill. Each fill has a kind picker (solid, linear, radial, angular), its opacity, an eye
-//! and a remove button; a list of several also gets Order buttons that move a fill up or down the stack. A gradient
-//! shows its gradient bar (`gradient_bar.rs`) and the selected stop's colour (which can follow a variable), place
-//! and a remove button.
+//! paint over the item's own fill. Each fill is a paint row (swatch, hex or kind, opacity %, eye, minus; a click on a
+//! solid fill opens the colour picker) with its settings under it: the kind picker and the opacity, Order buttons that
+//! move a fill up or down a list of several, and, for a gradient, its bar, the selected stop's colour, place and a
+//! remove button.
 //!
 //! The widgets edit a copy of the list and push one `paint_update` per change (each list replaced whole).
 
 use super::gradient_bar::{gradient_bar, move_stop, remove_stop};
-use super::variable_color::{PaintVariables, color_or_variable_row};
-use super::{FIELD_WIDTH, hint, menu_popup, paint_update};
+use super::variable_color::{PaintVariables, color_or_variable_row, color_picker};
+use super::{hint, menu_popup, paint_update};
 use crate::app::FrankApp;
 use crate::design;
 use crate::icons::Icon;
-use crate::theme;
-use crate::widgets::{self, IconButtonSize};
+use crate::inspector::design::glyphs;
+use crate::inspector::design::rows::{self, Num, PaintButtons};
+use crate::widgets::{self, ColorFieldValue, MenuRowKind, SelectOption};
 use eframe::egui;
 use fc_core::paint::{Fill, FillKind, GradientStop, ImageFit, MIN_STOPS, PaintCommand, PaintUpdate, takes_fills};
 use fc_core::{Command, Item, ItemKind, MediaKind, Rgba};
@@ -114,16 +115,18 @@ pub(in crate::inspector) fn extra_fills(
     let mut is_changed = false;
     menu_popup(add, |ui| {
         for (label, fill) in new_fill_choices(item.style.fill) {
-            if ui.button(label).clicked() {
+            if widgets::menu_row(ui, MenuRowKind::Default, None, label, "").clicked() {
                 fills.push(fill);
                 is_changed = true;
+                ui.close();
             }
         }
         for (asset, name) in &images {
-            if ui.button(format!("Image: {name}")).clicked() {
+            if widgets::menu_row_verbatim(ui, MenuRowKind::Default, None, &format!("Image: {name}"), "").clicked() {
                 let kind = FillKind::Image { asset: asset.clone(), fit: ImageFit::Fill, scale: 1.0 };
                 fills.push(Fill { kind, opacity: 1.0, is_visible: true });
                 is_changed = true;
+                ui.close();
             }
         }
         if images.is_empty() && can_use_images {
@@ -190,7 +193,7 @@ struct FillRow<'a> {
 }
 
 impl FillRow<'_> {
-    /// The fill's rows. Returns whether it changed; sets `removed` when its remove button is clicked and `moved`
+    /// The fill's row and settings. Returns whether it changed; sets `removed` when its minus is clicked and `moved`
     /// (two indices to swap) when an Order button is.
     fn show(
         &self,
@@ -199,82 +202,101 @@ impl FillRow<'_> {
         removed: &mut Option<usize>,
         moved: &mut Option<(usize, usize)>,
     ) -> bool {
-        let mut is_changed = self.header(ui, fill, removed);
+        let mut is_changed = self.paint_row(ui, fill, removed);
+        is_changed |= self.settings(ui, fill);
         if self.count > 1 {
-            widgets::property_row(ui, "Order", |ui| {
-                let can_go_up = self.index + 1 < self.count;
-                let up = ui.add_enabled_ui(can_go_up, |ui| {
-                    widgets::icon_button(ui, Icon::CaretUp, IconButtonSize::Small, false, "Move up")
-                });
-                if up.inner.clicked() {
-                    *moved = Some((self.index, self.index + 1));
-                }
-                let can_go_down = self.index > 0;
-                let down = ui.add_enabled_ui(can_go_down, |ui| {
-                    widgets::icon_button(ui, Icon::CaretDown, IconButtonSize::Small, false, "Move down")
-                });
-                if down.inner.clicked() {
-                    *moved = Some((self.index, self.index - 1));
-                }
-            });
+            self.order_row(ui, moved);
         }
         match &mut fill.kind {
-            FillKind::Solid { color } => {
-                if let Some(picked) = super::super::item::color_row(ui, "Colour", *color) {
-                    *color = picked;
-                    is_changed = true;
-                }
-            }
+            FillKind::Solid { .. } => {}
             FillKind::Linear { angle_degrees, stops } | FillKind::Angular { angle_degrees, stops } => {
-                widgets::property_row(ui, "Angle", |ui| {
-                    let field = egui::DragValue::new(angle_degrees).speed(1.0).suffix("°").fixed_decimals(0);
-                    is_changed |= widgets::drag_value(ui, field, FIELD_WIDTH).changed();
+                rows::row(ui, |ui| {
+                    let width = rows::half(ui);
+                    let field = Num::glyph(glyphs::angle).suffix("\u{b0}").tip("Angle");
+                    is_changed |= rows::number(ui, ("fc-design-fill-angle", self.item, self.index), angle_degrees, &field, width);
                 });
                 is_changed |= self.stop_rows(ui, stops);
             }
             FillKind::Radial { stops } => is_changed |= self.stop_rows(ui, stops),
-            FillKind::Image { fit, scale, .. } => is_changed |= image_rows(ui, fit, scale),
+            FillKind::Image { fit, scale, .. } => is_changed |= image_rows(ui, (self.item, self.index), fit, scale),
         }
         is_changed
     }
 
-    /// The kind picker (an image just says so), the opacity, the eye and the remove button.
-    fn header(&self, ui: &mut egui::Ui, fill: &mut Fill, removed: &mut Option<usize>) -> bool {
+    /// The paint row: swatch, hex or kind, opacity, eye and minus. A solid fill's field opens the colour picker.
+    fn paint_row(&self, ui: &mut egui::Ui, fill: &mut Fill, removed: &mut Option<usize>) -> bool {
         let mut is_changed = false;
-        ui.horizontal(|ui| {
+        let (chip, label) = match &fill.kind {
+            FillKind::Solid { color } => (*color, format!("{:02X}{:02X}{:02X}", color.0[0], color.0[1], color.0[2])),
+            kind => {
+                let first = kind.stops().and_then(|stops| stops.first()).map_or(Rgba([128, 128, 128, 255]), |stop| stop.color);
+                (first, FillType::of(kind).name().to_owned())
+            }
+        };
+        let [red, green, blue, alpha] = chip.0;
+        let color = egui::Color32::from_rgba_unmultiplied(red, green, blue, alpha);
+        let opacity_percent = Some((fill.opacity * 100.0).round() as u8);
+        let value = ColorFieldValue { color, label: &label, is_variable: false, opacity_percent };
+        let buttons = PaintButtons { eye: Some(fill.is_visible), can_remove: true };
+        let row = rows::paint_row(ui, &value, buttons);
+        if row.is_eye_clicked {
+            fill.is_visible = !fill.is_visible;
+            is_changed = true;
+        }
+        if row.is_remove_clicked {
+            *removed = Some(self.index);
+        }
+        if let FillKind::Solid { color } = &mut fill.kind
+            && let Some(picked) = color_picker(&row.field, *color)
+        {
+            *color = picked;
+            is_changed = true;
+        }
+        is_changed
+    }
+
+    /// The kind picker (an image just says so) and the fill's opacity.
+    fn settings(&self, ui: &mut egui::Ui, fill: &mut Fill) -> bool {
+        let mut is_changed = false;
+        rows::row(ui, |ui| {
+            let width = rows::half(ui);
             let current = FillType::of(&fill.kind);
             if current == FillType::Image {
-                ui.label(egui::RichText::new(current.name()).font(theme::regular(theme::UI_SM)));
-            } else {
                 let id = ("fc-design-fill-type", self.item, self.index);
-                egui::ComboBox::from_id_salt(id).width(KIND_PICKER_WIDTH).selected_text(current.name()).show_ui(
-                    ui,
-                    |ui| {
-                        for choice in FillType::PICKABLE {
-                            if ui.selectable_label(choice == current, choice.name()).clicked() && choice != current {
-                                fill.kind = convert(&fill.kind, choice);
-                                is_changed = true;
-                            }
-                        }
-                    },
-                );
+                ui.add_enabled_ui(false, |ui| widgets::select_menu(ui, id, current.name(), width, |_| {}));
+            } else {
+                let options = FillType::PICKABLE.map(|kind| SelectOption { value: kind, label: kind.name() });
+                let mut picked = current;
+                let id = ("fc-design-fill-type", self.item, self.index);
+                if widgets::select(ui, id, &mut picked, &options, width).changed() {
+                    fill.kind = convert(&fill.kind, picked);
+                    is_changed = true;
+                }
             }
             let mut percent = fill.opacity * 100.0;
-            let field = egui::DragValue::new(&mut percent).speed(1.0).range(0.0..=100.0).suffix("%").fixed_decimals(0);
-            if widgets::drag_value(ui, field, FIELD_WIDTH).changed() {
+            let field = Num::icon(Icon::CircleHalf).range(0.0..=100.0).suffix("%").tip("Opacity of this fill");
+            if rows::number(ui, ("fc-design-fill-opacity", self.item, self.index), &mut percent, &field, width) {
                 fill.opacity = percent / 100.0;
                 is_changed = true;
             }
-            let eye = if fill.is_visible { Icon::Eye } else { Icon::EyeSlash };
-            if widgets::icon_button(ui, eye, IconButtonSize::Small, false, "Show or hide").clicked() {
-                fill.is_visible = !fill.is_visible;
-                is_changed = true;
-            }
-            if widgets::icon_button(ui, Icon::X, IconButtonSize::Small, false, "Remove").clicked() {
-                *removed = Some(self.index);
-            }
         });
         is_changed
+    }
+
+    /// Order buttons that move the fill up or down the stack (the list's last is its top).
+    fn order_row(&self, ui: &mut egui::Ui, moved: &mut Option<(usize, usize)>) {
+        rows::button_group(ui, |ui| {
+            let can_go_up = self.index + 1 < self.count;
+            let up = ui.add_enabled_ui(can_go_up, |ui| rows::icon_button(ui, Icon::CaretUp, "Move up", false));
+            if up.inner {
+                *moved = Some((self.index, self.index + 1));
+            }
+            let can_go_down = self.index > 0;
+            let down = ui.add_enabled_ui(can_go_down, |ui| rows::icon_button(ui, Icon::CaretDown, "Move down", false));
+            if down.inner {
+                *moved = Some((self.index, self.index - 1));
+            }
+        });
     }
 
     /// The gradient bar and the selected stop's rows. Returns whether the stops changed.
@@ -289,16 +311,16 @@ impl FillRow<'_> {
         if let Some(stop) = stops.get_mut(selected) {
             is_changed |= color_or_variable_row(ui, "Colour", &mut stop.color, &mut stop.variable, self.context);
             let mut percent = stop.at * 100.0;
-            widgets::property_row(ui, "Position", |ui| {
-                let field =
-                    egui::DragValue::new(&mut percent).speed(1.0).range(0.0..=100.0).suffix("%").fixed_decimals(0);
-                if widgets::drag_value(ui, field, FIELD_WIDTH).changed() {
+            rows::row(ui, |ui| {
+                let width = rows::half(ui);
+                let field = Num::text("Stop").range(0.0..=100.0).suffix("%").tip("Where the selected stop sits");
+                if rows::number(ui, ("fc-design-stop-place", self.item, self.index), &mut percent, &field, width) {
                     new_place = Some(percent / 100.0);
                 }
                 let remove = ui.add_enabled_ui(can_remove, |ui| {
-                    widgets::icon_button(ui, Icon::X, IconButtonSize::Small, false, "Remove this stop")
+                    rows::icon_button(ui, Icon::Minus, "Remove this stop", false)
                 });
-                wants_remove = remove.inner.clicked();
+                wants_remove = remove.inner;
             });
         }
         if let Some(at) = new_place {
@@ -314,36 +336,29 @@ impl FillRow<'_> {
     }
 }
 
-/// Width of the kind picker in a fill's header (screen points).
-const KIND_PICKER_WIDTH: f32 = 72.0;
-
 /// Fit and scale rows of an image fill. Returns whether they changed.
-fn image_rows(ui: &mut egui::Ui, fit: &mut ImageFit, scale: &mut f32) -> bool {
+fn image_rows(ui: &mut egui::Ui, owner: (fc_core::Id, usize), fit: &mut ImageFit, scale: &mut f32) -> bool {
     let mut is_changed = false;
-    widgets::property_row(ui, "Fit", |ui| {
-        let names =
-            [(ImageFit::Fill, "Fill"), (ImageFit::Fit, "Fit"), (ImageFit::Crop, "Crop"), (ImageFit::Tile, "Tile")];
-        let current = names.iter().find(|(value, _)| value == fit).map_or("Fill", |(_, name)| name);
-        egui::ComboBox::from_id_salt("fc-design-image-fit").selected_text(current).show_ui(ui, |ui| {
-            for (value, name) in names {
-                if ui.selectable_label(*fit == value, name).clicked() && *fit != value {
-                    *fit = value;
-                    is_changed = true;
-                }
-            }
-        });
-    });
-    if matches!(fit, ImageFit::Crop | ImageFit::Tile) {
-        let mut percent = *scale * 100.0;
-        widgets::property_row(ui, "Scale", |ui| {
-            let field =
-                egui::DragValue::new(&mut percent).speed(1.0).range(1.0..=10_000.0).suffix("%").fixed_decimals(0);
-            if widgets::drag_value(ui, field, FIELD_WIDTH).changed() {
+    let fits = [
+        SelectOption { value: ImageFit::Fill, label: "Fill" },
+        SelectOption { value: ImageFit::Fit, label: "Fit" },
+        SelectOption { value: ImageFit::Crop, label: "Crop" },
+        SelectOption { value: ImageFit::Tile, label: "Tile" },
+    ];
+    rows::row(ui, |ui| {
+        let width = rows::half(ui);
+        if widgets::select(ui, ("fc-design-image-fit", owner.0, owner.1), fit, &fits, width).changed() {
+            is_changed = true;
+        }
+        if matches!(fit, ImageFit::Crop | ImageFit::Tile) {
+            let mut percent = *scale * 100.0;
+            let field = Num::text("Scale").range(1.0..=10_000.0).suffix("%").tip("Scale of the picture");
+            if rows::number(ui, ("fc-design-image-scale", owner.0, owner.1), &mut percent, &field, width) {
                 *scale = percent / 100.0;
                 is_changed = true;
             }
-        });
-    }
+        }
+    });
     is_changed
 }
 

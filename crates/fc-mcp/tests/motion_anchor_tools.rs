@@ -1,9 +1,8 @@
 //! The anchor point, squash and stretch and the composition's size over MCP (MO2.1.4, MO9.1, MO1.4). The rules are
 //! tested in fc-core (`motion/anchor_tests.rs`).
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use serde_json::{Value, json};
 
 /// A design space with an 800 × 400 stage holding a 40 × 20 plane centred on (400, 200).

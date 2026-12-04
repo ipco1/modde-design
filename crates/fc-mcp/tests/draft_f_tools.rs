@@ -2,9 +2,8 @@
 //! MCP with the result checked in the saved workspace (its rules are tested in fc-core); the live-only `prefs_set`
 //! and `present` are checked through their schemas and their offline refusal.
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use fc_core::ItemKind;
 use fc_mcp::NOT_RUNNING;
 use serde_json::json;

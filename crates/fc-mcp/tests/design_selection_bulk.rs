@@ -1,8 +1,7 @@
 //! MCP parity for the Design multi-selection controls.
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use fc_core::components;
 use fc_core::{ItemKind, Rgba, v2};
 use serde_json::{Value, json};

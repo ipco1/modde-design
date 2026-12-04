@@ -1,47 +1,57 @@
-//! The right panel of a design space (kit G-03, `RightPanel/Design`). What it shows follows the tool and the
-//! selection:
+//! The right panel of a design space (kit G-03, `RightPanel/Design`): a header with the "Design" tab and the button
+//! that hides the panel, and under it the sections of what is selected, each a 216 point column (`panel.rs`), with
+//! number fields that carry their label inside (`rows.rs`). What it shows follows the tool and the selection:
 //!
-//! - the Frame tool, or nothing selected: the frame sizes (Desktop, Tablet, Phone) that add a frame;
-//! - one item: Position (align to its frame, X and Y from its frame's corner, rotation), Layout (W, H), Frame (clip
-//!   content, sizes), Appearance (opacity, corner radius), Fill, Stroke (colour, width), Text (font, size, weight,
-//!   colour) for a text label, and Export;
-//! - several items: align and Export.
+//! - the Frame tool, or nothing selected: the frame sizes (Desktop, Tablet, Phone) that add a frame, and the
+//!   variables;
+//! - one layer, in the kit's order: its component (G-06), Position (align to its frame, X and Y from its frame's
+//!   corner, rotation with the turn and flip buttons), Layout (W, H, sizing, limits; Add auto layout on a frame's
+//!   title), Auto layout (G-04), Text (G-05), Appearance (opacity, radius, the visibility and blend buttons), Fill,
+//!   Stroke, Effects (G-08), then what the kit has no place for: Icon, Variables, Layout guide, Export, and the
+//!   folded Constraints, Frame and Vector sections;
+//! - several layers: align, group, mask and the booleans, and the shared fields (`bulk`).
 //!
 //! As in the rest of the inspector, widgets edit copies of the values and push a Command per change: `item_transform`
-//! for position, size, rotation and opacity, `item_update` for the corner radius and font size, `item_style` for
-//! the paint and the font family and weight, `frame_update` for clipping, `arrange_align` to align a selection.
+//! for position, size, rotation and opacity, `item_update` for the font size, `item_style` for the paint and the
+//! font family and weight, `frame_update` for clipping, `layout_*` for auto layout, `layer_hide` for the eye,
+//! `arrange_align` to align a selection.
 
 mod bindings;
 mod bulk;
 mod component;
-mod corners;
+pub(super) mod corners;
+pub(super) mod glyphs;
 mod grid;
 mod layout;
+mod panel;
+pub(super) mod rows;
 mod smart;
+#[cfg(test)]
+mod tests;
 mod text;
 mod tokens;
 
-use super::{header, hint, section, section_with_action, wide_button};
 use crate::app::FrankApp;
 use crate::canvas::{self, arrange_menu::{ALIGN_CHOICES, Targets}};
 use crate::design;
 use crate::icons::Icon;
-use tokens::{ColorToken, TokenContext};
-use crate::theme;
 use crate::tool::Tool;
-use crate::widgets::{self, IconButtonSize, TooltipExt};
+use crate::widgets::panel::HeaderAction;
+use crate::widgets::{self, ButtonKind, ButtonSize, TooltipExt};
 use eframe::egui;
 use fc_core::arrange::AlignEdge;
 use fc_core::command::{ItemStyle, ItemTransform};
-use fc_core::kinds::FrameCommand;
-use fc_core::kinds::frame::{FRAME_PRESETS, FrameUpdate};
-use fc_core::typography::{TextResize, TextTypography};
+use fc_core::design_tree::flip::FlipAxis;
+use fc_core::kinds::frame::FRAME_PRESETS;
+use fc_core::layers::{LayerCommand, LayerHide};
+use fc_core::paint::{takes_effects, takes_fills};
 use fc_core::variables::{VariableModeSet, VariablesCommand};
 use fc_core::{BoardId, Command, Id, Item, ItemKind, V2, v2};
+use panel::section_with_actions;
+use tokens::{ColorToken, TokenContext};
 
-/// Width of a number field when two share a row (X and Y, W and H).
-// Two fields and their one-letter labels fit the panel's 208 px inside its 16 px insets.
-const HALF_FIELD_WIDTH: f32 = 76.0;
+pub(super) use panel::{folded_section, hint, section, section_with_action, wide_button};
+
 /// Smallest and largest width or height typed in (world units).
 const MIN_SIZE: f32 = 1.0;
 const MAX_SIZE: f32 = 100_000.0;
@@ -49,8 +59,20 @@ const MAX_STROKE_WIDTH: f32 = 200.0;
 const MAX_RADIUS: f32 = 10_000.0;
 /// A new stroke's colour: near-black, Figma's default for an added stroke.
 const NEW_STROKE_COLOR: fc_core::Rgba = fc_core::Rgba::rgb(0, 0, 0);
+/// The hint of the fields that take an expression.
+const EXPRESSION_TIP: &str = "Enter a value or an expression, for example 10*2 or 50%";
 
-pub(super) fn panel(app: &mut FrankApp, ui: &mut egui::Ui) {
+/// The Design panel: its header, then the sections under it in a scroll area.
+pub(super) fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
+    ui.spacing_mut().item_spacing.y = 0.0;
+    panel::header(app, ui);
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        sections(app, ui);
+    });
+}
+
+fn sections(app: &mut FrankApp, ui: &mut egui::Ui) {
     if app.tool == Tool::Scale {
         section(ui, "Scale", |ui| design::scale::controls(app, ui));
         return;
@@ -68,7 +90,6 @@ pub(super) fn panel(app: &mut FrankApp, ui: &mut egui::Ui) {
 
 /// The frame sizes, each a button that adds a frame of that size.
 fn frame_sizes_panel(app: &mut FrankApp, ui: &mut egui::Ui) {
-    header(ui, "Design", "Frames, shapes and text", |_| {});
     let mut picked = None;
     section(ui, "Frame", |ui| {
         for preset in FRAME_PRESETS {
@@ -95,17 +116,14 @@ fn frame_sizes_panel(app: &mut FrankApp, ui: &mut egui::Ui) {
 
 fn selection_panel(app: &mut FrankApp, ui: &mut egui::Ui) {
     let count = app.sel.items.len();
-    header(ui, &format!("{count} layers"), "", |_| {});
     let targets = Targets::of(app);
     let mut aligned = None;
-    section(ui, "Position", |ui| {
-        ui.horizontal(|ui| {
+    section(ui, &format!("{count} layers"), |ui| {
+        rows::button_group(ui, |ui| {
             for align in &ALIGN_CHOICES {
                 let can_align = targets.can_line_up();
-                let button = ui.add_enabled_ui(can_align, |ui| {
-                    widgets::icon_button(ui, align.icon, IconButtonSize::Small, false, align.label)
-                });
-                if button.inner.clicked() {
+                let button = ui.add_enabled_ui(can_align, |ui| rows::icon_button(ui, align.icon, align.label, false));
+                if button.inner {
                     aligned = Some(align.value);
                 }
             }
@@ -137,65 +155,40 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
         _ => None,
     };
     let tokens = TokenContext { board, palette: &palette, mode, page_colors, text_contrast };
-    header(ui, item.kind.label(), item.name.trim(), |_| {});
+    let mut wants_flip = None;
     if matches!(&item.kind, ItemKind::Frame(data) if !data.role.is_artboard()) {
-        section(ui, "Position", |ui| position_rows(ui, &item, board, frame, &mut commands));
-        section(ui, "Size", |ui| size_rows(ui, &item, board, &mut commands));
+        section(ui, "Position", |ui| position_rows(ui, &item, board, frame, &mut commands, &mut wants_flip));
+        section(ui, "Size", |ui| layout::size_rows(ui, &item, board, &mut commands));
         for command in commands {
             canvas::emit(app, command);
         }
+        flip_if_asked(app, wants_flip);
         export_section(app, ui);
         return;
     }
     component::section_for(app, ui, &item);
-    // Order as Figma's UI3 (and the kit's G-03): Frame, Position, Layout, Appearance, Fill, Stroke, Effects.
-    if let ItemKind::Frame(data) = &item.kind {
-        section(ui, "Frame", |ui| {
-            frame_rows(ui, &item, data.clips_content, board, &mut commands);
-            mode_row(ui, &item, data.variable_mode.as_deref(), &tokens, &mut commands);
+    section(ui, "Position", |ui| position_rows(ui, &item, board, frame, &mut commands, &mut wants_flip));
+    layout::layout_section(ui, &item, parent.as_ref(), board, &mut commands);
+    if let ItemKind::Frame(data) = &item.kind
+        && data.layout.is_some()
+    {
+        section_with_action(ui, "Auto layout", layout::header_action(), |ui, remove| {
+            layout::auto_layout_rows(ui, &item, board, remove.clicked(), &mut commands);
         });
     }
-    section(ui, "Position", |ui| position_rows(ui, &item, board, frame, &mut commands));
-    section(ui, "Layout", |ui| {
-        size_rows(ui, &item, board, &mut commands);
-        layout::frame_sizing_rows(ui, &item, board, &mut commands);
-        if let Some(parent) = &parent {
-            layout::child_rows(ui, &item, parent, board, &mut commands);
-        }
-    });
-    if let ItemKind::Frame(data) = &item.kind {
-        section_with_action(ui, "Auto layout", layout::header_action(data), |ui, response| {
-            layout::auto_layout_rows(ui, &item, board, response.clicked(), &mut commands);
-        });
+    super::design_paint::shape_sections(app, ui, &item);
+    if let ItemKind::Text { font_size, .. } = item.kind {
+        section(ui, "Text", |ui| text::text_rows(ui, &item, font_size, board, &project_fonts, &mut commands));
     }
-    section(ui, "Appearance", |ui| {
-        appearance_rows(ui, &item, board, &mut commands);
-        super::design_paint::blend(ui, &item, board, &mut commands);
-    });
-    if has_fill(&item.kind) {
-        let add_fill = (Icon::Plus, "Add a fill: solid, gradient or image");
-        section_with_action(ui, "Fill", add_fill, |ui, add| {
-            // An icon's colour is its fill, bound as `color` (`fc_core::variables::TokenBindings`).
-            let token = if matches!(item.kind, ItemKind::Icon(_)) { ColorToken::Text } else { ColorToken::Fill };
-            let fill = tokens::color_row(ui, "Fill", &item, token, item.style.fill, &tokens, &mut commands);
-            if let Some(fill) = fill {
-                commands.push(Command::ItemStyle(ItemStyle { fill: Some(fill), ..style(board, id) }));
-            }
-            if fc_core::paint::takes_fills(&item.kind) {
-                super::design_paint::extra_fills(app, ui, &item, add, &mut commands);
-            }
-        });
-    }
-    if matches!(item.kind, ItemKind::Text { .. }) {
-        // A text's colour is in the Text section; fills here are painted over its glyphs (gradient headlines).
-        let add_fill = (Icon::Plus, "Add a fill over the text: solid or gradient");
-        section_with_action(ui, "Fill", add_fill, |ui, add| {
-            super::design_paint::extra_fills(app, ui, &item, add, &mut commands);
-        });
-    }
+    appearance_section(ui, &item, board, &mut commands);
+    fill_section(app, ui, &item, &tokens, &mut commands);
     if !matches!(item.kind, ItemKind::Text { .. } | ItemKind::Group(_) | ItemKind::Icon(_)) {
         stroke_section(ui, &item, &tokens, &mut commands);
     }
+    for command in std::mem::take(&mut commands) {
+        canvas::emit(app, command);
+    }
+    super::design_paint::effects_sections(app, ui, &item);
     if let ItemKind::Icon(icon) = &item.kind {
         let mut wants_picker = false;
         section(ui, "Icon", |ui| {
@@ -206,15 +199,7 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
             design::icon_picker::open(app);
         }
     }
-    if let ItemKind::Text { font_size, .. } = item.kind {
-        section(ui, "Text", |ui| text::text_rows(ui, &item, font_size, &tokens, &project_fonts, &mut commands));
-    }
-
-    for command in commands {
-        canvas::emit(app, command);
-    }
     bindings::section_for(app, ui, &item, &palette);
-    super::design_paint::item_sections(app, ui, &item);
     if let ItemKind::Frame(data) = &item.kind {
         let mut guide_commands = Vec::new();
         section_with_action(ui, "Layout guide", grid::guides_action(), |ui, response| {
@@ -225,6 +210,44 @@ fn item_panel(app: &mut FrankApp, ui: &mut egui::Ui, id: Id) {
         }
     }
     export_section(app, ui);
+    super::design_paint::projection_export(app, ui, &item);
+    folded_sections(app, ui, &item, parent.as_ref(), &tokens, &mut commands);
+    for command in commands {
+        canvas::emit(app, command);
+    }
+    flip_if_asked(app, wants_flip);
+}
+
+/// What the kit has no place for, folded at the end: the constraints of a layer the frame doesn't lay out, a frame's
+/// size presets and variable mode, a vector's actions.
+fn folded_sections(
+    app: &mut FrankApp,
+    ui: &mut egui::Ui,
+    item: &Item,
+    parent: Option<&fc_core::kinds::Frame>,
+    tokens: &TokenContext<'_>,
+    commands: &mut Vec<Command>,
+) {
+    let board = tokens.board;
+    if let Some(parent) = parent
+        && layout::has_constraints(item, Some(parent))
+    {
+        folded_section(ui, "Constraints", |ui| layout::constraint_rows(ui, item, parent, board, commands));
+    }
+    if let ItemKind::Frame(data) = &item.kind {
+        folded_section(ui, "Frame", |ui| {
+            preset_rows(ui, item, board, commands);
+            mode_row(ui, item, data.variable_mode.as_deref(), tokens, commands);
+        });
+    }
+    super::design_paint::vector_section(app, ui, item);
+}
+
+/// Mirrors the layer, when its flip button was clicked.
+fn flip_if_asked(app: &mut FrankApp, wants_flip: Option<FlipAxis>) {
+    if let Some(axis) = wants_flip {
+        design::keys::flip_selection(app, axis);
+    }
 }
 
 /// The frame `id` is directly inside, with its settings (for the child's sizing or constraints).
@@ -253,20 +276,21 @@ fn transform(board: BoardId, item: Id) -> ItemTransform {
 }
 
 /// Align to the frame, then X and Y of the item's top-left corner from the frame's (or the board's origin), then
-/// rotation.
+/// rotation with the turn and flip buttons.
 fn position_rows(
     ui: &mut egui::Ui,
     item: &Item,
     board: BoardId,
     frame: Option<fc_core::Aabb>,
     commands: &mut Vec<Command>,
+    wants_flip: &mut Option<FlipAxis>,
 ) {
     let bounds = item.transform.aabb();
     let size = bounds.max - bounds.min;
     if let Some(frame) = frame {
-        ui.horizontal(|ui| {
+        rows::button_group(ui, |ui| {
             for align in &ALIGN_CHOICES {
-                if widgets::icon_button(ui, align.icon, IconButtonSize::Small, false, align.label).clicked() {
+                if rows::icon_button(ui, align.icon, align.label, false) {
                     let pos = aligned_center(item.transform.pos, size, frame, align.value);
                     let aligned = ItemTransform { pos: Some(pos), ..transform(board, item.id) };
                     commands.push(Command::ItemTransform(aligned));
@@ -277,22 +301,42 @@ fn position_rows(
     let origin = frame.map_or(V2::ZERO, |frame| frame.min);
     let mut corner = bounds.min - origin;
     let mut is_moved = false;
-    ui.horizontal(|ui| {
-        is_moved |= number(ui, "X", &mut corner.x, 1.0, None).changed();
-        is_moved |= number(ui, "Y", &mut corner.y, 1.0, None).changed();
+    rows::row(ui, |ui| {
+        let width = rows::half(ui);
+        let field = |label| rows::Num::text(label).tip(EXPRESSION_TIP);
+        is_moved |= rows::number(ui, ("fc-design-x", item.id), &mut corner.x, &field("X"), width);
+        is_moved |= rows::number(ui, ("fc-design-y", item.id), &mut corner.y, &field("Y"), width);
     });
     if is_moved {
         let pos = origin + corner + size * 0.5;
         commands.push(Command::ItemTransform(ItemTransform { pos: Some(pos), ..transform(board, item.id) }));
     }
     let mut degrees = item.transform.rotation.to_degrees();
-    ui.horizontal(|ui| {
-        let field = egui::DragValue::new(&mut degrees).speed(1.0).suffix("°").fixed_decimals(0);
-        if labelled(ui, "∠", field).changed() {
+    rows::row(ui, |ui| {
+        let width = rows::half(ui);
+        let field = rows::Num::glyph(glyphs::angle).suffix("°").tip("Rotation in degrees");
+        if rows::number(ui, ("fc-design-rotation", item.id), &mut degrees, &field, width) {
             let rotation = Some(degrees.to_radians());
             commands.push(Command::ItemTransform(ItemTransform { rotation, ..transform(board, item.id) }));
         }
+        rows::button_group(ui, |ui| {
+            if rows::icon_button(ui, Icon::ArrowClockwise, "Rotate 90°", false) {
+                let rotation = Some(turned_a_quarter(item.transform.rotation));
+                commands.push(Command::ItemTransform(ItemTransform { rotation, ..transform(board, item.id) }));
+            }
+            if rows::icon_button(ui, Icon::FlipHorizontal, "Flip horizontal (Shift+H)", false) {
+                *wants_flip = Some(FlipAxis::Horizontal);
+            }
+            if rows::icon_button(ui, Icon::FlipVertical, "Flip vertical (Shift+V)", false) {
+                *wants_flip = Some(FlipAxis::Vertical);
+            }
+        });
     });
+}
+
+/// A rotation turned a quarter clockwise, kept between nothing and a full turn (radians).
+fn turned_a_quarter(rotation: f32) -> f32 {
+    (rotation + std::f32::consts::FRAC_PI_2).rem_euclid(std::f32::consts::TAU)
 }
 
 /// The centre that puts an item's box of `size` against `edge` of `frame`.
@@ -309,45 +353,13 @@ fn aligned_center(pos: V2, size: V2, frame: fc_core::Aabb, edge: AlignEdge) -> V
     }
 }
 
-/// W and H. On an auto-width text label, typing a width fixes it (auto height) and typing a height fixes both,
-/// as a handle drag does (`design::text_box_for_resize`).
-fn size_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mut Vec<Command>) {
-    let mut size = item.transform.size;
-    let mut changed = V2::ZERO;
-    ui.horizontal(|ui| {
-        let range = Some(MIN_SIZE..=MAX_SIZE);
-        if number(ui, "W", &mut size.x, 1.0, range.clone()).changed() {
-            changed.x = 1.0;
-        }
-        if number(ui, "H", &mut size.y, 1.0, range).changed() {
-            changed.y = 1.0;
-        }
-    });
-    if changed == V2::ZERO {
-        return;
-    }
-    let is_auto_width_text = matches!(item.kind, ItemKind::Text { .. }) && !design::text_resizes_its_box(item);
-    if is_auto_width_text {
-        let resize = if changed.y == 0.0 { TextResize::AutoHeight } else { TextResize::Fixed };
-        let typography = TextTypography { board, item: item.id, resize: Some(resize), ..Default::default() };
-        commands.push(Command::TextTypography(typography));
-    }
-    // Paths scale their points with the box, as when a handle is dragged.
-    let scale_content = matches!(item.kind, ItemKind::Path { .. });
-    let resize = ItemTransform { size: Some(size), scale_content, ..transform(board, item.id) };
-    commands.push(Command::ItemTransform(resize));
-}
-
-fn frame_rows(ui: &mut egui::Ui, item: &Item, clips_content: bool, board: BoardId, commands: &mut Vec<Command>) {
-    let mut clips = clips_content;
-    if widgets::switch(ui, &mut clips, "Clip content").changed() {
-        let update = FrameUpdate { board, item: item.id, clips_content: Some(clips), is_cover: None };
-        commands.push(Command::Frame(FrameCommand::Update(update)));
-    }
+/// The size presets of a frame, as small buttons that resize it.
+fn preset_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mut Vec<Command>) {
     ui.horizontal_wrapped(|ui| {
         for preset in FRAME_PRESETS {
             let tooltip = format!("{} × {}", preset.size.x, preset.size.y);
-            if ui.button(preset.name).tooltip(&tooltip).clicked() {
+            let button = widgets::button(ui, ButtonKind::Secondary, ButtonSize::Small, None, preset.name);
+            if button.tooltip(&tooltip).clicked() {
                 let resize = ItemTransform { size: Some(preset.size), ..transform(board, item.id) };
                 commands.push(Command::ItemTransform(resize));
             }
@@ -387,21 +399,73 @@ fn mode_row(
     commands.push(Command::Variables(VariablesCommand::ModeSet(set)));
 }
 
-/// Opacity, and the corner radius of a rectangle, frame or image.
-fn appearance_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mut Vec<Command>) {
-    let mut percent = item.transform.opacity * 100.0;
-    ui.horizontal(|ui| {
-        let field = egui::DragValue::new(&mut percent).speed(1.0).range(0.0..=100.0).suffix("%").fixed_decimals(0);
-        if labelled(ui, "Opacity", field).changed() {
-            let opacity = Some(percent / 100.0);
-            commands.push(Command::ItemTransform(ItemTransform { opacity, ..transform(board, item.id) }));
+/// Appearance: opacity and radius (`corners.rs`), the eye that hides the layer and the blend mode menu.
+fn appearance_section(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mut Vec<Command>) {
+    let has_blend_menu = takes_effects(&item.kind);
+    let (eye, eye_tooltip) =
+        if item.is_hidden { (Icon::EyeSlash, "Show the layer") } else { (Icon::Eye, "Hide the layer") };
+    // The first action is the rightmost: the blend button, then the eye.
+    let mut actions = Vec::new();
+    if has_blend_menu {
+        actions.push(HeaderAction::new(Icon::DropHalf, "Blend mode").on(super::design_paint::has_blend(item)));
+    }
+    actions.push(HeaderAction::new(eye, eye_tooltip).on(item.is_hidden));
+    section_with_actions(ui, "Appearance", &actions, |ui, responses| {
+        let eye_response = &responses[usize::from(has_blend_menu)];
+        if eye_response.clicked() {
+            let hide = LayerHide { board, items: vec![item.id], is_hidden: !item.is_hidden };
+            commands.push(Command::Layer(LayerCommand::Hide(hide)));
+        }
+        if has_blend_menu {
+            super::design_paint::blend_menu(&responses[0], item, board, commands);
+        }
+        corners::appearance_rows(ui, item, board, commands);
+    });
+}
+
+/// Fill: the layer's own colour (a text's colour is its fill, as the kit has it), then the fills painted over it.
+/// The palette button lists the project's colour variables for the first row, the "+" adds a fill.
+fn fill_section(
+    app: &mut FrankApp,
+    ui: &mut egui::Ui,
+    item: &Item,
+    tokens: &TokenContext<'_>,
+    commands: &mut Vec<Command>,
+) {
+    let is_text = matches!(item.kind, ItemKind::Text { .. });
+    if !has_fill(&item.kind) && !is_text {
+        return;
+    }
+    let board = tokens.board;
+    // An icon's colour is its fill, bound as `color` (`fc_core::variables::TokenBindings`).
+    let token = if is_text || matches!(item.kind, ItemKind::Icon(_)) { ColorToken::Text } else { ColorToken::Fill };
+    let color = if is_text { item.style.text_color } else { item.style.fill };
+    // The first action is the rightmost: the "+", then the palette.
+    let actions = [
+        HeaderAction::new(Icon::Plus, "Add a fill: solid, gradient or image"),
+        HeaderAction::new(Icon::Palette, "Apply a variable"),
+    ];
+    section_with_actions(ui, "Fill", &actions, |ui, responses| {
+        let bound = tokens::bound_name(item, token);
+        tokens::variable_list(&responses[1], item, token, color, bound.as_deref(), tokens, commands);
+        let row = tokens::color_row(ui, item, token, color, tokens, (&mut *commands, false));
+        if let Some(picked) = row.picked {
+            let update = if is_text {
+                ItemStyle { text_color: Some(picked), ..style(board, item.id) }
+            } else {
+                ItemStyle { fill: Some(picked), ..style(board, item.id) }
+            };
+            commands.push(Command::ItemStyle(update));
+        }
+        if takes_fills(&item.kind) || is_text {
+            super::design_paint::extra_fills(app, ui, item, &responses[0], commands);
         }
     });
-    corners::radius_rows(ui, item, board, commands);
 }
 
 /// The Stroke section. Without a stroke it is only its title and a "+" (as Figma's), which adds a 1 px stroke in
-/// the text colour; with one, its colour, width, position, dashes, caps and joins, and a "−" that removes it.
+/// the text colour; with one, its colour row (with the minus that removes it), weight, position, dashes, ends and
+/// joins.
 fn stroke_section(ui: &mut egui::Ui, item: &Item, tokens: &TokenContext<'_>, commands: &mut Vec<Command>) {
     let board = tokens.board;
     let has_stroke = item.style.stroke_width > 0.0 && item.style.stroke.0[3] > 0;
@@ -415,23 +479,17 @@ fn stroke_section(ui: &mut egui::Ui, item: &Item, tokens: &TokenContext<'_>, com
         });
         return;
     }
-    section_with_action(ui, "Stroke", (Icon::Minus, "Remove the stroke"), |ui, remove| {
-        if remove.clicked() {
+    section(ui, "Stroke", |ui| {
+        let row = tokens::color_row(ui, item, ColorToken::Stroke, item.style.stroke, tokens, (&mut *commands, true));
+        if row.is_remove_clicked {
             commands.push(Command::ItemStyle(ItemStyle { stroke_width: Some(0.0), ..style(board, item.id) }));
             return;
         }
-        stroke_rows(ui, item, tokens, commands);
-        super::design_paint::stroke_style(ui, item, board, commands);
+        if let Some(stroke) = row.picked {
+            commands.push(Command::ItemStyle(ItemStyle { stroke: Some(stroke), ..style(board, item.id) }));
+        }
+        super::design_paint::stroke_details(ui, item, board, commands);
     });
-}
-
-fn stroke_rows(ui: &mut egui::Ui, item: &Item, tokens: &TokenContext<'_>, commands: &mut Vec<Command>) {
-    let board = tokens.board;
-    let picked = tokens::color_row(ui, "Colour", item, ColorToken::Stroke, item.style.stroke, tokens, commands);
-    if let Some(stroke) = picked {
-        commands.push(Command::ItemStyle(ItemStyle { stroke: Some(stroke), ..style(board, item.id) }));
-    }
-    corners::width_rows(ui, item, board, commands);
 }
 
 /// Kinds whose fill shows: everything but lines and text.
@@ -449,12 +507,12 @@ fn export_section(app: &mut FrankApp, ui: &mut egui::Ui) {
     let frame = design::export_presets::selected_frame(app);
     let app_ref: &FrankApp = app;
     let mut buttons = |ui: &mut egui::Ui| {
-        wants_file = wide_button(ui, "Export as SVG…", true);
-        wants_copy = wide_button(ui, "Copy as SVG", true);
+        wants_file = rows::small_wide_button(ui, "Export as SVG…", true);
+        wants_copy = rows::small_wide_button(ui, "Copy as SVG", true);
         if !app_ref.sel.single().and_then(|id| app_ref.doc.item(id)).is_some_and(|item| {
             matches!(&item.kind, ItemKind::Frame(frame) if frame.role == fc_core::kinds::frame::FrameRole::Slice)
         }) {
-            wants_code = wide_button(ui, "Code…", app_ref.sel.single().is_some());
+            wants_code = rows::small_wide_button(ui, "Code…", app_ref.sel.single().is_some());
         }
     };
     match frame {
@@ -491,55 +549,8 @@ fn export_section(app: &mut FrankApp, ui: &mut egui::Ui) {
     }
 }
 
-/// A small label and a number field, half a row wide.
-fn number(
-    ui: &mut egui::Ui,
-    label: &str,
-    value: &mut f32,
-    speed: f64,
-    range: Option<std::ops::RangeInclusive<f32>>,
-) -> egui::Response {
-    let original = f64::from(*value);
-    let parse_result = std::cell::Cell::new(None);
-    let mut field = egui::DragValue::new(value)
-        .speed(speed)
-        .fixed_decimals(0)
-        .update_while_editing(false)
-        .custom_parser(|input| {
-            let result = widgets::number_entry::evaluate(input, original, false);
-            parse_result.set(Some(result));
-            result.ok()
-        });
-    if let Some(range) = range {
-        field = field.range(range);
-    }
-    let response = labelled(ui, label, field);
-    let error = response.id.with("number_error");
-    // Read before `data_mut`: asking the response inside it takes a second lock on the context and hangs.
-    let has_new_input = response.gained_focus() || response.changed();
-    ui.data_mut(|data| {
-        if let Some(Err(message)) = parse_result.get() {
-            data.insert_temp(error, message);
-        } else if has_new_input || parse_result.get().is_some() {
-            data.remove::<&'static str>(error);
-        }
-    });
-    if let Some(message) = ui.data(|data| data.get_temp::<&'static str>(error)) {
-        let stroke = egui::Stroke::new(1.0, theme::danger());
-        ui.painter().rect_stroke(response.rect, theme::RADIUS_SM, stroke, egui::StrokeKind::Inside);
-        return response.tooltip(message);
-    }
-    response.tooltip("Enter a value or an expression, for example 10*2 or 50%.")
-}
-
-fn labelled(ui: &mut egui::Ui, label: &str, field: egui::DragValue<'_>) -> egui::Response {
-    let text = egui::RichText::new(label).font(theme::regular(theme::UI_SM));
-    ui.label(text.color(theme::text_secondary()));
-    widgets::drag_value(ui, field, HALF_FIELD_WIDTH)
-}
-
 #[cfg(test)]
-mod tests {
+mod unit_tests {
     use super::*;
     use fc_core::Aabb;
 

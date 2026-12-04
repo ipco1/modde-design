@@ -1,8 +1,7 @@
 //! The connector and drawing tools (DR5.16, DR5.17) over MCP, checked in the saved workspace.
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use fc_core::link::Endpoint;
 use fc_core::{ItemKind, v2};
 use serde_json::json;

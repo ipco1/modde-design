@@ -2,9 +2,8 @@
 //! recents from the view state, and `search_open` needing the app. The ranking rules are tested in fc-core's
 //! `search` module.
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use serde_json::json;
 
 #[test]

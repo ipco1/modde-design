@@ -187,12 +187,18 @@ pub enum SegmentContent<'a> {
     Icon(Icon, &'a str),
     /// An icon before the word (the mode switcher's "Draft").
     IconText(Icon, &'a str),
+    /// A glyph the caller paints in the icon's square (a line cap, a line join: Phosphor has none), with its name for
+    /// the tooltip and the accessible label.
+    Glyph(fn(&egui::Painter, Rect, Color32), &'a str),
 }
 
 impl<'a> SegmentContent<'a> {
     fn name(self) -> &'a str {
         match self {
-            SegmentContent::Text(text) | SegmentContent::Icon(_, text) | SegmentContent::IconText(_, text) => text,
+            SegmentContent::Text(text)
+            | SegmentContent::Icon(_, text)
+            | SegmentContent::IconText(_, text)
+            | SegmentContent::Glyph(_, text) => text,
         }
     }
 }
@@ -331,6 +337,7 @@ fn translated_segments<'a, T: Copy>(segments: &[Segment<'a, T>]) -> Vec<Segment<
         SegmentContent::Text(text) => SegmentContent::Text(tr(text)),
         SegmentContent::Icon(icon, name) => SegmentContent::Icon(icon, tr(name)),
         SegmentContent::IconText(icon, text) => SegmentContent::IconText(icon, tr(text)),
+        SegmentContent::Glyph(glyph, name) => SegmentContent::Glyph(glyph, tr(name)),
     };
     segments.iter().map(|segment| Segment { content: translate(segment.content), ..*segment }).collect()
 }
@@ -338,7 +345,7 @@ fn translated_segments<'a, T: Copy>(segments: &[Segment<'a, T>]) -> Vec<Segment<
 fn segment_width<T>(ui: &Ui, kind: SegmentedKind, segment: &Segment<'_, T>) -> f32 {
     let measure = |text: &str| ui.painter().layout_no_wrap(text.to_owned(), kind.font(), Color32::PLACEHOLDER).size().x;
     let content = match segment.content {
-        SegmentContent::Icon(..) => return kind.icon_segment_width(),
+        SegmentContent::Icon(..) | SegmentContent::Glyph(..) => return kind.icon_segment_width(),
         SegmentContent::Text(text) => measure(text),
         SegmentContent::IconText(_, text) => theme::ICON_SIZE + SEGMENT_ICON_GAP + measure(text),
     };
@@ -389,6 +396,10 @@ fn paint_segment<T>(
             icons::paint(painter, icon_rect, icon, icon_color);
             None
         }
+        SegmentContent::Glyph(glyph, _) => {
+            glyph(painter, Rect::from_center_size(rect.center(), Vec2::splat(theme::ICON_SIZE)), icon_color);
+            None
+        }
         SegmentContent::Text(text) => Some((rect.left() + kind.padding_x(), text)),
         SegmentContent::IconText(icon, text) => {
             let icon_min = pos2(rect.left() + kind.padding_x(), rect.center().y - theme::ICON_SIZE / 2.0);
@@ -406,7 +417,7 @@ fn paint_segment<T>(
     }
     let tooltip = match (segment.unavailable, segment.content) {
         (Some(reason), _) => reason,
-        (None, SegmentContent::Icon(_, name)) => name,
+        (None, SegmentContent::Icon(_, name) | SegmentContent::Glyph(_, name)) => name,
         (None, SegmentContent::Text(_) | SegmentContent::IconText(..)) => "",
     };
     response.clone().tooltip(tooltip);

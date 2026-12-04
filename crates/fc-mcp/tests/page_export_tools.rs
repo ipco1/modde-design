@@ -2,9 +2,8 @@
 //! files of a page, several pages in one zip, a video put in a page, and a board as Markdown, text, Word or a zip of
 //! its files. Each tool is called over JSON-RPC on an offline project and the files it wrote are read back.
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use fc_core::ItemKind;
 use serde_json::json;
 use std::io::Read;

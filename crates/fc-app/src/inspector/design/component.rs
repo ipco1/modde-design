@@ -13,7 +13,7 @@ mod properties;
 mod slots;
 mod variants;
 
-use super::super::{hint, section, wide_button};
+use super::{hint, section, wide_button};
 use crate::app::FrankApp;
 use crate::canvas;
 use crate::theme;

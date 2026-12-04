@@ -152,6 +152,23 @@ cargo clippy --workspace --all-targets
 
 ## 3. Owner feedback log (newest first)
 
+- **2026-12-04 (Motion P1, seven agents)**
+  - "Haz esto [the Motion P1 list: curves, viewer, timeline, what can be animated, output, shortcuts, timed
+    comments], 1 agente para cada uno … compila remoto también." Seven Sonnet 5.5 (high) agents on provider Isaac,
+    one per area, at the same time as the three bug agents; remote builds only. This replaces "at most two" for
+    this job. Agents don't edit `modde ui.pen` (seven at once would collide); missing UI follows the nearest kit
+    component and is flagged.
+
+- **2026-12-04 (bug list: Draft and Motion, Sonnet agents)**
+  - "Eliminar la opción de crear nuevas carpetas, ya que tiene la misma función que los boards": no way to create
+    a folder anywhere (menus, project tree, MCP). Folders in existing files still open and work.
+  - Draft's design space card: "Open in Design" must take you into Design mode.
+  - Motion: Position, Scale and Anchor show as one row each with X and Y together; "Separate dimensions" (right
+    click) splits a row into X and Y, as in After Effects. Unified is the default.
+  - Motion's right properties panel must not get cut off when scrolled to the bottom.
+  - "Spawnea agentes sonnet 5.5 high para que las hagan": three Sonnet 5.5 (high) agents on provider Isaac, one
+    per track. This replaces "at most two" for this job.
+
 - **2026-12-03 (no Markdown while editing)**
   - "Esto no tiene que pasar, o sea no se tiene que ver que es **" (a note showing `****Text**` while edited). Text
     editing is WYSIWYG: no Markdown marker shows, around the caret either (`**`, backticks, link addresses, `# `,

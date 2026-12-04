@@ -1,9 +1,9 @@
 //! MCP tests for the page (DR5.3) and comment card (DR5.18) tools: each tool called over JSON-RPC on an offline
 //! project, with the result checked in the saved workspace or the tool's answer.
 
-mod common;
+use crate::common;
 
-use common::Session;
+use crate::common::Session;
 use fc_core::ItemKind;
 use fc_mcp::NOT_RUNNING;
 use serde_json::json;

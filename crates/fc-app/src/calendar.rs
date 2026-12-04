@@ -212,7 +212,7 @@ fn day_cell(
         (false, false) => theme::text_primary(),
     };
     if is_today {
-        painter.circle_filled(number_center, DAY_NUMBER_HEIGHT * 0.5, theme::accent());
+        painter.circle_filled(number_center, DAY_NUMBER_HEIGHT * 0.5, theme::accent_fill());
     }
     let galley = painter.layout_no_wrap(number, theme::medium(SMALL_SIZE), number_color);
     painter.galley(number_center - galley.size() * 0.5, galley, number_color);

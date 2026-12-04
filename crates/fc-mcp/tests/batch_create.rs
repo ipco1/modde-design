@@ -3,9 +3,8 @@
 //! (here only what is refused before any request, since a test makes none). Each call goes over JSON-RPC to an offline
 //! server, and the board is read back from the saved project.
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use fc_core::ItemKind;
 use serde_json::{Value, json};
 

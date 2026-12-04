@@ -164,6 +164,8 @@ tokens!(
     accent_subtle,
     /// Accent-coloured text and links (meets 4.5:1).
     accent_text,
+    /// An orange fill under white text (primary buttons, badges): `accent_fill`.
+    accent_fill,
     /// Errors, delete, overdue.
     danger,
     warning,

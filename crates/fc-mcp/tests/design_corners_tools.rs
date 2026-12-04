@@ -1,9 +1,8 @@
 //! Corner radius per corner and stroke width per side over MCP (C2.2, D6.2, D5.3): `design_apply` sets them,
 //! `design_read` and `board_read` give them back, `paint_update` takes the sides, and `design_render` draws them.
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use fc_core::corners::CornerRadii;
 use serde_json::json;
 

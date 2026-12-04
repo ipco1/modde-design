@@ -1,9 +1,8 @@
 //! `design_export_code` with the `react` format (K3.3) and `design_export_assets` (K1.4) over MCP. The rules are
 //! tested in fc-core (`export/code/react/tests.rs`, `export/assets_list.rs`).
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use serde_json::{Value, json};
 
 fn design_space(session: &mut Session) -> u64 {

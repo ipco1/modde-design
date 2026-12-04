@@ -1,23 +1,25 @@
-//! The design properties panel's shape sections (kit G-03, G-04 to G-09), shown under `inspector/design.rs`'s own:
+//! The design properties panel's shape sections (kit G-03, G-04 to G-09), shown by `inspector/design.rs` among its own:
 //!
-//! - one item: Polygon (corners, star, ratio), Group (ungroup), Effects (drop and inner shadows, layer and
-//!   background blur) and Vector (edit points, flatten, outline stroke); plus pieces `inspector/design.rs` puts in
-//!   its own sections: the extra fills (`fills.rs`: solid, gradients with their bar, images) under Fill, the stroke
-//!   style under Stroke, the blend mode under Appearance;
+//! - one item: Polygon (corners, star, ratio) and Group (ungroup), Effects (drop and inner shadows, layer and
+//!   background blur, as rows that open their settings) and the Vector actions (edit points, flatten, outline
+//!   stroke, in a folded section: the kit puts them in the layer menu and the vector bar); plus pieces
+//!   `inspector/design.rs` puts in its own sections: the extra fills (`fills.rs`: solid, gradients with their bar,
+//!   images) under Fill, the stroke's details under Stroke, the blend mode menu under Appearance;
 //! - several items: Group, Use as mask, the booleans, flatten.
 //!
 //! Widgets edit copies and push one command per change: `paint_update` (each list replaced whole),
 //! `polygon_update`, `group_create` / `group_ungroup`, `vector_*`.
-//! ponytail: the canvas doesn't draw blend modes yet (egui has no render-to-texture here); their row says so. SVG
-//! export writes them.
+//! ponytail: the canvas doesn't draw blend modes yet (egui has no render-to-texture here). SVG export writes them.
 
-use super::{hint, menu_popup, section, section_with_action, wide_button};
+use super::design::rows::{self, Num, PaintButtons};
+use super::design::{corners, folded_section, glyphs, hint, section, section_with_action, wide_button};
+use super::menu_popup;
 use crate::app::FrankApp;
 use crate::canvas;
 use crate::design::{self, groups};
 use crate::icons::Icon;
-use crate::theme;
-use crate::widgets::{self, IconButtonSize, TooltipExt};
+use crate::widgets::{self, ButtonKind, ButtonSize, IconButtonSize, MenuRowKind, Segment, SegmentContent, SelectOption};
+use crate::widgets::TooltipExt;
 use eframe::egui;
 use fc_core::kinds::group::GroupUngroup;
 use fc_core::kinds::polygon::{MAX_CORNERS, MAX_STAR_RATIO, MIN_CORNERS, MIN_STAR_RATIO, PolygonUpdate};
@@ -38,16 +40,17 @@ pub(super) use fills::{extra_fills, fill_list, new_fill_choices};
 pub(super) use variable_color::PaintVariables;
 use variable_color::color_or_variable_row;
 
-/// Width of a number field in a row of several (screen points).
-const FIELD_WIDTH: f32 = 48.0;
 /// The new layer blur's and background blur's radius (world units), Figma's 4.
 pub(super) const NEW_BLUR: f32 = 4.0;
 /// The largest blur, offset and spread the fields offer (world units), as `paint_update` accepts.
 const MAX_BLUR: f32 = fc_core::paint::MAX_BLUR;
 const MAX_OFFSET: f32 = fc_core::paint::MAX_OFFSET;
+/// The dash and gap a line gets when it is made dashed (world units).
+// ponytail: no kit value; 4 and 4 is Figma's first dash.
+const NEW_DASH: f32 = 4.0;
 
-/// The shape sections of one item.
-pub(super) fn item_sections(app: &mut FrankApp, ui: &mut egui::Ui, item: &Item) {
+/// The Polygon and Group sections of one item.
+pub(super) fn shape_sections(app: &mut FrankApp, ui: &mut egui::Ui, item: &Item) {
     let board = app.current;
     let mut commands = Vec::new();
     if let ItemKind::Polygon(polygon) = &item.kind {
@@ -64,6 +67,21 @@ pub(super) fn item_sections(app: &mut FrankApp, ui: &mut egui::Ui, item: &Item) 
             wants_ungroup = wide_button(ui, "Ungroup  Ctrl+Shift+G", true);
         });
     }
+    for command in commands {
+        canvas::emit(app, command);
+    }
+    if wants_ungroup {
+        let ungroup = GroupUngroup { board, groups: vec![item.id] };
+        if let Ok(outcome) = app.dispatch(Command::Group(GroupCommand::Ungroup(ungroup))) {
+            app.sel.items = outcome.items;
+        }
+    }
+}
+
+/// The Effects section and, when the layer has them, the 3D transform and Perspective sections.
+pub(super) fn effects_sections(app: &mut FrankApp, ui: &mut egui::Ui, item: &Item) {
+    let board = app.current;
+    let mut commands = Vec::new();
     let paint = item.paint.clone().unwrap_or_default();
     if takes_effects(&item.kind) || fc_core::projection::supports(item) {
         let owns_depth = canvas::projection::scope_root(app, item.id).is_none_or(|root| root == item.id);
@@ -74,35 +92,44 @@ pub(super) fn item_sections(app: &mut FrankApp, ui: &mut egui::Ui, item: &Item) 
     if item.projection.is_some() {
         projection::sections(ui, item, board, &mut commands);
     }
-    let mut wants_edit_points = false;
-    if is_vector_shape(&item.kind) {
-        section(ui, "Vector", |ui| {
-            let is_path = matches!(item.kind, ItemKind::Path { .. });
-            if is_path {
-                wants_edit_points = wide_button(ui, "Edit points  (double-click)", true);
-            } else if wide_button(ui, "Flatten to a path  Ctrl+E", true) {
-                let flatten = VectorFlatten { board, items: vec![item.id] };
-                commands.push(Command::Vector(VectorCommand::Flatten(flatten)));
-            }
-            let has_stroke = item.style.stroke_width > 0.0 && item.style.stroke.0[3] > 0;
-            if wide_button(ui, "Outline stroke  Ctrl+Shift+O", has_stroke) {
-                let outline = VectorOutline { board, items: vec![item.id] };
-                commands.push(Command::Vector(VectorCommand::Outline(outline)));
-            }
-        });
-    }
     for command in commands {
         canvas::emit(app, command);
     }
-    if wants_ungroup {
-        let ungroup = GroupUngroup { board, groups: vec![item.id] };
-        if let Ok(outcome) = app.dispatch(Command::Group(GroupCommand::Ungroup(ungroup))) {
-            app.sel.items = outcome.items;
+}
+
+/// Edit points, flatten and outline stroke of a vector shape, in a folded section at the end of the panel.
+// ponytail: the kit puts these in the layer menu (Flatten, Outline stroke) and the vector bar (G-09); "Edit points"
+// has no menu row yet, so the three stay here, folded, until it has.
+pub(super) fn vector_section(app: &mut FrankApp, ui: &mut egui::Ui, item: &Item) {
+    if !is_vector_shape(&item.kind) {
+        return;
+    }
+    let board = app.current;
+    let mut commands = Vec::new();
+    let mut wants_edit_points = false;
+    folded_section(ui, "Vector", |ui| {
+        if matches!(item.kind, ItemKind::Path { .. }) {
+            wants_edit_points = rows::small_wide_button(ui, "Edit points  (double-click)", true);
+        } else if rows::small_wide_button(ui, "Flatten to a path  Ctrl+E", true) {
+            let flatten = VectorFlatten { board, items: vec![item.id] };
+            commands.push(Command::Vector(VectorCommand::Flatten(flatten)));
         }
+        let has_stroke = item.style.stroke_width > 0.0 && item.style.stroke.0[3] > 0;
+        if rows::small_wide_button(ui, "Outline stroke  Ctrl+Shift+O", has_stroke) {
+            let outline = VectorOutline { board, items: vec![item.id] };
+            commands.push(Command::Vector(VectorCommand::Outline(outline)));
+        }
+    });
+    for command in commands {
+        canvas::emit(app, command);
     }
     if wants_edit_points {
         design::vector_edit::enter(app, item.id);
     }
+}
+
+/// The PNG export of a layer with a 3D transform or perspective.
+pub(super) fn projection_export(app: &mut FrankApp, ui: &mut egui::Ui, item: &Item) {
     if canvas::projection::can_export(app, item.id) {
         projection::export_section(app, ui, item.id);
     }
@@ -115,17 +142,20 @@ pub(super) fn selection_sections(app: &mut FrankApp, ui: &mut egui::Ui) {
     let can_combine = app.sel.items.len() >= 2
         && app.sel.items.iter().all(|id| app.doc.item(*id).is_some_and(|item| is_closed_shape(&item.kind)));
     section(ui, "Group", |ui| {
-        ui.horizontal(|ui| {
-            if ui.button("Group  Ctrl+G").clicked() {
+        rows::row(ui, |ui| {
+            let width = rows::half(ui);
+            let group = widgets::sized_button(ui, ButtonKind::Secondary, ButtonSize::Small, None, "Group", width);
+            if group.tooltip("Ctrl+G").clicked() {
                 wants_group = Some(false);
             }
-            if ui.button("Use as mask").tooltip("Ctrl+Alt+M: the lowest layer clips the others").clicked() {
+            let mask = widgets::sized_button(ui, ButtonKind::Secondary, ButtonSize::Small, None, "Use as mask", width);
+            if mask.tooltip("Ctrl+Alt+M: the lowest layer clips the others").clicked() {
                 wants_group = Some(true);
             }
         });
     });
     section(ui, "Boolean", |ui| {
-        ui.horizontal(|ui| {
+        rows::button_group(ui, |ui| {
             let choices = [
                 (BooleanOp::Union, Icon::Unite, "Union"),
                 (BooleanOp::Subtract, Icon::Subtract, "Subtract: the lowest shape minus the others"),
@@ -172,110 +202,155 @@ fn polygon_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mut V
     let ItemKind::Polygon(polygon) = &item.kind else { return };
     let update = |changes: PolygonUpdate| Command::Polygon(PolygonCommand::Update(changes));
     let base = PolygonUpdate { board, item: item.id, ..Default::default() };
-    let mut corners = polygon.corners;
-    widgets::property_row(ui, if polygon.is_star() { "Points" } else { "Corners" }, |ui| {
-        let field = egui::DragValue::new(&mut corners).speed(0.1).range(MIN_CORNERS..=MAX_CORNERS);
-        if widgets::drag_value(ui, field, FIELD_WIDTH).changed() {
-            commands.push(update(PolygonUpdate { corners: Some(corners), ..base.clone() }));
+    let mut corner_count = polygon.corners;
+    rows::row(ui, |ui| {
+        let width = rows::half(ui);
+        let label = if polygon.is_star() { "Points" } else { "Corners" };
+        let field = Num::text(label).range(MIN_CORNERS as f32..=MAX_CORNERS as f32).speed(0.1);
+        if rows::whole(ui, ("fc-design-corners", item.id), &mut corner_count, &field, width) {
+            commands.push(update(PolygonUpdate { corners: Some(corner_count), ..base.clone() }));
+        }
+        if let Some(ratio) = polygon.star_ratio {
+            let mut percent = ratio * 100.0;
+            let range = MIN_STAR_RATIO * 100.0..=MAX_STAR_RATIO * 100.0;
+            let field = Num::text("Ratio").range(range).speed(0.5).suffix("%");
+            if rows::number(ui, ("fc-design-star-ratio", item.id), &mut percent, &field, width) {
+                commands.push(update(PolygonUpdate { star_ratio: Some(percent / 100.0), ..base.clone() }));
+            }
         }
     });
     let mut is_star = polygon.is_star();
     if widgets::switch(ui, &mut is_star, "Star").changed() {
-        commands.push(update(PolygonUpdate { is_star: Some(is_star), ..base.clone() }));
-    }
-    if let Some(ratio) = polygon.star_ratio {
-        let mut percent = ratio * 100.0;
-        widgets::property_row(ui, "Ratio", |ui| {
-            let range = MIN_STAR_RATIO * 100.0..=MAX_STAR_RATIO * 100.0;
-            let field = egui::DragValue::new(&mut percent).speed(0.5).range(range).suffix("%").fixed_decimals(0);
-            if widgets::drag_value(ui, field, FIELD_WIDTH).changed() {
-                commands.push(update(PolygonUpdate { star_ratio: Some(percent / 100.0), ..base }));
-            }
-        });
+        commands.push(update(PolygonUpdate { is_star: Some(is_star), ..base }));
     }
 }
 
-/// Position, dashes, caps and joins of the item's stroke (its colour and width are the Stroke section's).
-/// Position, dashes, caps and joins of a shape that has a stroke, under the Stroke section's colour and width.
-pub(super) fn stroke_style(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mut Vec<Command>) {
-    if !takes_fills(&item.kind) {
-        return;
-    }
+// ---------------------------------------------------------------------------------------------------------------
+// Stroke details
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Whether a stroke is a solid line or dashed, as the segmented control says it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Dashing {
+    Solid,
+    Dashed,
+}
+
+/// The rows under the stroke's colour (kit `Props/Stroke`): the weight, the position and the sides button, then the
+/// dashes, the line ends and the joins as segmented controls. Their weight and sides are `corners.rs`'s; what a
+/// shape that takes no fills (a bare line) has is its weight.
+pub(super) fn stroke_details(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mut Vec<Command>) {
+    let has_style = takes_fills(&item.kind);
     let paint = item.paint.clone().unwrap_or_default();
-    stroke_style_rows(ui, item, board, &paint, commands);
-}
-
-/// The layer's blend mode, a row of the Appearance section.
-pub(super) fn blend(ui: &mut egui::Ui, item: &Item, board: BoardId, commands: &mut Vec<Command>) {
-    if !takes_effects(&item.kind) {
-        return;
-    }
-    let paint = item.paint.clone().unwrap_or_default();
-    blend_row(ui, item, board, &paint, commands);
-}
-
-fn stroke_style_rows(ui: &mut egui::Ui, item: &Item, board: BoardId, paint: &Paint, commands: &mut Vec<Command>) {
     let mut style: StrokeStyle = paint.stroke.clone();
     let mut is_changed = false;
     let align = style.align.unwrap_or(fc_core::vector::default_align(&item.kind));
     let is_closed = !matches!(item.kind, ItemKind::Path { closed: false, .. });
-    if is_closed {
-        let choices =
-            [(StrokeAlign::Inside, "Inside"), (StrokeAlign::Center, "Center"), (StrokeAlign::Outside, "Outside")];
-        is_changed |= choice_row(ui, "Position", ("fc-design-stroke-align", item.id), align, &choices, |value| {
-            style.align = Some(value);
-        });
-    }
-    let mut dash = style.dashes.first().copied().unwrap_or(0.0);
-    let mut gap = style.dashes.get(1).copied().unwrap_or(dash);
-    widgets::property_row(ui, "Dash", |ui| {
-        let dash_field =
-            egui::DragValue::new(&mut dash).speed(0.5).range(0.0..=fc_core::paint::MAX_DASH).fixed_decimals(0);
-        let gap_field =
-            egui::DragValue::new(&mut gap).speed(0.5).range(0.0..=fc_core::paint::MAX_DASH).fixed_decimals(0);
-        let dash_changed =
-            widgets::drag_value(ui, dash_field, FIELD_WIDTH).tooltip("Dash length; 0 is a solid line").changed();
-        let gap_changed = widgets::drag_value(ui, gap_field, FIELD_WIDTH).tooltip("Gap").changed();
-        if dash_changed || gap_changed {
-            style.dashes = if dash > 0.0 { vec![dash, gap] } else { Vec::new() };
+    corners::weight_row(ui, item, board, commands, |ui, width| {
+        if !(has_style && is_closed) {
+            return;
+        }
+        let options = [
+            SelectOption { value: StrokeAlign::Inside, label: "Inside" },
+            SelectOption { value: StrokeAlign::Center, label: "Center" },
+            SelectOption { value: StrokeAlign::Outside, label: "Outside" },
+        ];
+        let mut picked = align;
+        if widgets::select(ui, ("fc-design-stroke-align", item.id), &mut picked, &options, width).changed() {
+            style.align = Some(picked);
             is_changed = true;
         }
     });
-    let caps = [(StrokeCap::Butt, "None"), (StrokeCap::Round, "Round"), (StrokeCap::Square, "Square")];
-    let cap = style.cap;
-    is_changed |= choice_row(ui, "Ends", ("fc-design-stroke-cap", item.id), cap, &caps, |value| style.cap = value);
-    let joins = [(StrokeJoin::Miter, "Miter"), (StrokeJoin::Round, "Round"), (StrokeJoin::Bevel, "Bevel")];
-    let join = style.join;
-    is_changed |= choice_row(ui, "Join", ("fc-design-stroke-join", item.id), join, &joins, |value| style.join = value);
+    if has_style {
+        is_changed |= line_rows(ui, item, &mut style);
+    }
     if is_changed {
         let update = PaintUpdate { stroke: Some(style), ..paint_update(board, item) };
         commands.push(Command::Paint(PaintCommand::Update(update)));
     }
 }
 
-/// A row with a combo box of named choices. Calls `set` with the picked one; returns whether it changed.
-fn choice_row<T: Copy + PartialEq>(
-    ui: &mut egui::Ui,
-    label: &str,
-    id: impl std::hash::Hash + std::fmt::Debug,
-    current: T,
-    choices: &[(T, &str)],
-    mut set: impl FnMut(T),
-) -> bool {
+/// Dash, ends and joins; returns whether the style changed.
+fn line_rows(ui: &mut egui::Ui, item: &Item, style: &mut StrokeStyle) -> bool {
     let mut is_changed = false;
-    widgets::property_row(ui, label, |ui| {
-        let shown = choices.iter().find(|(value, _)| *value == current).map_or("", |(_, name)| name);
-        egui::ComboBox::from_id_salt(id).selected_text(shown).show_ui(ui, |ui| {
-            for (value, name) in choices {
-                if ui.selectable_label(*value == current, *name).clicked() && *value != current {
-                    set(*value);
-                    is_changed = true;
-                }
+    let mut dashing = if style.dashes.first().is_some_and(|dash| *dash > 0.0) { Dashing::Dashed } else { Dashing::Solid };
+    let dashes = [
+        Segment::new(Dashing::Solid, SegmentContent::Glyph(glyphs::dash_solid, "Solid line")),
+        Segment::new(Dashing::Dashed, SegmentContent::Glyph(glyphs::dash_dashed, "Dashed line")),
+    ];
+    let ends = [
+        Segment::new(StrokeCap::Butt, SegmentContent::Glyph(glyphs::end_flat, "Flat ends")),
+        Segment::new(StrokeCap::Round, SegmentContent::Glyph(glyphs::end_round, "Round ends")),
+        Segment::new(StrokeCap::Square, SegmentContent::Glyph(glyphs::end_square, "Square ends")),
+    ];
+    let joins = [
+        Segment::new(StrokeJoin::Miter, SegmentContent::Glyph(glyphs::join_miter, "Miter corners")),
+        Segment::new(StrokeJoin::Round, SegmentContent::Glyph(glyphs::join_round, "Round corners")),
+        Segment::new(StrokeJoin::Bevel, SegmentContent::Glyph(glyphs::join_bevel, "Bevel corners")),
+    ];
+    rows::row(ui, |ui| {
+        if widgets::segmented(ui, &mut dashing, &dashes).changed() {
+            style.dashes = if dashing == Dashing::Dashed { vec![NEW_DASH, NEW_DASH] } else { Vec::new() };
+            is_changed = true;
+        }
+        is_changed |= widgets::segmented(ui, &mut style.cap, &ends).changed();
+    });
+    is_changed |= rows::row(ui, |ui| widgets::segmented(ui, &mut style.join, &joins).changed());
+    if dashing == Dashing::Dashed {
+        let mut dash = style.dashes.first().copied().unwrap_or(NEW_DASH);
+        let mut gap = style.dashes.get(1).copied().unwrap_or(dash);
+        rows::row(ui, |ui| {
+            let width = rows::half(ui);
+            let range = 0.0..=fc_core::paint::MAX_DASH;
+            let dash_field = Num::text("Dash").range(range.clone()).speed(0.5).tip("Dash length; 0 is a solid line");
+            let is_dash_changed = rows::number(ui, ("fc-design-dash", item.id), &mut dash, &dash_field, width);
+            let gap_field = Num::text("Gap").range(range).speed(0.5).tip("Gap between dashes");
+            let is_gap_changed = rows::number(ui, ("fc-design-dash-gap", item.id), &mut gap, &gap_field, width);
+            if is_dash_changed || is_gap_changed {
+                style.dashes = if dash > 0.0 { vec![dash, gap] } else { Vec::new() };
+                is_changed = true;
             }
         });
-    });
+    }
     is_changed
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Blend mode
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Whether the layer has a blend mode other than normal (its button on the Appearance title shows it).
+pub(super) fn has_blend(item: &Item) -> bool {
+    takes_effects(&item.kind) && item.paint.as_ref().is_some_and(|paint| paint.blend != BlendMode::Normal)
+}
+
+/// The menu of blend modes under the Appearance title's blend button (kit `icon/prop/blend`).
+pub(super) fn blend_menu(button: &egui::Response, item: &Item, board: BoardId, commands: &mut Vec<Command>) {
+    let current = item.paint.as_ref().map_or(BlendMode::Normal, |paint| paint.blend);
+    menu_popup(button, |ui| {
+        for mode in BlendMode::ALL {
+            let kind = if mode == current { MenuRowKind::Checked } else { MenuRowKind::Default };
+            if widgets::menu_row(ui, kind, None, &blend_name(mode), "").clicked() {
+                if mode != current {
+                    let update = PaintUpdate { blend: Some(mode), ..paint_update(board, item) };
+                    commands.push(Command::Paint(PaintCommand::Update(update)));
+                }
+                ui.close();
+            }
+        }
+    });
+}
+
+/// A blend mode as the panel names it: the CSS name with spaces and a capital ("Color dodge").
+fn blend_name(mode: BlendMode) -> String {
+    let words = mode.css_name().replace('-', " ");
+    let mut characters = words.chars();
+    characters.next().map(|first| first.to_uppercase().chain(characters).collect()).unwrap_or_default()
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Effects
+// ---------------------------------------------------------------------------------------------------------------
 
 fn effects_section(
     ui: &mut egui::Ui,
@@ -296,9 +371,10 @@ fn effects_section(
                 ("Background blur", EffectKind::BackgroundBlur { radius: NEW_BLUR }),
             ];
             for (label, kind) in choices {
-                if takes_effects(&item.kind) && ui.button(label).clicked() {
+                if takes_effects(&item.kind) && widgets::menu_row(ui, MenuRowKind::Default, None, label, "").clicked() {
                     effects.push(Effect { kind, is_visible: true });
                     is_changed = true;
+                    ui.close();
                 }
             }
             projection::add_choices(ui, item, board, owns_depth, commands);
@@ -323,6 +399,8 @@ fn effects_section(
     });
 }
 
+/// One effect: its row (icon and name, the eye, the minus); a click on the name opens its settings. Edits `effect`,
+/// sets `removed` when the minus is clicked, and returns whether the effect changed.
 pub(super) fn effect_rows(
     ui: &mut egui::Ui,
     effect: &mut Effect,
@@ -331,73 +409,63 @@ pub(super) fn effect_rows(
     context: &PaintVariables<'_>,
 ) -> bool {
     let mut is_changed = false;
-    ui.horizontal(|ui| {
-        let title = match effect.kind {
-            EffectKind::DropShadow(_) => "Drop shadow",
-            EffectKind::InnerShadow(_) => "Inner shadow",
-            EffectKind::LayerBlur { .. } => "Layer blur",
-            EffectKind::BackgroundBlur { .. } => "Background blur",
-        };
-        ui.label(egui::RichText::new(title).font(theme::regular(theme::UI_SM)));
-        let eye = if effect.is_visible { Icon::Eye } else { Icon::EyeSlash };
-        if widgets::icon_button(ui, eye, IconButtonSize::Small, false, "Show or hide").clicked() {
-            effect.is_visible = !effect.is_visible;
-            is_changed = true;
-        }
-        if widgets::icon_button(ui, Icon::X, IconButtonSize::Small, false, "Remove").clicked() {
-            *removed = Some(index);
-        }
-    });
+    let (icon, title) = match effect.kind {
+        EffectKind::DropShadow(_) => (Icon::Copy, "Drop shadow"),
+        EffectKind::InnerShadow(_) => (Icon::Square, "Inner shadow"),
+        EffectKind::LayerBlur { .. } => (Icon::DropHalf, "Layer blur"),
+        EffectKind::BackgroundBlur { .. } => (Icon::DotsNine, "Background blur"),
+    };
+    let buttons = PaintButtons { eye: Some(effect.is_visible), can_remove: true };
+    let row = rows::field_row(ui, buttons, |ui, width| rows::label_field(ui, icon, title, width));
+    if row.is_eye_clicked {
+        effect.is_visible = !effect.is_visible;
+        is_changed = true;
+    }
+    if row.is_remove_clicked {
+        *removed = Some(index);
+    }
+    let settings = super::popover(&row.field, |ui| effect_settings(ui, effect, context));
+    is_changed || settings.unwrap_or(false)
+}
+
+/// The settings of an effect, in the popover its row opens: offset, blur, spread and colour of a shadow, the radius
+/// of a blur. Returns whether they changed.
+fn effect_settings(ui: &mut egui::Ui, effect: &mut Effect, context: &PaintVariables<'_>) -> bool {
+    let mut is_changed = false;
     match &mut effect.kind {
         EffectKind::DropShadow(shadow) | EffectKind::InnerShadow(shadow) => {
-            ui.horizontal(|ui| {
-                is_changed |= small_number(ui, "X", &mut shadow.offset.x, -MAX_OFFSET..=MAX_OFFSET);
-                is_changed |= small_number(ui, "Y", &mut shadow.offset.y, -MAX_OFFSET..=MAX_OFFSET);
+            let offsets = -MAX_OFFSET..=MAX_OFFSET;
+            rows::row(ui, |ui| {
+                let width = rows::half(ui);
+                is_changed |= effect_number(ui, "X", &mut shadow.offset.x, offsets.clone(), width);
+                is_changed |= effect_number(ui, "Y", &mut shadow.offset.y, offsets.clone(), width);
             });
-            ui.horizontal(|ui| {
-                is_changed |= small_number(ui, "Blur", &mut shadow.blur, 0.0..=MAX_BLUR);
-                is_changed |= small_number(ui, "Spread", &mut shadow.spread, -MAX_OFFSET..=MAX_OFFSET);
+            rows::row(ui, |ui| {
+                let width = rows::half(ui);
+                is_changed |= effect_number(ui, "Blur", &mut shadow.blur, 0.0..=MAX_BLUR, width);
+                is_changed |= effect_number(ui, "Spread", &mut shadow.spread, offsets, width);
             });
             is_changed |= color_or_variable_row(ui, "Colour", &mut shadow.color, &mut shadow.variable, context);
         }
-        EffectKind::LayerBlur { radius } => {
-            ui.horizontal(|ui| is_changed |= small_number(ui, "Blur", radius, 0.0..=MAX_BLUR));
-        }
-        EffectKind::BackgroundBlur { radius } => {
-            ui.horizontal(|ui| is_changed |= small_number(ui, "Blur", radius, 0.0..=MAX_BLUR));
+        EffectKind::LayerBlur { radius } | EffectKind::BackgroundBlur { radius } => {
+            rows::row(ui, |ui| {
+                let width = rows::half(ui);
+                is_changed |= effect_number(ui, "Blur", radius, 0.0..=MAX_BLUR, width);
+            });
         }
     }
     is_changed
 }
 
-fn small_number(ui: &mut egui::Ui, label: &str, value: &mut f32, range: std::ops::RangeInclusive<f32>) -> bool {
-    ui.label(egui::RichText::new(label).font(theme::regular(theme::UI_SM)).color(theme::text_secondary()));
-    let field = egui::DragValue::new(value).speed(0.5).range(range).fixed_decimals(0);
-    widgets::drag_value(ui, field, FIELD_WIDTH).changed()
-}
-
-fn blend_row(ui: &mut egui::Ui, item: &Item, board: BoardId, paint: &Paint, commands: &mut Vec<Command>) {
-    let current = paint.blend;
-    widgets::property_row(ui, "Mode", |ui| {
-        egui::ComboBox::from_id_salt(("fc-design-blend", item.id)).selected_text(blend_name(current)).show_ui(
-            ui,
-            |ui| {
-                for mode in BlendMode::ALL {
-                    if ui.selectable_label(mode == current, blend_name(mode)).clicked() && mode != current {
-                        let update = PaintUpdate { blend: Some(mode), ..paint_update(board, item) };
-                        commands.push(Command::Paint(PaintCommand::Update(update)));
-                    }
-                }
-            },
-        );
-    });
-}
-
-/// A blend mode as the panel names it: the CSS name with spaces and a capital ("Color dodge").
-fn blend_name(mode: BlendMode) -> String {
-    let words = mode.css_name().replace('-', " ");
-    let mut characters = words.chars();
-    characters.next().map(|first| first.to_uppercase().chain(characters).collect()).unwrap_or_default()
+fn effect_number(
+    ui: &mut egui::Ui,
+    label: &str,
+    value: &mut f32,
+    range: std::ops::RangeInclusive<f32>,
+    width: f32,
+) -> bool {
+    let field = Num::text(label).range(range).speed(0.5);
+    rows::number(ui, ("fc-design-effect-field", label), value, &field, width)
 }
 
 #[cfg(test)]

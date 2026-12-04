@@ -1,8 +1,7 @@
 //! Swatch and font card tools over MCP (DR5.11, DR5.12), checked in the saved workspace.
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use fc_core::ItemKind;
 use serde_json::{Value, json};
 

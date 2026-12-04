@@ -1,6 +1,5 @@
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use fc_core::v2;
 use serde_json::json;
 

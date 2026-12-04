@@ -1,9 +1,8 @@
 //! The branch tools (`branch_*`), called over MCP with the result checked in the saved project. The rules of the
 //! three-way comparison are tested in fc-core (`branch/tests.rs`).
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use fc_core::ItemKind;
 use serde_json::json;
 

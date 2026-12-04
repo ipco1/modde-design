@@ -5,7 +5,7 @@
 //!   size, its common fields and who made it;
 //! - several items: the selection (`selection.rs`, D-04): align and distribute, layouts, connect, group;
 //! - a line: the line's own panel (`canvas::link_inspector`);
-//! - in a design space, the design properties instead (`design.rs`, kit G-03).
+//! - in a design space, the design properties instead (`design.rs`, kit G-03), with its own header and scroll area.
 //!
 //! MCP parity: widgets never bind to model fields. Each widget edits a local copy of the current value (read fresh
 //! every frame) and, when it changes, the panel emits the matching `fc_core::Command` through `app.dispatch`.
@@ -60,13 +60,17 @@ pub fn show(app: &mut FrankApp, ui: &mut egui::Ui) {
     // (egui keeps its right edge and clamps the width), so every row is laid out inside this width.
     let width = theme::PANEL_RIGHT_WIDTH.min(ui.available_width());
     ui.set_max_width(width);
+    if crate::design::is_design_board(app) && app.sel.link.is_none() {
+        // Design's panel has a header of its own (the "Design" tab) that stays above its scroll area.
+        let is_locked = crate::present::is_locked(app);
+        ui.add_enabled_ui(!is_locked, |ui| design::show(app, ui));
+        return;
+    }
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         ui.set_max_width(width);
         ui.spacing_mut().item_spacing = ITEM_SPACING;
         let is_locked = crate::present::is_locked(app);
-        if crate::design::is_design_board(app) && app.sel.link.is_none() {
-            ui.add_enabled_ui(!is_locked, |ui| design::panel(app, ui));
-        } else if let Some(link) = app.sel.link {
+        if let Some(link) = app.sel.link {
             ui.add_enabled_ui(!is_locked, |ui| link_panel(app, ui, link));
         } else if let Some(id) = app.sel.single() {
             ui.add_enabled_ui(!is_locked, |ui| item::panel(app, ui, id));

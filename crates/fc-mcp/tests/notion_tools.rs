@@ -1,9 +1,8 @@
 //! `notion_import` over MCP (DR14.3.4): a small Notion Markdown & CSV export becomes pages, a table, a picture and a
 //! board per page with sub-pages, as one undo step, and exports that can't be read say what to do.
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use fc_core::ItemKind;
 use serde_json::json;
 use std::io::Write;

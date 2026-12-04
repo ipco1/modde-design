@@ -2,9 +2,8 @@
 //! `item_create`, called over MCP with the result checked in the saved workspace. Their rules are tested in fc-core
 //! (`board.rs`, `board_icon.rs`, `board_info.rs`).
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use fc_core::ItemKind;
 use serde_json::json;
 

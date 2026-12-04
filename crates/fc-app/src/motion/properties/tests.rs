@@ -4,7 +4,6 @@
 use super::{DiamondState, Row, ROWS, line_state, output_open_id, seconds_label};
 use crate::motion::edit;
 use crate::motion::tests::Harness;
-use eframe::egui;
 use fc_core::motion::apply::CompositionUpdate;
 use fc_core::motion::composition::Property;
 use fc_core::motion::output::{FitMode, FixedSize};
@@ -14,23 +13,13 @@ use serde_json::json;
 const SCREEN_WIDTH: f32 = 1440.0;
 const PANEL_WIDTH: f32 = 240.0;
 
-fn overflow_id() -> egui::Id {
-    egui::Id::unique("motion-props-overflow")
-}
-
-/// Called by `inset_column_at` while testing: how far a section's content goes past its column (points).
-pub(super) fn note_overflow(ctx: &egui::Context, section: &str, over: f32) {
-    ctx.data_mut(|data| data.get_temp_mut_or_default::<Vec<(String, f32)>>(overflow_id()).push((section.to_owned(), over)));
-}
-
 /// Runs a few frames and returns the sections that went past their column.
 fn overflows(harness: &mut Harness) -> Vec<(String, f32)> {
     for _ in 0..3 {
-        harness.ctx.data_mut(|data| data.remove::<Vec<(String, f32)>>(overflow_id()));
+        crate::widgets::panel::overflow::clear(&harness.ctx);
         harness.frame(vec![]);
     }
-    let notes: Vec<(String, f32)> = harness.ctx.data(|data| data.get_temp(overflow_id())).unwrap_or_default();
-    notes.into_iter().filter(|(_, over)| *over > 0.5).collect()
+    crate::widgets::panel::overflow::found(&harness.ctx)
 }
 
 fn viewer_right(harness: &Harness) -> f32 {

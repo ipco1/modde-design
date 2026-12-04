@@ -2,9 +2,8 @@
 //! `frame_update` `is_cover`, DR5.21.4 and DR5.21.16), the list of a project's spaces (`space_list`, DR5.21.15) and
 //! an image with its drawings baked in (`image_export`, DR5.17.6).
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use serde_json::{Value, json};
 
 /// A new project with a design space "Screens" holding a phone frame and a desktop frame:

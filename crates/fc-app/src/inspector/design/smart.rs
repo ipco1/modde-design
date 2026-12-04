@@ -1,6 +1,6 @@
 //! Gap, spatial reorder and explicit reflow for free Design selections.
 
-use super::super::section;
+use super::section;
 use super::{MAX_SIZE, MIN_SIZE, bulk::number};
 use crate::{app::FrankApp, canvas, theme};
 use eframe::egui;

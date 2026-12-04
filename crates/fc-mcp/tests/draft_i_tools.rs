@@ -2,9 +2,8 @@
 //! preferences (`prefs_set`, live only: checked through its schema and its offline refusal) and a picture block in a
 //! page's text (`page_update`).
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use fc_core::ItemKind;
 use fc_mcp::NOT_RUNNING;
 use serde_json::json;

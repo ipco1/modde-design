@@ -259,7 +259,7 @@ fn copy_new(source: &Path, target: &PathBuf) -> Result<(), String> {
 /// The video frame at `at_ms` as PNG bytes, at the video's own size (ffmpeg).
 fn grab_png(path: &Path, at_ms: u64) -> Result<Vec<u8>, String> {
     let at_s = format!("{:.3}", at_ms as f64 / 1000.0);
-    let output = std::process::Command::new(fc_core::bundled::program("ffmpeg"))
+    let output = fc_core::bundled::command("ffmpeg")
         .args(["-v", "error", "-nostdin", "-ss", &at_s, "-i"])
         .arg(path)
         .args(["-an", "-sn", "-dn", "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "-"])

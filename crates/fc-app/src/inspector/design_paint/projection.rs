@@ -1,8 +1,8 @@
 use crate::app::FrankApp;
 use crate::canvas;
 use crate::icons::Icon;
-use crate::inspector::{hint, inset, section, wide_button};
-use crate::widgets::{self, IconButtonSize};
+use crate::inspector::design::{hint, section, section_with_action, wide_button};
+use crate::widgets;
 use eframe::egui;
 use fc_core::design_tree::apply::UpdateOp;
 use fc_core::design_tree::{DesignApply, DesignCommand, DesignOp, NodeProps, NodeRef};
@@ -34,8 +34,8 @@ pub(super) fn sections(ui: &mut egui::Ui, item: &Item, board: BoardId, commands:
     let Some(mut settings) = item.projection else { return };
     let mut changed = false;
     let mut removed = false;
-    inset(ui, |ui| {
-        removed = header(ui, "3D transform", "Remove 3D settings");
+    section_with_action(ui, "3D transform · Beta", (Icon::X, "Remove 3D settings"), |ui, remove| {
+        removed = remove.clicked();
         let angles = -MAX_ROTATION_DEG..=MAX_ROTATION_DEG;
         changed |= number(ui, "Rotate X", &mut settings.rotation_x_deg, angles.clone(), "°");
         changed |= number(ui, "Rotate Y", &mut settings.rotation_y_deg, angles, "°");
@@ -48,10 +48,10 @@ pub(super) fn sections(ui: &mut egui::Ui, item: &Item, board: BoardId, commands:
         return;
     }
     if let Some(distance) = &mut settings.distance {
-        let remove_camera = inset(ui, |ui| {
-            let remove = header(ui, "Perspective", "Remove Perspective");
+        let mut remove_camera = false;
+        section_with_action(ui, "Perspective · Beta", (Icon::X, "Remove Perspective"), |ui, remove| {
+            remove_camera = remove.clicked();
             changed |= number(ui, "Distance", distance, MIN_DISTANCE..=MAX_DISTANCE, " px");
-            remove
         });
         if remove_camera {
             settings.distance = None;
@@ -73,14 +73,6 @@ pub(super) fn sections(ui: &mut egui::Ui, item: &Item, board: BoardId, commands:
     if changed {
         commands.push(update(board, item.id, Some(settings)));
     }
-}
-
-fn header(ui: &mut egui::Ui, title: &str, remove_hint: &str) -> bool {
-    ui.horizontal(|ui| {
-        ui.label(egui::RichText::new(title).strong());
-        ui.weak("Beta");
-        widgets::icon_button(ui, Icon::X, IconButtonSize::Small, false, remove_hint).clicked()
-    }).inner
 }
 
 fn number(ui: &mut egui::Ui, label: &str, value: &mut f32, range: RangeInclusive<f32>, suffix: &str) -> bool {

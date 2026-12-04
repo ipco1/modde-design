@@ -1,9 +1,8 @@
 //! Design's text settings, auto layout and ruler guides over MCP: `text_typography`, `layout_set`, `layout_child`,
 //! `layout_wrap`, `layout_remove` and `ruler_guide_*`, checked in the saved workspace.
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use fc_core::ItemKind;
 use serde_json::json;
 

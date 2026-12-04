@@ -1,9 +1,8 @@
 //! Editing many layers at once over MCP (B5.1, B5.2, E1.3): one `design_apply` call with an update per layer is
 //! one undo step, as the panel's multi-selection edit is. Three rectangles and two texts.
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use fc_core::corners::CornerRadii;
 use serde_json::{Value, json};
 

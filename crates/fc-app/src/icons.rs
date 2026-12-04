@@ -260,6 +260,10 @@ pub enum Icon {
     // Motion transport (previous and next frame)
     ArrowLineLeft,
     ArrowLineRight,
+    // Design properties panel (flip buttons, independent sides)
+    FlipHorizontal,
+    FlipVertical,
+    RectangleDashed,
 }
 
 macro_rules! icon_table {
@@ -517,6 +521,9 @@ icon_table! {
     SquareHalf => "square-half",
     ArrowLineLeft => "arrow-line-left",
     ArrowLineRight => "arrow-line-right",
+    FlipHorizontal => "flip-horizontal",
+    FlipVertical => "flip-vertical",
+    RectangleDashed => "rectangle-dashed",
 }
 
 /// Largest raster we cache; bigger requests are drawn from this size (icons are chrome, not content).

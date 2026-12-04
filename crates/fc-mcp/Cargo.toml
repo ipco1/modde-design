@@ -4,10 +4,16 @@ description = "MCP server for Frankencanvas: every user action as an MCP tool (s
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+# Integration tests build as one binary (tests/main.rs) instead of one per file.
+autotests = false
 
 [[bin]]
 name = "fc-mcp"
 path = "src/main.rs"
+
+[[test]]
+name = "tools"
+path = "tests/main.rs"
 
 [dependencies]
 fc-core.workspace = true

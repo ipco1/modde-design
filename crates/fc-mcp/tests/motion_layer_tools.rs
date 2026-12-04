@@ -3,9 +3,8 @@
 //! a deleted layer's keys in the trash. The rules are tested in fc-core (`motion/keys_style_tests.rs`,
 //! `layer_edit_tests.rs`).
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use serde_json::{Value, json};
 
 /// A design space with a 400 × 300 screen: a sidebar with a logo, and three cards.

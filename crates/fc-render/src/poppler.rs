@@ -11,7 +11,7 @@ use std::ffi::OsString;
 use std::io::Read;
 use std::ops::RangeInclusive;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 /// Longest a poppler tool may run before it is killed.
@@ -131,7 +131,7 @@ pub(crate) fn run(
     max_stdout: usize,
     timeout: Duration,
 ) -> Result<Run, RunError> {
-    let mut child = Command::new(program)
+    let mut child = fc_core::bundled::hidden(program)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

@@ -1,9 +1,8 @@
 //! Tokens in and out over MCP: `variables_import_css` (the reverse of `variables_css`), `variables_duplicate`, and the
 //! web UI kit template. The rules are tested in fc-core (`variables/css_import_tests.rs`, `templates/system/web_kit.rs`).
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use serde_json::json;
 
 fn design_space(session: &mut Session) -> u64 {

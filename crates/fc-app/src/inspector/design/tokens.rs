@@ -1,17 +1,16 @@
 //! Colour rows that take a variable (kit G-03's `accent/default` pill, Figma's "Apply variable"): the fill, the
-//! stroke and a text's colour. A row bound to a variable shows its name in a pill; a click there, or on the row's
-//! variable button, lists the project's colour variables to bind another, and "Detach variable" keeps the colour
-//! as a plain one. An unbound row is the usual colour field with its picker.
+//! stroke and a text's colour. A row bound to a variable shows its name in a pill; a click there, or on the Fill
+//! title's palette button, lists the project's colour variables to bind another, and "Detach variable" keeps the
+//! colour as a plain one. An unbound row is the usual colour field, and its picker has the Variables tab to bind one.
 //!
 //! Binding and detaching are `design_apply` updates (`"$name"` or the plain colour), which store the binding in
 //! `Item::tokens` and resolve it in the item's mode (the list's swatches show that mode). A plain colour picked on
 //! an unbound row is the caller's `item_style`, as before.
 
 use super::super::popover;
+use super::rows;
 use crate::design::color::{self, Choice, Picked, PickerContext, VariablesContext};
-use crate::icons::Icon;
-use crate::theme;
-use crate::widgets::{self, ColorFieldValue, IconButtonSize};
+use crate::widgets::ColorFieldValue;
 use eframe::egui;
 use fc_core::design_tree::apply::UpdateOp;
 use fc_core::design_tree::check::TextContrast;
@@ -20,9 +19,6 @@ use fc_core::design_tree::{DesignApply, DesignCommand, DesignOp, NodeProps, Node
 use fc_core::variables::{ColorField, Palette, VariableFromColor, VariablesCommand};
 use fc_core::{BoardId, Command, Item, Rgba};
 use std::sync::Arc;
-
-/// Gap between the colour field and the variable button (screen points).
-const BUTTON_GAP: f32 = 4.0;
 
 /// Which colour of the item a row edits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,42 +41,44 @@ pub(in crate::inspector) struct TokenContext<'a> {
     pub text_contrast: Option<TextContrast>,
 }
 
-/// A colour row of `item` that can follow a variable. Pushes a bind or detach command into `commands`; returns a
-/// plain colour picked on an unbound row, for the caller's `item_style`.
+/// What a colour row reports: a plain colour picked on an unbound row, and a click on its minus.
+pub(in crate::inspector) struct ColorRow {
+    pub picked: Option<Rgba>,
+    pub is_remove_clicked: bool,
+}
+
+/// A colour row of `item` that can follow a variable (kit `Props/Fill` row: the swatch, the hex or the variable's
+/// name in a pill, the opacity, and a minus when `can_remove`). Pushes a bind or detach command into `commands`;
+/// a plain colour picked on an unbound row comes back for the caller's `item_style`.
 pub(in crate::inspector) fn color_row(
     ui: &mut egui::Ui,
-    label: &str,
     item: &Item,
     token: ColorToken,
     color: Rgba,
     context: &TokenContext<'_>,
-    commands: &mut Vec<Command>,
-) -> Option<Rgba> {
+    (commands, can_remove): (&mut Vec<Command>, bool),
+) -> ColorRow {
     let bound = bound_variable(item, token);
-    widgets::property_row(ui, label, |ui| {
-        let field_width = (ui.available_width() - theme::ICON_BUTTON_SIZE - BUTTON_GAP).max(0.0);
-        let [red, green, blue, alpha] = color.0;
-        let chip = egui::Color32::from_rgba_unmultiplied(red, green, blue, alpha);
-        // `RRGGBB` and the alpha as a percentage, as Figma shows them (not an 8-digit hex).
-        let hex = format!("{red:02X}{green:02X}{blue:02X}");
-        let label = bound.as_deref().unwrap_or(&hex);
-        // Only a see-through colour shows its opacity, so the hex keeps the room it needs in a 240 px panel.
-        let is_opaque = alpha == u8::MAX;
-        let opacity_percent =
-            if bound.is_some() || is_opaque { None } else { Some((f32::from(alpha) / 2.55).round() as u8) };
-        let value = ColorFieldValue { color: chip, label, is_variable: bound.is_some(), opacity_percent };
-        let field = widgets::color_field(ui, &value, field_width);
-        ui.add_space(BUTTON_GAP);
-        let button = widgets::icon_button(ui, Icon::Drop, IconButtonSize::Small, bound.is_some(), "Apply a variable");
-        let mut picked = None;
-        if bound.is_some() {
-            variable_list(&field, item, token, color, bound.as_deref(), context, commands);
-        } else {
-            picked = color_picker(&field, item, token, color, context, commands);
-        }
-        variable_list(&button, item, token, color, bound.as_deref(), context, commands);
-        picked
-    })
+    let [red, green, blue, alpha] = color.0;
+    let chip = egui::Color32::from_rgba_unmultiplied(red, green, blue, alpha);
+    // `RRGGBB` and the alpha as a percentage, as Figma shows them (not an 8-digit hex).
+    let hex = format!("{red:02X}{green:02X}{blue:02X}");
+    let label = bound.as_deref().unwrap_or(&hex);
+    let opacity_percent = if bound.is_some() { None } else { Some((f32::from(alpha) / 2.55).round() as u8) };
+    let value = ColorFieldValue { color: chip, label, is_variable: bound.is_some(), opacity_percent };
+    let row = rows::paint_row(ui, &value, rows::PaintButtons { eye: None, can_remove });
+    let mut picked = None;
+    if bound.is_some() {
+        variable_list(&row.field, item, token, color, bound.as_deref(), context, commands);
+    } else {
+        picked = color_picker(&row.field, item, token, color, context, commands);
+    }
+    ColorRow { picked, is_remove_clicked: row.is_remove_clicked }
+}
+
+/// The variable the item's `token` colour follows right now, for the Fill title's "Apply a variable" button.
+pub(in crate::inspector) fn bound_name(item: &Item, token: ColorToken) -> Option<String> {
+    bound_variable(item, token)
 }
 
 /// The variable the item's `token` colour follows, if any.
@@ -137,7 +135,7 @@ fn create_variable_command(item: &Item, token: ColorToken, color: Rgba, context:
 
 /// The project's colour variables under `button`, each with its colour in the board's mode; a click binds it.
 /// "Detach variable" when the row is bound.
-fn variable_list(
+pub(in crate::inspector) fn variable_list(
     button: &egui::Response,
     item: &Item,
     token: ColorToken,

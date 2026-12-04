@@ -13,7 +13,7 @@ use fc_core::{BoardId, Id};
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -244,7 +244,7 @@ fn ffplay_args(from_ms: u64, region: Option<LoopRegion>) -> Vec<String> {
 }
 
 fn spawn_ffplay(source: &AudioSource, from_ms: u64, region: Option<LoopRegion>) -> Result<Child, String> {
-    Command::new(fc_core::bundled::program("ffplay"))
+    fc_core::bundled::command("ffplay")
         .args(ffplay_args(from_ms, region))
         .arg(source.input())
         .stdin(Stdio::null())
@@ -266,7 +266,7 @@ fn stop(child: &mut Child) {
 
 /// Length of a sound (ms) by ffprobe. Blocking: runs on a worker.
 fn probe(input: &OsString) -> Option<u64> {
-    let output = Command::new(fc_core::bundled::program("ffprobe"))
+    let output = fc_core::bundled::command("ffprobe")
         .args(["-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1"])
         .arg(input)
         .stdin(Stdio::null())

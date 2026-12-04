@@ -239,7 +239,7 @@ fn pin_tip(info: PinInfo) -> String {
 
 /// A pin with unread messages is the accent colour; one you have read is grey, with the same count.
 fn paint_pin(painter: &Painter, center: Pos2, count: usize, has_unread: bool, is_hovered: bool) {
-    let accent = if is_hovered { theme::palette().accent_hover } else { theme::accent() };
+    let accent = if is_hovered { theme::palette().accent_fill_hover } else { theme::accent_fill() };
     let (fill, ink) = if has_unread {
         (accent, theme::text_on_accent())
     } else if is_hovered {

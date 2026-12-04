@@ -1,9 +1,8 @@
 //! The tools of the area command families (`board_*`, `items_*`, `arrange_*`), called over MCP with the result
 //! checked in the saved workspace. Their rules are tested in fc-core (`board.rs`, `items.rs`, `arrange.rs`).
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use serde_json::json;
 
 #[test]

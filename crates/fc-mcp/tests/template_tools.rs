@@ -1,9 +1,8 @@
 //! The template and guide tools (`template_*`, `guide_*`), called over MCP with the result checked in the saved
 //! workspace. Their rules are tested in fc-core (`templates/tests.rs`, `kinds/guide.rs`).
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use fc_core::ItemKind;
 use serde_json::json;
 

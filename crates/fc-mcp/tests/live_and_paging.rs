@@ -2,9 +2,8 @@
 //! the running app as one request, `history_undo` and `history_redo` say whether anything changed back, and the
 //! live socket works for a project in a deep folder.
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use fc_core::remote::{Request, Response};
 use fc_core::{Command, Outcome};
 use fc_mcp::Server;

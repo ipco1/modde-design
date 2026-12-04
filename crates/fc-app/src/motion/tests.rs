@@ -484,7 +484,7 @@ fn the_whole_screen_draws_with_the_graph_editor_the_queue_tab_and_recording_on()
 // ------------------------------------------------------------------ step 6: export a GIF
 
 fn has_ffmpeg() -> bool {
-    std::process::Command::new(fc_core::bundled::program("ffmpeg")).arg("-version").output().is_ok()
+    fc_core::bundled::command("ffmpeg").arg("-version").output().is_ok()
 }
 
 #[test]

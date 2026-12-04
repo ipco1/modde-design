@@ -4,7 +4,8 @@
 //! with one update per layer (`fills`, `effects` and `stroke_widths` of `NodeProps`).
 
 use super::super::super::design_paint::{NEW_BLUR, PaintVariables, effect_rows, fill_list, new_fill_choices};
-use super::super::super::{hint, menu_popup, section, section_with_action, wide_button};
+use super::super::super::menu_popup;
+use super::super::{hint, section, section_with_action, wide_button};
 use super::super::MAX_STROKE_WIDTH;
 use super::{Action, field, number_updates, uniform, updates};
 use crate::icons::Icon;

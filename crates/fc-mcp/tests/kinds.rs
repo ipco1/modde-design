@@ -1,9 +1,8 @@
 //! MCP tests for the item kinds, project fields and agent turns: every kind can be created over MCP
 //! with full data, its tools reach it, and an agent's turn undoes in one step.
 
-mod common;
 
-use common::Session;
+use crate::common::Session;
 use fc_core::ItemKind;
 use fc_core::author::Author;
 use serde_json::json;
