@@ -29,7 +29,24 @@ pub fn drop_target(app: &FrankApp, moving: &[Id], point: V2) -> Option<FlowSlot>
         return None;
     }
     let frame = auto_layout::flow_frame_at(&app.doc, point, moving)?;
+    if !may_hold(app, frame, moving) {
+        return None;
+    }
     auto_layout::flow_slot(&app.doc, frame, point, moving)
+}
+
+/// A variant only moves inside its own component set, and only main components go into a set (the core refuses
+/// the rest, `design_apply` `move`).
+fn may_hold(app: &FrankApp, frame: Id, moving: &[Id]) -> bool {
+    use fc_core::components::{self, ComponentRole};
+    let is_set = |id: Id| matches!(app.doc.item(id).and_then(components::role), Some(ComponentRole::Set(_)));
+    moving.iter().filter_map(|id| app.doc.item(*id)).all(|item| {
+        let own_set = item.frame.filter(|holder| is_set(*holder));
+        match own_set {
+            Some(set) => set == frame,
+            None => !is_set(frame) || components::is_main(item),
+        }
+    })
 }
 
 /// Drops `moving` into the flow at `slot`: one `design_move` with the slot (or at the end of an empty flow).

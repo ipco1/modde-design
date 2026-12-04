@@ -551,6 +551,7 @@ impl Run<'_> {
                         return Err("a node can't move next to itself".into());
                     }
                     let holder = self.holder_of(sibling);
+                    self.refuse_set_change(id, holder)?;
                     return self.move_node(id, holder, Anchor::Next(slot)).map(|()| {
                         crate::variables::resolve(self.doc, self.palette);
                     });
@@ -559,6 +560,7 @@ impl Run<'_> {
                     Some(parent) => self.holder_from(parent.as_ref())?,
                     None => self.holder_of(id),
                 };
+                self.refuse_set_change(id, holder)?;
                 self.move_node(id, holder, Anchor::Index(moved.index))?;
             }
             DesignOp::Delete(delete) => {
@@ -867,6 +869,25 @@ impl Run<'_> {
     }
 
     /// Refuses structural edits of a node inside an instance: its structure is its main's.
+    /// A variant stays in its component set (it can be reordered there), and only a main component can join a set,
+    /// as Figma's. Dragging a variant out of its set used to leave an empty set and loose variants.
+    fn refuse_set_change(&self, id: Id, holder: Holder) -> Result<()> {
+        let set = self.doc.item(id).and_then(|item| item.frame).filter(|frame| self.is_set(*frame));
+        if let Some(set) = set
+            && holder != Holder::Frame(set)
+        {
+            return Err(format!("node {id} is a variant of set {set}: it stays in the set (reorder it there)"));
+        }
+        let is_main = self.doc.item(id).is_some_and(crate::components::is_main);
+        if let Holder::Frame(target) = holder
+            && self.is_set(target)
+            && !is_main
+        {
+            return Err(format!("node {id} can't go into component set {target}: only main components are variants"));
+        }
+        Ok(())
+    }
+
     fn refuse_inside_instance(&self, id: Id, what: &str) -> Result<()> {
         if self.is_inside_instance(id) {
             return Err(format!(

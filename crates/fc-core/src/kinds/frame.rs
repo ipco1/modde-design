@@ -27,7 +27,7 @@
 use super::{kind_command, kind_mut, wrong_kind};
 use crate::command::{CommandError, Outcome};
 use crate::math::{Aabb, V2, v2};
-use crate::model::{Document, Id, ItemKind, Rgba};
+use crate::model::{Document, Id, Item, ItemKind, Rgba};
 use crate::workspace::BoardId;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -405,6 +405,11 @@ pub fn ancestors(parents: &HashMap<Id, Id>, item: Id) -> impl Iterator<Item = Id
     .take(MAX_DEPTH)
 }
 
+/// Whether `item` is a component set.
+fn is_component_set(item: &Item) -> bool {
+    matches!(crate::components::role(item), Some(crate::components::ComponentRole::Set(_)))
+}
+
 /// The topmost visible frame whose box holds `point`, leaving out `excluded` (an item and what is inside it).
 pub fn frame_at(doc: &Document, point: V2, excluded: &HashSet<Id>) -> Option<Id> {
     doc.items
@@ -455,6 +460,7 @@ fn adopt_by_geometry(doc: &mut Document, was: &HashMap<Id, V2>) {
             _ => V2::ZERO,
         }
     };
+    let sets: HashSet<Id> = doc.items.iter().filter(|item| is_component_set(item)).map(|item| item.id).collect();
     let mut changes: Vec<(Id, Option<Id>)> = Vec::new();
     for item in &doc.items {
         // A pin thread is tied to its frame by its anchor (`comment::pin`), never by being a child: a child would be
@@ -465,6 +471,10 @@ fn adopt_by_geometry(doc: &mut Document, was: &HashMap<Id, V2>) {
             || is_pin
             || matches!(&item.kind, ItemKind::Frame(frame) if frame.role == FrameRole::Slice)
         {
+            continue;
+        }
+        // A variant stays in its component set wherever it is dragged (the set's auto layout puts it back).
+        if item.frame.is_some_and(|frame| sets.contains(&frame)) {
             continue;
         }
         let is_new = !was.contains_key(&item.id);
@@ -478,6 +488,10 @@ fn adopt_by_geometry(doc: &mut Document, was: &HashMap<Id, V2>) {
         let mut excluded: HashSet<Id> = HashSet::from([item.id]);
         if is_frame(&item.kind) {
             excluded.extend(descendants(doc, &parents, item.id));
+        }
+        // Only a main component can land in a component set.
+        if !crate::components::is_main(item) {
+            excluded.extend(sets.iter().copied());
         }
         let bounds = item.transform.aabb();
         let holder = frame_at(doc, (bounds.min + bounds.max) * 0.5, &excluded);

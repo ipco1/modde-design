@@ -2,6 +2,18 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-04 · A variant stays in its component set
+- Owner's screenshot: dragging variants around left the set empty (a 32×32 dashed box) and the variants loose on
+  the canvas. A drag ended in geometric adoption (`kinds/frame.rs`), which took a variant out of its set, and a drop
+  on an auto layout frame sent a `design_move` out of it.
+- Core: `adopt_by_geometry` never takes a variant out of its set and only lets main components land in a set;
+  `design_apply` `move` (and `design_move`) refuses a variant leaving its set and a non-main joining one
+  (`refuse_set_change`). Reordering inside the set still works. App `design/flow.rs`: the canvas drop offers no
+  slot that core would refuse (`may_hold`).
+- Verified on the remote builder: `a_variant_dragged_out_of_its_set_stays_in_it_and_a_move_out_is_refused`,
+  `clippy --workspace --all-targets` clean in these files (the `fc-server` warning is on main), `test --workspace`
+  4 528 passed. Not verified: by hand.
+
 ## 2026-12-04 · Typing a text on a Design page no longer scatters the page
 - Owner's screenshot: after Add variant, typing a new text broke the page "Payment checkout" (117 layers out of
   their frames, everything moved). The journal (`.history/journal.jsonl`, transaction 153) shows each keystroke sent
