@@ -737,3 +737,30 @@ async fn presence_is_relayed_at_most_every_50_ms_and_a_second_window_replaces_th
     assert_eq!(second.person(), guest.person());
     server.shutdown().await;
 }
+
+#[tokio::test]
+async fn the_binary_prints_its_address_first_and_stops_when_its_parent_goes_away() {
+    use std::io::BufRead;
+    use std::process::{Command as Process, Stdio};
+    let dir = tempfile::tempdir().unwrap();
+    let mut child = Process::new(env!("CARGO_BIN_EXE_fc-server"))
+        .args(["--exit-when-stdin-closes", "--data"])
+        .arg(dir.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut first_line = String::new();
+    std::io::BufReader::new(child.stdout.take().unwrap()).read_line(&mut first_line).unwrap();
+    let line: fc_sync::protocol::Listening = serde_json::from_str(&first_line).expect("the first line is the listening object");
+    assert_eq!((line.event.as_str(), line.protocol), ("listening", PROTOCOL_VERSION));
+    assert!(line.url.starts_with("http://127.0.0.1:") && line.port > 0);
+    assert!(line.admin_token.as_deref().is_some_and(|token| token.len() == 64), "no token was given, so one is made up and printed");
+    let url = format!("{}/.well-known/modde", line.url);
+    let status = http(move |agent| agent.get(&url).call().unwrap().status().as_u16()).await;
+    assert_eq!(status, 200);
+    drop(child.stdin.take());
+    let exited = tokio::task::spawn_blocking(move || child.wait().unwrap()).await.unwrap();
+    assert!(exited.success(), "the server stopped by itself: {exited:?}");
+}
