@@ -2,6 +2,18 @@
 
 Every agent adds an entry after each session: date, what changed and where, verified / not verified.
 
+## 2026-12-05 · Pencil: Design components system frame
+- `modde ui.pen`, new top-level frame `05d · Design components system` (`oYO7i`, components row, x 34800), light and
+  dark. Section 1 shows what the kit already had (Props/Component, Assets tiles, layer rows, frame label and
+  selection, Mixed input, component icons). Sections 2–6 add what spec section 8 needs:
+  `ContextMenu/Design/{Selection, Main component, Instance, Layer in instance}`, `Props/Instance` (default, changes,
+  mixed, missing), `Props/ComponentMain` (main, set), `Props/ComponentProperty` (unbound, bound, slot),
+  `Popover/SwapInstance`, `Popover/SlotFill`, `Popover/EditProperty`, `Canvas/AddVariant`, a component set example,
+  `Layers/Row/Component parts` (set, slot, part, part-overridden) and `Notice/FileNotes`.
+- Invented (my judgment, after Figma): the Changes list layout, the override dot, the file notes card and its copy,
+  the sample names. PNG: `docs/design/interfaz/componentes/oYO7i.png`.
+- Verified: screenshots of every section in both themes. Not done: the app UI.
+
 ## 2026-12-04 · The app's executable is `modde`
 - Owner: "en PID, Windows y Mac salen como frankencanvas.exe, pásalos a modde.exe, solo eso". `crates/fc-app/Cargo.toml`
   `[[bin]] name = "modde"`, so the process is `modde.exe` on Windows and `modde` on macOS and Linux. The release
