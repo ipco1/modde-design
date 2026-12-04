@@ -82,6 +82,40 @@ Owner's QA item 11: "the Pen shows the path while drawing but neither the stroke
 - Verified: remote `check`, `clippy --workspace --all-targets` (no warnings), `test --workspace` (all pass), including
   the panel-width tests. Not verified: the app was not run, so the look of the link button and the tightness of the
   52 point fields need a person.
+## 2026-12-04 · QA 0.1.5, track A: Motion timeline values (branch `t3/motion-timeline-fixes`)
+Owner's QA list "QA Modde v0.1.5" (`docs/agents/qa-0.1.5.md`), four bugs of the timeline.
+- **One Scale row.** The proportional `scale` is shorthand for `scale_x` and `scale_y`: `keys_set`, `keys_paste`,
+  the pick of `keys_remove`, `keys_move`..., `keys_quantize`, `timeline_read` and `keys_copy` filters, saved style
+  properties and the quick styles (scale in, bounce) write or match both axes, and no track holds `scale`
+  (`Property::axes`, `Property::covers`, `motion/legacy_scale.rs`). `Property::ALL` has 19 properties. The timeline
+  lists Position, Scale, Rotation, Anchor Point (`groups.rs`); separated, Scale X and Scale Y. The unified row is
+  called "Scale". Old files: `Timeline::settle_legacy` runs when a workspace or a board file loads (and on the
+  trash): a `scale` track with no axis keys is copied to both axes (exact); with axis keys it becomes the product at
+  every key instant of either track (linear between them, a little different where the easings differed); a link
+  on `scale` becomes links on both axes and a link that follows `scale` follows `scale_x`. `link_set` refuses
+  `scale` and says to use the axes. Equal `scale_x` and `scale_y` scale the node and what is inside it (as the
+  viewer's drag preview already did), different ones stretch the boxes (`evaluate::Carry::of`).
+- **Anchor Point never separates.** `DimensionPair::can_separate`; `TimeLayer::is_separated(Anchor)` is false,
+  `layer_update` refuses `anchor` ("anchor never separates"), loading drops it from `separated`, the row's menu has
+  no "Separate dimensions" entry (`layer_edit::property_menu_rows`).
+- **Values did not seem to scrub.** The drag worked (a key for Scale, Rotation..., a Design edit for Position,
+  Rotation, Opacity and Size on a layer with no keys) but the cell showed the key relative to the design, which
+  stays 0 / 100 % after a Design edit, so the number never moved. The cells now show the number a person reads
+  (position in the frame, angle, opacity in per cent, anchor from the layer's edge; `motion/design_base.rs`, the
+  same maps as the properties panel) and take it back as typed.
+- **Out of range values.** Cells stop at the property's range (`DragValue::range`) and clamp what they send; the
+  one builder of every UI key (`edit::keys_set`) clamps with `Property::clamp` (a non finite number becomes the
+  design), so the panel, the cells, the graph editor and the viewer handles raise no "opacity keys go from 0 to 1"
+  toast. The core and MCP still refuse bad values.
+- MCP: `scale` keeps working on every key tool; tool text says so (`fc-mcp/src/tools/motion.rs`).
+- Tests: fc-core `motion/legacy_scale_tests.rs` (old tracks, links, anchor, `Document::from_json`, shorthand,
+  refusals), `dimension_tests.rs`; fc-app `motion/timeline_values_tests.rs` (drag unified, second value, separated,
+  plain row, opacity and scale clamps, shown number), `timeline_tests.rs` (rows, Anchor stays one row); fc-mcp
+  `motion_layer_tools.rs`, `motion_looks_tools.rs`, `motion_tools.rs`.
+- Verified on the remote builder: `clippy --workspace --all-targets` (no warnings), `test --workspace` (all pass).
+  Not verified: by hand in the app (nobody dragged a cell with a mouse).
+- For the lead: the properties panel (`properties.rs` ROWS) still has its proportional "Scale" row on
+  `Property::Scale`; track D replaces it. Its `Base` duplicates `design_base::DesignBase`.
 
 ## 2026-12-04 · Release v0.1.7, macOS only
 - Owner: "haz un release solo de mac para la última con los últimos commits". Workspace version 0.1.6 → 0.1.7

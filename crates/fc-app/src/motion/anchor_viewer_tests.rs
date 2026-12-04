@@ -204,7 +204,7 @@ fn dragging_an_edge_handle_writes_a_scale_key_on_that_axis_around_the_anchor() {
 }
 
 #[test]
-fn a_proportional_corner_drag_writes_one_scale_key_and_ctrl_resizes_in_design_when_nothing_is_animated() {
+fn a_proportional_corner_drag_writes_the_same_scale_key_on_both_axes_and_ctrl_resizes_in_design_when_nothing_is_animated() {
     let mut harness = Harness::new("handle-resize");
     let badge = harness.id("badge");
     harness.app.sel.set(badge);
@@ -215,10 +215,10 @@ fn a_proportional_corner_drag_writes_one_scale_key_and_ctrl_resizes_in_design_wh
     let mut drag = handles::begin(&mut harness.app, Handle { x: 1, y: 1 }, press, false).unwrap();
     handles::update(&mut drag, press + v2(36.0, 24.0), Modifiers::SHIFT);
     handles::finish(&mut harness.app, drag);
-    let scale = key_values(&harness, badge, Property::Scale);
+    let scale = key_values(&harness, badge, Property::ScaleX);
     assert_eq!(scale.len(), 1);
     assert!(scale[0].1 > 1.5, "{scale:?}");
-    assert!(key_values(&harness, badge, Property::ScaleX).is_empty());
+    assert_eq!(key_values(&harness, badge, Property::ScaleY), scale, "both axes take the same key");
     // Ctrl resizes: on another layer with nothing animated, Design's resize holds the far corner.
     let button = harness.id("button");
     harness.app.sel.set(button);

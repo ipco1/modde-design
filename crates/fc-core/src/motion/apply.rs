@@ -829,8 +829,8 @@ pub struct LayerTimingUpdate {
 ///   on too (`composition_update` `has_motion_blur`), the layer is drawn as the average of several instants inside
 ///   the shutter, so what moves fast smears along its path. Layers with the switch off stay sharp.
 /// - `separated_dimensions: ["position"]` shows each node's Position as two rows, X and Y, each with its own keys
-///   (After Effects' *Separate Dimensions*; also `scale` for scale X and Y and `anchor` for the anchor point).
-///   The pairs left out show as one row with a key for both axes. `[]` unifies them all. It changes how rows and
+///   (After Effects' *Separate Dimensions*; also `scale`, which then shows Scale X and Scale Y; the anchor point
+///   never separates and is refused). The pairs left out show as one row with a key for both axes. `[]` unifies them all. It changes how rows and
 ///   the keys of a row group, never the tracks: the keys of both axes stay as they are, and unifying merges them
 ///   (an instant with a key on one axis only still shows).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]

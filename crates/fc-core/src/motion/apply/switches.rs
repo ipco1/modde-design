@@ -33,6 +33,9 @@ impl Run<'_> {
                 separated_dimensions"
                 .into());
         }
+        if let Some(pair) = update.separated_dimensions.iter().flatten().find(|pair| !pair.can_separate()) {
+            return Err(format!("{} never separates: it is always one row", pair.name()));
+        }
         let frame = self.compositions[index].frame;
         let matte = match &update.matte {
             Some(Some(input)) => {

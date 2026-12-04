@@ -83,7 +83,7 @@ fn rotate_bounce_and_blur_quick_styles_write_their_own_keys() {
     assert_eq!(keys(&harness, badge, Property::Blur), [(400.0, 6.0), (800.0, 0.0)], "chained after the rotation");
     edit::styles::apply(&mut harness.app, &QuickStyle { kind: StyleKind::Bounce, chain: true, ..base });
     let layer = harness.composition().layer(badge).unwrap();
-    let scale = layer.track(Property::Scale).unwrap();
+    let scale = layer.track(Property::ScaleX).unwrap();
     assert_eq!(scale.keys.len(), 2);
     assert!(matches!(scale.keys[0].ease_out, Interpolation::Spring(_)), "a bounce springs");
     assert_eq!(scale.keys[0].time_ms, 800.0);

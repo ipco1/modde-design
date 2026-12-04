@@ -540,7 +540,9 @@ fn marker_views(doc: &Document, composition: &Composition) -> Vec<MarkerView> {
 }
 
 fn layer_view(doc: &Document, composition: &Composition, layer: &TimeLayer, read: &TimelineRead) -> LayerView {
-    let is_wanted = |property: Property| read.properties.as_ref().is_none_or(|wanted| wanted.contains(&property));
+    let is_wanted = |property: Property| {
+        read.properties.as_ref().is_none_or(|wanted| wanted.iter().any(|name| name.covers(property)))
+    };
     let tracks: Vec<_> = layer.tracks.iter().filter(|track| is_wanted(track.property)).collect();
     let include_keys = read.include_keys.unwrap_or(true);
     LayerView {
@@ -655,7 +657,8 @@ pub fn copy(doc: &Document, copy: &KeysCopy) -> Result<CopiedKeys, String> {
     };
     let mut tracks: Vec<CopiedTrack> = Vec::new();
     for track in &layer.tracks {
-        let is_wanted = copy.properties.as_ref().is_none_or(|wanted| wanted.contains(&track.property));
+        let is_wanted =
+            copy.properties.as_ref().is_none_or(|wanted| wanted.iter().any(|name| name.covers(track.property)));
         let keys: Vec<Key> =
             track.keys.iter().filter(|key| is_in_range(key.time_ms + layer.offset_ms)).cloned().collect();
         if is_wanted && !keys.is_empty() {

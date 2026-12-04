@@ -543,6 +543,7 @@ impl Document {
     pub fn from_json(s: &str) -> Result<Self, serde_json::Error> {
         let mut doc: Document = crate::migrate::document_from_json(s)?;
         doc.version = FILE_VERSION;
+        doc.timeline.settle_legacy();
         Ok(doc)
     }
 

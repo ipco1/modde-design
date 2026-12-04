@@ -18,6 +18,7 @@ pub mod composition;
 pub mod easing;
 pub mod evaluate;
 pub mod instances;
+pub mod legacy_scale;
 pub mod links;
 pub mod looks;
 pub mod markers;
@@ -45,6 +46,8 @@ mod anchor_tests;
 mod spring_path_tests;
 #[cfg(test)]
 mod dimension_tests;
+#[cfg(test)]
+mod legacy_scale_tests;
 #[cfg(test)]
 mod switches_tests;
 #[cfg(test)]

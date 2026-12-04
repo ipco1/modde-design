@@ -193,7 +193,7 @@ Status: `[ ]` UI only, needs MCP · `[~]` Command exists, no tool yet · `[x]` U
 | Rectangle, Ellipse, Polygon, Star, Text tools in the viewer | `item_create` (+ `layer_timing_update` for the in point) | [x] |
 | Line tool (drag) and Pen (G, clicks) in the viewer (MO2.2) | `path_create` (+ `layer_timing_update` for the in point) | [x] |
 | Anchor point tool (Y), the panel's Anchor X and Y, double-click to reset (MO2.1.4) | `layer_anchor_set` (`x`, `y` in frame pixels, `is_centered`, `at_ms`, `keeps_in_place`); `anchor_x` / `anchor_y` keys through `keys_set` | [x] |
-| Scale handles in the viewer (per axis, Shift proportional), the panel's Scale line, X and Y (MO4.2, MO9.1) | `keys_set` `scale_x`, `scale_y`, `scale` | [x] |
+| Scale handles in the viewer (per axis, Shift proportional), the panel's Scale X and Y (MO4.2, MO9.1) | `keys_set` `scale_x`, `scale_y`; `scale` is shorthand for both axes (no proportional track) | [x] |
 | The panel's link button on Position and Scale (Figma's W / H button): linked is the unified row in the timeline, unlinked the separated X and Y rows; linked Scale edits keep the X to Y ratio | `layer_update` `separated_dimensions` (`position`, `scale`; the same flag as the timeline's "Separate dimensions"); the ratio is two `keys_set` calls | [x] |
 | Motion browser's pages column: the pages of each design file ("Page 1"), the frames column follows the open page | `design_pages_read` (pages), `board_open` (live), `composition_list` | [x] navigation only |
 | Ctrl+handle resize, the panel's Width and Height (MO4.2, MO6.3) | `keys_set` `width`, `height`, `x`, `y` when animated; `design_apply` `resize` / `update` at rest | [x] |

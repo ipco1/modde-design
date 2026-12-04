@@ -99,6 +99,9 @@ pub fn would_loop(layers: &[TimeLayer], node: Id, property: Property, source: Id
 
 /// Why `property` can't be linked or followed, if so.
 pub fn check_linkable(property: Property) -> Result<(), String> {
+    if property == Property::Scale {
+        return Err("scale is two properties: link scale_x and scale_y".into());
+    }
     if property.takes_color() {
         return Err(format!("{} takes colours; only number properties link", property.name()));
     }
