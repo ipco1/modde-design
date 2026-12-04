@@ -158,7 +158,8 @@ struct FakeConn {
     net: Net,
     token: Option<String>,
     inbox: Receiver<ServerMessage>,
-    tx: Sender<ServerMessage>,
+    /// Given to the server at hello (kept here it would keep the channel open after the server drops it).
+    tx: Option<Sender<ServerMessage>>,
 }
 
 impl Conn for FakeConn {
@@ -166,7 +167,8 @@ impl Conn for FakeConn {
         let mut server = self.net.lock().unwrap();
         match (message, &self.token) {
             (ClientMessage::Hello(hello), None) => {
-                let token = server.hello(hello.credential.clone(), hello.since_seq, self.tx.clone(), hello.name.as_deref().unwrap_or("guest"))?;
+                let tx = self.tx.take().ok_or("hello twice")?;
+                let token = server.hello(hello.credential.clone(), hello.since_seq, tx, hello.name.as_deref().unwrap_or("guest"))?;
                 self.token = Some(token);
             }
             (ClientMessage::Submit(submit), Some(token)) => server.submit(token, submit.clone()),
@@ -195,7 +197,7 @@ struct FakeConnector {
 impl Connector for FakeConnector {
     fn connect(&mut self) -> Result<Box<dyn Conn>, String> {
         let (tx, inbox) = channel();
-        Ok(Box::new(FakeConn { net: self.net.clone(), token: None, inbox, tx }))
+        Ok(Box::new(FakeConn { net: self.net.clone(), token: None, inbox, tx: Some(tx) }))
     }
 }
 

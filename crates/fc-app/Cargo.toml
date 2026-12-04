@@ -49,3 +49,6 @@ libc = "0.2"
 # features of one version). Drop this with the patch.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.52", features = ["Win32_System_Memory"] }
+
+[dev-dependencies]
+tempfile.workspace = true
